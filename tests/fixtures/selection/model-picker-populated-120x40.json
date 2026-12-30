@@ -1,0 +1,152 @@
+{
+  "case": "model-picker-populated-120x40",
+  "family": "F04",
+  "status": "characterized",
+  "evidenceId": "d78c4f44-1573-4b10-8db9-bb99d01f587f",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "directories, environment, seeded profile, proxy guard and endpoint sampling as in fixtures/access/login-menu-cancel-120x40.json; the mock answers every Messages request with the streamed reply 'Mock reply.'",
+    "a populated session: one prompt ('Reply with one line.') is submitted and answered before /model is opened, about 3 s after the reply",
+    "API key profile without an account; no model in any settings file, no --model and no ANTHROPIC_MODEL"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "The picker is the same as in an empty session, row for row. The difference is a 'Switch model?' confirmation when another model is chosen while the conversation is cached. Cancelling it returns to the picker and changes nothing; confirming applies the model, saves its alias and the next prompt goes to the new model ID with the whole history, including the /model records.",
+  "steps": [
+    {
+      "input": { "text": "Reply with one line.", "then": ["Enter"] },
+      "rows": {
+        "10": "❯ Reply with one line.",
+        "12": "● Mock reply.",
+        "14": "✻ {verb} for {seconds}s · done {clock}"
+      },
+      "requests": [
+        { "model": "claude-haiku-5-5", "tools": 0, "purpose": "session naming: the prompt inside <session> tags with a title instruction and a JSON-schema output format" },
+        { "model": "claude-opus-5-5", "tools": 15, "purpose": "the turn" }
+      ]
+    },
+    {
+      "input": { "text": "/model", "then": ["Enter"] },
+      "rows": "rows 26-39 are identical to the Enter step of model-picker-empty-120x40.json: Default (recommended) ✔ focused, the same five entries, effort row and footer",
+      "note": "the transcript rows above the picker (10-14) stay visible"
+    },
+    { "input": { "keys": ["Down"] }, "focus": 2 },
+    { "input": { "keys": ["Up"] }, "focus": 1 },
+    {
+      "input": { "keys": ["Esc"] },
+      "rows": {
+        "16": "❯ /model",
+        "17": "  ⎿  Kept model as {activeModelLabel} (default)",
+        "37": "❯ ",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "files": { "profile": ["modified .claude.json", "modified projects/{projectKey}/{sessionId}.jsonl", "modified sessions/{pid}.json"] }
+    },
+    {
+      "input": { "text": "/model", "then": ["Enter", "Down", "Down", "Down"] },
+      "focus": 4
+    },
+    {
+      "input": { "keys": ["Enter"] },
+      "rows": {
+        "rowRange": [26, 39],
+        "30": "{overlineFullWidth}",
+        "31": "  Switch model?",
+        "32": "  Your next response will be slower and use more tokens",
+        "34": "  This conversation is cached for the current model. Switching to Sonnet 5.5 means the full history gets re-read.",
+        "36": "  ❯ 1. Yes, switch to Sonnet 5.5",
+        "37": "    2. No, go back",
+        "39": "  Enter to confirm · Esc to cancel"
+      },
+      "focus": 1,
+      "note": "the confirmation replaces the picker; 'Yes' is focused. Nothing is written yet"
+    },
+    { "input": { "keys": ["Down"] }, "focus": 2 },
+    { "input": { "keys": ["Up"] }, "focus": 1 },
+    {
+      "input": { "keys": ["Esc"] },
+      "rows": "rows 26-39 are the picker again, identical to its first appearance: Default (recommended) ✔ focused, not Sonnet",
+      "files": "none",
+      "note": "cancelling the confirmation returns to the picker with the focus reset to the current model; the model, settings and transcript are unchanged"
+    },
+    {
+      "input": { "keys": ["Down", "Down", "Down", "Enter"] },
+      "rows": "the confirmation again, as above"
+    },
+    {
+      "input": { "keys": ["Enter"] },
+      "rows": {
+        "2": "{logo} Sonnet 5.5 · {billingLabel}",
+        "16": "❯ /model",
+        "17": "  ⎿  Kept model as {activeModelLabel} (default)",
+        "19": "❯ /model",
+        "20": "  ⎿  Set model to Sonnet 5.5 and saved as your default for new sessions",
+        "37": "❯ ",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "files": {
+        "profile": ["modified .claude.json", "modified projects/{projectKey}/{sessionId}.jsonl", "modified sessions/{pid}.json", "modified settings.json"]
+      },
+      "settingsAfter": { "theme": "auto", "model": "sonnet" },
+      "note": "Enter on 'Yes, switch to Sonnet 5.5' confirms; the result line and the settings write are the same as in an empty session"
+    },
+    {
+      "input": { "text": "Second prompt.", "then": ["Enter"] },
+      "rows": {
+        "22": "❯ Second prompt.",
+        "24": "● Mock reply.",
+        "26": "✻ {verb} for {seconds}s · done {clock}"
+      },
+      "requests": [
+        { "model": "claude-haiku-5-5", "tools": 0, "purpose": "session naming; the <session> block holds only 'Second prompt.'" },
+        {
+          "model": "claude-sonnet-5-5",
+          "tools": 15,
+          "purpose": "the turn",
+          "messageRoles": ["user", "system", "assistant", "user", "system"],
+          "history": "the first prompt, its reply 'Mock reply.', then in the last user message: a context reminder, the cancelled /model command and '<local-command-stdout>Kept model as `Opus 5.5 (default)`</local-command-stdout>', the local-command caveat, the confirmed /model command and '<local-command-stdout>Set model to `Sonnet 5.5` and saved as your default for new sessions</local-command-stdout>', and 'Second prompt.' A final system-role message names the new model and its ID (bundled text, not recorded)"
+        }
+      ]
+    },
+    {
+      "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+      "exitCode": 0,
+      "afterExit": "'Resume this session with:' and '{command} --resume {sessionId}' on the main screen"
+    }
+  ],
+  "differenceFromEmptySession": [
+    "the same picker rows, entries, marker and footer",
+    "choosing an entry that resolves to a different model shows 'Switch model?' first; in an empty session it applies at once. Choosing 'Opus', which resolves to the current Opus 5.5, applied at once in the populated pilot",
+    "the next prompt carries the conversation so far to the newly selected model ID, together with the /model command records, including the cancelled one"
+  ],
+  "expected": {
+    "providerRequests": 4,
+    "modelIdsInOrder": ["claude-haiku-5-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-sonnet-5-5"],
+    "proxyRequests": 0,
+    "nonLoopbackConnections": 0,
+    "credentialStore": "no Windows Credential Manager entry whose target starts with this profile's service name",
+    "workspace": "unchanged (empty)"
+  },
+  "negativePath": "Esc in the confirmation returns to the picker, and Esc in the picker keeps the model ('Kept model as …'). Neither writes settings, and no request is made until a prompt is submitted.",
+  "staticOnly": "The bundle shows the confirmation for a model change only when all of these hold: prompt caching is not disabled for the current model; less than the cache TTL has passed since the latest of the last assistant reply, the last main-thread request and the last cache renewal; the session's total output tokens are above 0 and differ from the count at which a switch was last confirmed; the target resolves to a different model than the current one; and the last reply did not come from the target model. The TTL is the one recorded for the last main-thread request; without one it is 3600000 ms when the one-hour TTL applies to the REPL main thread and 300000 ms otherwise. In these runs the main-thread requests carried cache_control without a ttl (the 5-minute TTL), so the cold case would begin 300000 ms after the reply. A PreModelSwitch hook can also ask for the confirmation (its text then replaces the cache sentence) or skip it. Only the warm case, /model about 3 s after the reply, was measured; the cold case and a second switch at the same output-token count were not.",
+  "multiProvider": "ADR 0001 requires informed consent before history goes to a different Provider, naming the destination and saying the next submitted prompt will include history; cancelling keeps the current selection. The comparator's confirmation is about cost and cache, not consent, and it appears for a model of the same Provider. Ryuzi keeps the reference interaction for same-Provider changes while its consent wording and trigger are an intentional difference. The comparator also sends the /model command records, cancelled ones included, as conversation history, and a session-naming helper request with the prompt goes to a small model on every prompt; compare with the glossary (choosing a Model is not a conversation turn) and D5.",
+  "identity": {
+    "undecided": {
+      "catalog": "entry labels, descriptions and prices as in model-picker-empty-120x40.json",
+      "modelIds": "claude-opus-5-5, claude-sonnet-5-5 and claude-haiku-5-5 come from the comparator's built-in catalog; ADR 0001 sends the ID chosen from a Provider catalog unchanged",
+      "helperModel": "the session-naming request's small model"
+    }
+  },
+  "keyForm": {
+    "dummyKey": "sk-ant-api03-{hex80}-{tag}: 'api' at characters 7-9 in every run",
+    "haikuOccurrences": "every claude-haiku-5-5 request here (the session-naming request before each prompt, and the haiku entries of modelIdsInOrder) is a helper request and depends on the key form (session-naming-key-form-120x40.json); claude-haiku-5-5 in identity.modelIds is a catalog entry and does not"
+  },
+  "normalizations": [
+    "Placeholders and row conventions as in fixtures/access/login-menu-cancel-120x40.json. {verb}, {seconds} and {clock} in completion rows vary. Unlisted rows of a step are as in the previous step unless the step lists a rowRange.",
+    "Request bodies are compared only in the fields listed; system prompts, tool definitions, reminders and the model-naming system message are bundled assets and are not recorded.",
+    "Row 35, the footer suffix ' · ← for agents' and .claude.json backups follow timedEffects in fixtures/discovery/slash-menu-120x40.json."
+  ],
+  "coverage": "Two runs in separate fresh profiles (run-3 and run-4 of this evidence) agreed on every captured screen, buffer, cursor visibility, exit status, file change, settings content and request model ID after the timed normalizations. Two pilots are kept as evidence but not compared: run-1 chose 'Opus' (no confirmation, the next request stayed on claude-opus-5-5), run-2 typed the second prompt into the confirmation, which confirmed it and dropped the prompt text; model-switch-pilot/run-1 measured Esc in the confirmation and then in the picker, with the same result as the compared runs."
+}

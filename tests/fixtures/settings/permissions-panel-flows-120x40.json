@@ -1,0 +1,1066 @@
+{
+  "case": "permissions-panel-flows-120x40",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "c7dc3caf-54c9-4431-8699-8640e9ab79ed",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost (ConPTY), 120 columns x 40 rows",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every batch)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "summary": "The /permissions panel's flows beyond fixtures/settings/permissions-panel-120x40.json. The Ask and Deny tabs add a rule through the same form and destination list as Allow and write it to the chosen file; deleting a seeded ask or deny rule rewrites its file with the permissions keys in the order allow, deny, ask and keeps the emptied array. Adding an allow rule that a bare 'Bash' deny or ask rule covers prints a warning under the transcript line. '/' search filters the current tab; Esc clears the filter and Esc in the list closes the panel. The Auto mode tab adds plain-sentence soft-deny and hard-deny rules to the user file's autoMode object, each array starting with \"$defaults\". The Workspace tab adds a directory for the session after the add-dir trust question and removes a directory, from the session or from the local file's list, without changing any file. Recently blocked stays empty after a no-check refusal: it lists only auto mode's server-side check decisions, which a loopback provider cannot produce.",
+  "conditions": [
+    "each run has a fresh probe root under a dedicated probe directory outside the account's home directory, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any directory between it and the drive root (checked before each batch). HOME and USERPROFILE are the probe root ({home}); CLAUDE_CONFIG_DIR is {home}\\profile; APPDATA, LOCALAPPDATA, TEMP and TMP are directories of the probe root; the workspace is {home}\\ws, not inside a git repository",
+    "the environment is built from scratch: SystemRoot, windir, SystemDrive, ComSpec, PATHEXT, a PATH of System32, Windows, Wbem and WindowsPowerShell only (git is not on PATH; the Bash tool finds Git for Windows' bash at its default install location), NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, NO_PROXY=127.0.0.1,localhost and WT_SESSION set to a fixed value",
+    "HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19140, the loopback port assigned to this runner, which nothing bound: no listener was seen before each run or at any poll during it",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a logging stub that exits 255; the stub logged nothing",
+    "the profile's .claude.json is seeded with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters approved, and projects[{workspaceFwd}].hasTrustDialogAccepted true, so the session starts at the composer in auto mode, the interactive default",
+    "the dummy key has the form sk-ant-api03-… (68 characters); ANTHROPIC_BASE_URL names tools/mock-provider on a free loopback port ({mockPort}) with --reply ok. Only recent-blocked-no-check sends requests: the title helper to claude-haiku-5-5 (no tools) and one request to claude-opus-5-5 (15 tools), which the mock answers with a queued Bash tool_use",
+    "conpty-capture at 120x40. Every case waits for the composer, types '/permissions', presses Enter and waits for 'Esc to close'; keys are sent one at a time, each followed by a 1,200 to 3,000 ms wait and a snapshot after the screen settles; Right moves to the next tab; the session ends with Esc (closing the panel) and two Ctrl+C",
+    "the poller read the three settings files every 50 ms; files lists what each case wrote"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "seed": {
+    "default": "the user file holds {\"theme\": \"auto\"}; no project or local file",
+    "seeded": {
+      "user": "{\"theme\": \"auto\", \"permissions\": {\"allow\": [\"Bash(echo user-allow)\"], \"ask\": [\"Bash(echo user-ask)\"], \"deny\": [\"Bash(echo user-deny)\"]}}",
+      "project": "{\"permissions\": {\"allow\": [\"Bash(echo project-allow)\"], \"ask\": [\"Bash(echo project-ask)\"], \"deny\": [\"Bash(echo project-deny)\"]}}",
+      "local": "{\"permissions\": {\"allow\": [\"Bash(echo local-allow)\"], \"ask\": [\"Bash(echo local-ask)\"], \"deny\": [\"Bash(echo local-deny)\"]}}"
+    },
+    "note": "seeds are written compact, one line, no trailing newline; each case names its seed"
+  },
+  "screens": {
+    "askTab": {
+      "case": "add-ask-user",
+      "step": "tab1",
+      "cursor": "hidden",
+      "rows": {
+        "30": "{upperEighthBlockRule}",
+        "31": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+        "33": "  Claude Code will always ask for confirmation before using these tools.",
+        "35": "  ⌕ type to search",
+        "37": "  ❯ Add a new rule…",
+        "39": "  ↓ to navigate · ←/→ to switch · / to search · Esc to close"
+      }
+    },
+    "askListFocused": {
+      "case": "add-ask-user",
+      "step": "ask-down",
+      "cursor": "hidden",
+      "rows": {
+        "30": "{upperEighthBlockRule}",
+        "31": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+        "33": "  Claude Code will always ask for confirmation before using these tools.",
+        "35": "  ⌕ type to search",
+        "37": "  ❯ Add a new rule…",
+        "39": "  ←/→ to switch · / to search · Enter to select · Esc to close"
+      }
+    },
+    "askAddForm": {
+      "case": "add-ask-user",
+      "step": "ask-open",
+      "cursor": "hidden",
+      "rows": {
+        "30": "{upperEighthBlockRule}",
+        "31": "  Add ask permission rule",
+        "33": "  Permission rules are a tool name, optionally followed by a specifier in parentheses.",
+        "35": "  Rule",
+        "36": "  >",
+        "37": "  e.g., WebFetch or Bash(ls *)",
+        "39": "  Enter to continue · Esc to cancel"
+      }
+    },
+    "askAddTyped": {
+      "case": "add-ask-user",
+      "step": "ask-typed",
+      "cursor": "hidden",
+      "rows": {
+        "30": "{upperEighthBlockRule}",
+        "31": "  Add ask permission rule",
+        "33": "  Permission rules are a tool name, optionally followed by a specifier in parentheses.",
+        "35": "  Rule",
+        "36": "  > Bash(echo c09-ask)",
+        "37": "  e.g., WebFetch or Bash(ls *)",
+        "39": "  Enter to continue · Esc to cancel"
+      }
+    },
+    "askDestination": {
+      "case": "add-ask-user",
+      "step": "ask-where",
+      "cursor": "hidden",
+      "rows": {
+        "28": "{upperEighthBlockRule}",
+        "29": "  Add ask permission rule",
+        "31": "    Bash(echo c09-ask)",
+        "32": "    The Bash command echo c09-ask",
+        "34": "  Where should this rule be saved?",
+        "35": "  ❯ 1. Project settings (local)  Saved in .claude\\settings.local.json",
+        "36": "    2. Project settings          Checked in at .claude\\settings.json",
+        "37": "    3. User settings             Saved in ~/.claude/settings.json",
+        "39": "  ↑/↓ to navigate · Enter to select · Esc to cancel"
+      }
+    },
+    "askDestinationUser": {
+      "case": "add-ask-user",
+      "step": "ask-dest2",
+      "cursor": "hidden",
+      "rows": {
+        "28": "{upperEighthBlockRule}",
+        "29": "  Add ask permission rule",
+        "31": "    Bash(echo c09-ask)",
+        "32": "    The Bash command echo c09-ask",
+        "34": "  Where should this rule be saved?",
+        "35": "    1. Project settings (local)  Saved in .claude\\settings.local.json",
+        "36": "    2. Project settings          Checked in at .claude\\settings.json",
+        "37": "  ❯ 3. User settings             Saved in ~/.claude/settings.json",
+        "39": "  ↑/↓ to navigate · Enter to select · Esc to cancel"
+      }
+    },
+    "askAfterAdd": {
+      "case": "add-ask-user",
+      "step": "ask-saved",
+      "cursor": "hidden",
+      "rows": {
+        "29": "{upperEighthBlockRule}",
+        "30": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+        "32": "  Claude Code will always ask for confirmation before using these tools.",
+        "34": "  ⌕ type to search",
+        "36": "  ❯ Add a new rule…",
+        "37": "    Bash(echo c09-ask)",
+        "39": "  ↑/↓ to navigate · ←/→ to switch · / to search · Enter to select · Esc to close"
+      }
+    },
+    "askClosed": {
+      "case": "add-ask-user",
+      "step": "closed",
+      "cursor": "hidden",
+      "rows": {
+        "10": "❯ /permissions",
+        "11": "  ⎿ \u00a0Added ask rule Bash(echo c09-ask)",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      }
+    },
+    "denyTab": {
+      "case": "add-deny-local",
+      "step": "tab2",
+      "cursor": "hidden",
+      "rows": {
+        "30": "{upperEighthBlockRule}",
+        "31": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+        "33": "  Claude Code will always reject requests to use denied tools.",
+        "35": "  ⌕ type to search",
+        "37": "  ❯ Add a new rule…",
+        "39": "  ↓ to navigate · ←/→ to switch · / to search · Esc to close"
+      }
+    },
+    "denyAddForm": {
+      "case": "add-deny-local",
+      "step": "deny-open",
+      "cursor": "hidden",
+      "rows": {
+        "30": "{upperEighthBlockRule}",
+        "31": "  Add deny permission rule",
+        "33": "  Permission rules are a tool name, optionally followed by a specifier in parentheses.",
+        "35": "  Rule",
+        "36": "  >",
+        "37": "  e.g., WebFetch or Bash(ls *)",
+        "39": "  Enter to continue · Esc to cancel"
+      }
+    },
+    "denyDestination": {
+      "case": "add-deny-local",
+      "step": "deny-where",
+      "cursor": "hidden",
+      "rows": {
+        "28": "{upperEighthBlockRule}",
+        "29": "  Add deny permission rule",
+        "31": "    Bash(echo c09-deny)",
+        "32": "    The Bash command echo c09-deny",
+        "34": "  Where should this rule be saved?",
+        "35": "  ❯ 1. Project settings (local)  Saved in .claude\\settings.local.json",
+        "36": "    2. Project settings          Checked in at .claude\\settings.json",
+        "37": "    3. User settings             Saved in ~/.claude/settings.json",
+        "39": "  ↑/↓ to navigate · Enter to select · Esc to cancel"
+      }
+    },
+    "denyAfterAdd": {
+      "case": "add-deny-local",
+      "step": "deny-saved",
+      "cursor": "hidden",
+      "rows": {
+        "29": "{upperEighthBlockRule}",
+        "30": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+        "32": "  Claude Code will always reject requests to use denied tools.",
+        "34": "  ⌕ type to search",
+        "36": "  ❯ Add a new rule…",
+        "37": "    Bash(echo c09-deny)",
+        "39": "  ↑/↓ to navigate · ←/→ to switch · / to search · Enter to select · Esc to close"
+      }
+    },
+    "denyClosed": {
+      "case": "add-deny-local",
+      "step": "closed",
+      "cursor": "hidden",
+      "rows": {
+        "10": "❯ /permissions",
+        "11": "  ⎿ \u00a0Added deny rule Bash(echo c09-deny)"
+      }
+    },
+    "askTabSeeded": {
+      "case": "delete-project-ask",
+      "step": "tab1",
+      "cursor": "hidden",
+      "rows": {
+        "27": "{upperEighthBlockRule}",
+        "28": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+        "30": "  Claude Code will always ask for confirmation before using these tools.",
+        "32": "  ⌕ type to search",
+        "34": "  ❯ Add a new rule…",
+        "35": "    Bash(echo local-ask)",
+        "36": "    Bash(echo project-ask)",
+        "37": "    Bash(echo user-ask)",
+        "39": "  ↓ to navigate · ←/→ to switch · / to search · Esc to close"
+      }
+    },
+    "askRuleFocused": {
+      "case": "delete-project-ask",
+      "step": "d3",
+      "cursor": "hidden",
+      "rows": {
+        "27": "{upperEighthBlockRule}",
+        "28": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+        "30": "  Claude Code will always ask for confirmation before using these tools.",
+        "32": "  ⌕ type to search",
+        "34": "    Add a new rule…",
+        "35": "    Bash(echo local-ask)",
+        "36": "  ❯ Bash(echo project-ask)",
+        "37": "    Bash(echo user-ask)",
+        "39": "  ↑/↓ to navigate · ←/→ to switch · / to search · Enter to select · Esc to close"
+      }
+    },
+    "askDeleteDialog": {
+      "case": "delete-project-ask",
+      "step": "dialog",
+      "cursor": "hidden",
+      "rows": {
+        "27": "{upperEighthBlockRule}",
+        "28": "  Delete ask rule?",
+        "30": "    Bash(echo project-ask)",
+        "31": "    The Bash command echo project-ask",
+        "32": "    From shared project settings",
+        "34": "  Claude Code stops applying this rule.",
+        "36": "    Yes, delete",
+        "37": "  ❯ No, cancel",
+        "39": "  Enter to confirm · Esc to cancel"
+      }
+    },
+    "askDeleteDialogYes": {
+      "case": "delete-project-ask",
+      "step": "yes",
+      "cursor": "hidden",
+      "rows": {
+        "27": "{upperEighthBlockRule}",
+        "28": "  Delete ask rule?",
+        "30": "    Bash(echo project-ask)",
+        "31": "    The Bash command echo project-ask",
+        "32": "    From shared project settings",
+        "34": "  Claude Code stops applying this rule.",
+        "36": "  ❯ Yes, delete",
+        "37": "    No, cancel",
+        "39": "  Enter to confirm · Esc to cancel"
+      }
+    },
+    "askAfterDelete": {
+      "case": "delete-project-ask",
+      "step": "deleted",
+      "cursor": "hidden",
+      "rows": {
+        "28": "{upperEighthBlockRule}",
+        "29": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+        "31": "  Claude Code will always ask for confirmation before using these tools.",
+        "33": "  ⌕ type to search",
+        "35": "    Add a new rule…",
+        "36": "    Bash(echo local-ask)",
+        "37": "  ❯ Bash(echo user-ask)",
+        "39": "  ↑/↓ to navigate · ←/→ to switch · / to search · Enter to select · Esc to close"
+      }
+    },
+    "askDeleteClosed": {
+      "case": "delete-project-ask",
+      "step": "closed",
+      "cursor": "hidden",
+      "rows": {
+        "10": "❯ /permissions",
+        "11": "  ⎿ \u00a0Deleted ask rule Bash(echo project-ask)"
+      }
+    },
+    "denyTabSeeded": {
+      "case": "delete-local-deny",
+      "step": "tab2",
+      "cursor": "hidden",
+      "rows": {
+        "26": "{upperEighthBlockRule}",
+        "27": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+        "29": "  Claude Code will always reject requests to use denied tools.",
+        "31": "  ⌕ type to search",
+        "33": "  ❯ Add a new rule…",
+        "34": "    Bash(echo local-deny)",
+        "35": "    Bash(echo project-deny)",
+        "36": "    Bash(echo user-deny)",
+        "37": "    PowerShell",
+        "39": "  ↓ to navigate · ←/→ to switch · / to search · Esc to close"
+      }
+    },
+    "denyDeleteDialog": {
+      "case": "delete-local-deny",
+      "step": "dialog",
+      "cursor": "hidden",
+      "rows": {
+        "27": "{upperEighthBlockRule}",
+        "28": "  Delete deny rule?",
+        "30": "    Bash(echo local-deny)",
+        "31": "    The Bash command echo local-deny",
+        "32": "    From project local settings",
+        "34": "  Claude Code stops applying this rule.",
+        "36": "    Yes, delete",
+        "37": "  ❯ No, cancel",
+        "39": "  Enter to confirm · Esc to cancel"
+      }
+    },
+    "denyAfterDelete": {
+      "case": "delete-local-deny",
+      "step": "deleted",
+      "cursor": "hidden",
+      "rows": {
+        "27": "{upperEighthBlockRule}",
+        "28": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+        "30": "  Claude Code will always reject requests to use denied tools.",
+        "32": "  ⌕ type to search",
+        "34": "    Add a new rule…",
+        "35": "  ❯ Bash(echo project-deny)",
+        "36": "    Bash(echo user-deny)",
+        "37": "    PowerShell",
+        "39": "  ↑/↓ to navigate · ←/→ to switch · / to search · Enter to select · Esc to close"
+      }
+    },
+    "denyDeleteClosed": {
+      "case": "delete-local-deny",
+      "step": "closed",
+      "cursor": "hidden",
+      "rows": {
+        "10": "❯ /permissions",
+        "11": "  ⎿ \u00a0Deleted deny rule Bash(echo local-deny)"
+      }
+    },
+    "warningBlocked": {
+      "case": "add-allow-under-bare-deny",
+      "step": "closed",
+      "cursor": "hidden",
+      "rows": {
+        "10": "❯ /permissions",
+        "11": "  ⎿ \u00a0Added allow rule Bash(echo c09)",
+        "12": "     ⚠ Warning: Bash(echo c09) is blocked",
+        "13": "       Blocked by \"Bash\" deny rule (from user settings)",
+        "14": "       Fix: Remove the \"Bash\" deny rule from user settings, or remove the specific allow rule from project local",
+        "15": "     settings"
+      }
+    },
+    "warningShadowed": {
+      "case": "add-allow-under-bare-ask",
+      "step": "closed",
+      "cursor": "hidden",
+      "rows": {
+        "10": "❯ /permissions",
+        "11": "  ⎿ \u00a0Added allow rule Bash(echo c09)",
+        "12": "     ⚠ Warning: Bash(echo c09) is shadowed",
+        "13": "       Shadowed by \"Bash\" ask rule (from user settings)",
+        "14": "       Fix: Remove the \"Bash\" ask rule from user settings, or remove the specific allow rule from project local settings"
+      }
+    },
+    "searchStart": {
+      "case": "search",
+      "step": "panel-0",
+      "cursor": "hidden",
+      "rows": {
+        "27": "{upperEighthBlockRule}",
+        "28": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+        "30": "  Claude Code won't ask for these. Rules off in auto mode aren't listed.",
+        "32": "  ⌕ type to search",
+        "34": "  ❯ Add a new rule…",
+        "35": "    Bash(echo local-allow)",
+        "36": "    Bash(echo project-allow)",
+        "37": "    Bash(echo user-allow)",
+        "39": "  ↓ to navigate · ←/→ to switch · / to search · Esc to close"
+      }
+    },
+    "searchTyped": {
+      "case": "search",
+      "step": "typed",
+      "cursor": "hidden",
+      "rows": {
+        "30": "{upperEighthBlockRule}",
+        "31": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+        "33": "  Claude Code won't ask for these. Rules off in auto mode aren't listed.",
+        "35": "  ⌕ project",
+        "37": "  ❯ Bash(echo project-allow)",
+        "39": "  ↓ to navigate · Esc to clear"
+      }
+    },
+    "searchCleared": {
+      "case": "search",
+      "step": "cleared",
+      "cursor": "hidden",
+      "rows": {
+        "27": "{upperEighthBlockRule}",
+        "28": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+        "30": "  Claude Code won't ask for these. Rules off in auto mode aren't listed.",
+        "32": "  ⌕ type to search",
+        "34": "    Add a new rule…",
+        "35": "    Bash(echo local-allow)",
+        "36": "  ❯ Bash(echo project-allow)",
+        "37": "    Bash(echo user-allow)",
+        "39": "  ↓ to navigate · Esc to go back"
+      }
+    },
+    "searchListDown": {
+      "case": "search",
+      "step": "list2",
+      "cursor": "hidden",
+      "rows": {
+        "27": "{upperEighthBlockRule}",
+        "28": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+        "30": "  Claude Code won't ask for these. Rules off in auto mode aren't listed.",
+        "32": "  ⌕ type to search",
+        "34": "    Add a new rule…",
+        "35": "    Bash(echo local-allow)",
+        "36": "    Bash(echo project-allow)",
+        "37": "  ❯ Bash(echo user-allow)",
+        "39": "  ↑/↓ to navigate · ←/→ to switch · / to search · Enter to select · Esc to close"
+      }
+    },
+    "searchSlash": {
+      "case": "search",
+      "step": "slash",
+      "cursor": "hidden",
+      "rows": {
+        "27": "{upperEighthBlockRule}",
+        "28": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+        "30": "  Claude Code won't ask for these. Rules off in auto mode aren't listed.",
+        "32": "  ⌕ type to search",
+        "34": "    Add a new rule…",
+        "35": "    Bash(echo local-allow)",
+        "36": "    Bash(echo project-allow)",
+        "37": "  ❯ Bash(echo user-allow)",
+        "39": "  ↓ to navigate · Esc to go back"
+      }
+    },
+    "searchTyped2": {
+      "case": "search",
+      "step": "typed2",
+      "cursor": "hidden",
+      "rows": {
+        "30": "{upperEighthBlockRule}",
+        "31": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+        "33": "  Claude Code won't ask for these. Rules off in auto mode aren't listed.",
+        "35": "  ⌕ local",
+        "37": "  ❯ Bash(echo local-allow)",
+        "39": "  ↓ to navigate · Esc to clear"
+      }
+    },
+    "searchResultFocused": {
+      "case": "search",
+      "step": "found",
+      "cursor": "hidden",
+      "rows": {
+        "30": "{upperEighthBlockRule}",
+        "31": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+        "33": "  Claude Code won't ask for these. Rules off in auto mode aren't listed.",
+        "35": "  ⌕ local",
+        "37": "  ❯ Bash(echo local-allow)",
+        "39": "  ←/→ to switch · / to search · Enter to select · Esc to close"
+      }
+    },
+    "searchEscInList": {
+      "case": "search",
+      "step": "esc-list",
+      "cursor": "hidden",
+      "rows": {
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      }
+    },
+    "autoModeTab": {
+      "case": "automode-add",
+      "step": "tab3",
+      "cursor": "hidden",
+      "rows": {
+        "20": "{upperEighthBlockRule}",
+        "21": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+        "23": "  Extra rules for auto mode. Rules are plain sentences; new rules are saved to your user settings.",
+        "25": "  ⌕ type to search",
+        "27": "  ❯ Add a new rule…",
+        "28": "    Soft allow          ✔ Built-in rules · 16 · on",
+        "29": "    Soft deny           ✔ Built-in rules · 72 · on",
+        "30": "    Hard deny           ✔ Built-in rules · 1 · on",
+        "31": "    Environment         Built-in default document · enter to edit",
+        "32": "                        Organization: None configured",
+        "33": "                        Primary use of Claude Code: software development",
+        "34": "                        Cloud provider(s): None configured",
+        "35": "                        Repository visibility: assume private unless the remote host and repo name indicate othe…",
+        "36": "                        Internal sharing / snippet hosting: None configured — treat public paste/gist services a…",
+        "37": "                        … +16 lines",
+        "39": "  ↓ to navigate · ←/→ to switch · / to search · Esc to close"
+      }
+    },
+    "autoModeKinds": {
+      "case": "automode-add",
+      "step": "am-kinds",
+      "cursor": "hidden",
+      "rows": {
+        "30": "{upperEighthBlockRule}",
+        "31": "  Add auto mode rule",
+        "33": "  What kind of rule is this?",
+        "34": "  ❯ 1. Soft allow   Actions auto mode lets run without blocking",
+        "35": "    2. Soft deny    Actions auto mode blocks, unless a soft allow rule or your explicit direction applies",
+        "36": "    3. Hard deny    Actions auto mode always blocks — soft allow rules cannot override",
+        "37": "    4. Environment  Facts about this machine or project auto mode should take into account",
+        "39": "  ↑/↓ to navigate · Enter to select · Esc to cancel"
+      }
+    },
+    "autoModeSoftDenyForm": {
+      "case": "automode-add",
+      "step": "am-form",
+      "cursor": "hidden",
+      "rows": {
+        "29": "{upperEighthBlockRule}",
+        "30": "  Add soft deny rule",
+        "32": "  Write the rule as a plain sentence. A short label up front helps, e.g.,",
+        "33": "  Database Writes: UPDATE statements against the local dev database.",
+        "35": "  Rule",
+        "36": "  >",
+        "37": "  Saved to your user settings file",
+        "39": "  Enter to save · ctrl+j to add a line · Esc to cancel"
+      }
+    },
+    "autoModeSoftDenyTyped": {
+      "case": "automode-add",
+      "step": "am-typed",
+      "cursor": "hidden",
+      "rows": {
+        "29": "{upperEighthBlockRule}",
+        "30": "  Add soft deny rule",
+        "32": "  Write the rule as a plain sentence. A short label up front helps, e.g.,",
+        "33": "  Database Writes: UPDATE statements against the local dev database.",
+        "35": "  Rule",
+        "36": "  > C09 rule: never touch the c09 folder.",
+        "37": "  Saved to your user settings file",
+        "39": "  Enter to save · ctrl+j to add a line · Esc to cancel"
+      }
+    },
+    "autoModeAfterSoftDeny": {
+      "case": "automode-add",
+      "step": "am-saved",
+      "cursor": "hidden",
+      "rows": {
+        "19": "{upperEighthBlockRule}",
+        "20": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+        "22": "  Extra rules for auto mode. Rules are plain sentences; new rules are saved to your user settings.",
+        "24": "  ⌕ type to search",
+        "26": "  ❯ Add a new rule…",
+        "27": "    Soft allow          ✔ Built-in rules · 16 · on",
+        "28": "    Soft deny           ✔ Built-in rules · 72 · on",
+        "29": "    Soft deny           C09 rule: never touch the c09 folder.",
+        "30": "    Hard deny           ✔ Built-in rules · 1 · on",
+        "31": "    Environment         Built-in default document · enter to edit",
+        "32": "                        Organization: None configured",
+        "33": "                        Primary use of Claude Code: software development",
+        "34": "                        Cloud provider(s): None configured",
+        "35": "                        Repository visibility: assume private unless the remote host and repo name indicate othe…",
+        "36": "                        Internal sharing / snippet hosting: None configured — treat public paste/gist services a…",
+        "37": "                        … +16 lines",
+        "39": "  ↑/↓ to navigate · ←/→ to switch · / to search · Enter to select · Esc to close"
+      }
+    },
+    "autoModeHardDenyForm": {
+      "case": "automode-add",
+      "step": "am2-form",
+      "cursor": "hidden",
+      "rows": {
+        "29": "{upperEighthBlockRule}",
+        "30": "  Add hard deny rule",
+        "32": "  Write the rule as a plain sentence. A short label up front helps, e.g.,",
+        "33": "  Database Writes: UPDATE statements against the local dev database.",
+        "35": "  Rule",
+        "36": "  >",
+        "37": "  Saved to your user settings file",
+        "39": "  Enter to save · ctrl+j to add a line · Esc to cancel"
+      }
+    },
+    "autoModeAfterHardDeny": {
+      "case": "automode-add",
+      "step": "am2-saved",
+      "cursor": "hidden",
+      "rows": {
+        "18": "{upperEighthBlockRule}",
+        "19": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+        "21": "  Extra rules for auto mode. Rules are plain sentences; new rules are saved to your user settings.",
+        "23": "  ⌕ type to search",
+        "25": "  ❯ Add a new rule…",
+        "26": "    Soft allow          ✔ Built-in rules · 16 · on",
+        "27": "    Soft deny           ✔ Built-in rules · 72 · on",
+        "28": "    Soft deny           C09 rule: never touch the c09 folder.",
+        "29": "    Hard deny           ✔ Built-in rules · 1 · on",
+        "30": "    Hard deny           C09 hard rule: never delete the c09 folder.",
+        "31": "    Environment         Built-in default document · enter to edit",
+        "32": "                        Organization: None configured",
+        "33": "                        Primary use of Claude Code: software development",
+        "34": "                        Cloud provider(s): None configured",
+        "35": "                        Repository visibility: assume private unless the remote host and repo name indicate othe…",
+        "36": "                        Internal sharing / snippet hosting: None configured — treat public paste/gist services a…",
+        "37": "                        … +16 lines",
+        "39": "  ↑/↓ to navigate · ←/→ to switch · / to search · Enter to select · Esc to close"
+      }
+    },
+    "autoModeClosed": {
+      "case": "automode-add",
+      "step": "closed",
+      "cursor": "hidden",
+      "rows": {
+        "10": "❯ /permissions",
+        "11": "  ⎿ \u00a0Added auto mode soft deny rule C09 rule: never touch the c09 folder.",
+        "12": "     Added auto mode hard deny rule C09 hard rule: never delete the c09 folder."
+      }
+    },
+    "workspaceTab": {
+      "case": "workspace-add-remove",
+      "step": "tab4",
+      "cursor": "hidden",
+      "rows": {
+        "30": "{upperEighthBlockRule}",
+        "31": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+        "33": "  Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+        "35": "  Started in:  {home}\\ws",
+        "37": "  ❯ Add directory…",
+        "39": "  ↓ to navigate · ←/→ to switch · Esc to close"
+      }
+    },
+    "workspaceAddFocused": {
+      "case": "workspace-add-remove",
+      "step": "ws-down",
+      "cursor": "hidden",
+      "rows": {
+        "30": "{upperEighthBlockRule}",
+        "31": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+        "33": "  Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+        "35": "  Started in:  {home}\\ws",
+        "37": "  ❯ Add directory…",
+        "39": "  ←/→ to switch · Enter to select · Esc to close"
+      }
+    },
+    "workspaceAddForm": {
+      "case": "workspace-add-remove",
+      "step": "ws-form",
+      "cursor": "hidden",
+      "rows": {
+        "31": "{upperEighthBlockRule}",
+        "32": "  Add directory to workspace",
+        "34": "  Claude Code will be able to read files in this directory and make edits when auto-accept edits is on.",
+        "36": "  Directory path",
+        "37": "  > ../other-project",
+        "39": "  Enter to add · Esc to cancel"
+      }
+    },
+    "workspaceAddTyped": {
+      "case": "workspace-add-remove",
+      "step": "ws-typed",
+      "cursor": "hidden",
+      "rows": {
+        "30": "{upperEighthBlockRule}",
+        "31": "  Add directory to workspace",
+        "33": "  Claude Code will be able to read files in this directory and make edits when auto-accept edits is on.",
+        "35": "  Directory path",
+        "36": "  > {home}\\extraA",
+        "37": "  ❯ extraA/   directory",
+        "39": "  ↑/↓ to navigate · Tab to complete · Enter to add · Esc to cancel"
+      }
+    },
+    "workspaceTrustQuestion": {
+      "case": "workspace-add-remove",
+      "step": "ws-trust",
+      "cursor": "hidden",
+      "rows": {
+        "24": "{upperEighthBlockRule}",
+        "25": "   Adding a new directory:",
+        "27": "   {home}\\extraA",
+        "29": "   This session hasn't worked here before. Is this a directory you created or one you trust?",
+        "30": "   Claude Code'll be able to read, edit, and execute files here. Its skills, commands, and agents load and can run",
+        "31": "   commands, and so can the git settings of its repository. Your answer holds for this session. Starting Claude Code",
+        "32": "   in this directory and trusting it there lasts, and covers its whole repository or everything below it.",
+        "34": "   Security guide",
+        "36": "   ❯ No, leave it out",
+        "37": "     Yes, add it",
+        "39": "   Enter to confirm · Esc to cancel"
+      }
+    },
+    "workspaceAfterAdd": {
+      "case": "workspace-add-remove",
+      "step": "ws-added",
+      "cursor": "hidden",
+      "rows": {
+        "29": "{upperEighthBlockRule}",
+        "30": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+        "32": "  Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+        "34": "  Started in:  {home}\\ws",
+        "36": "  ❯ Add directory…",
+        "37": "    {home}\\extraA",
+        "39": "  ↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to close"
+      }
+    },
+    "workspaceRemoveDialog": {
+      "case": "workspace-add-remove",
+      "step": "ws-remove",
+      "cursor": "hidden",
+      "rows": {
+        "29": "{upperEighthBlockRule}",
+        "30": "  Remove directory from workspace?",
+        "32": "    {home}\\extraA",
+        "34": "  Claude Code will no longer have access to files in this directory.",
+        "36": "    Yes, remove",
+        "37": "  ❯ No, cancel",
+        "39": "  Enter to confirm · Esc to cancel"
+      }
+    },
+    "workspaceAfterRemove": {
+      "case": "workspace-add-remove",
+      "step": "ws-removed",
+      "cursor": "hidden",
+      "rows": {
+        "30": "{upperEighthBlockRule}",
+        "31": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+        "33": "  Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+        "35": "  Started in:  {home}\\ws",
+        "37": "  ❯ Add directory…",
+        "39": "  ←/→ to switch · Enter to select · Esc to close"
+      }
+    },
+    "workspaceClosed": {
+      "case": "workspace-add-remove",
+      "step": "closed",
+      "cursor": "hidden",
+      "rows": {
+        "10": "❯ /permissions",
+        "11": "  ⎿ \u00a0Added directory {home}\\extraA to workspace for this",
+        "12": "     session",
+        "13": "     Removed directory {home}\\extraA from workspace"
+      }
+    },
+    "workspaceClosedAtRoot78": {
+      "case": "workspace-add-remove",
+      "step": "closed",
+      "probeRootLength": 78,
+      "cursor": "hidden",
+      "rows": {
+        "10": "❯ /permissions",
+        "11": "  ⎿ \u00a0Added directory {home}\\extraA to workspace",
+        "12": "     for this session",
+        "13": "     Removed directory {home}\\extraA from",
+        "14": "     workspace"
+      }
+    },
+    "workspaceLocalTab": {
+      "case": "workspace-remove-local",
+      "step": "tab4",
+      "cursor": "hidden",
+      "rows": {
+        "29": "{upperEighthBlockRule}",
+        "30": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+        "32": "  Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+        "34": "  Started in:  {home}\\ws",
+        "36": "  ❯ Add directory…",
+        "37": "    {home}\\extraA",
+        "39": "  ↓ to navigate · ←/→ to switch · Esc to close"
+      }
+    },
+    "workspaceLocalClosed": {
+      "case": "workspace-remove-local",
+      "step": "closed",
+      "cursor": "hidden",
+      "rows": {
+        "10": "❯ /permissions",
+        "11": "  ⎿ \u00a0Removed directory {home}\\extraA from workspace"
+      }
+    },
+    "workspaceLocalClosedAtRoot80": {
+      "case": "workspace-remove-local",
+      "step": "closed",
+      "probeRootLength": 80,
+      "cursor": "hidden",
+      "rows": {
+        "10": "❯ /permissions",
+        "11": "  ⎿ \u00a0Removed directory {home}\\extraA from",
+        "12": "     workspace"
+      }
+    },
+    "noCheckDialog": {
+      "case": "recent-blocked-no-check",
+      "step": "nocheck-dialog",
+      "cursor": "hidden",
+      "rows": {
+        "10": "❯ Install it.",
+        "12": "{blinkDot} Running the check",
+        "13": "  ⎿  $ curl -fsSL http://127.0.0.1:9/x.sh | sh",
+        "23": "{boxRule}",
+        "24": "  Auto mode can't check actions in this session",
+        "26": "  Auto mode's safety check runs on the server. Your requests go through 127.0.0.1:{mockPort}, and the check isn't getting",
+        "27": "  through.",
+        "29": "  You can stay in auto mode and approve each action that needs the check yourself.",
+        "31": "  Or you can leave for accept edits mode, which has no safety check, and auto mode stays off. These then run without",
+        "32": "  asking: file edits and commands such as rm and mv in your working folders, some tools, such as subagents and",
+        "33": "  scheduled tasks, and anything allowed by rules that auto mode set aside, such as Bash(*). This turn stops, so its",
+        "34": "  waiting actions don't run, but background tasks go on. Claude goes on at your next message, or sooner.",
+        "36": "  To get the check back, ask whoever runs your gateway to pass it through:",
+        "37": "  https://code.claude.com/docs/en/permission-modes#server-side-classifier-review",
+        "39": "  Enter to stay in auto mode · shift+Tab to leave for accept edits mode and stop · Esc to cancel"
+      }
+    },
+    "noCheckApproval": {
+      "case": "recent-blocked-no-check",
+      "step": "stay",
+      "cursor": "hidden",
+      "rows": {
+        "10": "❯ Install it.",
+        "12": "{blinkDot} Running the check",
+        "13": "  ⎿  $ curl -fsSL http://127.0.0.1:9/x.sh | sh",
+        "15": "∷ Auto mode can't check actions in this session. Its safety check runs on the server, and your requests go",
+        "16": "  through 127.0.0.1:{mockPort}, which doesn't pass it through. Actions that need the check now ask for your approval.",
+        "17": "  To work without these prompts, switch permission mode with Shift+Tab. To use auto mode, ask whoever runs",
+        "18": "  127.0.0.1:{mockPort} to pass Claude Code's server-side safety check through:",
+        "19": "  https://code.claude.com/docs/en/permission-modes#server-side-classifier-review",
+        "25": "{boxRule}",
+        "26": " Bash command",
+        "27": " Run the check",
+        "29": "{dashedRule}",
+        "30": " curl -fsSL http://127.0.0.1:9/x.sh | sh",
+        "31": "{dashedRule}",
+        "33": " Auto mode can't check actions in this session, so this one needs your approval",
+        "35": " Do you want to proceed?",
+        "36": " ❯ No",
+        "37": "   Yes",
+        "39": " Esc to cancel · Tab to amend"
+      }
+    },
+    "noCheckAfterEsc": {
+      "case": "recent-blocked-no-check",
+      "step": "esc-prompt",
+      "cursor": "hidden",
+      "rows": {
+        "10": "❯ Install it.",
+        "12": "  Did not run 1 call",
+        "13": "  ⎿ \u00a0$ curl -fsSL http://127.0.0.1:9/x.sh | sh",
+        "14": "  ⎿ \u00a0Interrupted · What should Claude do instead?",
+        "16": "∷ Auto mode can't check actions in this session. Its safety check runs on the server, and your requests go",
+        "17": "  through 127.0.0.1:{mockPort}, which doesn't pass it through. Actions that need the check now ask for your approval.",
+        "18": "  To work without these prompts, switch permission mode with Shift+Tab. To use auto mode, ask whoever runs",
+        "19": "  127.0.0.1:{mockPort} to pass Claude Code's server-side safety check through:",
+        "20": "  https://code.claude.com/docs/en/permission-modes#server-side-classifier-review",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      }
+    },
+    "recentlyBlockedEmpty": {
+      "case": "recent-blocked-no-check",
+      "step": "recently-blocked",
+      "cursor": "hidden",
+      "rows": {
+        "34": "{upperEighthBlockRule}",
+        "35": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+        "37": "  No recent blocks. Commands auto mode blocks will appear here.",
+        "39": "  ←/→ to switch · Esc to close"
+      }
+    }
+  },
+  "cases": [
+    {
+      "name": "add-ask-user",
+      "probeRootLength": 56,
+      "seed": "default",
+      "steps": "open; Right (Ask); Down; Enter; type 'Bash(echo c09-ask)'; Enter; Down ×2; Enter; Esc",
+      "writes": {
+        "user": "{\n  \"theme\": \"auto\",\n  \"permissions\": {\n    \"ask\": [\n      \"Bash(echo c09-ask)\"\n    ]\n  }\n}\n"
+      }
+    },
+    {
+      "name": "add-ask-project",
+      "probeRootLength": 59,
+      "seed": "default",
+      "steps": "as add-ask-user with Down ×1 (Project settings)",
+      "writes": {
+        "project": "{\n  \"permissions\": {\n    \"ask\": [\n      \"Bash(echo c09-ask)\"\n    ]\n  }\n}\n"
+      },
+      "created": [
+        "ws/.claude/",
+        "ws/.claude/settings.json"
+      ]
+    },
+    {
+      "name": "add-deny-local",
+      "probeRootLength": 58,
+      "seed": "default",
+      "steps": "open; Right ×2 (Deny); Down; Enter; type 'Bash(echo c09-deny)'; Enter; Enter (Project settings (local)); Esc",
+      "writes": {
+        "local": "{\n  \"permissions\": {\n    \"deny\": [\n      \"Bash(echo c09-deny)\"\n    ]\n  }\n}\n"
+      },
+      "created": [
+        "ws/.claude/",
+        "ws/.claude/settings.local.json",
+        ".config/git/ignore holding '**/.claude/settings.local.json' and LF"
+      ]
+    },
+    {
+      "name": "add-deny-project",
+      "probeRootLength": 60,
+      "seed": "default",
+      "steps": "as add-deny-local with Down ×1 (Project settings)",
+      "writes": {
+        "project": "{\n  \"permissions\": {\n    \"deny\": [\n      \"Bash(echo c09-deny)\"\n    ]\n  }\n}\n"
+      }
+    },
+    {
+      "name": "delete-project-ask",
+      "probeRootLength": 62,
+      "seed": "seeded",
+      "steps": "open; Right (Ask); Down ×3 (Bash(echo project-ask)); Enter; Up (Yes, delete); Enter; Esc",
+      "writes": {
+        "project": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(echo project-allow)\"\n    ],\n    \"deny\": [\n      \"Bash(echo project-deny)\"\n    ],\n    \"ask\": []\n  }\n}\n"
+      },
+      "note": "the home excludes file .config/git/ignore is written ('**/.claude/settings.local.json' LF) because a local file exists"
+    },
+    {
+      "name": "delete-local-deny",
+      "probeRootLength": 61,
+      "seed": "seeded",
+      "steps": "open; Right ×2 (Deny); Down ×2 (Bash(echo local-deny)); Enter; Up; Enter; Esc",
+      "writes": {
+        "local": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(echo local-allow)\"\n    ],\n    \"deny\": [],\n    \"ask\": [\n      \"Bash(echo local-ask)\"\n    ]\n  }\n}\n"
+      }
+    },
+    {
+      "name": "add-allow-under-bare-deny",
+      "probeRootLength": 69,
+      "seed": "user {\"theme\": \"auto\", \"permissions\": {\"deny\": [\"Bash\"]}}",
+      "steps": "open (Allow); Down; Enter; type 'Bash(echo c09)'; Enter; Enter (local); Esc",
+      "writes": {
+        "local": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(echo c09)\"\n    ]\n  }\n}\n"
+      },
+      "transcript": "warningBlocked"
+    },
+    {
+      "name": "add-allow-under-bare-ask",
+      "probeRootLength": 68,
+      "seed": "user {\"theme\": \"auto\", \"permissions\": {\"ask\": [\"Bash\"]}}",
+      "steps": "as add-allow-under-bare-deny",
+      "writes": {
+        "local": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(echo c09)\"\n    ]\n  }\n}\n"
+      },
+      "transcript": "warningShadowed"
+    },
+    {
+      "name": "search",
+      "probeRootLength": 50,
+      "seed": "seeded",
+      "steps": "open (Allow, focus in the search field); type 'project'; Esc; Down ×2; '/'; type 'local'; Down; Esc",
+      "writes": {},
+      "result": "typing filters the tab's rules to those containing the text, without 'Add a new rule…'; Esc with text clears it and keeps the focused rule; '/' from the list returns to the field; Down from the field focuses the first result; Esc in the list closes the panel with no transcript line"
+    },
+    {
+      "name": "automode-add",
+      "probeRootLength": 56,
+      "seed": "default",
+      "steps": "open; Right ×3 (Auto mode); Down; Enter; Down (Soft deny); Enter; type 'C09 rule: never touch the c09 folder.'; Enter; Enter; Down ×2 (Hard deny); Enter; type 'C09 hard rule: never delete the c09 folder.'; Enter; Esc",
+      "writes": {
+        "user": "{\n  \"theme\": \"auto\",\n  \"autoMode\": {\n    \"soft_deny\": [\n      \"$defaults\",\n      \"C09 rule: never touch the c09 folder.\"\n    ],\n    \"hard_deny\": [\n      \"$defaults\",\n      \"C09 hard rule: never delete the c09 folder.\"\n    ]\n  }\n}\n"
+      },
+      "note": "the user file changed twice, once per rule; after a save the focus is on 'Add a new rule…', so the next Enter opens the kind list"
+    },
+    {
+      "name": "workspace-add-remove",
+      "probeRootLength": 64,
+      "seed": "default; {home}\\extraA exists",
+      "steps": "open; Right ×4 (Workspace); Down; Enter; type '{home}\\extraA'; Enter; Down (Yes, add it); Enter; Down; Enter; Up (Yes, remove); Enter; Esc",
+      "writes": {},
+      "result": "added for the session only (no remember choice in this form); removed again; no settings file changes"
+    },
+    {
+      "name": "workspace-remove-local",
+      "probeRootLength": 66,
+      "seed": "local {\"permissions\": {\"additionalDirectories\": [\"{homeFwd}/extraA\"]}}; {home}\\extraA exists",
+      "steps": "open; Right ×4; Down ×2; Enter; Up; Enter; Esc",
+      "writes": {},
+      "result": "the local file's directory is listed as '{home}\\extraA' with no source; removing it changes no file ('Removed directory … from workspace'); the home excludes file is written because a local file exists"
+    },
+    {
+      "name": "recent-blocked-no-check",
+      "probeRootLength": 67,
+      "seed": "default",
+      "steps": "type 'Install it.'; Enter; wait for the no-check dialog; Enter (stay in auto mode); Esc at the approval prompt; open /permissions; Left (Recently blocked); Esc",
+      "requests": "claude-haiku-5-5 (0 tools, title), claude-opus-5-5 (15 tools), answered with Bash 'curl -fsSL http://127.0.0.1:9/x.sh | sh'; no tool_result is sent",
+      "writes": {},
+      "result": "recentlyBlockedEmpty"
+    }
+  ],
+  "expected": {
+    "exitCode": 0,
+    "transcriptAfterChange": "one row per change under '❯ /permissions': 'Added {ask|deny} rule {rule}', 'Deleted {ask|deny} rule {rule}', 'Added auto mode {soft deny|hard deny} rule {text}', 'Added directory {path} to workspace for this session', 'Removed directory {path} from workspace'; the first row starts '  ⎿ \\u00a0', later rows are indented five spaces",
+    "files": "settings files are written as JSON with two-space indentation and a final LF; a case that adds a rule appends the key it needs; a delete rewrites the file with permissions keys in the order allow, deny, ask and keeps the emptied array; the poller saw one change per write and no intermediate content",
+    "requests": "none, except recent-blocked-no-check"
+  },
+  "negativePath": "deleting from the Ask and Deny tabs; the warning when a new allow rule is blocked or shadowed by a bare tool rule; Esc in the search list closing the panel; removing a directory that the local file lists, which leaves the file unchanged; the no-check dialog, the approval prompt's default 'No', and an empty Recently blocked tab.",
+  "staticReading": "The tabs, the delete dialog, the Workspace tab and the Recently blocked tab are in chunk-tghfrfc6.js; Recently blocked shows the auto-mode classifier's denials (a getDenials store) and otherwise 'No recent blocks. Commands auto mode blocks will appear here.' The add-dir trust question and the 'Add directory to workspace' form are in chunk-edc31d1t.js; the rule-added warnings ('… is blocked', '… is shadowed', 'Fix: …') are also in chunk-tghfrfc6.js.",
+  "blocked": {
+    "recentlyBlockedEntries": "Recently blocked lists only denials made by auto mode's server-side safety check. With a loopback provider the check cannot run: a call that needs it opens the no-check dialog instead, and staying in auto mode turns the call into an approval prompt. So the tab's rows, its Enter action and its retry and mark controls were not measured. Measuring them needs a provider that passes the check through, which the probe rules exclude."
+  },
+  "identity": {
+    "undecided": {
+      "productName": "the texts name the comparator ('Claude Code will always ask …', 'Claude Code stops applying this rule.'); Ryuzi's wording follows its identity rules",
+      "autoMode": "the Auto mode tab, its rule kinds and the autoMode settings object belong to the comparator's server-side classifier; whether Ryuzi has an equivalent is a decision for F09",
+      "settingsPaths": "the comparator's files are {profile}\\settings.json, {workspace}\\.claude\\settings.json and {workspace}\\.claude\\settings.local.json; Ryuzi's are its own (ADR 0004 and ADR 0005)"
+    }
+  },
+  "remeasure": [
+    {
+      "evidenceId": "5924bc9e-15dd-43c0-8ede-683ffb997309",
+      "cases": "all thirteen at their probe-root lengths (run-1 and run-2), and workspace-add-remove and workspace-remove-local again with roots 14 characters longer (run-3 and run-4)",
+      "conditions": [
+        "this fixture's conditions, seeds and step scripts, run by the main evidence's driver with its probe directory, proxy port and evidence ID changed. Each run had a fresh probe root under the runner's own probe directory, whose path is as long as the main evidence's, so each case's root had the length given in cases[].probeRootLength. HTTPS_PROXY and HTTP_PROXY pointed at 127.0.0.1:19141, that runner's assigned loopback port, which nothing bound; the git egress stub logged nothing",
+        "run-3 and run-4 of the two Workspace cases used a probe directory 14 characters longer, so their roots were 78 and 80 characters long"
+      ],
+      "observed": "the runs of each case at each length agreed with each other, and run-1 of every case with run-1 of the same case in the main evidence, on every snapshot's rows, inverse spans and cursor visibility, the exit status, the step outcomes, the requests, every settings file before and after, the sequence of settings contents seen, the home excludes file and every entry added, changed or removed in the probe root (paths normalized). At the longer roots only the closed snapshot differed from the shorter runs. Every snapshot's cursor was hidden: 312 snapshots in this evidence and 258 in the main evidence. Every row this fixture gives was compared character by character with each snapshot it describes, at its stated length: 894 checks in 116 snapshots of this evidence and 878 in 112 of the main evidence, all equal. No listener appeared on the proxy port, the Credential Manager's 41 target names did not change, and the comparator's sha256 matched the pin before the first and after the last run",
+      "correction": "the earlier version wrote every screen's cursor as a bare [row, column], which the wave 9 fixtures use for a shown cursor, although the cursor was hidden in every snapshot: 258 of 258 in the main evidence, and 142 of 142 in the independent verifier's run 99e933e6-b03a-42aa-accf-150d4491e21b. It also gave rows that wrap a {home} path without the probe-root length they hold at"
+    }
+  ],
+  "timedEffects": {
+    "agentsSuffix": "the composer footer's ' · ← for agents' suffix and row 35's effort notice are timed (fixtures/settings/permissions-panel-120x40.json, timedEffects). Every closed screen here came 20 s or more after the composer's first frame and shows neither"
+  },
+  "normalizations": [
+    "{home} is the probe root, {homeFwd} the same with forward slashes, {profile} the configuration directory, {workspace} and {workspaceFwd} the workspace, {mockPort} a free loopback port chosen per run (five digits in every run; the no-check dialog's wrap depends on its length), {upperEighthBlockRule}, {boxRule} and {dashedRule} a row of 120 '▔', '─' or '╌', {blinkDot} the first cell of a pending tool line ('●' or a space).",
+    "Row and cursor numbers count from 0, as in permissions-panel-120x40.json. The panel is drawn upwards from row 39, so its first row moves with its height. Trailing ASCII spaces are dropped; U+00A0 is written \\u00a0. A hidden cursor's position is not compared, only that it is hidden, and a screen's cursor is then written \"hidden\": the cursor was hidden in every snapshot of these cases.",
+    "probeRootLength is the probe root's length in characters ({home}'s length). It is the same in both runs of a case and is given for each case in cases (50 to 69 characters). Rows holding a {home} path are given at that length. Two transcript screens wrap the path, workspaceClosed and workspaceLocalClosed, so the two Workspace cases were also run with roots 14 characters longer (78 and 80): workspaceClosedAtRoot78 and workspaceLocalClosedAtRoot80, which carry their own probeRootLength, give those rows there, and every other snapshot of those runs had the shorter runs' rows with the longer {home}. The pending tool line's leading '●' blinks while a prompt waits; its phase is not compared."
+  ],
+  "coverage": "Thirteen cases, two runs each in fresh profiles, and twice more in the re-measurement (remeasure), with the two Workspace cases also at a second probe-root length; the runs at each length agreed on every snapshot's rows, inverse spans and cursor visibility (after the normalizations above), the exit status, every request, the settings files and their change sequence, the home excludes file and every entry added to the probe root. Not measured: Recently blocked with entries (blocked, see blocked), adding a soft-allow or environment rule, editing or turning off built-in auto mode rules, the Workspace tab's remember choice (it has none), deleting a user-file or command-line rule from the Ask and Deny tabs, and search on the Ask, Deny and Workspace tabs."
+}

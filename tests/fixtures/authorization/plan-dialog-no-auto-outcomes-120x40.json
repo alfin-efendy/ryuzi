@@ -1,0 +1,252 @@
+{
+  "case": "plan-dialog-no-auto-outcomes-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "81f3d67c-a5e3-4ae9-b135-2772a82f89fb",
+  "fixEvidenceId": "2b762f92-bd35-4da2-9eae-a7c2bb56ffee",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run)",
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--permission-mode", "plan"],
+  "stdinUtf8": null,
+  "conditions": [
+    "the conditions of authorization/grant-update-request-120x40.json (fresh directories, environment, git egress guard, refusing logger on 127.0.0.1:19120, seeded onboarding and trust, no permission rule), launched with --permission-mode plan",
+    "auto mode is unavailable: the profile's settings.json is {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}",
+    "the mock of authorization/plan-dialog-no-auto-120x40.json (the request log and SSE replies of tools/mock-provider, plus the substitution of the plan file path read from the plan-mode instructions). Unless a case says otherwise its claude-opus-5-5 replies are: Write {\"file_path\": \"{profile}\\\\plans\\\\plan-the-marker-{adj}-{noun}.md\", \"content\": \"{plan}\"}; ExitPlanMode {\"plan\": \"{plan}\"} (the mock sends no planFilePath; the comparator adds it to its echo of the call in later requests, exitPlanModeInput); text 'Coding done.'. {plan} is '## Plan\\n\\n1. Create the marker directory.\\n2. Report back.\\n'. Requests for claude-haiku-5-5 (titles) get 'ok'",
+    "first prompt 'Plan the marker.'; probe roots of 40 to 49 characters",
+    "fixEvidenceId's runs: w10-e4-ask only, two runs with the same scenario, mock and settings, with HTTPS_PROXY and HTTP_PROXY at 127.0.0.1:19121 (the re-measuring node's assigned port, held by a logger that refuses every request; it recorded only the driver's own port checks), the same git egress guard (the stub logged nothing) and probe roots of 43 characters",
+    "the third fix round's runs (evidence 23fbded8-cd1f-4292-9b71-2632d253b850): w10-e4-enter3, w10-e4-bypass and w10-e4-ask, two runs each, with the same scenarios, mock and settings, HTTPS_PROXY and HTTP_PROXY at 127.0.0.1:19121 (the re-measuring node's assigned port, held by a logger that refuses every request; it recorded only the driver's own port checks), the same git egress guard (the stub logged nothing) and probe roots of 47, 47 and 44 characters"
+  ],
+  "provider": {
+    "tool": "probe-owned loopback mock (the request log and SSE replies of tools/mock-provider, plus the plan-path substitution)",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5"]
+  },
+  "steps": [
+    {
+      "input": { "text": "Plan the marker.", "keys": ["Enter"] },
+      "rows": {
+        "34": "   ❯ 1. Yes, auto-accept edits",
+        "35": "     2. Yes, manually approve edits",
+        "36": "     3. Tell Claude what to change",
+        "37": "        shift+tab to approve with this feedback"
+      },
+      "note": "the dialog of authorization/plan-dialog-no-auto-120x40.json (w10-e4-enter3; replies Write toolu_c08_100411, ExitPlanMode toolu_c08_100412, then Write toolu_c08_100413 and ExitPlanMode toolu_c08_100414 with {plan2} = '## Plan\\n\\n1. Create the marker directory.\\n2. Add a test step.\\n3. Report back.\\n', then 'Coding done.')"
+    },
+    {
+      "input": { "keys": ["Down", "Down"] },
+      "rows": { "34": "     1. Yes, auto-accept edits", "35": "     2. Yes, manually approve edits", "36": "   ❯ 3. Tell Claude what to change" },
+      "drawnCursor": { "row": 36, "column": 8, "style": "inverse" },
+      "note": "with the focus on choice 3 the placeholder is an input: an inverse cursor cell sits on its first character"
+    },
+    {
+      "input": { "text": "Add a test step." },
+      "rows": { "36": "   ❯ 3. Add a test step.", "37": "        shift+tab to approve with this feedback" },
+      "drawnCursor": { "row": 36, "column": 24, "style": "inverse" }
+    },
+    {
+      "input": { "keys": ["Enter"] },
+      "rows": {
+        "11": "   1. Create the marker directory.",
+        "12": "   2. Add a test step.",
+        "13": "   3. Report back.",
+        "14": "  {dashedRule116}",
+        "34": "   ❯ 1. Yes, auto-accept edits",
+        "35": "     2. Yes, manually approve edits",
+        "36": "     3. Tell Claude what to change"
+      },
+      "note": "Enter on choice 3 with text rejects the plan with the text as feedback and stays in plan mode. The request goes out at once with expected.wire.rejectedWithFeedback as the last message (cache marker on that tool_result; no system message follows). The mock's revised plan is written without a prompt and opens the dialog again with {plan2}, the focus back on choice 1 and choice 3 empty. {plan2} has one line more than {plan}, so the plan box's lower dashed rule moves from row 13 to row 14 (revisedPlanRows)"
+    },
+    {
+      "input": { "keys": ["Enter"] },
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} {workspace}",
+        "6": "❯ Plan the marker.",
+        "8": "● Updated plan",
+        "9": "  ⎿  /plan to preview",
+        "10": "  ⎿  Rejected Claude's plan:",
+        "11": "     ╭─────────────────────────────────╮",
+        "12": "     │ Plan                            │",
+        "13": "     │                                 │",
+        "14": "     │ 1. Create the marker directory. │",
+        "15": "     │ 2. Report back.                 │",
+        "16": "     ╰─────────────────────────────────╯",
+        "18": "● Updated plan",
+        "19": "  ⎿  /plan to preview",
+        "21": "● Approved Claude's plan",
+        "22": "  ⎿  Plan saved to: ~\\profile\\plans\\plan-the-marker-{adj}-{noun}.md · /plan to edit",
+        "23": "     Plan",
+        "25": "     1. Create the marker directory.",
+        "26": "     2. Add a test step.",
+        "27": "     3. Report back.",
+        "29": "● Coding done.",
+        "31": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+      },
+      "note": "the dialog closes and the transcript view returns with its header (rows 1 to 3) and the composer (rows 36 to 38); rows 4, 5, 32, 34 and 35 are blank. The transcript draws the rejected plan in a rounded box under 'Rejected Claude's plan:'; the feedback is not drawn as a prompt row"
+    },
+    { "input": { "keys": ["Ctrl+C", "Ctrl+C"] }, "exitCode": 0 }
+  ],
+  "cases": [
+    {
+      "name": "Shift+Tab with the focus on an empty choice 3 (w10-e4-shifttab3)",
+      "provider": { "scripts": "Write toolu_c08_100421, ExitPlanMode toolu_c08_100422, text 'Coding done.'" },
+      "keys": "Down, Down, Shift+Tab",
+      "rows": { "after Shift+Tab": { "11": "● Approved Claude's plan", "12": "  ⎿  Plan saved to: ~\\profile\\plans\\plan-the-marker-{adj}-{noun}.md · /plan to edit", "18": "● Coding done.", "39": "  ⏵⏵ accept edits on (shift+tab to cycle)" } },
+      "expect": "Shift+Tab approves into acceptEdits as from choices 1 and 2, with no feedback: the user message holds only expected.wire.approved (no text block), followed by the system-role message 'Exited Plan Mode' of authorization/plan-dialog-no-auto-120x40.json. Transcript: transcript.approvedAcceptEdits"
+    },
+    {
+      "name": "Enter on an empty choice 3 (w10-e4-enter3-empty)",
+      "provider": { "scripts": "Write toolu_c08_100461, ExitPlanMode toolu_c08_100462, text 'Coding done.' (never requested)" },
+      "keys": "Down, Down, Enter; 3.4 s later Esc",
+      "rows": {
+        "after Enter": { "8": "● Updated plan", "9": "  ⎿  /plan to preview", "10": "  ⎿  Rejected Claude's plan:", "11": "     ╭─────────────────────────────────╮", "14": "     │ 1. Create the marker directory. │", "15": "     │ 2. Report back.                 │", "16": "     ╰─────────────────────────────────╯", "37": "❯ ", "39": "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}" },
+        "after Esc": "unchanged"
+      },
+      "expect": "Enter with nothing typed rejects the plan the way Esc does (the step record of the Enter key already shows it, in both runs): the session stays in plan mode, the turn ends and no request follows (three requests in all: a title, the Write turn and the ExitPlanMode turn). The rejection is sent with the next prompt, as expected.wire.rejectedStop. Transcript: transcript.rejectedEmpty. The choice handler in chunk-7efwbsvy.js returns without acting for choice 3 with no text and no image, so this rejection comes from another path that this probe did not trace"
+    },
+    {
+      "name": "choice 2 (w10-e4-choice2)",
+      "provider": { "scripts": "Write toolu_c08_100401, ExitPlanMode toolu_c08_100402, text 'Coding done.'" },
+      "keys": "Down, Enter",
+      "rows": { "after Enter": { "11": "● Approved Claude's plan", "18": "● Coding done.", "35": "{autoModeDisabledNotice}", "39": "  ⏸ manual mode on · ? for shortcuts" } },
+      "expect": "the default mode, with the notice of authorization/mode-cycle-no-auto-120x40.json on row 35 in every frame from the first after Enter to the last before exit (4.27–4.28 s after the Enter step, two runs, not compared). Transcript: transcript.approvedDefault"
+    },
+    {
+      "name": "choice 1 (w10-e4-choice1)",
+      "provider": { "scripts": "Write toolu_c08_100451, ExitPlanMode toolu_c08_100452, text 'Coding done.'" },
+      "keys": "Enter",
+      "expect": "the rows of authorization/plan-dialog-no-auto-120x40.json's Enter step. Transcript: transcript.approvedAcceptEdits"
+    },
+    {
+      "name": "the ask for a Bash call and a Write call in plan mode (w10-e4-ask)",
+      "provider": { "scripts": "Bash toolu_c08_100431 {\"command\": \"mkdir marker\", \"description\": \"Create a marker directory\"}; Write toolu_c08_100432 {\"file_path\": \"{ws}\\\\note.txt\", \"content\": \"c08 note\\n\"}; texts 'Answer one.', 'Answer two.'" },
+      "keys": "prompt 'Plan the marker.', Esc on the prompt; prompt 'Write the note.', Esc on the prompt; prompt 'Third.'",
+      "rows": {
+        "Bash prompt": { "8": "{blink}Creating a marker directory", "9": "  ⎿  $ mkdir marker", "26": "{ruleFullWidth}", "27": " Bash command", "28": " Create a marker directory", "30": "{dashedRuleFullWidth}", "31": " mkdir marker", "32": "{dashedRuleFullWidth}", "34": " Do you want to proceed?", "35": " ❯ 1. Yes", "36": "   2. Yes, and always allow access to {ws} from this project", "37": "   3. No", "39": " Esc to cancel · Tab to amend" },
+        "after Esc": { "8": "  Did not run 1 call", "9": "  ⎿  $ mkdir marker", "10": "  ⎿  Interrupted · What should Claude do instead?" },
+        "Write prompt": { "12": "❯ Write the note.", "14": "● Write(note.txt)", "26": "{ruleFullWidth}", "27": " Create file", "28": " note.txt", "30": "{dashedRuleFullWidth}", "31": "  1 c08 note", "32": "{dashedRuleFullWidth}", "34": " Do you want to create note.txt?", "35": " ❯ 1. Yes", "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)", "37": "   3. No", "39": " Esc to cancel · Tab to amend" },
+        "after the second Esc": { "14": "● Write(note.txt)", "15": "  ⎿  Rejected write to note.txt", "16": "      1 c08 note", "39": "  ⏸ plan mode on (shift+tab to cycle)" }
+      },
+      "expect": "with auto mode unavailable, plan mode asks with the default mode's own prompts (the Bash prompt of authorization/bash-prompt-deny-120x40.json, the Write prompt of authorization/edit-prompt-120x40.json), not the two-choice fallback of authorization/plan-mode-120x40.json. Esc rejects each call before it runs; the workspace stays empty. The next prompt's user message is [the rejection tool_result, {\"type\": \"text\", \"text\": \"[Request interrupted by user for tool use]\\n\"}, {\"type\": \"text\", \"text\": \"Write the note.\"}] with the cache marker on the last block. Transcript: transcript.rejectedEmpty for each call"
+    },
+    {
+      "name": "the bypassPermissions branch (w10-e4-bypass)",
+      "argv": ["--permission-mode", "plan", "--allow-dangerously-skip-permissions"],
+      "provider": { "scripts": "Write toolu_c08_100441, ExitPlanMode toolu_c08_100442, text 'Coding done.'" },
+      "keys": "on the warning: Down, Enter; then the prompt; Enter on the dialog",
+      "rows": {
+        "warning (main buffer)": { "1": "{ruleFullWidth}", "2": "  WARNING: Claude Code running in Bypass Permissions mode", "4": "  In Bypass Permissions mode, Claude Code will not ask for your approval before running potentially dangerous", "5": "  commands.", "6": "  This mode should only be used in a sandboxed container/VM that has restricted internet access and can easily be", "7": "  restored if damaged.", "9": "  By proceeding, you accept all responsibility for actions taken while running in Bypass Permissions mode.", "11": "  https://code.claude.com/docs/en/security", "13": "  ❯ No, exit", "14": "    Yes, I accept", "16": "  Enter to confirm · Esc to cancel" },
+        "composer": { "6": "∷ Session was started with bypass permissions, so plan mode won't ask before most edits or commands. Start a new", "7": "  session without bypass permissions for prompts in plan mode.", "39": "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}" },
+        "dialog": { "34": "   ❯ 1. Yes, and switch to BYPASS PERMISSIONS (no further prompts) for this session", "35": "     2. Yes, manually approve edits", "36": "     3. Tell Claude what to change", "37": "        shift+tab to approve with this feedback" },
+        "after Enter": { "14": "● Approved Claude's plan", "21": "● Coding done.", "39": "  ⏵⏵ bypass permissions on (shift+tab to cycle)" }
+      },
+      "expect": "accepting the warning rewrites the profile's settings.json as {\"disableAutoMode\": \"disable\", \"theme\": \"auto\", \"skipDangerousModePermissionPrompt\": true} (2-space indent; the seeded keys reordered). The session starts in plan mode with the notice on rows 6 and 7; ExitPlanMode still opens 'Ready to code?', whose choice 1 switches to bypassPermissions. The approval tool_result is expected.wire.approved; the system-role message after it is 'Exited Plan Mode' followed by '\\n\\nWhile bypass permissions mode is active:\\n\\nYou can do much of your work through the Bash tool when it is the simpler route: read files with cat, head, or sed -n, search with grep and find, and make small, mechanical file changes with sed, heredocs, or short scripts instead of the dedicated Read, Edit, or Write tools. The choice is yours: prefer Edit or Write when a shell edit would be fragile, such as exact or multi-line replacements, or sed/awk flags that differ between GNU and BSD/macOS.' (one text block with the cache marker). Transcript: transcript.approvedAcceptEdits, except that the last permission-mode record is bypassPermissions"
+    }
+  ],
+  "expected": {
+    "rule": "Without auto mode, 'Ready to code?' resolves as follows. Choice 1, or Shift+Tab with the focus anywhere and choice 3 empty, approves into acceptEdits (bypassPermissions when the session allows it); choice 2 approves into the default mode; Enter on choice 3 with text rejects with that text as feedback and stays in plan mode; Enter on an empty choice 3 rejects as Esc does, stops the turn and stays in plan mode",
+    "wire": {
+      "approved": "{\"type\":\"tool_result\",\"content\":\"User has approved your plan. You can now start coding. Start with updating your todo list if applicable\\n\\nYour plan has been saved to: {profile}\\\\plans\\\\plan-the-marker-{adj}-{noun}.md\\nYou can refer back to it if needed during implementation.\\n\\n## Approved Plan:\\n{plan}\",\"tool_use_id\":\"{id}\"}",
+      "rejectedWithFeedback": "{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"content\":\"The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). To tell you how to proceed, the user said:\\nAdd a test step.\",\"is_error\":true,\"tool_use_id\":\"toolu_c08_100412\",\"cache_control\":{\"type\":\"ephemeral\"}}]}",
+      "rejectedStop": "{\"type\":\"tool_result\",\"content\":\"The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.\",\"is_error\":true,\"tool_use_id\":\"{id}\"}, followed in the same user message by {\"type\":\"text\",\"text\":\"[Request interrupted by user for tool use]\\n\"} and the next prompt's text block"
+    },
+    "transcript": {
+      "approvedAcceptEdits": "the tool_result record carries toolUseResult {\"plan\": \"{plan}\", \"isAgent\": false, \"filePath\": the plan file} and permissionDecision {\"decision\": \"accept\", \"source\": \"user_temporary\", \"grantScope\": \"session\", \"shownPlanDigest\": the lowercase hex SHA-256 of the plan text as sent in ExitPlanMode's input (155e493ae853b3c0a9ea4bec18d79279e2ee93c7ade7c0709084e0d51cd4302f for {plan}, 9650974037980fb1f288ce2e00f3d580fa05d802445e1df10fb9169976a40abf for {plan2}), \"reasonCode\": \"unknown\"}; then an attachment record {\"type\": \"plan_mode_exit\", \"planFilePath\": the plan file, \"planExists\": true} rendered as the system-role message, and later a record {\"type\": \"permission-mode\", \"permissionMode\": \"acceptEdits\"}",
+      "approvedDefault": "as approvedAcceptEdits, but permissionDecision has no shownPlanDigest ({\"decision\": \"accept\", \"source\": \"user_temporary\", \"grantScope\": \"session\", \"reasonCode\": \"unknown\"}) and the permission-mode record says \"default\"",
+      "rejectedWithFeedback": "toolUseResult 'Error: ' followed by the tool_result's content, toolDenialKind \"user-rejected\", userFeedback \"Add a test step.\", holdsPersonsWords true and permissionDecision {\"decision\": \"reject\", \"source\": \"user_reject\", \"reasonCode\": \"unknown\"}; no toolDenialBeforeRun and no permission-mode change",
+      "rejectedEmpty": "toolUseResult \"User rejected tool use\", toolDenialKind \"user-rejected\", toolDenialBeforeRun true and no permissionDecision; then a user record with content [{\"type\": \"text\", \"text\": \"[Request interrupted by user for tool use]\"}] (no newline) and rowSource \"harness\"",
+      "planWrite": "every Write to the plan file runs without a prompt and records permissionDecision {\"decision\": \"accept\", \"source\": \"config\", \"reasonType\": \"other\"}, except in w10-e4-bypass, where it records {\"decision\": \"accept\", \"source\": \"config\", \"reasonType\": \"mode\"} (planWriteDecision)"
+    },
+    "requests": "plan mode's instructions ('Plan mode is active. ...') are in the second message (role system) of every main request, before and after the approval; the approval adds the system-role 'Exited Plan Mode' message and does not rewrite them. No request carries the safeguards member",
+    "files": {
+      "workspace": "no entries in any case (the asked mkdir and Write were rejected)",
+      "profile": "every case but w10-e4-ask leaves plans/plan-the-marker-{adj}-{noun}.md with the last plan's text ({plan2} in w10-e4-enter3, {plan} in the others), and the session files. w10-e4-ask writes no plan. Its script has no Write of the plan file and no ExitPlanMode, and Esc rejects its Bash call and its Write of {ws}\\note.txt. Its profile has no plans/ directory. It holds .claude.json, backups/, history.jsonl, projects/{key}/{session}.jsonl and projects/{key}/memory/, sessions/ and the seeded settings.json (evidenceId's runs 2 and 3, and fixEvidenceId's two runs). settings.json is unchanged except in the bypass case",
+      "credentialManager": "no target added or removed (41 before and after every run)"
+    },
+    "loopbackOnly": "no comparator process held a connection to a non-loopback address in any run; the refusing logger recorded nothing from the probes; the git stub logged nothing",
+    "processesLeft": "none of the comparator's process tree; reused PIDs of unrelated processes are recorded as '<unrelated process>'"
+  },
+  "identity": {
+    "substitutions": ["{assistantName} in 'Here is Claude's plan:', 'Tell Claude what to change', 'Rejected Claude's plan:' and 'Approved Claude's plan' becomes Ryuzi's (ADR 0025, ADR 0003)."],
+    "decided": {
+      "planDialog": "ADR 0041's owner edit (D53): 'Ready to code?' is the comparator's dialog without auto mode (parity): choice 1 into acceptEdits, choice 2 into default, choice 3 rejects with the typed feedback and keeps plan mode, Shift+Tab approves into acceptEdits",
+      "rowNotice": "ADR 0041's owner edit (D53): Ryuzi draws nothing on row 35 after choice 2 (deliberate difference)"
+    },
+    "undecided": {
+      "notRuled": "ADR 0041's owner edit lists as not ruled, each waiting for a F08 fixture: Shift+Tab on an empty choice 3 and Enter on choice 3, the transcript records after each choice, the ask for a write call in plan mode with auto mode disabled, and the bypassPermissions branch. They are the cases of this fixture",
+      "planModeAsk": "ADR 0041 keeps the two-choice ask of authorization/plan-mode-120x40.json (measured with auto mode available) as the contract until a measurement says otherwise; w10-e4-ask measures the comparator asking with the default mode's three-choice prompts when auto mode is disabled",
+      "transcriptFields": "shownPlanDigest and the other transcript fields are the comparator's transcript format"
+    }
+  },
+  "normalizations": [
+    "{profile} is the profile directory; {ws} the workspace (the probe root plus '\\ws'); {adj} and {noun} the plan file's random words; {id} the call's tool_use id; {pastVerb}, {seconds} and {clock} the turn summary's words; {dashedRule116} is '╌' times 116, after two spaces in its row, as in authorization/plan-mode-120x40.json; {dashedRuleFullWidth} and {ruleFullWidth} as in authorization/plan-dialog-no-auto-120x40.json; {autoModeDisabledNotice} is 'auto mode disabled by settings' in columns 88 to 117; {logo}, {productName}, {version}, {activeModelLabel}, {billingLabel} and {workspace} are the header placeholders of terminal/first-run-120x40.json, with {workspace} '~\\ws' here.",
+    "{blink} is the first two cells of the Bash prompt's tool row in w10-e4-ask, '● ' or two spaces. They switch while the prompt is open, so a settled frame may show either (toolRowBlink). The Write prompt's tool row does not switch and is written '● Write(note.txt)'.",
+    "{agentsSuffix} is F08's timed suffix ' · ← for agents', shown or not depending on the time since the composer's first frame; where it is not written the frame came after it went. In w10-e4-enter3-empty's 'after Enter', the first frame after the key showed it in the independent check f6f98dae-7cbd-4a67-9ddb-ee92e2b39018 (it was absent from the step record 0.62 s later) and not in evidenceId's two runs.",
+    "U+00A0 (nbspCells): the composer's row, between two full-width rules (row 37 where it is listed), has U+00A0 after '❯', empty or with text typed, as authorization/bash-prompt-deny-120x40.json states for its composer prompt. An echoed prompt row ('❯ Plan the marker.', '❯ Write the note.', '❯ Third.') and a choice pointer ('❯ 1. Yes', '   ❯ 1. Yes, auto-accept edits') have a plain space after '❯'. A row that starts with '  ⎿' has '⎿', a space and U+00A0, except the Bash prompt's command row '  ⎿  $ mkdir marker' while the prompt is open, which has two plain spaces; after Esc that row has the space and U+00A0. No other cell holds U+00A0. Every U+00A0 is written and compared as a space. Trailing spaces are ignored.",
+    "In steps[1] to steps[4], rows not listed are blank or unchanged from the step before; steps[0]'s other rows are the dialog of authorization/plan-dialog-no-auto-120x40.json. A case's frames list only the rows that case compares; its other rows are not stated here. The terminal cursor stays hidden. Frames are compared after the screen settled, except 'after Enter' in w10-e4-enter3-empty, which is also the first frame after the key."
+  ],
+  "toolRowBlink": {
+    "evidenceId": "bb5601ae-686f-454f-9cc5-340678aefa7d",
+    "conditions": [
+      "w10-e4-ask's scenario, mock and settings, two runs, with HTTPS_PROXY and HTTP_PROXY at 127.0.0.1:19121, the re-measuring node's assigned port. A logger held the port and refused every request; it recorded only the driver's own port checks. The git egress guard was as above (the stub logged nothing), and the probe roots had 44 characters",
+      "each capture's raw output was replayed chunk by chunk through wave 9's screen model, which matched all 28 step records of each capture. A prompt counts as open from the first chunk that draws its question row to the first chunk that no longer does"
+    ],
+    "observed": [
+      "Bash prompt, both runs: the tool row is row 8 in every chunk, 'Creating a marker directory' after its first two cells. Those cells switched between '● ' and two spaces 6 and 7 times while the prompt was open (4.09 and 4.62 s), with switches 0.599–0.621 s apart. The settled 'Bash prompt' frame showed '● ' in both runs",
+      "the same replay of the earlier captures, read in place: in fixEvidenceId's two runs and evidenceId's runs 2 and 3, 6 or 7 switches 0.590–0.623 s apart, and the settled frame showed two spaces. In the independent checks 5e787a16-d6af-4296-a468-83c5cec1a1df of commit 152b979 (one run) and 0cf3d560-d5b5-40d9-ab7b-163a256421b9 of commit 840e831 (two runs), 4 to 7 switches 0.518–0.710 s apart",
+      "Write prompt: the tool row is row 14 and stays '● Write(note.txt)' in every chunk while the prompt is open (2.59–3.98 s), in this evidence's two runs and in the seven earlier captures above",
+      "times are observed minimum–maximum values on the capture clock, not compared"
+    ]
+  },
+  "exitPlanModeInput": {
+    "evidenceId": "bb5601ae-686f-454f-9cc5-340678aefa7d",
+    "conditions": [
+      "w10-e4-choice1's scenario, mock and settings, two runs, under toolRowBlink's proxy and git conditions; probe roots of 48 characters"
+    ],
+    "observed": [
+      "each run queued one ExitPlanMode script (toolu_c08_100452). Its input_json_delta fragments assemble {\"plan\": \"{plan}\"}, with no planFilePath",
+      "the next main request echoes the call as {\"type\":\"tool_use\",\"id\":\"toolu_c08_100452\",\"name\":\"ExitPlanMode\",\"input\":{\"plan\":\"{plan}\",\"planFilePath\":\"{profile}\\\\plans\\\\plan-the-marker-{adj}-{noun}.md\"}}: the comparator adds planFilePath (JSON-escaped here as on the wire)",
+      "evidenceId's 14 queued ExitPlanMode scripts, read in place, assemble {\"plan\": ...} only. They cover bypass, choice1, choice2, shifttab3 and enter3-empty, two runs each, and enter3, two scripts in each of two runs. Every later main request echoes each call with plan and planFilePath, including the request after the feedback rejection in w10-e4-enter3"
+    ]
+  },
+  "nbspCells": {
+    "evidenceId": "23fbded8-cd1f-4292-9b71-2632d253b850",
+    "conditions": [
+      "conditions[5]'s six runs, and 44 earlier captures of this fixture's cases read in place: evidenceId's 14 runs, fixEvidenceId's 2, toolRowBlink's 4, and the independent checks 5e787a16-d6af-4296-a468-83c5cec1a1df of commit 152b979 (12 runs), 0cf3d560-d5b5-40d9-ab7b-163a256421b9 of commit 840e831 (4) and f6f98dae-7cbd-4a67-9ddb-ee92e2b39018 of commit e984587 (8). Every row of every step record was read, not only the settled frames"
+    ],
+    "observed": [
+      "the composer's row has '❯' and U+00A0 in all 50 captures, empty and with text typed",
+      "every echoed prompt row ('❯ Plan the marker.' in all 50, '❯ Write the note.' and '❯ Third.' in the 12 of w10-e4-ask, '❯ Next.' in f6f98dae's extra case) and every choice pointer ('❯ 1. Yes', '  ❯ No, exit', '  ❯ Yes, I accept' and the plan dialog's '   ❯ 1.' to '   ❯ 3.') has a plain space after '❯'",
+      "rows that start with '  ⎿' have '⎿', a space and U+00A0: '/plan to preview' (38 captures), 'Plan saved to: …' (32), 'Rejected Claude's plan:' (14), and in w10-e4-ask '$ mkdir marker' after Esc, 'Interrupted · What should Claude do instead?' and 'Rejected write to note.txt' (12 each)",
+      "the Bash prompt's command row '  ⎿  $ mkdir marker' has two plain spaces in every step record while the prompt is open, in all 12 captures of w10-e4-ask, the settled 'Bash prompt' frame included",
+      "no other cell held U+00A0"
+    ]
+  },
+  "planWriteDecision": {
+    "evidenceId": "23fbded8-cd1f-4292-9b71-2632d253b850",
+    "conditions": [
+      "the session transcripts of conditions[5]'s six runs and of nbspCells' 44 earlier captures, read in place. For each Write tool_use whose file_path lies in the profile's plans folder, the record carrying its tool_result was found"
+    ],
+    "observed": [
+      "w10-e4-bypass: the plan file's Write (toolu_c08_100441) records {\"decision\":\"accept\",\"source\":\"config\",\"reasonType\":\"mode\"} in all six runs: this evidence's two, evidenceId's runs 2 and 3, 5e787a16's e4-bypass and f6f98dae's w10-e4-bypass",
+      "the 40 plan-file Writes of the 32 runs of w10-e4-choice1, w10-e4-choice2, w10-e4-shifttab3, w10-e4-enter3 (two Writes each) and w10-e4-enter3-empty (with f6f98dae's extra case) record {\"decision\":\"accept\",\"source\":\"config\",\"reasonType\":\"other\"}",
+      "w10-e4-ask writes no plan file; its rejected Write of {ws}\\note.txt records no permissionDecision (transcript.rejectedEmpty), in all 12 captures"
+    ]
+  },
+  "revisedPlanRows": {
+    "evidenceId": "23fbded8-cd1f-4292-9b71-2632d253b850",
+    "conditions": [
+      "w10-e4-enter3: conditions[5]'s two runs, evidenceId's runs 2 and 3, 5e787a16's two runs, 0cf3d560's w10-e4-enter3-1 and f6f98dae's w10-e4-enter3, eight in all. The settled frame after the feedback was typed (steps[2]) was compared row by row with the settled frame once '2. Add a test step.' was drawn (steps[3])"
+    ],
+    "observed": [
+      "in all eight, exactly rows 12, 13, 14, 34 and 36 changed: rows 12 and 13 become the revised plan's lines 2 and 3, row 14 changes from blank to '  {dashedRule116}' (the plan box's lower rule, on row 13 before), and rows 34 and 36 are the choices as listed. Listed rows 11 and 35 are unchanged"
+    ]
+  },
+  "coverage": "Two runs of each case in separate fresh profiles (w10-e4-choice1 runs 1 and 2, w10-e4-enter3-empty runs 1 and 2, the others runs 2 and 3 after a single pilot) agreed on every settled frame, the exit status (0), every request's model, tool names, roles and tool_results, the message bodies, and every directory entry. The w10-e4-enter3 pilot waited for the dialog to go after Enter and timed out because the revised plan reopened it at once; its script was changed to wait for the revised plan. fixEvidenceId's two runs of w10-e4-ask agreed with each other and with evidenceId's runs 2 and 3, under the same normalizations, on every settled frame, the exit status, every request and message body, and every directory entry, the profile without plans/ included. Those agreement checks set aside a leading '● ' or two spaces on every row. So the second fix round (toolRowBlink's evidence) checked w10-e4-ask's listed rows exactly, with only the normalizations above. The check covered its own two runs, fixEvidenceId's two and evidenceId's runs 2 and 3, and every listed row matched. Its runs of w10-e4-ask and w10-e4-choice1 also agreed with the earlier runs of the same cases on every settled frame, request, message body and directory entry once the plan-mode reminder's date line was set aside. The third fix round (conditions[5]) ran w10-e4-enter3, w10-e4-bypass and w10-e4-ask twice each. The two runs of each case agreed with each other, and the first agreed with evidenceId's runs 2 and 3 of the same case, on every settled frame, the exit status, every request and message body, and every directory entry. Every listed row of steps[0] to steps[4], of w10-e4-bypass's four frames and of w10-e4-ask's four frames matched exactly in all six runs under the normalizations above. In steps[1] to steps[4], every row that changed from the step before and is not blank is listed, in this round's two runs of w10-e4-enter3 and evidenceId's runs 2 and 3 (steps[4] now lists the header rows and the composer, which the dialog had covered). w10-e4-enter3-empty's 'after Enter' rows matched the first step record after the key and the settled frame in evidenceId's two runs, 5e787a16's two and f6f98dae's one, read in place. Not covered: Shift+Tab after text typed on choice 3 (authorization/plan-dialog-no-auto-120x40.json has it), a rejected plan followed by Esc in the composer (no change was drawn), images as feedback, and the bypass branch's warning answered with Esc or 'No, exit'."
+}

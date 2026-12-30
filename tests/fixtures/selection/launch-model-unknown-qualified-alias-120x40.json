@@ -1,0 +1,120 @@
+{
+  "case": "launch-model-unknown-qualified-alias-120x40",
+  "family": "F04",
+  "status": "characterized",
+  "evidenceId": "333b4f01-4c0e-4acd-9c24-b9bbba3275be",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "directories, environment, seeded profile and endpoint sampling as in launch-model-flag-120x40.json, with the refusing proxy guard at 127.0.0.1:19140",
+    "user settings hold no model ({\"theme\": \"auto\"}, CRLF); the loopback mock answers 'Mock reply.' to any model ID and never answers 404",
+    "every case runs the same steps: Ctrl+O twice, /status and Esc, /model and Esc, one prompt, Ctrl+C twice"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "cases": [
+    {
+      "name": "flag, unknown ID",
+      "argv": ["--model", "no-such-model-c04"],
+      "env": {},
+      "header": "{logo} no-such-model-c04 · {billingLabel}",
+      "warning": { "5": "⚠ Model \"no-such-model-c04\" isn't recognized · context assumed to be 1m tokens · update Claude Code, or see the docs" },
+      "startupNotice": "{padTo118}● high · /effort",
+      "statusModelRow": "  Model:                      no-such-model-c04",
+      "pickerEntry": "  ❯ 6. no-such-model-c04 ✔    Custom model",
+      "pickerEffort": "  ● High effort (default) ←/→ to adjust",
+      "escResult": "  ⎿  Kept model as no-such-model-c04",
+      "turnRequest": { "model": "no-such-model-c04", "outputConfig": { "effort": "high" }, "maxTokens": 32000, "betaCount": 10 },
+      "resumeHint": "{command} --model no-such-model-c04 --resume {sessionId}"
+    },
+    {
+      "name": "ANTHROPIC_MODEL, unknown ID",
+      "argv": [],
+      "env": { "ANTHROPIC_MODEL": "no-such-model-c04" },
+      "same": "as 'flag, unknown ID', except the resume hint",
+      "resumeHint": "{command} --resume {sessionId}"
+    },
+    {
+      "name": "flag, provider-qualified ID",
+      "argv": ["--model", "anthropic::claude-sonnet-4-6"],
+      "env": {},
+      "header": "{logo} Sonnet 4.6 · {billingLabel}",
+      "warning": null,
+      "startupNotice": "{padTo118}● high · /effort",
+      "statusModelRow": "  Model:                      anthropic::claude-sonnet-4-6",
+      "pickerEntry": "  ❯ 6. Sonnet 4.6 ✔           Newer version available · select Sonnet for Sonnet 5.5",
+      "pickerEffort": "  ● High effort (default) ←/→ to adjust",
+      "escResult": "  ⎿  Kept model as Sonnet 4.6",
+      "turnRequest": {
+        "model": "anthropic::claude-sonnet-4-6",
+        "outputConfig": { "effort": "high" },
+        "maxTokens": 32000,
+        "betaCount": 9,
+        "note": "the whole string is sent as the model ID; the beta list and tool names equal those of --model claude-sonnet-4-6 (effort-save-unsupported-level-120x40.json), so the catalog parameters of claude-sonnet-4-6 are applied"
+      },
+      "resumeHint": "{command} --model anthropic::claude-sonnet-4-6 --resume {sessionId}"
+    },
+    {
+      "name": "ANTHROPIC_MODEL, provider-qualified ID",
+      "argv": [],
+      "env": { "ANTHROPIC_MODEL": "anthropic::claude-sonnet-4-6" },
+      "same": "as 'flag, provider-qualified ID', except the resume hint",
+      "resumeHint": "{command} --resume {sessionId}"
+    },
+    {
+      "name": "ANTHROPIC_MODEL, alias",
+      "argv": [],
+      "env": { "ANTHROPIC_MODEL": "sonnet" },
+      "header": "{logo} Sonnet 5.5 · {billingLabel}",
+      "warning": null,
+      "startupNotice": "{padTo118}◐ medium · /effort",
+      "statusModelRow": "  Model:                      sonnet (claude-sonnet-5-5)",
+      "pickerEntry": "  ❯ 4. Sonnet ✔               Sonnet 5.5 · Efficient for routine tasks · $2/$10 per Mtok",
+      "pickerEffort": "  ◐ Medium effort (default) ←/→ to adjust",
+      "escResult": "  ⎿  Kept model as Sonnet 5.5",
+      "turnRequest": { "model": "claude-sonnet-5-5", "outputConfig": { "effort": "medium" }, "maxTokens": 128000, "betaCount": 11 },
+      "resumeHint": "{command} --resume {sessionId}",
+      "note": "the alias resolves as with --model sonnet; no sixth picker entry is added"
+    },
+    {
+      "name": "ANTHROPIC_MODEL with --model",
+      "argv": ["--model", "sonnet"],
+      "env": { "ANTHROPIC_MODEL": "claude-sonnet-4-6" },
+      "same": "as 'ANTHROPIC_MODEL, alias' (header, notice, /status 'sonnet (claude-sonnet-5-5)', picker, Esc result and request)",
+      "resumeHint": "{command} --model sonnet --resume {sessionId}",
+      "note": "--model wins over ANTHROPIC_MODEL; nothing on screen names either origin, and no row mentions claude-sonnet-4-6"
+    }
+  ],
+  "commonObservations": {
+    "picker": "rows 1-5 are the catalog entries as in model-picker-empty-120x40.json, with 'Default (recommended)' not checked; a non-catalog or older ID is added as entry 6 and checked",
+    "status": "the /status Model row shows the ID as given, with the resolved ID in parentheses for an alias; 'Setting sources: User settings'; no row names the command line or the environment variable",
+    "ctrlO": "Ctrl+O shows 'Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts' with 'verbose' at the right of row 39; a second Ctrl+O returns; neither shows the model's origin",
+    "sessionNaming": "every case sends a session-naming request to claude-haiku-5-5 (effort medium, max_tokens 128000) before the turn; it is a helper request and depends on the key form (session-naming-key-form-120x40.json)",
+    "files": "settings.json keeps its seeded bytes; .claude.json gains no model key; the transcript and history are written as usual"
+  },
+  "expected": {
+    "proxyRequests": 0,
+    "nonLoopbackConnections": 0,
+    "credentialStore": "no Windows Credential Manager target added or removed",
+    "workspace": "unchanged (empty)",
+    "exitCode": 0
+  },
+  "negativePath": "An unknown ID is not rejected at start: it gets a warning row and is sent as is. With a mock that answers 404, the print-mode fallback of print-model-alias-and-unknown.json applies; an interactive 404 was not measured.",
+  "multiProvider": "ADR 0001: the comparator does not parse 'provider::model'. It shows the qualified ID under a catalog label found inside it, applies that catalog entry's parameters and sends the whole string. Ryuzi routes 'provider::model' to the named Provider and sends only the model part. The unknown-ID warning and its 1m-token assumption come from the built-in catalog, which Ryuzi does not have.",
+  "identity": {
+    "substitute": ["{productName}", "{version}", "{command}", "{logo}"],
+    "undecided": {
+      "catalog": "labels, IDs, 'Custom model' and 'Newer version available' come from the comparator's catalog",
+      "envVariable": "ANTHROPIC_MODEL is the comparator's variable name"
+    }
+  },
+  "keyForm": {
+    "dummyKey": "sk-ant-api03-{hex80}-{tag}",
+    "haikuOccurrences": "the claude-haiku-5-5 requests are helper requests; the '5. Haiku' picker rows are catalog entries"
+  },
+  "normalizations": [
+    "Placeholders as in launch-model-flag-120x40.json; {padTo118} as in effort-command-120x40.json.",
+    "Row 35's start-up notice, the footer suffix, the boot write and .claude.json backups follow timedEffects in fixtures/discovery/slash-menu-120x40.json. The /status session ID, peer address, base-URL port and workspace path are per run.",
+    "Request bodies are compared only in the fields listed; bundled system text is not recorded."
+  ],
+  "coverage": "Each of the six cases ran twice in its own fresh directories; the runs agreed on every captured screen, cursor visibility, exit status, file change, settings bytes, listings and request after the timed normalizations. No run sent a request to the proxy, connected beyond loopback, or added or removed a credential target."
+}

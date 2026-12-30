@@ -1,0 +1,53 @@
+{
+  "case": "root-query-stderr-closed",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "59489e3f-a985-4ba3-b018-1ffcb264c8a2",
+  "platform": "Windows",
+  "host": "none: the read end of the stderr pipe is closed before the process is created; stdin piped at EOF; stdout piped and read to its end",
+  "conditions": [
+    "fresh profile and workspace per run under a probe root on another drive; the home directory is the workspace's parent and also holds the profile, app data and temporary directories. No directory from the workspace up to the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git",
+    "environment built from scratch: system variables and a minimal PATH; telemetry, nonessential traffic and updates disabled",
+    "HTTPS_PROXY and HTTP_PROXY at a refusing logger on a loopback port; NO_PROXY=127.0.0.1,localhost. The logger recorded no connection in any run",
+    "no provider keys supplied",
+    "color disabled",
+    "stdin at EOF; stdout read to its end; stderr's read end closed before the start",
+    "the process shares the harness's console: no creation flag gives it a console of its own",
+    "the process starts suspended inside a job object, so every process that joins its job is counted"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "argv": ["--help"],
+      "stdout": "fixtures/cli/root-help.json expected.stdoutUtf8Lines, each followed by LF: the same bytes as with stderr read"
+    },
+    {
+      "argv": ["--version"],
+      "stdoutUtf8Template": "{packageVersion} (Ryuzi)\n",
+      "stdoutSource": "fixtures/cli/root-version.json"
+    },
+    {
+      "argv": ["-V"],
+      "stdoutUtf8Template": "{packageVersion} (Ryuzi)\n",
+      "stdoutSource": "fixtures/cli/short-capital-version.json"
+    },
+    {
+      "argv": ["--version", "--verbose"],
+      "stdoutUtf8Template": "{packageVersion} (Ryuzi)\nCommit: {buildCommit}\n",
+      "stdoutSource": "fixtures/cli/version-verbose.json"
+    }
+  ],
+  "expected": {
+    "stderrDeliveredUtf8": "",
+    "exitCode": 0,
+    "diagnostic": "none: nothing is written to stderr, so its missing reader is never noticed",
+    "processes": { "created": 1, "runningAfterExit": 0 },
+    "stillEmptyAfterExit": ["workspace", "home", "configuration", "local app data", "roaming app data", "temporary directory"]
+  },
+  "control": "The same four invocations with stderr read to its end, twice each in the same batch, gave the same stdout bytes, empty stderr, status 0 and no entries. The stdout bytes of all 16 runs also equal those of the earlier captures behind root-help.json, root-version.json, short-capital-version.json and version-verbose.json.",
+  "normalizations": [
+    "Stdout applies the substitutions of the fixture named for each case: the Ryuzi package version and name, root help's ADR 0001 and ADR 0003 identity rules, and the build commit (ADR 0012).",
+    "processes.created counts every process in the job; with a console of the process's own the console host also joins (fixtures/cli/help-reader-closes-early.json)."
+  ],
+  "coverage": "The four root queries with stderr closed before the start, twice each in fresh profiles. Not covered: stdout and stderr both closed, and a stderr reader that closes while the process runs (nothing is written to stderr here)."
+}

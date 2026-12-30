@@ -1,0 +1,1846 @@
+{
+  "case": "print-max-tokens-follow-up-lf",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "8154651c-421f-41c1-9bf1-021eafc58799",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under the probe root of its own, on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor (checked before each run); the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on (CLAUDE_CODE_DISABLE_CLAUDE_MDS is not set)",
+    "the environment is built from scratch: SystemRoot, SystemDrive, windir, ComSpec, PATHEXT, OS, PROCESSOR_ARCHITECTURE, NUMBER_OF_PROCESSORS, a minimal PATH (system32, Windows, Wbem, WindowsPowerShell; no git), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05w9AA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_MODEL, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19100 (the node's assigned port) and NO_COLOR=1; ProgramFiles is not set",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND at a probe stub that logs its arguments and exits 255 are set in every run; the stub logged nothing",
+    "127.0.0.1:19100 is owned by the probe for the whole session; it logs and refuses every connection, and it logged none during any print run",
+    "the comparator runs in its own hidden console with Ctrl+C processing enabled, inside a job object that ends it if the driver stops; stdout and stderr are piped separately; stdin is piped and closed at once, empty when the prompt is the argument 'Say hello.' (argv), and carrying 'Say hello.' and LF when argv has no prompt",
+    "the loopback mock is tools/mock-provider as on this branch (main's plans plus --no-request-id and --header), built outside the repository; it applies its --respond plans and --queue-events scripts, in order, to requests for claude-opus-5-5 only. Its default stream is message_start, content_block_start, one text_delta per word of the --reply text, content_block_stop, message_delta (end_turn, output 5) and message_stop, with ids msg_mock_{seq} and request-id req_mock_{seq}",
+    "the first targeted request is answered with the script noblock (stop_reason end_turn) or noblock-max (stop_reason max_tokens), each message_start, message_delta and message_stop with no content block, queued with --queue-events; the follow-up gets the mock's default stream of 'Follow-up reply.'"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}"
+  },
+  "argv": "see variants",
+  "stdinUtf8": "see variants",
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": "the variant's providerArgs",
+    "scriptPlaceholder": "{script:NAME} is the path of a file holding the script NAME from this fixture's scripts; {{model}} inside a script is replaced by the requested model"
+  },
+  "scripts": {
+    "noblock": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_c05w9_empty\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"{{model}}\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":12,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":1}}}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":5}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n",
+    "noblock-max": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_c05w9_empty\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"{{model}}\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":12,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":1}}}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"max_tokens\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":5}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n"
+  },
+  "scriptFormat": "each script is the exact body the mock streams: SSE events separated by a blank line, each 'event: NAME' then 'data: JSON' on one line",
+  "expected": {
+    "summary": "The follow-up request after a reply with no content block carries the first request's user message with one LF appended to its last text block, the prompt block, and the follow-up block appended after it. The LF is the same for the end_turn nudge and the max_tokens output-limit reminder, and it is added to whatever the prompt block ends with: the argument 'Say hello.' becomes 'Say hello.\\n' and the stdin prompt 'Say hello.\\n' becomes 'Say hello.\\n\\n'. Nothing else in the message, the environment message or the request's other fields changes.",
+    "outputLimitReminder": "Output token limit hit. Resume directly — no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.",
+    "noOutputNudge": "[Your previous response had no visible output. Please continue and produce a user-visible response.]",
+    "followUpBlocks": [
+      {
+        "variant": "max-tokens-argument-text",
+        "firstRequestPromptBlock": {
+          "text": "Say hello.",
+          "utf8Hex": "53 61 79 20 68 65 6c 6c 6f 2e"
+        },
+        "followUpPromptBlock": {
+          "text": "Say hello.\n",
+          "utf8Hex": "53 61 79 20 68 65 6c 6c 6f 2e 0a"
+        },
+        "followUpAppendedBlock": "<system-reminder>\\n{outputLimitReminder}\\n</system-reminder>"
+      },
+      {
+        "variant": "max-tokens-argument-sj",
+        "firstRequestPromptBlock": {
+          "text": "Say hello.",
+          "utf8Hex": "53 61 79 20 68 65 6c 6c 6f 2e"
+        },
+        "followUpPromptBlock": {
+          "text": "Say hello.\n",
+          "utf8Hex": "53 61 79 20 68 65 6c 6c 6f 2e 0a"
+        },
+        "followUpAppendedBlock": "<system-reminder>\\n{outputLimitReminder}\\n</system-reminder>"
+      },
+      {
+        "variant": "end-turn-argument-text",
+        "firstRequestPromptBlock": {
+          "text": "Say hello.",
+          "utf8Hex": "53 61 79 20 68 65 6c 6c 6f 2e"
+        },
+        "followUpPromptBlock": {
+          "text": "Say hello.\n",
+          "utf8Hex": "53 61 79 20 68 65 6c 6c 6f 2e 0a"
+        },
+        "followUpAppendedBlock": "<system-reminder>\\n{noOutputNudge}\\n</system-reminder>"
+      },
+      {
+        "variant": "end-turn-argument-sj",
+        "firstRequestPromptBlock": {
+          "text": "Say hello.",
+          "utf8Hex": "53 61 79 20 68 65 6c 6c 6f 2e"
+        },
+        "followUpPromptBlock": {
+          "text": "Say hello.\n",
+          "utf8Hex": "53 61 79 20 68 65 6c 6c 6f 2e 0a"
+        },
+        "followUpAppendedBlock": "<system-reminder>\\n{noOutputNudge}\\n</system-reminder>"
+      },
+      {
+        "variant": "max-tokens-stdin-text",
+        "firstRequestPromptBlock": {
+          "text": "Say hello.\n",
+          "utf8Hex": "53 61 79 20 68 65 6c 6c 6f 2e 0a"
+        },
+        "followUpPromptBlock": {
+          "text": "Say hello.\n\n",
+          "utf8Hex": "53 61 79 20 68 65 6c 6c 6f 2e 0a 0a"
+        },
+        "followUpAppendedBlock": "<system-reminder>\\n{outputLimitReminder}\\n</system-reminder>"
+      },
+      {
+        "variant": "max-tokens-stdin-sj",
+        "firstRequestPromptBlock": {
+          "text": "Say hello.\n",
+          "utf8Hex": "53 61 79 20 68 65 6c 6c 6f 2e 0a"
+        },
+        "followUpPromptBlock": {
+          "text": "Say hello.\n\n",
+          "utf8Hex": "53 61 79 20 68 65 6c 6c 6f 2e 0a 0a"
+        },
+        "followUpAppendedBlock": "<system-reminder>\\n{outputLimitReminder}\\n</system-reminder>"
+      }
+    ],
+    "reconciliation": "print/no-content-block-follow-up.json gives 'Say hello.\\n\\n' as the follow-up's prompt block in the data of its max-tokens-no-block variants (stdin 'Say hello.\\n'), and this fixture measures the same bytes again (max-tokens-stdin-text and -sj). Its prose, the expected.otherStopReasons sentence that the prompt block 'keeps a single LF' with max_tokens, was wrong; the data was right. The sentence is corrected in that fixture in the same commit as this one.",
+    "output": "Text prints 'Follow-up reply.' and LF; stream-json writes system/init, a user record with the bare follow-up text (the reminder or the nudge, without the system-reminder wrapper) and isSynthetic true, the follow-up's assistant record and result/success with num_turns 2. Exit 0, stderr empty.",
+    "staticRule": "chunk-apeq4vjx.js: when the request's messages are built, a message of the same role that follows another is merged into it (KRa): if the earlier message's last block and the later message's first block are both text, the earlier block gets '\\n' appended before the later blocks are added. The follow-up user message (isMeta, wrapped in <system-reminder> on the wire) is merged into the prompt's user message this way. chunk-7pst6nva.js chooses the follow-up text (NR returns GYt, the output-limit reminder, for max_tokens; O0t, the nudge, otherwise); chunk-612xhxs5.js holds both texts."
+  },
+  "variants": [
+    {
+      "variant": "max-tokens-argument-text",
+      "argv": [
+        "-p",
+        "Say hello."
+      ],
+      "runs": [
+        "nbmax-arg-text-1",
+        "nbmax-arg-text-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "Follow-up reply.\n",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "requests": [
+          {
+            "seq": 1,
+            "stream": true,
+            "maxTokens": 128000,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello."
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": true
+            }
+          },
+          {
+            "seq": 2,
+            "stream": true,
+            "maxTokens": 128000,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello.\n"
+                  },
+                  {
+                    "type": "text",
+                    "text": "<system-reminder>\nOutput token limit hit. Resume directly — no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.\n</system-reminder>"
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 7,
+              "completed": true
+            }
+          }
+        ],
+        "sessionFile": {
+          "recordTypes": [
+            "queue-operation:enqueue",
+            "queue-operation:dequeue",
+            "user",
+            "attachment:environment",
+            "attachment:model",
+            "attachment:deferred_tools_delta",
+            "attachment:agent_listing_delta",
+            "attachment:skill_listing",
+            "attachment:session_context",
+            "attachment:date",
+            "attachment:remote_session_change",
+            "attachment:prompt_snapshot",
+            "api-request-shape",
+            "api-request-blob",
+            "api-request-blob",
+            "api-request",
+            "user",
+            "api-request-blob",
+            "api-request",
+            "assistant",
+            "attachment:prompt_snapshot"
+          ],
+          "metadataTypes": [
+            "api-request-route",
+            "atis-latch",
+            "cost-state",
+            "last-prompt"
+          ],
+          "conversation": [
+            {
+              "parentUuid": null,
+              "promptId": "{uuid1}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Say hello."
+              },
+              "uuid": "{uuid2}",
+              "turnPromptId": "{uuid1}"
+            },
+            {
+              "parentUuid": "{uuid3}",
+              "promptId": "{uuid1}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Output token limit hit. Resume directly — no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces."
+              },
+              "isMeta": true,
+              "turnCompanion": true,
+              "ownNote": true,
+              "uuid": "{uuid4}"
+            },
+            {
+              "parentUuid": "{uuid4}",
+              "message": {
+                "id": "msg_mock_000002",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Follow-up reply."
+                  }
+                ],
+                "stop_reason": "end_turn",
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 5,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "stop_details": null
+              },
+              "apiBlockIndex": 0,
+              "requestId": "req_mock_000002",
+              "requestRef": "{uuid5}",
+              "requestedModel": "claude-opus-5-5",
+              "promptCacheRequested": "5m",
+              "type": "assistant",
+              "uuid": "{uuid6}",
+              "effort": "medium",
+              "perTurnEffort": "medium",
+              "madeBy": "model"
+            }
+          ]
+        },
+        "observedExitMs": [
+          623,
+          698
+        ],
+        "observedGapsMs": [
+          [
+            22
+          ],
+          [
+            22
+          ]
+        ]
+      },
+      "providerArgs": [
+        "--reply",
+        "Follow-up reply.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:noblock-max}"
+      ],
+      "stdinUtf8": ""
+    },
+    {
+      "variant": "max-tokens-argument-sj",
+      "argv": [
+        "-p",
+        "Say hello.",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "runs": [
+        "nbmax-arg-sj-1",
+        "nbmax-arg-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "one compact JSON record per line, each terminated by LF",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "user",
+            "template": {
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Output token limit hit. Resume directly — no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces."
+                  }
+                ]
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid1}",
+              "timestamp": "{isoTime}",
+              "isSynthetic": true
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "id": "msg_mock_000002",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Follow-up reply."
+                  }
+                ],
+                "stop_reason": null,
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 1
+                },
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid2}",
+              "timestamp": "{isoTime}",
+              "request_id": "req_mock_000002"
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "end_turn",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0.00029600000000000004,
+              "usage": {
+                "input_tokens": 24,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 10,
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {
+                "claude-opus-5-5": {
+                  "inputTokens": 24,
+                  "outputTokens": 10,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00029600000000000004,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 2,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "Follow-up reply.",
+              "ttft_ms": "{ms}",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid3}",
+              "ttft_stream_ms": "{ms}",
+              "time_to_request_ms": "{ms}",
+              "first_content_frame_ms": "{ms}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {
+                "claude-opus-5-5": {
+                  "inputTokens": 24,
+                  "outputTokens": 10,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00029600000000000004,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "requests": [
+          {
+            "seq": 1,
+            "stream": true,
+            "maxTokens": 128000,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello."
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": true
+            }
+          },
+          {
+            "seq": 2,
+            "stream": true,
+            "maxTokens": 128000,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello.\n"
+                  },
+                  {
+                    "type": "text",
+                    "text": "<system-reminder>\nOutput token limit hit. Resume directly — no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.\n</system-reminder>"
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 7,
+              "completed": true
+            }
+          }
+        ],
+        "sessionFile": {
+          "recordTypes": [
+            "queue-operation:enqueue",
+            "queue-operation:dequeue",
+            "user",
+            "attachment:environment",
+            "attachment:model",
+            "attachment:deferred_tools_delta",
+            "attachment:agent_listing_delta",
+            "attachment:skill_listing",
+            "attachment:session_context",
+            "attachment:date",
+            "attachment:remote_session_change",
+            "attachment:prompt_snapshot",
+            "api-request-shape",
+            "api-request-blob",
+            "api-request-blob",
+            "api-request",
+            "user",
+            "api-request-blob",
+            "api-request",
+            "assistant",
+            "attachment:prompt_snapshot"
+          ],
+          "metadataTypes": [
+            "api-request-route",
+            "atis-latch",
+            "cost-state",
+            "last-prompt"
+          ],
+          "conversation": [
+            {
+              "parentUuid": null,
+              "promptId": "{uuid4}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Say hello."
+              },
+              "uuid": "{uuid5}",
+              "turnPromptId": "{uuid4}"
+            },
+            {
+              "parentUuid": "{uuid6}",
+              "promptId": "{uuid4}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Output token limit hit. Resume directly — no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces."
+              },
+              "isMeta": true,
+              "turnCompanion": true,
+              "ownNote": true,
+              "uuid": "{uuid1}"
+            },
+            {
+              "parentUuid": "{uuid1}",
+              "message": {
+                "id": "msg_mock_000002",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Follow-up reply."
+                  }
+                ],
+                "stop_reason": "end_turn",
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 5,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "stop_details": null
+              },
+              "apiBlockIndex": 0,
+              "requestId": "req_mock_000002",
+              "requestRef": "{uuid7}",
+              "requestedModel": "claude-opus-5-5",
+              "promptCacheRequested": "5m",
+              "type": "assistant",
+              "uuid": "{uuid2}",
+              "effort": "medium",
+              "perTurnEffort": "medium",
+              "madeBy": "model"
+            }
+          ]
+        },
+        "observedExitMs": [
+          756,
+          715
+        ],
+        "observedGapsMs": [
+          [
+            21
+          ],
+          [
+            20
+          ]
+        ]
+      },
+      "providerArgs": [
+        "--reply",
+        "Follow-up reply.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:noblock-max}"
+      ],
+      "stdinUtf8": ""
+    },
+    {
+      "variant": "end-turn-argument-text",
+      "argv": [
+        "-p",
+        "Say hello."
+      ],
+      "runs": [
+        "nb1-arg-text-1",
+        "nb1-arg-text-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "Follow-up reply.\n",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "requests": [
+          {
+            "seq": 1,
+            "stream": true,
+            "maxTokens": 128000,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello."
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": true
+            }
+          },
+          {
+            "seq": 2,
+            "stream": true,
+            "maxTokens": 128000,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello.\n"
+                  },
+                  {
+                    "type": "text",
+                    "text": "<system-reminder>\n[Your previous response had no visible output. Please continue and produce a user-visible response.]\n</system-reminder>"
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 7,
+              "completed": true
+            }
+          }
+        ],
+        "sessionFile": {
+          "recordTypes": [
+            "queue-operation:enqueue",
+            "queue-operation:dequeue",
+            "user",
+            "attachment:environment",
+            "attachment:model",
+            "attachment:deferred_tools_delta",
+            "attachment:agent_listing_delta",
+            "attachment:skill_listing",
+            "attachment:session_context",
+            "attachment:date",
+            "attachment:remote_session_change",
+            "attachment:prompt_snapshot",
+            "api-request-shape",
+            "api-request-blob",
+            "api-request-blob",
+            "api-request",
+            "attachment:prompt_snapshot",
+            "user",
+            "api-request-blob",
+            "api-request",
+            "assistant"
+          ],
+          "metadataTypes": [
+            "api-request-route",
+            "atis-latch",
+            "cost-state",
+            "last-prompt"
+          ],
+          "conversation": [
+            {
+              "parentUuid": null,
+              "promptId": "{uuid1}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Say hello."
+              },
+              "uuid": "{uuid2}",
+              "turnPromptId": "{uuid1}"
+            },
+            {
+              "parentUuid": "{uuid3}",
+              "promptId": "{uuid1}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "[Your previous response had no visible output. Please continue and produce a user-visible response.]"
+              },
+              "isMeta": true,
+              "turnCompanion": true,
+              "ownNote": true,
+              "uuid": "{uuid4}"
+            },
+            {
+              "parentUuid": "{uuid4}",
+              "message": {
+                "id": "msg_mock_000002",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Follow-up reply."
+                  }
+                ],
+                "stop_reason": "end_turn",
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 5,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "stop_details": null
+              },
+              "apiBlockIndex": 0,
+              "requestId": "req_mock_000002",
+              "requestRef": "{uuid5}",
+              "requestedModel": "claude-opus-5-5",
+              "promptCacheRequested": "5m",
+              "type": "assistant",
+              "uuid": "{uuid6}",
+              "effort": "medium",
+              "perTurnEffort": "medium",
+              "madeBy": "model"
+            }
+          ]
+        },
+        "observedExitMs": [
+          1297,
+          708
+        ],
+        "observedGapsMs": [
+          [
+            34
+          ],
+          [
+            22
+          ]
+        ]
+      },
+      "providerArgs": [
+        "--reply",
+        "Follow-up reply.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:noblock}"
+      ],
+      "stdinUtf8": ""
+    },
+    {
+      "variant": "end-turn-argument-sj",
+      "argv": [
+        "-p",
+        "Say hello.",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "runs": [
+        "nb1-arg-sj-1",
+        "nb1-arg-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "one compact JSON record per line, each terminated by LF",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "user",
+            "template": {
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "[Your previous response had no visible output. Please continue and produce a user-visible response.]"
+                  }
+                ]
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid1}",
+              "timestamp": "{isoTime}",
+              "isSynthetic": true
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "id": "msg_mock_000002",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Follow-up reply."
+                  }
+                ],
+                "stop_reason": null,
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 1
+                },
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid2}",
+              "timestamp": "{isoTime}",
+              "request_id": "req_mock_000002"
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "end_turn",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0.00029600000000000004,
+              "usage": {
+                "input_tokens": 24,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 10,
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {
+                "claude-opus-5-5": {
+                  "inputTokens": 24,
+                  "outputTokens": 10,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00029600000000000004,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 2,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "Follow-up reply.",
+              "ttft_ms": "{ms}",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid3}",
+              "ttft_stream_ms": "{ms}",
+              "time_to_request_ms": "{ms}",
+              "first_content_frame_ms": "{ms}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {
+                "claude-opus-5-5": {
+                  "inputTokens": 24,
+                  "outputTokens": 10,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00029600000000000004,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "requests": [
+          {
+            "seq": 1,
+            "stream": true,
+            "maxTokens": 128000,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello."
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": true
+            }
+          },
+          {
+            "seq": 2,
+            "stream": true,
+            "maxTokens": 128000,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello.\n"
+                  },
+                  {
+                    "type": "text",
+                    "text": "<system-reminder>\n[Your previous response had no visible output. Please continue and produce a user-visible response.]\n</system-reminder>"
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 7,
+              "completed": true
+            }
+          }
+        ],
+        "sessionFile": {
+          "recordTypes": [
+            "queue-operation:enqueue",
+            "queue-operation:dequeue",
+            "user",
+            "attachment:environment",
+            "attachment:model",
+            "attachment:deferred_tools_delta",
+            "attachment:agent_listing_delta",
+            "attachment:skill_listing",
+            "attachment:session_context",
+            "attachment:date",
+            "attachment:remote_session_change",
+            "attachment:prompt_snapshot",
+            "api-request-shape",
+            "api-request-blob",
+            "api-request-blob",
+            "api-request",
+            "attachment:prompt_snapshot",
+            "user",
+            "api-request-blob",
+            "api-request",
+            "assistant"
+          ],
+          "metadataTypes": [
+            "api-request-route",
+            "atis-latch",
+            "cost-state",
+            "last-prompt"
+          ],
+          "conversation": [
+            {
+              "parentUuid": null,
+              "promptId": "{uuid4}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Say hello."
+              },
+              "uuid": "{uuid5}",
+              "turnPromptId": "{uuid4}"
+            },
+            {
+              "parentUuid": "{uuid6}",
+              "promptId": "{uuid4}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "[Your previous response had no visible output. Please continue and produce a user-visible response.]"
+              },
+              "isMeta": true,
+              "turnCompanion": true,
+              "ownNote": true,
+              "uuid": "{uuid1}"
+            },
+            {
+              "parentUuid": "{uuid1}",
+              "message": {
+                "id": "msg_mock_000002",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Follow-up reply."
+                  }
+                ],
+                "stop_reason": "end_turn",
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 5,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "stop_details": null
+              },
+              "apiBlockIndex": 0,
+              "requestId": "req_mock_000002",
+              "requestRef": "{uuid7}",
+              "requestedModel": "claude-opus-5-5",
+              "promptCacheRequested": "5m",
+              "type": "assistant",
+              "uuid": "{uuid2}",
+              "effort": "medium",
+              "perTurnEffort": "medium",
+              "madeBy": "model"
+            }
+          ]
+        },
+        "observedExitMs": [
+          819,
+          927
+        ],
+        "observedGapsMs": [
+          [
+            23
+          ],
+          [
+            25
+          ]
+        ]
+      },
+      "providerArgs": [
+        "--reply",
+        "Follow-up reply.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:noblock}"
+      ],
+      "stdinUtf8": ""
+    },
+    {
+      "variant": "max-tokens-stdin-text",
+      "argv": [
+        "-p"
+      ],
+      "runs": [
+        "nbmax-stdin-text-1",
+        "nbmax-stdin-text-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "Follow-up reply.\n",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "requests": [
+          {
+            "seq": 1,
+            "stream": true,
+            "maxTokens": 128000,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello.\n"
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": true
+            }
+          },
+          {
+            "seq": 2,
+            "stream": true,
+            "maxTokens": 128000,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello.\n\n"
+                  },
+                  {
+                    "type": "text",
+                    "text": "<system-reminder>\nOutput token limit hit. Resume directly — no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.\n</system-reminder>"
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 7,
+              "completed": true
+            }
+          }
+        ],
+        "sessionFile": {
+          "recordTypes": [
+            "queue-operation:enqueue",
+            "queue-operation:dequeue",
+            "user",
+            "attachment:environment",
+            "attachment:model",
+            "attachment:deferred_tools_delta",
+            "attachment:agent_listing_delta",
+            "attachment:skill_listing",
+            "attachment:session_context",
+            "attachment:date",
+            "attachment:remote_session_change",
+            "attachment:prompt_snapshot",
+            "api-request-shape",
+            "api-request-blob",
+            "api-request-blob",
+            "api-request",
+            "user",
+            "api-request-blob",
+            "api-request",
+            "assistant",
+            "attachment:prompt_snapshot"
+          ],
+          "metadataTypes": [
+            "api-request-route",
+            "atis-latch",
+            "cost-state",
+            "last-prompt"
+          ],
+          "conversation": [
+            {
+              "parentUuid": null,
+              "promptId": "{uuid1}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Say hello.\n"
+              },
+              "uuid": "{uuid2}",
+              "turnPromptId": "{uuid1}"
+            },
+            {
+              "parentUuid": "{uuid3}",
+              "promptId": "{uuid1}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Output token limit hit. Resume directly — no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces."
+              },
+              "isMeta": true,
+              "turnCompanion": true,
+              "ownNote": true,
+              "uuid": "{uuid4}"
+            },
+            {
+              "parentUuid": "{uuid4}",
+              "message": {
+                "id": "msg_mock_000002",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Follow-up reply."
+                  }
+                ],
+                "stop_reason": "end_turn",
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 5,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "stop_details": null
+              },
+              "apiBlockIndex": 0,
+              "requestId": "req_mock_000002",
+              "requestRef": "{uuid5}",
+              "requestedModel": "claude-opus-5-5",
+              "promptCacheRequested": "5m",
+              "type": "assistant",
+              "uuid": "{uuid6}",
+              "effort": "medium",
+              "perTurnEffort": "medium",
+              "madeBy": "model"
+            }
+          ]
+        },
+        "observedExitMs": [
+          836,
+          688
+        ],
+        "observedGapsMs": [
+          [
+            24
+          ],
+          [
+            16
+          ]
+        ]
+      },
+      "providerArgs": [
+        "--reply",
+        "Follow-up reply.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:noblock-max}"
+      ],
+      "stdinUtf8": "Say hello.\n"
+    },
+    {
+      "variant": "max-tokens-stdin-sj",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "runs": [
+        "nbmax-stdin-sj-1",
+        "nbmax-stdin-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "one compact JSON record per line, each terminated by LF",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "user",
+            "template": {
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Output token limit hit. Resume directly — no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces."
+                  }
+                ]
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid1}",
+              "timestamp": "{isoTime}",
+              "isSynthetic": true
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "id": "msg_mock_000002",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Follow-up reply."
+                  }
+                ],
+                "stop_reason": null,
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 1
+                },
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid2}",
+              "timestamp": "{isoTime}",
+              "request_id": "req_mock_000002"
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "end_turn",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0.00029600000000000004,
+              "usage": {
+                "input_tokens": 24,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 10,
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {
+                "claude-opus-5-5": {
+                  "inputTokens": 24,
+                  "outputTokens": 10,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00029600000000000004,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 2,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "Follow-up reply.",
+              "ttft_ms": "{ms}",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid3}",
+              "ttft_stream_ms": "{ms}",
+              "time_to_request_ms": "{ms}",
+              "first_content_frame_ms": "{ms}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {
+                "claude-opus-5-5": {
+                  "inputTokens": 24,
+                  "outputTokens": 10,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00029600000000000004,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "requests": [
+          {
+            "seq": 1,
+            "stream": true,
+            "maxTokens": 128000,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello.\n"
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": true
+            }
+          },
+          {
+            "seq": 2,
+            "stream": true,
+            "maxTokens": 128000,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello.\n\n"
+                  },
+                  {
+                    "type": "text",
+                    "text": "<system-reminder>\nOutput token limit hit. Resume directly — no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.\n</system-reminder>"
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 7,
+              "completed": true
+            }
+          }
+        ],
+        "sessionFile": {
+          "recordTypes": [
+            "queue-operation:enqueue",
+            "queue-operation:dequeue",
+            "user",
+            "attachment:environment",
+            "attachment:model",
+            "attachment:deferred_tools_delta",
+            "attachment:agent_listing_delta",
+            "attachment:skill_listing",
+            "attachment:session_context",
+            "attachment:date",
+            "attachment:remote_session_change",
+            "attachment:prompt_snapshot",
+            "api-request-shape",
+            "api-request-blob",
+            "api-request-blob",
+            "api-request",
+            "user",
+            "api-request-blob",
+            "api-request",
+            "assistant",
+            "attachment:prompt_snapshot"
+          ],
+          "metadataTypes": [
+            "api-request-route",
+            "atis-latch",
+            "cost-state",
+            "last-prompt"
+          ],
+          "conversation": [
+            {
+              "parentUuid": null,
+              "promptId": "{uuid4}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Say hello.\n"
+              },
+              "uuid": "{uuid5}",
+              "turnPromptId": "{uuid4}"
+            },
+            {
+              "parentUuid": "{uuid6}",
+              "promptId": "{uuid4}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Output token limit hit. Resume directly — no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces."
+              },
+              "isMeta": true,
+              "turnCompanion": true,
+              "ownNote": true,
+              "uuid": "{uuid1}"
+            },
+            {
+              "parentUuid": "{uuid1}",
+              "message": {
+                "id": "msg_mock_000002",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Follow-up reply."
+                  }
+                ],
+                "stop_reason": "end_turn",
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 5,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "stop_details": null
+              },
+              "apiBlockIndex": 0,
+              "requestId": "req_mock_000002",
+              "requestRef": "{uuid7}",
+              "requestedModel": "claude-opus-5-5",
+              "promptCacheRequested": "5m",
+              "type": "assistant",
+              "uuid": "{uuid2}",
+              "effort": "medium",
+              "perTurnEffort": "medium",
+              "madeBy": "model"
+            }
+          ]
+        },
+        "observedExitMs": [
+          664,
+          678
+        ],
+        "observedGapsMs": [
+          [
+            22
+          ],
+          [
+            23
+          ]
+        ]
+      },
+      "providerArgs": [
+        "--reply",
+        "Follow-up reply.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:noblock-max}"
+      ],
+      "stdinUtf8": "Say hello.\n"
+    }
+  ],
+  "files": {
+    "app data (Roaming and Local)": "no entries",
+    "credentialManager": "no target added or removed",
+    "home": "no entries outside the probe directories",
+    "profile": [
+      ".claude.json",
+      "backups/",
+      "backups/.claude.json.backup.{epochMs}",
+      "plugins/",
+      "plugins/store/",
+      "plugins/store/cc-plugin-agents-md_builtin-{hash}.json",
+      "projects/",
+      "projects/{projectKey}/",
+      "projects/{projectKey}/memory/",
+      "projects/{projectKey}/{uuid}.jsonl",
+      "sessions/"
+    ],
+    "temporary directory": [
+      "claude/"
+    ],
+    "temporary directory, only in some runs (timing-dependent, not compared)": [
+      "claude/fswatch-probe-{hex12}/",
+      "claude/fswatch-probe-{hex12}/probe"
+    ],
+    "workspace": "no entries"
+  },
+  "normalizations": [
+    "{sessionId} is the run's session id. {uuid1}, {uuid2}, ... stand for the UUIDs of a run, numbered by first appearance across stdout and then the session file, so equal labels are equal values within a run.",
+    "{isoTime} is an ISO-8601 UTC time with milliseconds; \"{ms}\" is a duration in milliseconds; {epochMs} is a Unix time in milliseconds; {hash} is a hex digest that depends on the request.",
+    "{mockPort} is the mock's loopback port, chosen per run. {workspace} and {home} are the run's workspace and home directories; {projectKey} is the profile's project folder name for the workspace.",
+    "{packageVersion} is the comparator's version, 2.1.337.",
+    "msg_mock_{seq} and req_mock_{seq} are the mock's own ids; {seq} counts the mock's requests from 1, zero-padded to six digits.",
+    "In request histories, {attributionReminder} is the first user message's leading system-reminder block (commit and pull-request attribution) and {environmentMessage} is the role-system message that follows the first user message (environment, model, deferred tools, agents and skills); both are the same in every request of a run. Every other block is given exactly.",
+    "Session-file conversation records are given without their envelope fields (userType, entrypoint, cwd, sessionId, version, gitBranch, timestamp, isSidechain, permissionMode, promptSource, sentAtMs, rowSource, turnOrigin, turnPosition, slug), which are as in any print run of the same session. sessionFile.recordTypes leaves out the bookkeeping records listed in sessionFile.metadataTypes (last-prompt, atis-latch, api-request-route, cost-state), whose number and position vary with timing.",
+    "Every observed* value is per run, in the order of the variant's runs; observed values are not compared.",
+    "followUpBlocks gives each variant's prompt block exactly, as text and as UTF-8 bytes in hex; {outputLimitReminder} and {noOutputNudge} stand for the texts of the same names in expected."
+  ],
+  "coverage": "Each variant ran twice in separate fresh profiles; both runs agreed on stdout or records, stderr, exit status, both targeted requests' histories (byte for byte in the prompt and follow-up blocks), the responses and the session file. Not covered: a prompt ending in other whitespace or in CRLF, a prompt with several blocks (an image or a pasted file) and a follow-up after tool use."
+}

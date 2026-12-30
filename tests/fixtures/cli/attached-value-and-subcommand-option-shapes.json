@@ -1,0 +1,67 @@
+{
+  "case": "attached-value-and-subcommand-option-shapes",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "b5515df2-b48c-4a0a-a9f4-642f31b22c82",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "the conditions of fixtures/cli/unknown-option-shapes.json: fresh profile and workspace per run under a probe root on another drive, the home directory being the workspace's parent and also holding the profile, app data and temporary directories; no directory from the workspace up to the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; environment built from scratch with a minimal PATH; telemetry, nonessential traffic and updates disabled; no provider keys and no mock; color disabled",
+    "HTTPS_PROXY and HTTP_PROXY at a refusing logger on the node's assigned loopback port; NO_PROXY=127.0.0.1,localhost. The logger recorded no connection in any run, and a 25 ms sample of the TCP table showed no connection owned by the process",
+    "piped stdin, stdout and stderr; stdin at EOF",
+    "the process shares the harness's console and starts suspended inside a job object, so every process that joins its job is counted"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "argv": ["--verbose=1"],
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "error: unknown option '--verbose=1'\n(Did you mean --verbose?)\n",
+        "exitCode": 1
+      },
+      "note": "--verbose takes no value, so the attached form is an unknown option, with the suggestion"
+    },
+    {
+      "argv": ["--input-format=nope"],
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "error: option '--input-format <format>' argument 'nope' is invalid. Allowed choices are text, stream-json.\n",
+        "exitCode": 1
+      },
+      "note": "the attached value is checked against the choices, as with a separate value (fixtures/print/invalid-input-format.json); no -p is needed for the parser to reject it"
+    },
+    {
+      "argv": ["-vx"],
+      "expect": {
+        "stdoutUtf8Template": "{packageVersion} (Claude Code)\n",
+        "stdoutUtf8": "2.1.337 (Claude Code)\n",
+        "stderrUtf8": "",
+        "exitCode": 0
+      },
+      "note": "the combined short flags are split and -v, the version option, prints and exits before -x is read; the unknown -x is never reported. This is the comparator's result; an earlier ticket's clearances pin Ryuzi's result for -vx as non-successful, so this is a recorded difference, not a target"
+    },
+    {
+      "argv": ["mcp", "--verison"],
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "error: unknown option '--verison'\n",
+        "exitCode": 1
+      },
+      "note": "the mcp command parses its own options: it has no --version, so the error has no suggestion, unlike the root's '(Did you mean --version?)' in unknown-option-shapes.json"
+    }
+  ],
+  "expected": {
+    "entriesAfterExit": "none in the workspace, home, profile, local app data, roaming app data or temporary directory",
+    "processes": { "created": 1, "runningAfterExit": 0 },
+    "proxyConnections": 0,
+    "credentialStore": "no Windows Credential Manager target added or removed"
+  },
+  "staticReading": "The root command's option parser reports an unknown long option with a suggestion drawn from the command's own options, checks an option's value against its choices whether attached or separate, and splits combined short flags. The version option's handler writes the version line and exits as soon as it is parsed. mcp is a subcommand with positional options enabled, so its options are parsed by its own command.",
+  "identity": "'(Claude Code)' in the version line is the comparator's product name; root-version.json gives Ryuzi's form '{packageVersion} (Ryuzi)'. The other messages name no product.",
+  "pinned": "an earlier clearance file pins these four argument lists as non-successful in Ryuzi: a nonzero status, nothing on stdout and no entries. The comparator agrees for three of them and differs for -vx, where it prints the version and exits 0.",
+  "normalizations": [
+    "{packageVersion} is the version under test; the comparator printed 2.1.337."
+  ],
+  "coverage": "Four argument lists, twice each in fresh profiles; the runs agreed on stdout, stderr, exit status and the directory listings, which stayed empty. These are the results an earlier ticket's differentials recorded, last in d6a9c714-2c76-4a75-8f99-b8a983dc9d94. Not covered: -xv (the unknown flag first), --verbose= with an empty value, and other subcommands' unknown options."
+}

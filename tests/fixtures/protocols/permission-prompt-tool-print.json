@@ -1,0 +1,147 @@
+{
+  "case": "permission-prompt-tool-print",
+  "family": "F11",
+  "status": "characterized",
+  "evidenceId": "a2299409-1af5-41ab-bfe9-f291291b1668",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "conditions": [
+    "the conditions of protocols/mcp-client-lifecycle-print.json: fresh directories under a probe root on another drive with no guarded file in any ancestor, the scrubbed environment with a dummy key and CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, the refusing logger on 127.0.0.1:19170, a trusted workspace with no settings file and no rule, and stdin at end of file",
+    "Git for Windows is installed at its default location and is not on PATH; the comparator finds its bash there",
+    "the peer is tools/mcp-peer as stdio server 'peer' with --tools echo,approve --decision <decision>. approve answers one text block holding the JSON text of its decision",
+    "the mock (tools/mock-provider --queue-events queue-1.sse) answers the first request with a six-event tool_use turn: id toolu_c11_bash01, name Bash, input {\"command\": \"mkdir marker\", \"description\": \"Create a marker directory\"}. Later requests get 'Mock reply.'",
+    "F08 (authorization/bash-default-deny-print.json) is the same call without --permission-prompt-tool: denied as needing approval"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--queue-events", "queue-1.sse"]
+  },
+  "peer": {
+    "tool": "tools/mcp-peer",
+    "args": ["--log", "{root}\\mcp\\peer.jsonl", "--name", "peer-server", "--tools", "echo,approve", "--decision", "{decision}"],
+    "approveSchema": { "type": "object", "properties": { "tool_name": { "type": "string" }, "input": { "type": "object" }, "tool_use_id": { "type": "string" } }, "required": ["tool_name", "input"] },
+    "answers": {
+      "allow": "{\"behavior\":\"allow\",\"updatedInput\":<the input it received>}",
+      "deny": "{\"behavior\":\"deny\",\"message\":\"Denied by mcp-peer.\"}",
+      "invalid": "not a permission result"
+    }
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["-p", "Use the peer.", "--mcp-config", "{root}\\mcp\\config.json", "--permission-prompt-tool", "mcp__peer__approve", "--output-format", "stream-json", "--verbose"],
+  "stdinUtf8": "",
+  "controlCall": {
+    "note": "the line the peer received for the permission question, identical in the allow, deny and invalid cases",
+    "line": "{\"method\":\"tools/call\",\"params\":{\"name\":\"approve\",\"arguments\":{\"tool_name\":\"Bash\",\"input\":{\"command\":\"mkdir marker\",\"description\":\"Create a marker directory\"},\"tool_use_id\":\"toolu_c11_bash01\"},\"_meta\":{\"claudecode/toolUseId\":\"toolu_c11_bash01\",\"progressToken\":2}},\"jsonrpc\":\"2.0\",\"id\":2}",
+    "rule": "arguments are exactly tool_name, input (the model's input unchanged) and tool_use_id, in that order; the call goes out after the tool_use is complete and before the tool runs"
+  },
+  "cases": [
+    {
+      "name": "allow",
+      "decision": "allow",
+      "expect": {
+        "records": ["system/init", "assistant", "user", "assistant", "result/success"],
+        "userRecord": {
+          "message": { "role": "user", "content": [{ "tool_use_id": "toolu_c11_bash01", "type": "tool_result", "content": "(Bash completed with no output)", "is_error": false }] },
+          "tool_use_result": { "stdout": "", "stderr": "", "interrupted": false, "isImage": false, "noOutputExpected": true },
+          "tool_result_meta": [{ "id": "toolu_c11_bash01", "permission_decision": { "decision": "accept", "source": "user_temporary" } }]
+        },
+        "workspaceAfter": ["marker/"],
+        "result": { "subtype": "success", "is_error": false, "result": "Mock reply.", "permission_denials": [] },
+        "profileAdds": ["session-env/", "session-env/{sessionId}/", "shell-snapshots/", "shell-snapshots/login-path-{hex32}.sh"],
+        "tempAdds": ["claude/{hex16}/{sessionId}/tasks/"],
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "deny",
+      "decision": "deny",
+      "expect": {
+        "records": ["system/init", "assistant", "user", "assistant", "result/success"],
+        "toolResult": { "type": "tool_result", "content": "Denied by mcp-peer.", "is_error": true, "tool_use_id": "toolu_c11_bash01" },
+        "userRecordMeta": { "tool_use_result": "Error: Denied by mcp-peer.", "tool_result_meta": [{ "id": "toolu_c11_bash01", "non_execution_kind": "permission-rule", "permission_decision": { "decision": "reject", "source": "user_reject" } }] },
+        "workspaceAfter": [],
+        "result": { "subtype": "success", "is_error": false, "result": "Mock reply.", "permission_denials": [{ "tool_name": "Bash", "tool_use_id": "toolu_c11_bash01", "tool_input": { "command": "mkdir marker", "description": "Create a marker directory" } }] },
+        "noSystemPermissionDeniedRecord": true,
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "invalid answer",
+      "decision": "invalid",
+      "expect": {
+        "toolResult": { "type": "tool_result", "content": "The permission prompt tool returned an invalid permission result. Expected {behavior: 'allow', updatedInput?: object} or {behavior: 'deny', message: string}. updatedPermissions may hold at most 4096 updates, rules and directories in all.", "is_error": true, "tool_use_id": "toolu_c11_bash01" },
+        "userRecordMeta": { "tool_result_meta": [{ "id": "toolu_c11_bash01", "non_execution_kind": "permission-rule", "permission_decision": { "decision": "reject", "source": "config", "reason_type": "other" } }] },
+        "workspaceAfter": [],
+        "result": { "subtype": "success", "is_error": false, "permission_denials": "the Bash call, as in deny" },
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "the named MCP tool does not exist",
+      "argv": ["-p", "Use the peer.", "--mcp-config", "{root}\\mcp\\config.json", "--permission-prompt-tool", "mcp__peer__nope", "--output-format", "stream-json", "--verbose"],
+      "decision": "allow",
+      "expect": {
+        "records": ["system/init", "assistant", "user"],
+        "noResultRecord": true,
+        "toolResultInUserRecord": "<tool_use_error>Error calling tool (Bash): Error: MCP tool mcp__peer__nope (passed via --permission-prompt-tool) not found. Available MCP tools: mcp__peer__echo, mcp__peer__approve</tool_use_error>",
+        "providerRequests": 1,
+        "peer": "initialized and listed; no tools/call",
+        "stderrUtf8": "Error: MCP tool mcp__peer__nope (passed via --permission-prompt-tool) not found. Available MCP tools: mcp__peer__echo, mcp__peer__approve\n",
+        "init": "lists both mcp__peer__approve and mcp__peer__echo",
+        "workspaceAfter": [],
+        "exitCode": 1
+      }
+    },
+    {
+      "name": "a built-in tool name: --permission-prompt-tool Bash",
+      "argv": ["-p", "Use the peer.", "--mcp-config", "{root}\\mcp\\config.json", "--permission-prompt-tool", "Bash", "--output-format", "stream-json", "--verbose"],
+      "decision": "allow",
+      "expect": {
+        "toolsOffered": ["Agent", "AskUserQuestion", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder", "Write"],
+        "toolResult": { "type": "tool_result", "content": "<tool_use_error>Error: No such tool available: Bash. Bash is not among the tools available here. Continue with the tools you have.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_c11_bash01" },
+        "rule": "the named tool is removed from the tools offered and from system/init, and nothing reports that the name is not an MCP tool",
+        "result": { "subtype": "success", "is_error": false, "permission_denials": [] },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "an allow rule decides first: --allowedTools \"Bash(mkdir marker)\" with the deny peer",
+      "argv": ["-p", "Use the peer.", "--mcp-config", "{root}\\mcp\\config.json", "--permission-prompt-tool", "mcp__peer__approve", "--output-format", "stream-json", "--verbose", "--allowedTools", "Bash(mkdir marker)"],
+      "decision": "deny",
+      "expect": {
+        "peer": "initialized and listed; no tools/call",
+        "tool_result_meta": [{ "id": "toolu_c11_bash01", "permission_decision": { "decision": "accept", "source": "config", "reason_type": "rule" } }],
+        "workspaceAfter": ["marker/"],
+        "result": { "subtype": "success", "is_error": false, "permission_denials": [] },
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "rule": "--permission-prompt-tool names an MCP tool that answers each permission question print mode would otherwise deny. The comparator calls it with {tool_name, input, tool_use_id} and reads one text block holding JSON: behavior allow runs the call (as a temporary user decision), behavior deny gives the message as an error tool_result and lists the call in permission_denials, and anything else is an invalid result, treated as a denial. A rule that already allows the call is applied without asking. A missing MCP tool is discovered at the first question and ends the run with exit 1.",
+    "toolsOffered": ["Agent", "AskUserQuestion", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder", "Write"],
+    "toolsOfferedNote": "with a prompt tool, AskUserQuestion is added to the 14 tools of F08's print requests. system/init also adds AskUserQuestion, EnterPlanMode and ExitPlanMode, and drops the prompt tool itself (mcp__peer__approve) from its list while it exists",
+    "promptToolOffered": "while mcp__peer__approve is the prompt tool, it is not in the model's deferred-tool list and mcp__peer__echo is; when the prompt tool names a missing MCP tool or Bash, both peer tools are listed",
+    "credentialManager": "no target added or removed",
+    "network": "no connection beyond loopback; none to the proxy logger",
+    "staticReading": "the lookup error and the invalid-result text are in chunk-jweyq8hm.js, with the permissionPromptToolName option"
+  },
+  "identity": {
+    "undecided": {
+      "metaKey": "the _meta key claudecode/toolUseId names the comparator",
+      "resultShape": "the allow and deny JSON shape {behavior, updatedInput | message} and the 4096 limit text are the comparator's SDK contract; whether Ryuzi accepts the same shape is not decided"
+    }
+  },
+  "normalizations": [
+    "{root}, {mcpPeer}, {dummyKey}, {mockPort}, {sessionId}, {hex16} and {hex32} as in protocols/mcp-client-lifecycle-print.json and authorization/bash-allowed-tools-print.json.",
+    "Usage, cost, timing, uuid and session_id fields are not compared; tool_results are compared without cache_control.",
+    "claude/fswatch-probe-{hex12}/probe is a transient file and is compared out (ADR 0015)."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout records (volatile fields removed), stderr, exit status, every request's tool names and tool_results, every peer log line (times removed) and every directory entry except the transient file-watch probe. Not covered: updatedInput that differs from the input, updatedPermissions, a prompt tool that times out or fails, an isError answer, tools other than Bash (Write, Edit, outside reads), interactive mode, and the JSON and text output formats. --permission-prompt-tool stdio (the control protocol's can_use_tool) is in protocols/stream-json-control-requests.json."
+}

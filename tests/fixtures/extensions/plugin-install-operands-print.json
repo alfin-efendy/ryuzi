@@ -1,0 +1,412 @@
+{
+  "case": "plugin-install-operands-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "b0c917cd-d508-495b-a651-26391a0b2b7b",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped, stdin closed at once",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Offline in a command sandbox on 2026-12-15. HOME and USERPROFILE are {home}, APPDATA and LOCALAPPDATA are under AppData, and TEMP and TMP share {home}\\temp. Each variant has a fresh home, profile, workspace, AppData and temporary directory. Launches within a variant share them and start in {ws}. No -p, --model or keystrokes.",
+    "The .claude.json backup contains only projects[{wsFwd}].hasTrustDialogAccepted true. PATH contains system32, Windows, Wbem and WindowsPowerShell. The two operand-scoped cases use a loopback logging proxy that answers 403. All other variants use the dead loopback proxy.",
+    "provider.args lists case-supplied options. The mock process command line was not captured. The specified reply applies only to title requests. No requests were recorded.",
+    "Seed JSON uses two-space indentation, LF and no final newline unless given as literal bytes. Case settings and contributions override the defaults. No other settings or plugin records are seeded.",
+    "The two operand-missing cases have the default market directory and only disableAutoMode in settings, with no known marketplace. The unqualified case has two known marketplaces in the order given. All others start with the default known marketplace."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [],
+    "reply": "ok",
+    "queue": []
+  },
+  "contributions": {
+    "market": "as in fixtures/extensions/plugin-marketplace-project-install-bytes-print.json#/contributions/market",
+    "known": "as in fixtures/extensions/plugin-cache-name-forms-print.json#/contributions/known"
+  },
+  "argv": [
+    "plugin",
+    "install",
+    "c10-plugin@inline",
+    "--scope",
+    "user"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "operand-at-inline",
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@inline",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "Installing plugin \"c10-plugin@inline\"...\n",
+        "stderr": {
+          "line": 1,
+          "length": 247,
+          "prefix": "× Failed to install plugin \"c10-plugin@inline\": This plugin is loaded via --plugin-dir for this session with no marketplace backing — it cannot be installed.",
+          "omitted": {
+            "offset": [
+              157,
+              247
+            ],
+            "length": 90,
+            "markers": [
+              "claude plugin disable"
+            ]
+          }
+        },
+        "exitCode": 1,
+        "files": {
+          "userSettings": "unchanged, enabledPlugins absent",
+          "installedPlugins": "absent",
+          "cache": "absent"
+        }
+      }
+    },
+    {
+      "name": "operand-at-skills-dir",
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@Skills-Dir",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "Installing plugin \"c10-plugin@Skills-Dir\"...\n",
+        "stderr": {
+          "line": 1,
+          "length": 272,
+          "prefix": "× Failed to install plugin \"c10-plugin@Skills-Dir\": This plugin is loaded from ~\\profile\\skills/ with no marketplace backing — it cannot be installed.",
+          "omitted": {
+            "offset": [
+              150,
+              272
+            ],
+            "length": 122,
+            "markers": [
+              "claude plugin disable",
+              "/reload-plugins"
+            ]
+          }
+        },
+        "exitCode": 1,
+        "files": {
+          "userSettings": "unchanged, enabledPlugins absent",
+          "installedPlugins": "absent",
+          "cache": "absent"
+        }
+      }
+    },
+    {
+      "name": "operand-at-synced",
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@synced",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "Installing plugin \"c10-plugin@synced\"...\n",
+        "stderr": {
+          "line": 1,
+          "length": 239,
+          "prefix": "× Failed to install plugin \"c10-plugin@synced\": This plugin is synced from your claude.ai account with no marketplace backing — it cannot be installed here.",
+          "omitted": {
+            "offset": [
+              156,
+              239
+            ],
+            "length": 83,
+            "markers": [
+              "claude plugin disable",
+              "claude.ai"
+            ]
+          }
+        },
+        "exitCode": 1,
+        "files": {
+          "userSettings": "unchanged, enabledPlugins absent",
+          "installedPlugins": "absent",
+          "cache": "absent"
+        }
+      }
+    },
+    {
+      "name": "operand-unqualified",
+      "contributions": {
+        "market2": "same files as market with marketplace name c10-market-2 and plugin version 2.0.0",
+        "known": "c10-market then c10-market-2 in both files, with {ws}\\market then {ws}\\market2 and the same seed time"
+      },
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "Installing plugin \"c10-plugin\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "files": {
+          "enabledPlugins": {
+            "c10-plugin@c10-market": true
+          },
+          "installed": {
+            "key": "c10-plugin@c10-market",
+            "version": "1.0.0",
+            "cache": "c10-market/c10-plugin/1.0.0"
+          }
+        }
+      }
+    },
+    {
+      "name": "operand-double-at",
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@c10-market@ignored",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market@ignored\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "files": {
+          "enabledPlugins": {
+            "c10-plugin@c10-market": true
+          },
+          "installed": {
+            "key": "c10-plugin@c10-market",
+            "version": "1.0.0",
+            "cache": "c10-market/c10-plugin/1.0.0"
+          }
+        }
+      }
+    },
+    {
+      "name": "operand-scoped",
+      "proxy": "loopback 403 logger",
+      "argv": [
+        "plugin",
+        "install",
+        "@my-scope/c10-plugin",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "Installing plugin \"@my-scope/c10-plugin\"...\n",
+        "stderr": {
+          "line": 1,
+          "length": 224,
+          "prefix": "× Failed to install plugin \"@my-scope/c10-plugin\": Plugin \"@my-scope/c10-plugin\" not found in any configured marketplace.",
+          "omitted": {
+            "offset": [
+              121,
+              224
+            ],
+            "length": 103,
+            "markers": [
+              "Anthropic Directory"
+            ]
+          }
+        },
+        "exitCode": 1,
+        "lookup": {
+          "plugin": "@my-scope/c10-plugin",
+          "marketplace": "any configured marketplace"
+        },
+        "proxy": [
+          {
+            "method": "CONNECT",
+            "target": "api.anthropic.com:{httpsPort}",
+            "host": "api.anthropic.com:{httpsPort}"
+          }
+        ],
+        "files": {
+          "userSettings": "unchanged, enabledPlugins absent",
+          "installedPlugins": "absent",
+          "cache": "absent"
+        }
+      }
+    },
+    {
+      "name": "operand-scoped-at-market",
+      "proxy": "loopback 403 logger",
+      "argv": [
+        "plugin",
+        "install",
+        "@my-scope/c10-plugin@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "Installing plugin \"@my-scope/c10-plugin@c10-market\"...\n",
+        "stderr": {
+          "line": 1,
+          "length": 195,
+          "prefix": "× Failed to install plugin \"@my-scope/c10-plugin@c10-market\": Plugin \"\" not found in marketplace \"my-scope/c10-plugin\".",
+          "omitted": {
+            "offset": [
+              119,
+              195
+            ],
+            "length": 76,
+            "markers": [
+              "/plugin > Marketplaces"
+            ]
+          },
+          "update": [
+            157,
+            163
+          ]
+        },
+        "exitCode": 1,
+        "lookup": {
+          "plugin": "",
+          "marketplace": "my-scope/c10-plugin"
+        },
+        "proxy": [],
+        "files": {
+          "userSettings": "unchanged, enabledPlugins absent",
+          "installedPlugins": "absent",
+          "cache": "absent"
+        }
+      }
+    },
+    {
+      "name": "operand-missing-at-market",
+      "contributions": "market only, no plugins/ directory",
+      "userSettings": "{\n  \"disableAutoMode\": \"disable\"\n}",
+      "argv": [
+        "plugin",
+        "install",
+        "missing@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "Installing plugin \"missing@c10-market\"...\n",
+        "stderr": {
+          "line": 1,
+          "length": 192,
+          "prefix": "× Failed to install plugin \"missing@c10-market\": Plugin \"missing\" not found in marketplace \"c10-market\".",
+          "omitted": {
+            "offset": [
+              104,
+              192
+            ],
+            "length": 88,
+            "markers": [
+              "claude plugin marketplace update"
+            ]
+          },
+          "update": [
+            173,
+            179
+          ]
+        },
+        "exitCode": 1,
+        "lookup": {
+          "plugin": "missing",
+          "marketplace": "c10-market"
+        },
+        "files": {
+          "userSettings": "unchanged, enabledPlugins absent",
+          "installedPlugins": "absent",
+          "cache": "absent"
+        }
+      }
+    },
+    {
+      "name": "operand-missing-at-badname",
+      "contributions": "market only, no plugins/ directory",
+      "userSettings": "{\n  \"disableAutoMode\": \"disable\"\n}",
+      "argv": [
+        "plugin",
+        "install",
+        "missing@bad name",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "Installing plugin \"missing@bad name\"...\n",
+        "stderr": {
+          "line": 1,
+          "length": 176,
+          "prefix": "× Failed to install plugin \"missing@bad name\": Plugin \"missing\" not found in marketplace \"bad name\".",
+          "omitted": {
+            "offset": [
+              100,
+              176
+            ],
+            "length": 76,
+            "markers": [
+              "/plugin > Marketplaces"
+            ]
+          },
+          "update": [
+            138,
+            144
+          ]
+        },
+        "exitCode": 1,
+        "lookup": {
+          "plugin": "missing",
+          "marketplace": "bad name"
+        },
+        "files": {
+          "userSettings": "unchanged, enabledPlugins absent",
+          "installedPlugins": "absent",
+          "cache": "absent"
+        }
+      }
+    }
+  ],
+  "expected": {
+    "files": "Only unqualified and double-at create a user record (as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/afterPrep/profile/1 with version and cache leaf 1.0.0) and plugins/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json. The other launches leave settings and the plugins/ tree unchanged.",
+    "update": "Offsets locate the word update on stderr line 1. The command and menu markers distinguish the advice.",
+    "requests": [],
+    "network": "no non-loopback endpoint observed",
+    "processes": "no leftover process recorded"
+  },
+  "identity": {
+    "substitutions": {
+      "pluginFiles": ".claude-plugin/ becomes .ryuzi-plugin/ in manifest paths (ADR 0046)",
+      "profile": "CLAUDE_CONFIG_DIR, .claude.json and CLAUDE_CODE_DISABLE_CLAUDE_MDS (ADR 0004)"
+    },
+    "undecided": {
+      "service": "claude.ai in operand-at-synced, Anthropic Directory and api.anthropic.com in operand-scoped",
+      "commands": "claude plugin disable in operand-at-* and claude plugin marketplace update in operand-missing-at-market"
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {profileDir} its profile subdirectory and {ws} its ws subdirectory, with backslashes. {wsFwd} uses forward slashes. Backslashes in JSON file contents are escaped.",
+    "{dummyKey} replaces the API key, {mockPort} and {proxyPort} the loopback ports and {sshStub} the shell and SSH stub paths in GIT_SSH_COMMAND.",
+    "Line numbers start at 1. Lengths and half-open offsets count characters before path substitution, excluding LF. Each nonempty stream ends in LF. References use zero-based array indices.",
+    "{httpsPort} replaces the standard HTTPS port in the logged CONNECT target and Host. The proxy lists show logged requests only. Cache directories are relative to plugins/cache/."
+  ],
+  "coverage": "F10. install-operands had 9 variants with one run each. No cross-run comparison. Only the two scoped-package lookups had a logging proxy. No successful directory service lookup or ordering with the two marketplaces reversed was measured."
+}

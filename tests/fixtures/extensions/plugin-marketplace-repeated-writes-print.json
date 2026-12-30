@@ -1,0 +1,301 @@
+{
+  "case": "plugin-marketplace-repeated-writes-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "b0c917cd-d508-495b-a651-26391a0b2b7b",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped, stdin closed at once",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Offline in a command sandbox on 2026-12-15. HOME and USERPROFILE are {home}, APPDATA and LOCALAPPDATA are under AppData, and TEMP and TMP share {home}\\temp. Each variant has a fresh home, profile, workspace, AppData and temporary directory. Launches within a variant share them and start in {ws}. No -p, --model or keystrokes.",
+    "The .claude.json backup contains only projects[{wsFwd}].hasTrustDialogAccepted true. PATH contains system32, Windows, Wbem and WindowsPowerShell. Both proxy variables point at the dead loopback proxy.",
+    "provider.args lists case-supplied options. The mock process command line was not captured. The specified reply applies only to title requests. No requests were recorded.",
+    "Seed JSON uses two-space indentation, LF and no final newline unless given as literal bytes. Case settings and contributions override the defaults. No other settings or plugin records are seeded.",
+    "Start without plugin records. For the repeated adds, rewrite user settings after launch 1 in the order shown, keeping the generated source. For the repeated install, keep the settings as written. The snapshots bracket the last command in each case."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [],
+    "reply": "ok",
+    "queue": []
+  },
+  "contributions": {
+    "market": "as in fixtures/extensions/plugin-marketplace-project-install-bytes-print.json#/contributions/market",
+    "userSettings": "{\n  \"disableAutoMode\": \"disable\"\n}"
+  },
+  "argv": [
+    "plugin",
+    "marketplace",
+    "add",
+    "./market"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "repeat-add-extra-first",
+      "prep": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "stdoutUtf8": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/0/stdoutUtf8",
+          "stderrUtf8": "",
+          "exitCode": 0
+        }
+      ],
+      "userSettings": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  },\n  \"enabledPlugins\": {},\n  \"disableAutoMode\": \"disable\"\n}",
+      "argv": [
+        "plugin",
+        "marketplace",
+        "add",
+        "./market"
+      ],
+      "expect": {
+        "stdoutUtf8": "Adding marketplace…√ Marketplace 'c10-market' already on disk — declared in user settings\n",
+        "alreadyOnDisk": {
+          "line": 1,
+          "length": 89,
+          "offset": [
+            46,
+            61
+          ]
+        },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "files": {
+          "userSettings": {
+            "rootKeysBefore": [
+              "extraKnownMarketplaces",
+              "enabledPlugins",
+              "disableAutoMode"
+            ],
+            "rootKeysAfter": [
+              "enabledPlugins",
+              "extraKnownMarketplaces",
+              "disableAutoMode"
+            ],
+            "bytesChanged": true,
+            "mtimeChanged": true
+          },
+          "plugins/known_marketplaces.json": {
+            "rootKeysBefore": [
+              "c10-market"
+            ],
+            "rootKeysAfter": [
+              "c10-market"
+            ],
+            "bytesChanged": false,
+            "mtimeChanged": false
+          },
+          "plugins/installed_plugins.json": "absent before and after",
+          "plugins/cache/": "absent before and after"
+        }
+      }
+    },
+    {
+      "name": "repeat-add-theme-first",
+      "prep": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "stdoutUtf8": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/0/stdoutUtf8",
+          "stderrUtf8": "",
+          "exitCode": 0
+        }
+      ],
+      "userSettings": "{\n  \"theme\": \"dark\",\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  },\n  \"disableAutoMode\": \"disable\"\n}",
+      "argv": [
+        "plugin",
+        "marketplace",
+        "add",
+        "./market"
+      ],
+      "expect": {
+        "stdoutUtf8": "Adding marketplace…√ Marketplace 'c10-market' already on disk — declared in user settings\n",
+        "alreadyOnDisk": {
+          "line": 1,
+          "length": 89,
+          "offset": [
+            46,
+            61
+          ]
+        },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "files": {
+          "userSettings": {
+            "rootKeysBefore": [
+              "theme",
+              "extraKnownMarketplaces",
+              "disableAutoMode"
+            ],
+            "rootKeysAfter": [
+              "extraKnownMarketplaces",
+              "disableAutoMode",
+              "theme"
+            ],
+            "bytesChanged": true,
+            "mtimeChanged": true
+          },
+          "plugins/known_marketplaces.json": {
+            "rootKeysBefore": [
+              "c10-market"
+            ],
+            "rootKeysAfter": [
+              "c10-market"
+            ],
+            "bytesChanged": false,
+            "mtimeChanged": false
+          },
+          "plugins/installed_plugins.json": "absent before and after",
+          "plugins/cache/": "absent before and after"
+        }
+      }
+    },
+    {
+      "name": "repeat-add-install-install",
+      "prep": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "stdoutUtf8": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/0/stdoutUtf8",
+          "stderrUtf8": "",
+          "exitCode": 0
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "c10-plugin@c10-market",
+            "--scope",
+            "user"
+          ],
+          "stdoutUtf8": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/1/stdoutUtf8",
+          "stderrUtf8": "",
+          "exitCode": 0
+        }
+      ],
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdout": {
+          "line": 1,
+          "length": 315,
+          "prefix": "Installing plugin \"c10-plugin@c10-market\"...√ Plugin \"c10-plugin@c10-market\" is already installed (scope: user) — it loads in place from {ws}\\market\\plugins\\c10-plugin",
+          "omitted": {
+            "offset": [
+              242,
+              315
+            ],
+            "length": 73,
+            "markers": [
+              "/reload-plugins"
+            ]
+          },
+          "alreadyInstalled": [
+            80,
+            97
+          ]
+        },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "files": {
+          "userSettings": {
+            "rootKeysBefore": [
+              "extraKnownMarketplaces",
+              "disableAutoMode",
+              "enabledPlugins"
+            ],
+            "rootKeysAfter": [
+              "extraKnownMarketplaces",
+              "disableAutoMode",
+              "enabledPlugins"
+            ],
+            "bytesChanged": false,
+            "mtimeChanged": false
+          },
+          "plugins/known_marketplaces.json": {
+            "rootKeysBefore": [
+              "c10-market"
+            ],
+            "rootKeysAfter": [
+              "c10-market"
+            ],
+            "bytesChanged": false,
+            "mtimeChanged": false
+          },
+          "plugins/installed_plugins.json": {
+            "rootKeysBefore": [
+              "version",
+              "plugins"
+            ],
+            "rootKeysAfter": [
+              "version",
+              "plugins"
+            ],
+            "bytesChanged": false,
+            "mtimeChanged": false,
+            "record": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/afterPrep/profile/1 with version and cache leaf 1.0.0"
+          },
+          "plugins/cache/": {
+            "file": "plugins/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json",
+            "treeChanged": false,
+            "fileBytesChanged": false,
+            "fileMtimeChanged": false
+          }
+        }
+      }
+    }
+  ],
+  "expected": {
+    "snapshots": "Each comparison uses the snapshots immediately before and after the repeat, including the settings edit in the starting state for each repeat add.",
+    "requests": [],
+    "network": "no non-loopback endpoint observed",
+    "processes": "no leftover process recorded"
+  },
+  "identity": {
+    "substitutions": {
+      "pluginFiles": ".claude-plugin/ becomes .ryuzi-plugin/ in manifest paths (ADR 0046)",
+      "profile": "CLAUDE_CONFIG_DIR, .claude.json and CLAUDE_CODE_DISABLE_CLAUDE_MDS (ADR 0004)"
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {profileDir} its profile subdirectory and {ws} its ws subdirectory, with backslashes. {wsFwd} uses forward slashes. Backslashes in JSON file contents are escaped.",
+    "{dummyKey} replaces the API key, {mockPort} and {proxyPort} the loopback ports and {sshStub} the shell and SSH stub paths in GIT_SSH_COMMAND.",
+    "Line numbers start at 1. Lengths and half-open offsets count characters before path substitution, excluding LF. Each nonempty stream ends in LF. References use zero-based array indices.",
+    "Bytes are compared by SHA-256 and file modification times by the recorded nanosecond values. Directory modification times were not recorded."
+  ],
+  "coverage": "F10. repeated-writes had 3 variants with one run each. No cross-run comparison. One repeat per variant. No change of manifest version or source between installs was measured."
+}

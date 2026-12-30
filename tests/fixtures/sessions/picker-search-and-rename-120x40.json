@@ -1,0 +1,364 @@
+{
+  "case": "picker-search-and-rename-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "ea7d5592-46c5-4e74-bd1b-7a6fc6a2e56f",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (SHA-256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Offline command sandbox, fresh home, profile and temporary directory per run. The trusted workspace {ws} is {home}\\ws. The profile is {home}\\profile.",
+    "Onboarding completed for 2.1.337 and the dummy key approved in .claude.json. User settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "Minimal Windows PATH, NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1. HTTP_PROXY and HTTPS_PROXY point to a dead loopback proxy, NO_PROXY=127.0.0.1,localhost. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND points to a stub. The Provider is a loopback mock.",
+    "Three launches in one profile and initially empty workspace. One mock serves all three launches. No sessions are seeded.",
+    "Wait for the composer on startup. The snapshots follow the indicated input and waits. No main reply remained in the queue after exit."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse"
+    ],
+    "scripts": [
+      "queue-1: msg_c06_p1 text 'PICK_REPLY_A'",
+      "queue-2: msg_c06_p2 text 'PICK_REPLY_B'",
+      "queue-3: msg_c06_p3 text 'PICK_REPLY_C'"
+    ],
+    "usage": "Each queue file has six events, one text block, 12 input tokens, 1 initial and 5 final output tokens, stop_reason end_turn."
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "summary": "Ctrl+R changes the picker label and the terminal title after resume. The earlier /rename value remains in the composer rule, the agent-name record and the next request.",
+  "launches": [
+    {
+      "n": 1,
+      "label": "create-alpha",
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5"],
+      "steps": [
+        {
+          "label": "l1-alpha",
+          "input": {
+            "text": "PICK_ALPHA",
+            "keys": ["Enter"],
+            "waitFor": "PICK_REPLY_A"
+          },
+          "rows": { "6": "❯ PICK_ALPHA", "8": "● PICK_REPLY_A" },
+          "cursor": "row 39, column 119, hidden",
+          "requests": ["Request 1 for the title, request 2 m0/b1 PICK_ALPHA answered by queue-1."]
+        },
+        {
+          "input": {
+            "keys": ["Ctrl+C", "Ctrl+C"],
+            "waitExit": true
+          },
+          "exitCode": 0,
+          "sessionFile": {
+            "path": "{profile}/projects/{projectKey}/{S1}.jsonl",
+            "recordCount": 29,
+            "titleRecords": [
+              {
+                "line": 22,
+                "record": {
+                  "type": "last-prompt",
+                  "lastPrompt": "PICK_ALPHA",
+                  "leafUuid": "uuid of line 21",
+                  "sessionId": "{S1}"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "label": "name-bravo",
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5"],
+      "steps": [
+        {
+          "label": "l2-bravo",
+          "input": {
+            "text": "PICK_BRAVO",
+            "keys": ["Enter"],
+            "waitFor": "PICK_REPLY_B"
+          },
+          "rows": { "6": "❯ PICK_BRAVO", "8": "● PICK_REPLY_B" },
+          "cursor": "row 39, column 119, hidden",
+          "requests": ["Request 3 for the title, request 4 m0/b1 PICK_BRAVO answered by queue-2."]
+        },
+        {
+          "label": "l2-rename",
+          "input": {
+            "text": "/rename PICK_MANUAL",
+            "keys": ["Enter"],
+            "waitFor": "PICK_MANUAL"
+          },
+          "title": "✳ PICK_MANUAL",
+          "cursor": "row 39, column 119, hidden",
+          "note": "Rows 12–13 and 36 match fixtures/discovery/argument-commands.json#/launches/0/steps/4/rows with PICK_MANUAL for first-name. No request."
+        },
+        {
+          "input": {
+            "keys": ["Ctrl+C", "Ctrl+C"],
+            "waitExit": true
+          },
+          "exitCode": 0
+        }
+      ]
+    },
+    {
+      "n": 3,
+      "label": "picker-search-and-rename",
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5"],
+      "steps": [
+        {
+          "label": "picker-open",
+          "input": {
+            "text": "/resume",
+            "keys": ["Enter"],
+            "waitFor": ["PICK_MANUAL", "PICK_ALPHA", "Resume"]
+          },
+          "buffer": "alternate",
+          "title": "✳ Claude Code",
+          "rows": {
+            "30": "    ws",
+            "32": "  ❯ PICK_MANUAL",
+            "33": "    {age} · HEAD · 169.5KB",
+            "35": "    PICK_ALPHA",
+            "36": "    {age} · HEAD · 167.2KB"
+          },
+          "cursor": "row 39, column 119, hidden",
+          "note": "Header path ~\\ws on row 3. Rows 26, 27, 29, 38 and 39 as in fixtures/sessions/resume-picker-and-continue-120x40.json#/launches/5/steps/0/rows."
+        },
+        {
+          "label": "picker-filtered",
+          "input": {
+            "keys": ["Up"],
+            "then": "type PICK_ALPHA"
+          },
+          "rows": {
+            "34": "  ⌕ PICK_ALPHA",
+            "36": "  ❯ PICK_ALPHA",
+            "37": "    {age} · HEAD · 167.2KB"
+          },
+          "cursor": "row 39, column 119, hidden",
+          "note": "The overline and heading move to rows 31 and 32. No project heading. Only Alpha remains. Row 39 is fixtures/settings/permissions-panel-flows-120x40.json#/screens/searchTyped/rows/39."
+        },
+        {
+          "label": "rename-open",
+          "input": {
+            "keys": ["Backspace ×12", "Down", "Ctrl+R"]
+          },
+          "rows": {
+            "36": "  New session name",
+            "37": "  > PICK_MANUAL",
+            "39": "  Enter to save · Esc to cancel"
+          },
+          "cursor": "row 39, column 31, hidden",
+          "note": "Rows 31 and 32 stay in place. Row 34 is the search prompt of fixtures/sessions/resume-picker-and-continue-120x40.json#/launches/5/steps/0/rows/29."
+        },
+        {
+          "label": "after-rename-enter",
+          "input": {
+            "keys": ["Backspace ×20"],
+            "then": "type PICK_RENAMED and press Enter"
+          },
+          "rows": { "32": "  ❯ PICK_RENAMED", "33": "    {age} · HEAD · 169.6KB" },
+          "cursor": "row 39, column 23, hidden",
+          "note": "Back in the picker-open layout. PICK_ALPHA remains on row 35."
+        },
+        {
+          "label": "close-picker-after-rename",
+          "input": {
+            "keys": ["Escape"]
+          },
+          "cursor": "row 39, column 36, hidden",
+          "note": "Rows 6–7 match fixtures/sessions/resume-picker-and-continue-120x40.json#/launches/5/steps/1/rows."
+        },
+        {
+          "label": "picker-renamed",
+          "input": {
+            "text": "/resume",
+            "keys": ["Enter"],
+            "waitFor": ["PICK_RENAMED", "PICK_MANUAL", "Resume"]
+          },
+          "rows": { "32": "  ❯ PICK_RENAMED", "35": "    PICK_ALPHA" },
+          "cursor": "row 39, column 23, hidden",
+          "note": "The picker layout and sizes match after-rename-enter. The cancellation remains above the picker."
+        },
+        {
+          "label": "select-renamed",
+          "input": {
+            "keys": ["Enter"]
+          },
+          "title": "✳ PICK_RENAMED",
+          "rows": { "36": "{ruleWithLabel 'PICK_MANUAL'}" },
+          "cursor": "row 39, column 36, hidden",
+          "note": "The transcript shows launch 2 rows 6, 8, 12 and 13 again."
+        },
+        {
+          "label": "l3-followup",
+          "input": {
+            "text": "PICK_FOLLOWUP",
+            "keys": ["Enter"],
+            "waitFor": "PICK_REPLY_C"
+          },
+          "title": "✳ PICK_RENAMED",
+          "rows": { "15": "❯ PICK_FOLLOWUP", "17": "● PICK_REPLY_C" },
+          "cursor": "row 39, column 119, hidden",
+          "note": "Row 36 still shows PICK_MANUAL exactly as at select-renamed. The empty prompt on row 37 is fixtures/sessions/resume-picker-and-continue-120x40.json#/launches/5/steps/3/rows/37.",
+          "requests": [
+            {
+              "seq": 5,
+              "reply": "queue-3",
+              "requestMessages": [
+                "m0 user b1 PICK_BRAVO, m1 system, m2 assistant b0 PICK_REPLY_B (reply to request 4)",
+                "m3 user b0 <command-name>/rename</command-name>\n            <command-message>rename</command-message>\n            <command-args>PICK_MANUAL</command-args>\n",
+                "m3/b1 <local-command-stdout>Session renamed to: PICK_MANUAL</local-command-stdout>\n",
+                "m3/b2 <system-reminder> 128 characters containing PICK_MANUAL. No cache_control on these three text blocks.",
+                "m4 assistant b0 has the synthetic text of fixtures/sessions/print-torn-record.json#/steps/1/expected/sessionFile/order/5.",
+                "m5 user b0 PICK_FOLLOWUP with cache_control.type ephemeral"
+              ],
+              "absent": ["PICK_RENAMED", "PICK_ALPHA", "PICK_REPLY_A"]
+            }
+          ]
+        },
+        {
+          "input": {
+            "keys": ["Ctrl+C", "Ctrl+C"],
+            "waitExit": true
+          },
+          "exitCode": 0
+        }
+      ],
+      "files": {
+        "profile": [
+          "{profile}/projects/{projectKey}/{S2}/custom-title.json has customTitle PICK_RENAMED and by user, format as in fixtures/discovery/argument-commands.json#/customTitleFile.",
+          "{profile}/projects/{projectKey}/{S3}.jsonl has five records for the cancelled /resume as in fixtures/sessions/resume-picker-and-continue-120x40.json#/launches/5/files/added/0."
+        ]
+      },
+      "sessionFile": {
+        "path": "{profile}/projects/{projectKey}/{S2}.jsonl",
+        "recordCount": 49,
+        "titleRecords": [
+          {
+            "line": 22,
+            "record": {
+              "type": "last-prompt",
+              "lastPrompt": "PICK_BRAVO",
+              "leafUuid": "uuid of line 21",
+              "sessionId": "{S2}"
+            }
+          },
+          {
+            "line": 27,
+            "record": { "type": "custom-title", "customTitle": "PICK_MANUAL", "sessionId": "{S2}" }
+          },
+          {
+            "line": 28,
+            "record": { "type": "agent-name", "agentName": "PICK_MANUAL", "sessionId": "{S2}" }
+          },
+          {
+            "line": 33,
+            "record": {
+              "type": "last-prompt",
+              "lastPrompt": "PICK_BRAVO",
+              "leafUuid": "uuid of line 31",
+              "sessionId": "{S2}"
+            }
+          },
+          {
+            "line": 36,
+            "record": { "type": "custom-title", "customTitle": "PICK_RENAMED", "sessionId": "{S2}" }
+          },
+          {
+            "line": 46,
+            "record": {
+              "type": "last-prompt",
+              "lastPrompt": "PICK_FOLLOWUP",
+              "leafUuid": "uuid of line 44",
+              "sessionId": "{S2}"
+            }
+          }
+        ],
+        "note": "Lines 29 and 30 are system local_command records. Their content gains one LF in m3/b0 and b1. Line 31 is the isMeta user reminder in b2. Line 38 is the synthetic assistant with parentUuid pointing to 31. The follow-up user on line 40 links to 38. Line 28 is the only agent-name.",
+        "recordKeys": {
+          "29": "parentUuid, isSidechain, type, subtype, content, level, timestamp, uuid, isMeta, userType, entrypoint, cwd, sessionId, version, gitBranch",
+          "30": "As line 29 with commandRun after isMeta.",
+          "31": "parentUuid, isSidechain, promptId, type, message, isMeta, rowSource, uuid, timestamp, userType, entrypoint, cwd, sessionId, version, gitBranch",
+          "38": "fixtures/sessions/print-torn-record-variants.json#/expected/sessionFile/recordKeys/syntheticAssistant"
+        }
+      }
+    }
+  ],
+  "titleRequests": {
+    "reference": "fixtures/sessions/resume-picker-and-continue-120x40.json#/launches/0/expected/requests/0 with reply ok for both title requests. The three system lengths are character counts in block order.",
+    "system": [70, 57, 3059],
+    "user": ["Request 1 m0/b0 has 211 characters including PICK_ALPHA.", "Request 3 m0/b0 has 211 characters including PICK_BRAVO."]
+  },
+  "mainRequests": {
+    "requests": [2, 4, 5],
+    "system": [70, 57, 7402],
+    "tools": "fixtures/authorization/plan-mode-questions-120x40.json#/provider/tools",
+    "descriptionLengths": [3047, 2083, 2669, 360, 140, 477, 1433, 790, 574, 3396, 1417, 952, 3496, 83, 240],
+    "inputDescriptionLengths": [
+      [42, 33, 50, 358, 341, 221],
+      [41, 247, 104, 228, 130, 131, 207, 122, 50, 108, 74, 50, 77, 122],
+      [22, 70, 926, 50, 90],
+      [39, 19, 63, 53],
+      [39, 268],
+      [61, 80, 76, 246, 102, 101, 18, 112, 106, 31, 187, 125, 303, 140, 118],
+      [41, 41, 96],
+      [37, 92, 83, 113, 281],
+      [30, 60, 48, 37, 23, 96, 42, 110, 166, 57, 78],
+      [98, 136, 355, 154, 307],
+      [71, 32],
+      [99, 48],
+      [207, 105, 68, 62, 280, 329, 568],
+      [],
+      [71, 32]
+    ],
+    "note": "system counts characters per top-level block. descriptionLengths follows tools[].description in tool order. inputDescriptionLengths counts the description strings in each tools[].input_schema in depth-first order. No case markers in these texts.",
+    "messages": "m0/b0 <system-reminder> 580 characters. m1 system 10375 characters, b0 with ephemeral cache_control initially and a string on request 5. Neither contains a marker.",
+    "inputKeys": {
+      "Agent": "description string, prompt string, subagent_type string, model string, effort string, isolation string",
+      "AskUserQuestion": "questions array of objects (question string, header string, options array of objects with label string, description string and preview string, multiSelect boolean), answers object with string values, annotations object with object values (preview string, notes string), metadata object with source string",
+      "remaining": "Bash through Write match fixtures/sessions/print-torn-record-variants.json#/mainRequests/inputKeys from index 1 onward."
+    }
+  },
+  "identity": {
+    "undecided": {
+      "comparator": "Claude Code in comparator, claude-opus-5-5 in argv and the mock configuration.",
+      "title": "Claude Code in the picker-open title. The title requests use claude-haiku-5-5.",
+      "header": "Claude Code v2.1.337 on row 1 and Opus 5.5 on row 2 above the inline picker."
+    }
+  },
+  "normalizations": [
+    "Substitute {home} for the run directory, {profile} for CLAUDE_CONFIG_DIR, {ws} for the absolute workspace path with Windows backslashes, {mockPort} for the loopback port and {dummyKey} for the API key.",
+    "{S1}, {S2} and {S3} stand for the Alpha, Bravo and cancelled /resume session IDs. {projectKey} is the sanitized workspace path.",
+    "Rows and cursor coordinates are zero-based. The hidden cursor is observed only. {age} stands for the relative age. File sizes are observations as in fixtures/sessions/resume-picker-and-continue-120x40.json#/normalizations/1.",
+    "Message, block and JSONL record indices are zero-based. The request number is the mock seq. Prose lengths count characters before substitutions. Record UUIDs are identified by their lines, preserving parentUuid and leafUuid links.",
+    "The ruleWithLabel form is fixtures/discovery/argument-commands.json#/launches/0/steps/4/rows/36. Here 106 rule cells precede ' PICK_MANUAL ─'.",
+    "{overlineFullWidth} is '▔' (U+2594) repeated 120 times."
+  ],
+  "coverage": "One run of picker-search-and-rename with three launches. No repeat comparison. The search used a full last prompt. Renaming an AI title and cancelling an edit were not measured."
+}

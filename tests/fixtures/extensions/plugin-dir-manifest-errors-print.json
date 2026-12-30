@@ -1,0 +1,2217 @@
+{
+  "case": "plugin-dir-manifest-errors-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "aad18e91-6e65-4826-a92d-ce8f19ec611b",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped in print mode",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Each case ran inside a command sandbox.",
+    "Fresh home, workspace, profile, app data and temporary directories per launch. The working directory is {ws}. PATH contains only Windows system32, Windows, Wbem and WindowsPowerShell. The Provider is on loopback and the proxy points at a closed loopback port.",
+    "The profile starts with .claude.json containing only projects[\"{wsFwd}\"].hasTrustDialogAccepted set to true. User settings in {profileDir}\\settings.json include {\"disableAutoMode\":\"disable\"} in every launch.",
+    "Each case passes twelve workspace folders in order. Their only contribution is .claude-plugin/plugin.json. Each display padding length uses a separate launch.",
+    "The mock streams queue-1.sse for request 1. No follow-up or title request was captured. The title reply ok was unused. The capture omits the mock command line. The replay options in provider.args cover the SSE events.",
+    "The event sequence is message_start (assistant, id from queuedMessageId, model {{model}}, input_tokens 12, cache_creation_input_tokens 0, cache_read_input_tokens 0, output_tokens 1), content_block_start (empty text at index 0), one content_block_delta with text_delta containing provider.reply, content_block_stop, message_delta (end_turn, output_tokens 5), message_stop."
+  ],
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitDirFwd}/bin/sh.exe' '{guardDirFwd}/ssh-stub.sh'",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse"
+    ],
+    "reply": "C10_REPLY"
+  },
+  "contributions": {
+    "manifest-parse": {
+      "parse-01/.claude-plugin/plugin.json": "",
+      "parse-02/.claude-plugin/plugin.json": "{",
+      "parse-03/.claude-plugin/plugin.json": "{\"name\":",
+      "parse-04/.claude-plugin/plugin.json": "{\"name\":\"PARSE_MARKER\",}",
+      "parse-05/.claude-plugin/plugin.json": "{name:\"PARSE_MARKER\"}",
+      "parse-06/.claude-plugin/plugin.json": "{\"name\":'PARSE_MARKER'}",
+      "parse-07/.claude-plugin/plugin.json": "{\"name\":\"PARSE_MARKER\"} trailing",
+      "parse-08/.claude-plugin/plugin.json": "{\"name\":\"PARSE_MARKER\",\"extra\":01}",
+      "parse-09/.claude-plugin/plugin.json": "{\"name\":\"PARSE_MARKER\",\"extra\":1e}",
+      "parse-10/.claude-plugin/plugin.json": "{\"name\":\"PARSE_MARKER\",\"extra\":[1,]}",
+      "parse-11/.claude-plugin/plugin.json": "{\"name\":\"PARSE_MARKER\",\"extra\":nulx}",
+      "parse-12/.claude-plugin/plugin.json": "{\"name\":\"PARSE_MARKER\",\"extra\":\"\\q\"}"
+    },
+    "manifest-display": {
+      "flags 1 through 9": "{\"name\":!!}",
+      "flag 10": "{\"name\":\"\\u?QQ TAIL_MARKER\"}",
+      "flag 11": "{\"name\":\"\\u\u001b[mXTAIL_MARKER\"}",
+      "flag 12": "{\"name\":\"\\u\u0001\tABTAIL_MARKER\"}"
+    },
+    "manifest-encoding": {
+      "enc-01/.claude-plugin/plugin.json": "{\"name\":\"enc-01-base\",\"version\":\"1.0.0\",\"description\":\"ENCODING_MARKER\"}",
+      "enc-02/.claude-plugin/plugin.json": "\ufeff{\"name\":\"enc-02-bom1\",\"version\":\"1.0.0\",\"description\":\"ENCODING_MARKER\"}",
+      "enc-03/.claude-plugin/plugin.json": "\ufeff\ufeff{\"name\":\"enc-03-bom2\",\"version\":\"1.0.0\",\"description\":\"ENCODING_MARKER\"}",
+      "enc-04/.claude-plugin/plugin.json": {
+        "utf8Before": "{\"name\":\"enc-04-ff-desc\",\"version\":\"1.0.0\",\"description\":\"",
+        "byteHex": "FF",
+        "utf8After": "\"}"
+      },
+      "enc-05/.claude-plugin/plugin.json": {
+        "utf8Before": "",
+        "byteHex": "FF",
+        "utf8After": "{\"name\":\"enc-05-ff-lead\",\"version\":\"1.0.0\",\"description\":\"ENCODING_MARKER\"}"
+      },
+      "enc-06/.claude-plugin/plugin.json": "{\"name\":\"enc-06-surrogate\",\"version\":\"1.0.0\",\"description\":\"\\ud800\"}",
+      "enc-07/.claude-plugin/plugin.json": "{\"name\":\"enc-07-1e400\",\"version\":\"1.0.0\",\"description\":\"ENCODING_MARKER\",\"probe\":1e400}",
+      "enc-08/.claude-plugin/plugin.json": "{\"name\":\"enc-08-nest200\",\"version\":\"1.0.0\",\"description\":\"ENCODING_MARKER\",\"probe\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[0]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}",
+      "enc-archive.zip/.claude-plugin/plugin.json": "{\"name\":\"enc-09-zip\",\"version\":\"1.0.0\",\"description\":\"ENCODING_MARKER\"}",
+      "enc-10/.claude-plugin/plugin.json": "{\"name\":\"enc-10-\\u0001\",\"version\":\"1.0.0\",\"description\":\"ENCODING_MARKER\"}",
+      "enc-11/.claude-plugin/plugin.json": "{\"name\":42,\"version\":\"1.0.0\",\"description\":\"ENCODING_MARKER\"}",
+      "enc-12/.claude-plugin/plugin.json": "{\"name\":\"enc-12-arr-ver\",\"version\":[],\"description\":\"ENCODING_MARKER\"}"
+    }
+  },
+  "argv": [
+    "-p",
+    "C10_PROMPT",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "manifest-parse",
+      "contributions": "manifest-parse",
+      "argvAdd": [
+        "--plugin-dir",
+        "./parse-01",
+        "--plugin-dir",
+        "./parse-02",
+        "--plugin-dir",
+        "./parse-03",
+        "--plugin-dir",
+        "./parse-04",
+        "--plugin-dir",
+        "./parse-05",
+        "--plugin-dir",
+        "./parse-06",
+        "--plugin-dir",
+        "./parse-07",
+        "--plugin-dir",
+        "./parse-08",
+        "--plugin-dir",
+        "./parse-09",
+        "--plugin-dir",
+        "./parse-10",
+        "--plugin-dir",
+        "./parse-11",
+        "--plugin-dir",
+        "./parse-12"
+      ],
+      "queuedMessageId": "msg_c10_mp_1",
+      "expect": {
+        "init": {
+          "plugins": "only the four entries of fixtures/extensions/plugin-dir-print.json cases[3].expect.init.plugins",
+          "plugin_errors": [
+            {
+              "errorIndex": 0,
+              "flagIndex": 1,
+              "plugin": "inline[0]",
+              "type": "generic-error",
+              "message": {
+                "length": 225,
+                "detailOffset": 193,
+                "detailLen": 32,
+                "detail": "JSON Parse error: Unexpected EOF"
+              },
+              "path": "{ws}\\parse-01"
+            },
+            {
+              "errorIndex": 1,
+              "flagIndex": 2,
+              "plugin": "inline[1]",
+              "type": "generic-error",
+              "message": {
+                "length": 223,
+                "detailOffset": 193,
+                "detailLen": 30,
+                "detail": "JSON Parse error: Expected '}'"
+              },
+              "path": "{ws}\\parse-02"
+            },
+            {
+              "errorIndex": 2,
+              "flagIndex": 3,
+              "plugin": "inline[2]",
+              "type": "generic-error",
+              "message": {
+                "length": 225,
+                "detailOffset": 193,
+                "detailLen": 32,
+                "detail": "JSON Parse error: Unexpected EOF"
+              },
+              "path": "{ws}\\parse-03"
+            },
+            {
+              "errorIndex": 3,
+              "flagIndex": 4,
+              "plugin": "inline[3]",
+              "type": "generic-error",
+              "message": {
+                "length": 249,
+                "detailOffset": 193,
+                "detailLen": 56,
+                "detail": "same detail as fixtures/extensions/plugin-dir-print.json cases[3].expect.init.plugin_errors[0].message"
+              },
+              "path": "{ws}\\parse-04"
+            },
+            {
+              "errorIndex": 4,
+              "flagIndex": 5,
+              "plugin": "inline[4]",
+              "type": "generic-error",
+              "message": {
+                "length": 223,
+                "detailOffset": 193,
+                "detailLen": 30,
+                "detail": "JSON Parse error: Expected '}'"
+              },
+              "path": "{ws}\\parse-05"
+            },
+            {
+              "errorIndex": 5,
+              "flagIndex": 6,
+              "plugin": "inline[5]",
+              "type": "generic-error",
+              "message": {
+                "length": 252,
+                "detailOffset": 193,
+                "detailLen": 59,
+                "detail": "JSON Parse error: Single quotes (') are not allowed in JSON"
+              },
+              "path": "{ws}\\parse-06"
+            },
+            {
+              "errorIndex": 6,
+              "flagIndex": 7,
+              "plugin": "inline[6]",
+              "type": "generic-error",
+              "message": {
+                "length": 238,
+                "detailOffset": 193,
+                "detailLen": 45,
+                "detail": "JSON Parse error: Unable to parse JSON string"
+              },
+              "path": "{ws}\\parse-07"
+            },
+            {
+              "errorIndex": 7,
+              "flagIndex": 8,
+              "plugin": "inline[7]",
+              "type": "generic-error",
+              "message": {
+                "length": 223,
+                "detailOffset": 193,
+                "detailLen": 30,
+                "detail": "JSON Parse error: Expected '}'"
+              },
+              "path": "{ws}\\parse-08"
+            },
+            {
+              "errorIndex": 8,
+              "flagIndex": 9,
+              "plugin": "inline[8]",
+              "type": "generic-error",
+              "message": {
+                "length": 223,
+                "detailOffset": 193,
+                "detailLen": 30,
+                "detail": "JSON Parse error: Expected '}'"
+              },
+              "path": "{ws}\\parse-09"
+            },
+            {
+              "errorIndex": 9,
+              "flagIndex": 10,
+              "plugin": "inline[9]",
+              "type": "generic-error",
+              "message": {
+                "length": 258,
+                "detailOffset": 193,
+                "detailLen": 65,
+                "detail": "JSON Parse error: Unexpected comma at the end of array expression"
+              },
+              "path": "{ws}\\parse-10"
+            },
+            {
+              "errorIndex": 10,
+              "flagIndex": 11,
+              "plugin": "inline[10]",
+              "type": "generic-error",
+              "message": {
+                "length": 239,
+                "detailOffset": 193,
+                "detailLen": 46,
+                "detail": "JSON Parse error: Unexpected identifier \"nulx\""
+              },
+              "path": "{ws}\\parse-11"
+            },
+            {
+              "errorIndex": 11,
+              "flagIndex": 12,
+              "plugin": "inline[11]",
+              "type": "generic-error",
+              "message": {
+                "length": 237,
+                "detailOffset": 193,
+                "detailLen": 44,
+                "detail": "JSON Parse error: Invalid escape character q"
+              },
+              "path": "{ws}\\parse-12"
+            }
+          ],
+          "workspacePathChars": 67
+        },
+        "request": {
+          "systemChars": [74, 62, 7123],
+          "systemRoleMessageChars": 9265
+        }
+      }
+    },
+    {
+      "name": "manifest-display-p0",
+      "contributions": "manifest-display",
+      "padding": 0,
+      "argvAdd": [
+        "--plugin-dir",
+        "./DISPLAY_STARTPROBE_WORDDISPLAY_END_01",
+        "--plugin-dir",
+        "./DISPLAY_START  DISPLAY_END_02",
+        "--plugin-dir",
+        "./DISPLAY_START`DISPLAY_END_03",
+        "--plugin-dir",
+        "./DISPLAY_START!\u0301DISPLAY_END_04",
+        "--plugin-dir",
+        "./DISPLAY_START\u200bDISPLAY_END_05",
+        "--plugin-dir",
+        "./DISPLAY_START\u202eDISPLAY_END_06",
+        "--plugin-dir",
+        "./DISPLAY_START🚀DISPLAY_END_07",
+        "--plugin-dir",
+        "./DISPLAY_START\u2028DISPLAY_END_08",
+        "--plugin-dir",
+        "./DISPLAY_START\u2029DISPLAY_END_09",
+        "--plugin-dir",
+        "./plain10_",
+        "--plugin-dir",
+        "./plain11_",
+        "--plugin-dir",
+        "./plain12_"
+      ],
+      "queuedMessageId": "msg_c10_md_0",
+      "expect": {
+        "init": {
+          "plugins": "only the four entries of fixtures/extensions/plugin-dir-print.json cases[3].expect.init.plugins",
+          "plugin_errors": [
+            {
+              "errorIndex": 0,
+              "flagIndex": 1,
+              "plugin": "inline[0]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 296,
+                "utf16": 296,
+                "DISPLAY_START": [30, 172],
+                "DISPLAY_END": [53, 195],
+                "probe": "PROBE_WORD",
+                "detailOffset": 256,
+                "detailUtf16Offset": 256,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_STARTPROBE_WORDDISPLAY_END_01",
+              "pathMeasurements": {
+                "codePoints": 110,
+                "utf16": 110,
+                "DISPLAY_START": [73],
+                "DISPLAY_END": [96],
+                "probe": "PROBE_WORD"
+              }
+            },
+            {
+              "errorIndex": 1,
+              "flagIndex": 2,
+              "plugin": "inline[1]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 278,
+                "utf16": 278,
+                "DISPLAY_START": [30, 163],
+                "DISPLAY_END": [44, 177],
+                "probe": " ",
+                "detailOffset": 238,
+                "detailUtf16Offset": 238,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_START  DISPLAY_END_02",
+              "pathMeasurements": {
+                "codePoints": 102,
+                "utf16": 102,
+                "DISPLAY_START": [73],
+                "DISPLAY_END": [88],
+                "probe": "  "
+              }
+            },
+            {
+              "errorIndex": 2,
+              "flagIndex": 3,
+              "plugin": "inline[2]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 278,
+                "utf16": 278,
+                "DISPLAY_START": [30, 163],
+                "DISPLAY_END": [44, 177],
+                "probe": "'",
+                "detailOffset": 238,
+                "detailUtf16Offset": 238,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_START`DISPLAY_END_03",
+              "pathMeasurements": {
+                "codePoints": 101,
+                "utf16": 101,
+                "DISPLAY_START": [73],
+                "DISPLAY_END": [87],
+                "probe": "`"
+              }
+            },
+            {
+              "errorIndex": 3,
+              "flagIndex": 4,
+              "plugin": "inline[3]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 278,
+                "utf16": 278,
+                "DISPLAY_START": [30, 163],
+                "DISPLAY_END": [44, 177],
+                "probe": "!",
+                "detailOffset": 238,
+                "detailUtf16Offset": 238,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_START!\u0301DISPLAY_END_04",
+              "pathMeasurements": {
+                "codePoints": 102,
+                "utf16": 102,
+                "DISPLAY_START": [73],
+                "DISPLAY_END": [88],
+                "probe": "!\u0301"
+              }
+            },
+            {
+              "errorIndex": 4,
+              "flagIndex": 5,
+              "plugin": "inline[4]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 278,
+                "utf16": 278,
+                "DISPLAY_START": [30, 163],
+                "DISPLAY_END": [44, 177],
+                "probe": " ",
+                "detailOffset": 238,
+                "detailUtf16Offset": 238,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_START\u200bDISPLAY_END_05",
+              "pathMeasurements": {
+                "codePoints": 101,
+                "utf16": 101,
+                "DISPLAY_START": [73],
+                "DISPLAY_END": [87],
+                "probe": "\u200b"
+              }
+            },
+            {
+              "errorIndex": 5,
+              "flagIndex": 6,
+              "plugin": "inline[5]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 278,
+                "utf16": 278,
+                "DISPLAY_START": [30, 163],
+                "DISPLAY_END": [44, 177],
+                "probe": " ",
+                "detailOffset": 238,
+                "detailUtf16Offset": 238,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_START\u202eDISPLAY_END_06",
+              "pathMeasurements": {
+                "codePoints": 101,
+                "utf16": 101,
+                "DISPLAY_START": [73],
+                "DISPLAY_END": [87],
+                "probe": "\u202e"
+              }
+            },
+            {
+              "errorIndex": 6,
+              "flagIndex": 7,
+              "plugin": "inline[6]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 278,
+                "utf16": 280,
+                "DISPLAY_START": [30, 163],
+                "DISPLAY_END": [44, 177],
+                "probe": "🚀",
+                "detailOffset": 238,
+                "detailUtf16Offset": 240,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_START🚀DISPLAY_END_07",
+              "pathMeasurements": {
+                "codePoints": 101,
+                "utf16": 102,
+                "DISPLAY_START": [73],
+                "DISPLAY_END": [87],
+                "probe": "🚀"
+              }
+            },
+            {
+              "errorIndex": 7,
+              "flagIndex": 8,
+              "plugin": "inline[7]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 278,
+                "utf16": 278,
+                "DISPLAY_START": [30, 163],
+                "DISPLAY_END": [44, 177],
+                "probe": " ",
+                "detailOffset": 238,
+                "detailUtf16Offset": 238,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_START\u2028DISPLAY_END_08",
+              "pathMeasurements": {
+                "codePoints": 101,
+                "utf16": 101,
+                "DISPLAY_START": [73],
+                "DISPLAY_END": [87],
+                "probe": "\u2028"
+              }
+            },
+            {
+              "errorIndex": 8,
+              "flagIndex": 9,
+              "plugin": "inline[8]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 278,
+                "utf16": 278,
+                "DISPLAY_START": [30, 163],
+                "DISPLAY_END": [44, 177],
+                "probe": " ",
+                "detailOffset": 238,
+                "detailUtf16Offset": 238,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_START\u2029DISPLAY_END_09",
+              "pathMeasurements": {
+                "codePoints": 101,
+                "utf16": 101,
+                "DISPLAY_START": [73],
+                "DISPLAY_END": [87],
+                "probe": "\u2029"
+              }
+            },
+            {
+              "errorIndex": 9,
+              "flagIndex": 10,
+              "plugin": "inline[9]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 251,
+                "utf16": 251,
+                "detailOffset": 198,
+                "detailUtf16Offset": 198,
+                "detail": "JSON Parse error: \"\\u \" is not a valid unicode escape",
+                "endsEllipsis": false,
+                "detailLen": 53
+              },
+              "path": "{ws}\\plain10_",
+              "pathMeasurements": {
+                "codePoints": 81,
+                "utf16": 81
+              }
+            },
+            {
+              "errorIndex": 10,
+              "flagIndex": 11,
+              "plugin": "inline[10]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 251,
+                "utf16": 251,
+                "detailOffset": 198,
+                "detailUtf16Offset": 198,
+                "detail": "JSON Parse error: \"\\uX\" is not a valid unicode escape",
+                "endsEllipsis": false,
+                "detailLen": 53
+              },
+              "path": "{ws}\\plain11_",
+              "pathMeasurements": {
+                "codePoints": 81,
+                "utf16": 81
+              }
+            },
+            {
+              "errorIndex": 11,
+              "flagIndex": 12,
+              "plugin": "inline[11]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 253,
+                "utf16": 253,
+                "detailOffset": 198,
+                "detailUtf16Offset": 198,
+                "detail": "JSON Parse error: \"\\u AB\" is not a valid unicode escape",
+                "endsEllipsis": false,
+                "detailLen": 55
+              },
+              "path": "{ws}\\plain12_",
+              "pathMeasurements": {
+                "codePoints": 81,
+                "utf16": 81
+              }
+            }
+          ],
+          "workspacePathChars": 72
+        },
+        "request": {
+          "systemChars": [74, 62, 7133],
+          "systemRoleMessageChars": 9270
+        }
+      }
+    },
+    {
+      "name": "manifest-display-p35",
+      "contributions": "manifest-display",
+      "padding": 35,
+      "argvAdd": [
+        "--plugin-dir",
+        "./DISPLAY_STARTPROBE_WORDDISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_01",
+        "--plugin-dir",
+        "./DISPLAY_START  DISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_02",
+        "--plugin-dir",
+        "./DISPLAY_START`DISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_03",
+        "--plugin-dir",
+        "./DISPLAY_START!\u0301DISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_04",
+        "--plugin-dir",
+        "./DISPLAY_START\u200bDISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_05",
+        "--plugin-dir",
+        "./DISPLAY_START\u202eDISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_06",
+        "--plugin-dir",
+        "./DISPLAY_START🚀DISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_07",
+        "--plugin-dir",
+        "./DISPLAY_START\u2028DISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_08",
+        "--plugin-dir",
+        "./DISPLAY_START\u2029DISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_09",
+        "--plugin-dir",
+        "./plain10_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "--plugin-dir",
+        "./plain11_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "--plugin-dir",
+        "./plain12_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      ],
+      "queuedMessageId": "msg_c10_md_35",
+      "expect": {
+        "init": {
+          "plugins": "only the four entries of fixtures/extensions/plugin-dir-print.json cases[3].expect.init.plugins",
+          "plugin_errors": [
+            {
+              "errorIndex": 0,
+              "flagIndex": 1,
+              "plugin": "inline[0]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 367,
+                "utf16": 367,
+                "DISPLAY_START": [30, 208],
+                "DISPLAY_END": [53, 231],
+                "probe": "PROBE_WORD",
+                "detailOffset": 327,
+                "detailUtf16Offset": 327,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_STARTPROBE_WORDDISPLAY_END{pad}_01",
+              "pathMeasurements": {
+                "codePoints": 146,
+                "utf16": 146,
+                "DISPLAY_START": [74],
+                "DISPLAY_END": [97],
+                "probe": "PROBE_WORD"
+              }
+            },
+            {
+              "errorIndex": 1,
+              "flagIndex": 2,
+              "plugin": "inline[1]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 349,
+                "utf16": 349,
+                "DISPLAY_START": [30, 199],
+                "DISPLAY_END": [44, 213],
+                "probe": " ",
+                "detailOffset": 309,
+                "detailUtf16Offset": 309,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_START  DISPLAY_END{pad}_02",
+              "pathMeasurements": {
+                "codePoints": 138,
+                "utf16": 138,
+                "DISPLAY_START": [74],
+                "DISPLAY_END": [89],
+                "probe": "  "
+              }
+            },
+            {
+              "errorIndex": 2,
+              "flagIndex": 3,
+              "plugin": "inline[2]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 349,
+                "utf16": 349,
+                "DISPLAY_START": [30, 199],
+                "DISPLAY_END": [44, 213],
+                "probe": "'",
+                "detailOffset": 309,
+                "detailUtf16Offset": 309,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_START`DISPLAY_END{pad}_03",
+              "pathMeasurements": {
+                "codePoints": 137,
+                "utf16": 137,
+                "DISPLAY_START": [74],
+                "DISPLAY_END": [88],
+                "probe": "`"
+              }
+            },
+            {
+              "errorIndex": 3,
+              "flagIndex": 4,
+              "plugin": "inline[3]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 349,
+                "utf16": 349,
+                "DISPLAY_START": [30, 199],
+                "DISPLAY_END": [44, 213],
+                "probe": "!",
+                "detailOffset": 309,
+                "detailUtf16Offset": 309,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_START!\u0301DISPLAY_END{pad}_04",
+              "pathMeasurements": {
+                "codePoints": 138,
+                "utf16": 138,
+                "DISPLAY_START": [74],
+                "DISPLAY_END": [89],
+                "probe": "!\u0301"
+              }
+            },
+            {
+              "errorIndex": 4,
+              "flagIndex": 5,
+              "plugin": "inline[4]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 349,
+                "utf16": 349,
+                "DISPLAY_START": [30, 199],
+                "DISPLAY_END": [44, 213],
+                "probe": " ",
+                "detailOffset": 309,
+                "detailUtf16Offset": 309,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_START\u200bDISPLAY_END{pad}_05",
+              "pathMeasurements": {
+                "codePoints": 137,
+                "utf16": 137,
+                "DISPLAY_START": [74],
+                "DISPLAY_END": [88],
+                "probe": "\u200b"
+              }
+            },
+            {
+              "errorIndex": 5,
+              "flagIndex": 6,
+              "plugin": "inline[5]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 349,
+                "utf16": 349,
+                "DISPLAY_START": [30, 199],
+                "DISPLAY_END": [44, 213],
+                "probe": " ",
+                "detailOffset": 309,
+                "detailUtf16Offset": 309,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_START\u202eDISPLAY_END{pad}_06",
+              "pathMeasurements": {
+                "codePoints": 137,
+                "utf16": 137,
+                "DISPLAY_START": [74],
+                "DISPLAY_END": [88],
+                "probe": "\u202e"
+              }
+            },
+            {
+              "errorIndex": 6,
+              "flagIndex": 7,
+              "plugin": "inline[6]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 349,
+                "utf16": 351,
+                "DISPLAY_START": [30, 199],
+                "DISPLAY_END": [44, 213],
+                "probe": "🚀",
+                "detailOffset": 309,
+                "detailUtf16Offset": 311,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_START🚀DISPLAY_END{pad}_07",
+              "pathMeasurements": {
+                "codePoints": 137,
+                "utf16": 138,
+                "DISPLAY_START": [74],
+                "DISPLAY_END": [88],
+                "probe": "🚀"
+              }
+            },
+            {
+              "errorIndex": 7,
+              "flagIndex": 8,
+              "plugin": "inline[7]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 349,
+                "utf16": 349,
+                "DISPLAY_START": [30, 199],
+                "DISPLAY_END": [44, 213],
+                "probe": " ",
+                "detailOffset": 309,
+                "detailUtf16Offset": 309,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_START\u2028DISPLAY_END{pad}_08",
+              "pathMeasurements": {
+                "codePoints": 137,
+                "utf16": 137,
+                "DISPLAY_START": [74],
+                "DISPLAY_END": [88],
+                "probe": "\u2028"
+              }
+            },
+            {
+              "errorIndex": 8,
+              "flagIndex": 9,
+              "plugin": "inline[8]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 349,
+                "utf16": 349,
+                "DISPLAY_START": [30, 199],
+                "DISPLAY_END": [44, 213],
+                "probe": " ",
+                "detailOffset": 309,
+                "detailUtf16Offset": 309,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_START\u2029DISPLAY_END{pad}_09",
+              "pathMeasurements": {
+                "codePoints": 137,
+                "utf16": 137,
+                "DISPLAY_START": [74],
+                "DISPLAY_END": [88],
+                "probe": "\u2029"
+              }
+            },
+            {
+              "errorIndex": 9,
+              "flagIndex": 10,
+              "plugin": "inline[9]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 322,
+                "utf16": 322,
+                "detailOffset": 269,
+                "detailUtf16Offset": 269,
+                "detail": "JSON Parse error: \"\\u \" is not a valid unicode escape",
+                "endsEllipsis": false,
+                "detailLen": 53
+              },
+              "path": "{ws}\\plain10_{pad}",
+              "pathMeasurements": {
+                "codePoints": 117,
+                "utf16": 117
+              }
+            },
+            {
+              "errorIndex": 10,
+              "flagIndex": 11,
+              "plugin": "inline[10]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 322,
+                "utf16": 322,
+                "detailOffset": 269,
+                "detailUtf16Offset": 269,
+                "detail": "JSON Parse error: \"\\uX\" is not a valid unicode escape",
+                "endsEllipsis": false,
+                "detailLen": 53
+              },
+              "path": "{ws}\\plain11_{pad}",
+              "pathMeasurements": {
+                "codePoints": 117,
+                "utf16": 117
+              }
+            },
+            {
+              "errorIndex": 11,
+              "flagIndex": 12,
+              "plugin": "inline[11]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 324,
+                "utf16": 324,
+                "detailOffset": 269,
+                "detailUtf16Offset": 269,
+                "detail": "JSON Parse error: \"\\u AB\" is not a valid unicode escape",
+                "endsEllipsis": false,
+                "detailLen": 55
+              },
+              "path": "{ws}\\plain12_{pad}",
+              "pathMeasurements": {
+                "codePoints": 117,
+                "utf16": 117
+              }
+            }
+          ],
+          "workspacePathChars": 73
+        },
+        "request": {
+          "systemChars": [74, 62, 7135],
+          "systemRoleMessageChars": 9271
+        }
+      }
+    },
+    {
+      "name": "manifest-display-p75",
+      "contributions": "manifest-display",
+      "padding": 75,
+      "argvAdd": [
+        "--plugin-dir",
+        "./DISPLAY_STARTPROBE_WORDDISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_01",
+        "--plugin-dir",
+        "./DISPLAY_START  DISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_02",
+        "--plugin-dir",
+        "./DISPLAY_START`DISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_03",
+        "--plugin-dir",
+        "./DISPLAY_START!\u0301DISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_04",
+        "--plugin-dir",
+        "./DISPLAY_START\u200bDISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_05",
+        "--plugin-dir",
+        "./DISPLAY_START\u202eDISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_06",
+        "--plugin-dir",
+        "./DISPLAY_START🚀DISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_07",
+        "--plugin-dir",
+        "./DISPLAY_START\u2028DISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_08",
+        "--plugin-dir",
+        "./DISPLAY_START\u2029DISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_09",
+        "--plugin-dir",
+        "./plain10_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "--plugin-dir",
+        "./plain11_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "--plugin-dir",
+        "./plain12_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      ],
+      "queuedMessageId": "msg_c10_md_75",
+      "expect": {
+        "init": {
+          "plugins": "only the four entries of fixtures/extensions/plugin-dir-print.json cases[3].expect.init.plugins",
+          "plugin_errors": [
+            {
+              "errorIndex": 0,
+              "flagIndex": 1,
+              "plugin": "inline[0]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 447,
+                "utf16": 447,
+                "DISPLAY_START": [30, 248],
+                "DISPLAY_END": [53, 271],
+                "probe": "PROBE_WORD",
+                "detailOffset": 407,
+                "detailUtf16Offset": 407,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_STARTPROBE_WORDDISPLAY_END{pad}_01",
+              "pathMeasurements": {
+                "codePoints": 186,
+                "utf16": 186,
+                "DISPLAY_START": [74],
+                "DISPLAY_END": [97],
+                "probe": "PROBE_WORD"
+              }
+            },
+            {
+              "errorIndex": 1,
+              "flagIndex": 2,
+              "plugin": "inline[1]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 429,
+                "utf16": 429,
+                "DISPLAY_START": [30, 239],
+                "DISPLAY_END": [44, 253],
+                "probe": " ",
+                "detailOffset": 389,
+                "detailUtf16Offset": 389,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_START  DISPLAY_END{pad}_02",
+              "pathMeasurements": {
+                "codePoints": 178,
+                "utf16": 178,
+                "DISPLAY_START": [74],
+                "DISPLAY_END": [89],
+                "probe": "  "
+              }
+            },
+            {
+              "errorIndex": 2,
+              "flagIndex": 3,
+              "plugin": "inline[2]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 429,
+                "utf16": 429,
+                "DISPLAY_START": [30, 239],
+                "DISPLAY_END": [44, 253],
+                "probe": "'",
+                "detailOffset": 389,
+                "detailUtf16Offset": 389,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_START`DISPLAY_END{pad}_03",
+              "pathMeasurements": {
+                "codePoints": 177,
+                "utf16": 177,
+                "DISPLAY_START": [74],
+                "DISPLAY_END": [88],
+                "probe": "`"
+              }
+            },
+            {
+              "errorIndex": 3,
+              "flagIndex": 4,
+              "plugin": "inline[3]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 429,
+                "utf16": 429,
+                "DISPLAY_START": [30, 239],
+                "DISPLAY_END": [44, 253],
+                "probe": "!",
+                "detailOffset": 389,
+                "detailUtf16Offset": 389,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_START!\u0301DISPLAY_END{pad}_04",
+              "pathMeasurements": {
+                "codePoints": 178,
+                "utf16": 178,
+                "DISPLAY_START": [74],
+                "DISPLAY_END": [89],
+                "probe": "!\u0301"
+              }
+            },
+            {
+              "errorIndex": 4,
+              "flagIndex": 5,
+              "plugin": "inline[4]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 429,
+                "utf16": 429,
+                "DISPLAY_START": [30, 239],
+                "DISPLAY_END": [44, 253],
+                "probe": " ",
+                "detailOffset": 389,
+                "detailUtf16Offset": 389,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_START\u200bDISPLAY_END{pad}_05",
+              "pathMeasurements": {
+                "codePoints": 177,
+                "utf16": 177,
+                "DISPLAY_START": [74],
+                "DISPLAY_END": [88],
+                "probe": "\u200b"
+              }
+            },
+            {
+              "errorIndex": 5,
+              "flagIndex": 6,
+              "plugin": "inline[5]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 429,
+                "utf16": 429,
+                "DISPLAY_START": [30, 239],
+                "DISPLAY_END": [44, 253],
+                "probe": " ",
+                "detailOffset": 389,
+                "detailUtf16Offset": 389,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_START\u202eDISPLAY_END{pad}_06",
+              "pathMeasurements": {
+                "codePoints": 177,
+                "utf16": 177,
+                "DISPLAY_START": [74],
+                "DISPLAY_END": [88],
+                "probe": "\u202e"
+              }
+            },
+            {
+              "errorIndex": 6,
+              "flagIndex": 7,
+              "plugin": "inline[6]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 429,
+                "utf16": 431,
+                "DISPLAY_START": [30, 239],
+                "DISPLAY_END": [44, 253],
+                "probe": "🚀",
+                "detailOffset": 389,
+                "detailUtf16Offset": 391,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_START🚀DISPLAY_END{pad}_07",
+              "pathMeasurements": {
+                "codePoints": 177,
+                "utf16": 178,
+                "DISPLAY_START": [74],
+                "DISPLAY_END": [88],
+                "probe": "🚀"
+              }
+            },
+            {
+              "errorIndex": 7,
+              "flagIndex": 8,
+              "plugin": "inline[7]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 429,
+                "utf16": 429,
+                "DISPLAY_START": [30, 239],
+                "DISPLAY_END": [44, 253],
+                "probe": " ",
+                "detailOffset": 389,
+                "detailUtf16Offset": 389,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_START\u2028DISPLAY_END{pad}_08",
+              "pathMeasurements": {
+                "codePoints": 177,
+                "utf16": 177,
+                "DISPLAY_START": [74],
+                "DISPLAY_END": [88],
+                "probe": "\u2028"
+              }
+            },
+            {
+              "errorIndex": 8,
+              "flagIndex": 9,
+              "plugin": "inline[8]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 429,
+                "utf16": 429,
+                "DISPLAY_START": [30, 239],
+                "DISPLAY_END": [44, 253],
+                "probe": " ",
+                "detailOffset": 389,
+                "detailUtf16Offset": 389,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_START\u2029DISPLAY_END{pad}_09",
+              "pathMeasurements": {
+                "codePoints": 177,
+                "utf16": 177,
+                "DISPLAY_START": [74],
+                "DISPLAY_END": [88],
+                "probe": "\u2029"
+              }
+            },
+            {
+              "errorIndex": 9,
+              "flagIndex": 10,
+              "plugin": "inline[9]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 402,
+                "utf16": 402,
+                "detailOffset": 349,
+                "detailUtf16Offset": 349,
+                "detail": "JSON Parse error: \"\\u \" is not a valid unicode escape",
+                "endsEllipsis": false,
+                "detailLen": 53
+              },
+              "path": "{ws}\\plain10_{pad}",
+              "pathMeasurements": {
+                "codePoints": 157,
+                "utf16": 157
+              }
+            },
+            {
+              "errorIndex": 10,
+              "flagIndex": 11,
+              "plugin": "inline[10]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 402,
+                "utf16": 402,
+                "detailOffset": 349,
+                "detailUtf16Offset": 349,
+                "detail": "JSON Parse error: \"\\uX\" is not a valid unicode escape",
+                "endsEllipsis": false,
+                "detailLen": 53
+              },
+              "path": "{ws}\\plain11_{pad}",
+              "pathMeasurements": {
+                "codePoints": 157,
+                "utf16": 157
+              }
+            },
+            {
+              "errorIndex": 11,
+              "flagIndex": 12,
+              "plugin": "inline[11]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 404,
+                "utf16": 404,
+                "detailOffset": 349,
+                "detailUtf16Offset": 349,
+                "detail": "JSON Parse error: \"\\u AB\" is not a valid unicode escape",
+                "endsEllipsis": false,
+                "detailLen": 55
+              },
+              "path": "{ws}\\plain12_{pad}",
+              "pathMeasurements": {
+                "codePoints": 157,
+                "utf16": 157
+              }
+            }
+          ],
+          "workspacePathChars": 73
+        },
+        "request": {
+          "systemChars": [74, 62, 7135],
+          "systemRoleMessageChars": 9271
+        }
+      }
+    },
+    {
+      "name": "manifest-display-p115",
+      "contributions": "manifest-display",
+      "padding": 115,
+      "argvAdd": [
+        "--plugin-dir",
+        "./DISPLAY_STARTPROBE_WORDDISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_01",
+        "--plugin-dir",
+        "./DISPLAY_START  DISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_02",
+        "--plugin-dir",
+        "./DISPLAY_START`DISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_03",
+        "--plugin-dir",
+        "./DISPLAY_START!\u0301DISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_04",
+        "--plugin-dir",
+        "./DISPLAY_START\u200bDISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_05",
+        "--plugin-dir",
+        "./DISPLAY_START\u202eDISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_06",
+        "--plugin-dir",
+        "./DISPLAY_START🚀DISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_07",
+        "--plugin-dir",
+        "./DISPLAY_START\u2028DISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_08",
+        "--plugin-dir",
+        "./DISPLAY_START\u2029DISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_09",
+        "--plugin-dir",
+        "./plain10_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "--plugin-dir",
+        "./plain11_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "--plugin-dir",
+        "./plain12_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      ],
+      "queuedMessageId": "msg_c10_md_115",
+      "expect": {
+        "init": {
+          "plugins": "only the four entries of fixtures/extensions/plugin-dir-print.json cases[3].expect.init.plugins",
+          "plugin_errors": [
+            {
+              "errorIndex": 0,
+              "flagIndex": 1,
+              "plugin": "inline[0]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 524,
+                "utf16": 524,
+                "DISPLAY_START": [30, 289],
+                "DISPLAY_END": [53, 312],
+                "probe": "PROBE_WORD",
+                "detailOffset": 488,
+                "detailUtf16Offset": 488,
+                "detail": "JSON Parse error: Unrecognized toke…",
+                "endsEllipsis": true,
+                "ending": "ror: Unrecognized toke…",
+                "detailLen": 36
+              },
+              "path": "{ws}\\DISPLAY_STARTPROBE_WORDDISPLAY_END{pad}_01",
+              "pathMeasurements": {
+                "codePoints": 227,
+                "utf16": 227,
+                "DISPLAY_START": [75],
+                "DISPLAY_END": [98],
+                "probe": "PROBE_WORD"
+              }
+            },
+            {
+              "errorIndex": 1,
+              "flagIndex": 2,
+              "plugin": "inline[1]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 510,
+                "utf16": 510,
+                "DISPLAY_START": [30, 280],
+                "DISPLAY_END": [44, 294],
+                "probe": " ",
+                "detailOffset": 470,
+                "detailUtf16Offset": 470,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_START  DISPLAY_END{pad}_02",
+              "pathMeasurements": {
+                "codePoints": 219,
+                "utf16": 219,
+                "DISPLAY_START": [75],
+                "DISPLAY_END": [90],
+                "probe": "  "
+              }
+            },
+            {
+              "errorIndex": 2,
+              "flagIndex": 3,
+              "plugin": "inline[2]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 510,
+                "utf16": 510,
+                "DISPLAY_START": [30, 280],
+                "DISPLAY_END": [44, 294],
+                "probe": "'",
+                "detailOffset": 470,
+                "detailUtf16Offset": 470,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_START`DISPLAY_END{pad}_03",
+              "pathMeasurements": {
+                "codePoints": 218,
+                "utf16": 218,
+                "DISPLAY_START": [75],
+                "DISPLAY_END": [89],
+                "probe": "`"
+              }
+            },
+            {
+              "errorIndex": 3,
+              "flagIndex": 4,
+              "plugin": "inline[3]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 510,
+                "utf16": 510,
+                "DISPLAY_START": [30, 280],
+                "DISPLAY_END": [44, 294],
+                "probe": "!",
+                "detailOffset": 470,
+                "detailUtf16Offset": 470,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_START!\u0301DISPLAY_END{pad}_04",
+              "pathMeasurements": {
+                "codePoints": 219,
+                "utf16": 219,
+                "DISPLAY_START": [75],
+                "DISPLAY_END": [90],
+                "probe": "!\u0301"
+              }
+            },
+            {
+              "errorIndex": 4,
+              "flagIndex": 5,
+              "plugin": "inline[4]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 510,
+                "utf16": 510,
+                "DISPLAY_START": [30, 280],
+                "DISPLAY_END": [44, 294],
+                "probe": " ",
+                "detailOffset": 470,
+                "detailUtf16Offset": 470,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_START\u200bDISPLAY_END{pad}_05",
+              "pathMeasurements": {
+                "codePoints": 218,
+                "utf16": 218,
+                "DISPLAY_START": [75],
+                "DISPLAY_END": [89],
+                "probe": "\u200b"
+              }
+            },
+            {
+              "errorIndex": 5,
+              "flagIndex": 6,
+              "plugin": "inline[5]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 510,
+                "utf16": 510,
+                "DISPLAY_START": [30, 280],
+                "DISPLAY_END": [44, 294],
+                "probe": " ",
+                "detailOffset": 470,
+                "detailUtf16Offset": 470,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_START\u202eDISPLAY_END{pad}_06",
+              "pathMeasurements": {
+                "codePoints": 218,
+                "utf16": 218,
+                "DISPLAY_START": [75],
+                "DISPLAY_END": [89],
+                "probe": "\u202e"
+              }
+            },
+            {
+              "errorIndex": 6,
+              "flagIndex": 7,
+              "plugin": "inline[6]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 510,
+                "utf16": 512,
+                "DISPLAY_START": [30, 280],
+                "DISPLAY_END": [44, 294],
+                "probe": "🚀",
+                "detailOffset": 470,
+                "detailUtf16Offset": 472,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_START🚀DISPLAY_END{pad}_07",
+              "pathMeasurements": {
+                "codePoints": 218,
+                "utf16": 219,
+                "DISPLAY_START": [75],
+                "DISPLAY_END": [89],
+                "probe": "🚀"
+              }
+            },
+            {
+              "errorIndex": 7,
+              "flagIndex": 8,
+              "plugin": "inline[7]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 510,
+                "utf16": 510,
+                "DISPLAY_START": [30, 280],
+                "DISPLAY_END": [44, 294],
+                "probe": " ",
+                "detailOffset": 470,
+                "detailUtf16Offset": 470,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_START\u2028DISPLAY_END{pad}_08",
+              "pathMeasurements": {
+                "codePoints": 218,
+                "utf16": 218,
+                "DISPLAY_START": [75],
+                "DISPLAY_END": [89],
+                "probe": "\u2028"
+              }
+            },
+            {
+              "errorIndex": 8,
+              "flagIndex": 9,
+              "plugin": "inline[8]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 510,
+                "utf16": 510,
+                "DISPLAY_START": [30, 280],
+                "DISPLAY_END": [44, 294],
+                "probe": " ",
+                "detailOffset": 470,
+                "detailUtf16Offset": 470,
+                "detail": "JSON Parse error: Unrecognized token '!'",
+                "endsEllipsis": false,
+                "detailLen": 40
+              },
+              "path": "{ws}\\DISPLAY_START\u2029DISPLAY_END{pad}_09",
+              "pathMeasurements": {
+                "codePoints": 218,
+                "utf16": 218,
+                "DISPLAY_START": [75],
+                "DISPLAY_END": [89],
+                "probe": "\u2029"
+              }
+            },
+            {
+              "errorIndex": 9,
+              "flagIndex": 10,
+              "plugin": "inline[9]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 483,
+                "utf16": 483,
+                "detailOffset": 430,
+                "detailUtf16Offset": 430,
+                "detail": "JSON Parse error: \"\\u \" is not a valid unicode escape",
+                "endsEllipsis": false,
+                "detailLen": 53
+              },
+              "path": "{ws}\\plain10_{pad}",
+              "pathMeasurements": {
+                "codePoints": 198,
+                "utf16": 198
+              }
+            },
+            {
+              "errorIndex": 10,
+              "flagIndex": 11,
+              "plugin": "inline[10]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 483,
+                "utf16": 483,
+                "detailOffset": 430,
+                "detailUtf16Offset": 430,
+                "detail": "JSON Parse error: \"\\uX\" is not a valid unicode escape",
+                "endsEllipsis": false,
+                "detailLen": 53
+              },
+              "path": "{ws}\\plain11_{pad}",
+              "pathMeasurements": {
+                "codePoints": 198,
+                "utf16": 198
+              }
+            },
+            {
+              "errorIndex": 11,
+              "flagIndex": 12,
+              "plugin": "inline[11]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 485,
+                "utf16": 485,
+                "detailOffset": 430,
+                "detailUtf16Offset": 430,
+                "detail": "JSON Parse error: \"\\u AB\" is not a valid unicode escape",
+                "endsEllipsis": false,
+                "detailLen": 55
+              },
+              "path": "{ws}\\plain12_{pad}",
+              "pathMeasurements": {
+                "codePoints": 198,
+                "utf16": 198
+              }
+            }
+          ],
+          "workspacePathChars": 74
+        },
+        "request": {
+          "systemChars": [74, 62, 7137],
+          "systemRoleMessageChars": 9272
+        }
+      }
+    },
+    {
+      "name": "manifest-display-p155",
+      "contributions": "manifest-display",
+      "padding": 155,
+      "argvAdd": [
+        "--plugin-dir",
+        "./DISPLAY_STARTPROBE_WORDDISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_01",
+        "--plugin-dir",
+        "./DISPLAY_START  DISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_02",
+        "--plugin-dir",
+        "./DISPLAY_START`DISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_03",
+        "--plugin-dir",
+        "./DISPLAY_START!\u0301DISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_04",
+        "--plugin-dir",
+        "./DISPLAY_START\u200bDISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_05",
+        "--plugin-dir",
+        "./DISPLAY_START\u202eDISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_06",
+        "--plugin-dir",
+        "./DISPLAY_START🚀DISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_07",
+        "--plugin-dir",
+        "./DISPLAY_START\u2028DISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_08",
+        "--plugin-dir",
+        "./DISPLAY_START\u2029DISPLAY_ENDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_09",
+        "--plugin-dir",
+        "./plain10_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "--plugin-dir",
+        "./plain11_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "--plugin-dir",
+        "./plain12_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      ],
+      "queuedMessageId": "msg_c10_md_155",
+      "expect": {
+        "init": {
+          "plugins": "only the four entries of fixtures/extensions/plugin-dir-print.json cases[3].expect.init.plugins",
+          "plugin_errors": [
+            {
+              "errorIndex": 0,
+              "flagIndex": 1,
+              "plugin": "inline[0]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 524,
+                "utf16": 524,
+                "DISPLAY_START": [30, 329],
+                "DISPLAY_END": [53, 352],
+                "probe": "PROBE_WORD",
+                "detailOffset": null,
+                "detailUtf16Offset": null,
+                "detail": null,
+                "endsEllipsis": true,
+                "ending": "AAAAAAAAAAAAAAAAA_01\\.…"
+              },
+              "path": "{ws}\\DISPLAY_STARTPROBE_WORDDISPLAY_END{pad}_01",
+              "pathMeasurements": {
+                "codePoints": 267,
+                "utf16": 267,
+                "DISPLAY_START": [75],
+                "DISPLAY_END": [98],
+                "probe": "PROBE_WORD"
+              }
+            },
+            {
+              "errorIndex": 1,
+              "flagIndex": 2,
+              "plugin": "inline[1]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 524,
+                "utf16": 524,
+                "DISPLAY_START": [30, 320],
+                "DISPLAY_END": [44, 334],
+                "probe": " ",
+                "detailOffset": null,
+                "detailUtf16Offset": null,
+                "detail": null,
+                "endsEllipsis": true,
+                "ending": "02\\.claude-plugin\\plug…"
+              },
+              "path": "{ws}\\DISPLAY_START  DISPLAY_END{pad}_02",
+              "pathMeasurements": {
+                "codePoints": 259,
+                "utf16": 259,
+                "DISPLAY_START": [75],
+                "DISPLAY_END": [90],
+                "probe": "  "
+              }
+            },
+            {
+              "errorIndex": 2,
+              "flagIndex": 3,
+              "plugin": "inline[2]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 524,
+                "utf16": 524,
+                "DISPLAY_START": [30, 320],
+                "DISPLAY_END": [44, 334],
+                "probe": "'",
+                "detailOffset": null,
+                "detailUtf16Offset": null,
+                "detail": null,
+                "endsEllipsis": true,
+                "ending": "03\\.claude-plugin\\plug…"
+              },
+              "path": "{ws}\\DISPLAY_START`DISPLAY_END{pad}_03",
+              "pathMeasurements": {
+                "codePoints": 258,
+                "utf16": 258,
+                "DISPLAY_START": [75],
+                "DISPLAY_END": [89],
+                "probe": "`"
+              }
+            },
+            {
+              "errorIndex": 3,
+              "flagIndex": 4,
+              "plugin": "inline[3]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 524,
+                "utf16": 524,
+                "DISPLAY_START": [30, 320],
+                "DISPLAY_END": [44, 334],
+                "probe": "!",
+                "detailOffset": null,
+                "detailUtf16Offset": null,
+                "detail": null,
+                "endsEllipsis": true,
+                "ending": "04\\.claude-plugin\\plug…"
+              },
+              "path": "{ws}\\DISPLAY_START!\u0301DISPLAY_END{pad}_04",
+              "pathMeasurements": {
+                "codePoints": 259,
+                "utf16": 259,
+                "DISPLAY_START": [75],
+                "DISPLAY_END": [90],
+                "probe": "!\u0301"
+              }
+            },
+            {
+              "errorIndex": 4,
+              "flagIndex": 5,
+              "plugin": "inline[4]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 524,
+                "utf16": 524,
+                "DISPLAY_START": [30, 320],
+                "DISPLAY_END": [44, 334],
+                "probe": " ",
+                "detailOffset": null,
+                "detailUtf16Offset": null,
+                "detail": null,
+                "endsEllipsis": true,
+                "ending": "05\\.claude-plugin\\plug…"
+              },
+              "path": "{ws}\\DISPLAY_START\u200bDISPLAY_END{pad}_05",
+              "pathMeasurements": {
+                "codePoints": 258,
+                "utf16": 258,
+                "DISPLAY_START": [75],
+                "DISPLAY_END": [89],
+                "probe": "\u200b"
+              }
+            },
+            {
+              "errorIndex": 5,
+              "flagIndex": 6,
+              "plugin": "inline[5]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 524,
+                "utf16": 524,
+                "DISPLAY_START": [30, 320],
+                "DISPLAY_END": [44, 334],
+                "probe": " ",
+                "detailOffset": null,
+                "detailUtf16Offset": null,
+                "detail": null,
+                "endsEllipsis": true,
+                "ending": "06\\.claude-plugin\\plug…"
+              },
+              "path": "{ws}\\DISPLAY_START\u202eDISPLAY_END{pad}_06",
+              "pathMeasurements": {
+                "codePoints": 258,
+                "utf16": 258,
+                "DISPLAY_START": [75],
+                "DISPLAY_END": [89],
+                "probe": "\u202e"
+              }
+            },
+            {
+              "errorIndex": 6,
+              "flagIndex": 7,
+              "plugin": "inline[6]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 522,
+                "utf16": 524,
+                "DISPLAY_START": [30, 320],
+                "DISPLAY_END": [44, 334],
+                "probe": "🚀",
+                "detailOffset": null,
+                "detailUtf16Offset": null,
+                "detail": null,
+                "endsEllipsis": true,
+                "ending": "A_07\\.claude-plugin\\pl…"
+              },
+              "path": "{ws}\\DISPLAY_START🚀DISPLAY_END{pad}_07",
+              "pathMeasurements": {
+                "codePoints": 258,
+                "utf16": 259,
+                "DISPLAY_START": [75],
+                "DISPLAY_END": [89],
+                "probe": "🚀"
+              }
+            },
+            {
+              "errorIndex": 7,
+              "flagIndex": 8,
+              "plugin": "inline[7]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 524,
+                "utf16": 524,
+                "DISPLAY_START": [30, 320],
+                "DISPLAY_END": [44, 334],
+                "probe": " ",
+                "detailOffset": null,
+                "detailUtf16Offset": null,
+                "detail": null,
+                "endsEllipsis": true,
+                "ending": "08\\.claude-plugin\\plug…"
+              },
+              "path": "{ws}\\DISPLAY_START\u2028DISPLAY_END{pad}_08",
+              "pathMeasurements": {
+                "codePoints": 258,
+                "utf16": 258,
+                "DISPLAY_START": [75],
+                "DISPLAY_END": [89],
+                "probe": "\u2028"
+              }
+            },
+            {
+              "errorIndex": 8,
+              "flagIndex": 9,
+              "plugin": "inline[8]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 524,
+                "utf16": 524,
+                "DISPLAY_START": [30, 320],
+                "DISPLAY_END": [44, 334],
+                "probe": " ",
+                "detailOffset": null,
+                "detailUtf16Offset": null,
+                "detail": null,
+                "endsEllipsis": true,
+                "ending": "09\\.claude-plugin\\plug…"
+              },
+              "path": "{ws}\\DISPLAY_START\u2029DISPLAY_END{pad}_09",
+              "pathMeasurements": {
+                "codePoints": 258,
+                "utf16": 258,
+                "DISPLAY_START": [75],
+                "DISPLAY_END": [89],
+                "probe": "\u2029"
+              }
+            },
+            {
+              "errorIndex": 9,
+              "flagIndex": 10,
+              "plugin": "inline[9]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 524,
+                "utf16": 524,
+                "detailOffset": 510,
+                "detailUtf16Offset": 510,
+                "detail": "JSON Parse er…",
+                "endsEllipsis": true,
+                "ending": "e error: JSON Parse er…",
+                "detailLen": 14
+              },
+              "path": "{ws}\\plain10_{pad}",
+              "pathMeasurements": {
+                "codePoints": 238,
+                "utf16": 238
+              }
+            },
+            {
+              "errorIndex": 10,
+              "flagIndex": 11,
+              "plugin": "inline[10]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 524,
+                "utf16": 524,
+                "detailOffset": 510,
+                "detailUtf16Offset": 510,
+                "detail": "JSON Parse er…",
+                "endsEllipsis": true,
+                "ending": "e error: JSON Parse er…",
+                "detailLen": 14
+              },
+              "path": "{ws}\\plain11_{pad}",
+              "pathMeasurements": {
+                "codePoints": 238,
+                "utf16": 238
+              }
+            },
+            {
+              "errorIndex": 11,
+              "flagIndex": 12,
+              "plugin": "inline[11]",
+              "type": "generic-error",
+              "message": {
+                "codePoints": 524,
+                "utf16": 524,
+                "detailOffset": 510,
+                "detailUtf16Offset": 510,
+                "detail": "JSON Parse er…",
+                "endsEllipsis": true,
+                "ending": "e error: JSON Parse er…",
+                "detailLen": 14
+              },
+              "path": "{ws}\\plain12_{pad}",
+              "pathMeasurements": {
+                "codePoints": 238,
+                "utf16": 238
+              }
+            }
+          ],
+          "workspacePathChars": 74
+        },
+        "request": {
+          "systemChars": [74, 62, 7137],
+          "systemRoleMessageChars": 9272
+        }
+      }
+    },
+    {
+      "name": "manifest-encoding",
+      "contributions": "manifest-encoding",
+      "argvAdd": [
+        "--plugin-dir",
+        "./enc-01",
+        "--plugin-dir",
+        "./enc-02",
+        "--plugin-dir",
+        "./enc-03",
+        "--plugin-dir",
+        "./enc-04",
+        "--plugin-dir",
+        "./enc-05",
+        "--plugin-dir",
+        "./enc-06",
+        "--plugin-dir",
+        "./enc-07",
+        "--plugin-dir",
+        "./enc-08",
+        "--plugin-dir",
+        "./enc-archive.zip",
+        "--plugin-dir",
+        "./enc-10",
+        "--plugin-dir",
+        "./enc-11",
+        "--plugin-dir",
+        "./enc-12"
+      ],
+      "queuedMessageId": "msg_c10_me_1",
+      "expect": {
+        "init": {
+          "plugins": [
+            {
+              "name": "enc-01-base",
+              "path": "{ws}\\enc-01",
+              "source": "enc-01-base@inline",
+              "version": "1.0.0"
+            },
+            {
+              "name": "enc-02-bom1",
+              "path": "{ws}\\enc-02",
+              "source": "enc-02-bom1@inline",
+              "version": "1.0.0"
+            },
+            {
+              "name": "enc-04-ff-desc",
+              "path": "{ws}\\enc-04",
+              "source": "enc-04-ff-desc@inline",
+              "version": "1.0.0"
+            },
+            {
+              "name": "enc-06-surrogate",
+              "path": "{ws}\\enc-06",
+              "source": "enc-06-surrogate@inline",
+              "version": "1.0.0"
+            },
+            {
+              "name": "enc-07-1e400",
+              "path": "{ws}\\enc-07",
+              "source": "enc-07-1e400@inline",
+              "version": "1.0.0"
+            },
+            {
+              "name": "enc-08-nest200",
+              "path": "{ws}\\enc-08",
+              "source": "enc-08-nest200@inline",
+              "version": "1.0.0"
+            }
+          ],
+          "pluginFlagIndexes": [
+            1,
+            2,
+            4,
+            6,
+            7,
+            8
+          ],
+          "pluginsSuffix": "followed by the four entries of fixtures/extensions/plugin-dir-print.json cases[3].expect.init.plugins",
+          "plugin_errors": [
+            {
+              "errorIndex": 0,
+              "flagIndex": 3,
+              "plugin": "inline[2]",
+              "type": "generic-error",
+              "message": {
+                "length": 232,
+                "detailOffset": 192,
+                "detailLen": 40,
+                "detail": "JSON Parse error: Unrecognized token ' '",
+                "hasFFFD": false
+              },
+              "path": "{ws}\\enc-03"
+            },
+            {
+              "errorIndex": 1,
+              "flagIndex": 5,
+              "plugin": "inline[4]",
+              "type": "generic-error",
+              "message": {
+                "length": 232,
+                "detailOffset": 192,
+                "detailLen": 40,
+                "detail": "JSON Parse error: Unrecognized token '\ufffd'",
+                "hasFFFD": true
+              },
+              "path": "{ws}\\enc-05"
+            },
+            {
+              "errorIndex": 2,
+              "flagIndex": 9,
+              "plugin": "inline[8]",
+              "type": "generic-error",
+              "message": {
+                "prefix": "Failed to load plugin: ",
+                "length": 69,
+                "detailOffset": 23,
+                "detailLen": 46,
+                "detail": "EISDIR: illegal operation on a directory, read",
+                "hasFFFD": false
+              },
+              "path": "{ws}\\enc-archive.zip"
+            },
+            {
+              "errorIndex": 3,
+              "flagIndex": 10,
+              "plugin": "inline[9]",
+              "type": "generic-error",
+              "message": {
+                "prefix": "Failed to load plugin: Plugin enc-10 has an invalid manifest file at {ws}\\enc-10\\.claude-plugin\\plugin.json. ",
+                "length": 273,
+                "detailOffset": 175,
+                "detailLen": 98,
+                "detail": "Validation errors: name: Plugin name cannot contain control or bidirectional-formatting characters",
+                "hasFFFD": false
+              },
+              "path": "{ws}\\enc-10"
+            },
+            {
+              "errorIndex": 4,
+              "flagIndex": 11,
+              "plugin": "inline[10]",
+              "type": "generic-error",
+              "message": {
+                "prefix": "Failed to load plugin: Plugin enc-11 has an invalid manifest file at {ws}\\enc-11\\.claude-plugin\\plugin.json. ",
+                "length": 247,
+                "detailOffset": 175,
+                "detailLen": 72,
+                "detail": "Validation errors: name: Invalid input: expected string, received number",
+                "hasFFFD": false
+              },
+              "path": "{ws}\\enc-11"
+            },
+            {
+              "errorIndex": 5,
+              "flagIndex": 12,
+              "plugin": "inline[11]",
+              "type": "generic-error",
+              "message": {
+                "prefix": "Failed to load plugin: Plugin enc-12 has an invalid manifest file at {ws}\\enc-12\\.claude-plugin\\plugin.json. ",
+                "length": 249,
+                "detailOffset": 175,
+                "detailLen": 74,
+                "detail": "Validation errors: version: Invalid input: expected string, received array",
+                "hasFFFD": false
+              },
+              "path": "{ws}\\enc-12"
+            }
+          ],
+          "workspacePathChars": 70
+        },
+        "request": {
+          "systemChars": [74, 62, 7129],
+          "systemRoleMessageChars": 9268
+        }
+      }
+    }
+  ],
+  "expected": {
+    "records": "as in fixtures/extensions/plugin-dir-print.json cases[1].expect.records with C10_REPLY as assistant text and result.",
+    "plugin_errors": "The entry keys follow fixtures/extensions/plugin-dir-print.json cases[3].expect.init.plugin_errors[0]. When message.prefix is present, concatenate it directly with message.detail. Otherwise use the referenced corrupt-manifest message with the flagged folder basename and path in place of c10-plugin. Replace the final parser detail from “JSON Parse error:” onward with the recorded detail. The field position is fixtures/extensions/plugin-dir-print.json cases[3].expect.init.plugin_errorsPosition.",
+    "display": {
+      "prefix": "Failed to load plugin: Plugin ",
+      "markers": "DISPLAY_START and DISPLAY_END arrays give all offsets in each field. The probe is the text between them. Both occurrences in message agree. Neither marker occurs for flags 10 through 12. TAIL_MARKER is absent from every message and path.",
+      "paths": "The path field begins with {ws} and a backslash and retains the original probe. In message the word and rocket (U+1F680) survive, two spaces become one, the backtick becomes an apostrophe, and only ! remains from ! with U+0301. U+200B, U+202E, U+2028 and U+2029 each become one space.",
+      "escapes": "At padding 0, 35, 75 and 115 the three invalid escape windows leave a space, X and a space followed by AB after the literal \\u. At 155 the three details end at JSON Parse er… before the escape.",
+      "truncation": "Messages span 251 to 524 UTF-16 units. Flag 1 at padding 115 and all twelve flags at 155 end with U+2026 after the 23-unit prefix “Failed to load plugin: ” and 500 more units. Flag 7 at 155 has 522 code points and 524 UTF-16 units. Flags 1 through 9 at 155 have no parser detail."
+    },
+    "encoding": "Flag 4 (FF inside description) loads without a diagnostic. Flag 5 (leading FF) has U+FFFD in its diagnostic. Flag 9 is a directory named enc-archive.zip.",
+    "providerRequests": 1,
+    "request": "Request 1 has the model, tools, description lengths and message layout of fixtures/extensions/plugin-dir-hook-data-print.json expected.request. The cases give the lengths of system[].text and messages[1].content[0].text. No case marker occurs in those blocks.",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "processes": "No processes remained in the job after exit.",
+    "network": "The harness recorded no non-loopback endpoints."
+  },
+  "identity": {
+    "substitutions": {
+      "profile": ".claude.json, CLAUDE_CONFIG_DIR and CLAUDE_CODE_* are comparator profile and environment names (ADR 0004).",
+      "pluginDirectory": ".claude-plugin/ follows ADR 0046."
+    },
+    "undecided": {
+      "catalog": "The cc-plugin-* entries referenced from fixtures/extensions/plugin-dir-print.json cases[3].expect.init.plugins belong to the comparator."
+    },
+    "provider": "ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL and claude-opus-5-5 are the captured Provider names."
+  },
+  "normalizations": [
+    "{{model}} in queue-1.sse message_start.message.model stands for the requested model, claude-opus-5-5.",
+    "{home} is the run directory, {ws} is {home}\\ws, {wsFwd} is its forward-slash spelling and {profileDir} is {home}\\profile. Paths use backslashes unless indicated.",
+    "{dummyKey} replaces the dummy API key. {mockPort} and {proxyPort} replace the loopback ports. {gitDirFwd} and {guardDirFwd} are the Git installation and SSH guard directories with forward slashes.",
+    "Request block and description lengths count Unicode code points before path substitution. systemChars gives request 1 system[].text lengths in order. systemRoleMessageChars measures messages[1].content[0].text. Message, block and stream indexes start at zero. Session IDs, record UUIDs, timestamps, cost and timing are omitted. The queued message IDs are fixed by the case scripts.",
+    "A flagIndex counts --plugin-dir from 1. The errorIndex counts init.plugin_errors from 0. The number in inline[i] indexes the original flag from 0 even when other flags have no error.",
+    "Lengths and offsets in diagnostics count the decoded field before path substitution, in Unicode code points unless marked UTF-16. Offsets start at zero. A null offset means absent.",
+    "Manifest strings are exact UTF-8 input without an added newline. Each escaped U+FEFF at the beginning represents EF BB BF. For the two invalid byte sequences concatenate utf8Before, the single byte byteHex and utf8After.",
+    "{pad} in a display path represents the case padding count of ASCII A characters from argvAdd. The message uses the displayed probe in both the basename and the embedded path. ending gives the last 23 code points where truncated. The partial JSON Parse er… also counts as a detail.",
+    "workspacePathChars gives the original length of {ws} for interpreting offsets. The indexes and measurements alongside the diagnostic fields are annotations, outside the stream record."
+  ],
+  "coverage": "F10. One run of manifest-parse, one of manifest-encoding and one of manifest-display at each of 0, 35, 75, 115 and 155 (seven launches, 84 flags). All returned one reply with empty stderr and exit 0. No repeated variant or separate boundary rerun. The lengths straddled 500 UTF-16 units. The observations cover only these bytes, paths and padding lengths."
+}

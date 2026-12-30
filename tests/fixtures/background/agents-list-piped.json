@@ -1,0 +1,81 @@
+{
+  "case": "agents-list-piped",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "84768e7b-f228-4a37-bd27-e5a576bb8a64",
+  "platform": "Windows",
+  "host": "piped: stdin a pipe closed at once, stdout and stderr pipes, the process in a hidden console of its own",
+  "conditions": [
+    "the conditions of bg-launch-piped.json: fresh probe root and seeded profile per run, the same scrubbed environment and held mock",
+    "sessions started with `--bg \"Say hello.\"` and later prompts in the same profile; states reached by releasing the held stream, `stop`, `kill`, `rm`, and by terminating the session process from outside (TerminateProcess with code 0xC0DE) to make one exit on its own"
+  ],
+  "argv": ["agents", "--json"],
+  "stdinUtf8": "",
+  "summary": "Piped, `claude agents` refuses and points at --json. `agents --json` prints a JSON array of the profile's sessions sorted by startedAt: a running background session with pid, status and state; a stopped or crashed one without pid and status. Without --all a stopped session is left out.",
+  "expected": {
+    "agentsPiped": {
+      "argv": ["agents"],
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "'claude agents' requires an interactive terminal (output is piped or redirected) — use 'claude agents --json' for a machine-readable list.\n",
+      "note": "the same with no session and while one is running"
+    },
+    "noSession": { "argv": ["agents", "--json"], "alsoArgv": ["agents", "--json", "--all"], "exitCode": 0, "stdoutUtf8": "[]\n", "stderrUtf8": "" },
+    "format": "a JSON array indented by two spaces, one object per session, then a newline; stderr empty, exit 0",
+    "running": {
+      "duringTurn": { "pid": "{sessionPid}", "id": "{short}", "cwd": "{ws}", "kind": "background", "startedAt": "{sessionStartMs}", "sessionId": "{S}", "name": "Say hello.", "status": "busy", "state": "working" },
+      "afterTurn": { "pid": "{sessionPid}", "id": "{short}", "cwd": "{ws}", "kind": "background", "startedAt": "{sessionStartMs}", "sessionId": "{S}", "name": "c12 probe greeting", "status": "idle", "state": "working" },
+      "note": "--all gives the same entry. {sessionStartMs} is the session process's startedAt from sessions/{pid}.json. The name is the prompt until the label request names the session."
+    },
+    "stopped": {
+      "withoutAll": "[]\n",
+      "withAll": { "id": "{short}", "cwd": "{ws}", "kind": "background", "startedAt": "{jobCreatedMs}", "sessionId": "{S}", "name": "c12 probe greeting", "state": "stopped" },
+      "note": "after `stop` or `kill`: no pid and no status, and startedAt is the job's createdAt. The entry stays after the service has exited (read from jobs/{short}/state.json)."
+    },
+    "exitedOnItsOwn": {
+      "withoutAll": { "id": "{short}", "cwd": "{ws}", "kind": "background", "startedAt": "{jobCreatedMs}", "sessionId": "{S}", "name": "c12 probe greeting", "state": "working" },
+      "note": "4 s after the session process was terminated from outside: the job is {state 'crashed', detail 'exit 222; respawning'}, sessions/{pid}.json is left behind with status 'idle' (no `agents` command had run since the termination; `agents --json` removes it and leaves its .key, evidence eb299348-f9d1-4bbb-a806-89131061385e, rm-piped.json), and the list shows the session without pid and status but with state 'working', with and without --all. In these runs the session was removed before the service restarted it; see afterRestart."
+    },
+    "afterRestart": {
+      "evidenceId": "c5f2f3de-4143-4429-bc9c-e60cf48d480d",
+      "remeasuredIn": "bea29665-78fd-4a57-b699-55dc46a91286",
+      "condition": "crash runs: `--bg \"Say hello.\"` (mock without held streams, reply 'Hello from the mock.'), the Turn finished, then the session process terminated from outside (TerminateProcess with code 0xC0DE). The original runs listed `agents --json` every 2 s for 18 s; the re-measurement listed it at 1 s steps for 20 s after TerminateProcess returned and polled the job, the roster entry and the session files every 20 ms",
+      "untilRestarted": {
+        "when": "from the termination until the service's new session process has registered: its sessions/{newPid}.json appeared 10.43 and 10.54 s after the termination and had status 'idle' from 10.63 and 10.82 s (see listings for the observed boundary)",
+        "entry": { "id": "{short}", "cwd": "{ws}", "kind": "background", "startedAt": "{jobCreatedMs}", "sessionId": "{S}", "name": "c12 probe greeting", "state": "working" }
+      },
+      "restarted": {
+        "when": "once the new session process has registered",
+        "entry": { "pid": "{newSessionPid}", "id": "{short}", "cwd": "{ws}", "kind": "background", "startedAt": "{newSessionStartMs}", "sessionId": "{S}", "name": "c12 probe greeting", "status": "idle", "state": "working" }
+      },
+      "jobStates": [
+        { "when": "from the termination (seen within 0.06 s)", "job": { "state": "crashed", "detail": "exit 222; respawning", "tempo": "idle" } },
+        { "when": "from the restart, about 10 s after the termination, until the new session reports idle", "job": { "state": "resuming", "detail": "", "tempo": "active" }, "roster": "the entry's pid is the new pty host and attempt is 2" },
+        { "when": "once the new session reports idle", "job": { "state": "running", "detail": "", "tempo": "idle" } }
+      ],
+      "timeline": "relative to the return of TerminateProcess, two re-measurement runs (tracker first-seen times and 20 ms file polls; observed, not compared): new pty host 10.07 and 10.07 s; job 'resuming' with roster attempt 2 at 10.10 and 10.09 s; session process `claude.exe --resume {profile}\\projects\\{projectKey}\\{S}.jsonl` (200x50) 10.21 and 10.15 s; its sessions/{newPid}.json 10.54 and 10.43 s, with status 'idle' 10.82 and 10.63 s; job 'running' 10.94 and 10.63 s. The original runs saw the new pty host 9.98 to 10.09 s after the termination",
+      "listings": "re-measurement: the listings that ran 10.00 to 10.36 s and 10.00 to 10.26 s after the termination match untilRestarted; every listing that ran from 11.00 s on matches restarted. A listing taken while the new session file had no status yet was not observed",
+      "note": "the dead session's sessions/{pid}.json was removed as the first `agents --json` (1 s after the termination) ended, 1.33 and 1.28 s after the termination. No model request is made by the restart. `logs` afterwards replays the resumed conversation ('Say hello.', 'Hello from the mock.', the done line) without the crash notice; `stop` and `rm` then behave as for any running session."
+    },
+    "idleWithoutPrompt": { "id": "{short}", "name": "{short}", "status": "idle", "state": "blocked", "note": "a session started by `--bg` without a prompt (negatives runs)" },
+    "order": "ascending startedAt; stopped and running entries mix by that value",
+    "removed": "after `rm`, the session is in neither list"
+  },
+  "negativePaths": [
+    { "argv": ["agents", "--json"], "environment": "CLAUDE_CODE_DISABLE_AGENT_VIEW=1", "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "'claude agents --json' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n" },
+    { "argv": ["agents", "--json", "--bogus"], "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "error: unknown option '--bogus'\n" }
+  ],
+  "static": "The piped refusal is in chunk-6cmfpxzf.js (agentsCommandHandler); the JSON printer in chunk-2jcy6e18.js; the command and its options (--json, --all, --cwd and others) are registered in chunk-sk23fbq3.js.",
+  "normalizations": [
+    "{short}, {S}, {sessionPid}, {sessionStartMs}, {jobCreatedMs} and {ws} (a JSON string with doubled backslashes) are substituted; values are compared after substitution, key order included.",
+    "The interactive `claude agents` list on a terminal is not part of this case."
+  ],
+  "remeasure": {
+    "evidenceId": "bea29665-78fd-4a57-b699-55dc46a91286",
+    "cases": ["the crash scenario with listings at 1 s steps and 20 ms file polls", "the lifecycle scenario"],
+    "conditions": ["the conditions of this fixture, in fresh probe roots, two runs of each, after an independent verification of commit 3dc956215c45cf94858f0e96236f39533e089f8c found no pid 10.01 s after the termination (job {resuming, '', active}) although 'from10s' said otherwise"],
+    "observed": "the two crash runs agree on every listing at the same 1 s step (24 commands, 0 differences after normalization) and place the change between the listing that ran up to 10.36 s and the one that began at 11.00 s; the lifecycle runs agree with each other and with the original run-1 on every listing",
+    "correction": "the earlier version gave the restart as fixed-time rows ('at2to8s', 'from10s'). The listing changes once the new session process has registered, a little after 10 s, and the job passes through {resuming, '', active} first"
+  },
+  "coverage": "Two lifecycle runs and two negatives runs agreed on every listing; two crash runs (evidence c5f2f3de-4143-4429-bc9c-e60cf48d480d) and two re-measurement crash runs (bea29665-78fd-4a57-b699-55dc46a91286) agreed on afterRestart. A session waiting on a permission prompt is listed in bg-worktree-permission.json, copies made by --bg --resume in bg-resume.json. Not covered: the interactive list and its columns on a terminal, --cwd and the other filters, interactive (non-background) sessions in the list, sessions of several workspaces, and a session that keeps crashing after its restart."
+}

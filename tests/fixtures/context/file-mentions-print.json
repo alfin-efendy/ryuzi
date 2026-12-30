@@ -1,0 +1,98 @@
+{
+  "case": "file-mentions-print",
+  "family": "F07",
+  "status": "characterized",
+  "evidenceId": "8b847778-7190-4023-91b2-2abf081d9a09",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "directories, environment, proxy guard and mock as in instruction-files-print.json; the workspace {ws} is {home}\\ws and holds no instruction file",
+    "the @file mention is part of the prompt argument; no tool_use turn is queued"
+  ],
+  "provider": { "tool": "tools/mock-provider", "reply": "Mock reply." },
+  "placeholders": {
+    "{readCallReminder}": "a bundled system-reminder saying that the Read tool was called, followed by its input as compact JSON: {\"file_path\":\"<absolute path, JSON-escaped>\"}",
+    "{readResultReminder}": "a bundled system-reminder with a heading line, then the file's lines each prefixed by its 1-based number and a tab; after the file's final LF comes one more numbered, empty line"
+  },
+  "cases": [
+    {
+      "name": "workspace text file",
+      "argv": ["-p", "Summarize @notes.txt please"],
+      "files": { "{ws}\\notes.txt": "note line 1\nnote line 2\nnote line 3\n" },
+      "messageRoles": ["user", "user", "system"],
+      "messages[0]": { "content": "a string: {readCallReminder} with file_path {ws}\\notes.txt" },
+      "messages[1]": [
+        { "kind": "{readResultReminder}", "numberedText": "1\tnote line 1\n2\tnote line 2\n3\tnote line 3\n4\t\n" },
+        "{attributionReminder}",
+        "Summarize @notes.txt please"
+      ],
+      "messages[2]": "the system-role environment message, as in instruction-files-print.json"
+    },
+    {
+      "name": "file outside the workspace",
+      "argv": ["-p", "Summarize @..\\outside.txt please"],
+      "files": { "{home}\\outside.txt": "outside line one\noutside line two\n" },
+      "messageRoles": ["user", "user", "system"],
+      "messages[0]": { "content": "a string: {readCallReminder} with file_path {home}\\outside.txt (the relative mention resolved to an absolute path)" },
+      "messages[1]": [
+        { "kind": "{readResultReminder}", "numberedText": "1\toutside line one\n2\toutside line two\n3\t\n" },
+        "{attributionReminder}",
+        "Summarize @..\\outside.txt please"
+      ],
+      "note": "attached with no prompt or notice, although the file is outside the workspace and the workspace is untrusted"
+    },
+    {
+      "name": "binary file",
+      "argv": ["-p", "Summarize @blob.bin please"],
+      "files": { "{ws}\\blob.bin": "1024 pseudo-random bytes (fixed seed)" },
+      "messageRoles": ["user", "system"],
+      "messages[0]": ["{attributionReminder}", "Summarize @blob.bin please"],
+      "note": "nothing attached and no notice in the request or on stderr"
+    },
+    {
+      "name": "oversized text file",
+      "argv": ["-p", "Summarize @big.txt please"],
+      "files": { "{ws}\\big.txt": "300042 bytes: 3798 lines of 79 bytes, each 'big line NNNNN ' (15 bytes; NNNNN is the line number from 00001, in five digits) followed by 63 'x' and a LF" },
+      "messageRoles": ["user", "system"],
+      "messages[0]": ["{attributionReminder}", "Summarize @big.txt please"],
+      "messages[1]": "the system-role message starts with {oversizedMentionNotice}, then a blank line and the environment text",
+      "oversizedMentionNotice": { "form": "bundled text naming the mentioned file and its size and saying its contents were not attached; it suggests reading in portions", "path": "{ws}\\big.txt", "size": "293KB" }
+    },
+    {
+      "name": "missing file",
+      "argv": ["-p", "Summarize @nosuch.txt please"],
+      "files": {},
+      "messageRoles": ["user", "system"],
+      "messages[0]": ["{attributionReminder}", "Summarize @nosuch.txt please"],
+      "note": "nothing attached and no notice in the request or on stderr"
+    }
+  ],
+  "expected": {
+    "everyCase": {
+      "providerRequests": 1,
+      "model": "claude-opus-5-5",
+      "tools": 14,
+      "promptText": "the prompt argument is sent unchanged as the last block, the @mention included",
+      "environmentLines": ["Primary working directory: {ws}", "Is a git repository: false"],
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "workspaceAfterExit": "unchanged",
+      "profileAfterExit": "the entries of instruction-files-print.json",
+      "temporaryDirectoryAfterExit": ["claude/"]
+    }
+  },
+  "negativePath": "A binary-extension file and a missing file are dropped silently; an oversized file is not attached and is announced only by the system-role notice. All exit 0 with stdout 'Mock reply.\\n' and an empty stderr.",
+  "staticOnly": "The bundle lists .bin among binary extensions, so the binary case may have been decided by the extension alone; a binary file with a text extension was not measured. The Read limits are 262144 bytes and 25000 tokens (CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS overrides the token limit); the 293KB file exceeds the byte limit. A file just under the limits, a directory mention, a line range (@file#L1-2), quoted paths with spaces and image files were not measured.",
+  "ryuziDifference": {
+    "adr": "docs/adr/0001-parity-contract.md, docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md and docs/adr/0026-read-agents-md-where-the-comparator-reads-claude-md.md",
+    "note": "No instruction file is involved; the @file behavior is a parity target. The reminder and notice wording is bundled text and not recorded. Ryuzi keeps the Read tool's name and its file_path input key (ADR 0025).",
+    "decided": [
+      "A prompt mention of a file outside the workspace is attached as the comparator attaches it, with its absolute path and without asking, also in an untrusted print run (ADR 0026; parity)."
+    ]
+  },
+  "normalizations": [
+    "As in instruction-files-print.json. The JSON in {readCallReminder} escapes each backslash of the path."
+  ],
+  "coverage": "Two runs per case (run-1 and run-2), each in a fresh home under its own probe directory, agreed on stdout, stderr, exit status, message roles, block kinds and order, the read call's path, the numbered text, the oversized notice's path and size, and every directory entry after normalization. No listener appeared on the proxy port, the Credential Manager target names did not change, and the comparator's sha256 matched the pin before the first and after the last run. Interactive mentions (the completion list) are in fixtures/discovery/file-mention.json and mention-submit-120x40.json."
+}

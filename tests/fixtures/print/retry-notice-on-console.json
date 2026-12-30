@@ -1,0 +1,513 @@
+{
+  "case": "print-retry-notice-on-console",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "d38136c2-517b-4f53-804c-0636cd21724c",
+  "platform": "Windows",
+  "host": "conpty-capture 0.1.0 on the Windows pseudo console at 120x40 with -p and console input and output",
+  "comparator": "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Measured 2026-12-15 inside a command sandbox. Each run has its own home, profile, temporary directory and trusted workspace. The profile is onboarded. Its settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The scenario inherits no environment variables. HOME and USERPROFILE point to the run home, CLAUDE_CONFIG_DIR to its profile, TEMP and TMP to its temp directory. The working directory is its ws subdirectory. WT_SESSION is set. HTTP_PROXY and HTTPS_PROXY point to a dead loopback proxy. NO_PROXY=127.0.0.1,localhost. NO_COLOR, DISABLE_TELEMETRY, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, DISABLE_AUTOUPDATER, CLAUDE_CODE_DISABLE_CLAUDE_MDS and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL are 1. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND uses the harness stub.",
+    "The loopback Python mock reads one queued script per main request in order. Its arguments describe the queue and routing from the case and captures. No title request arrived. No composer wait or separate stderr capture."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}"
+  },
+  "argv": [
+    "-p",
+    "NOTICE_INPUT",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": "none: stdin is the console and nothing is typed",
+  "provider": {
+    "tool": "pymock_c05b.py",
+    "args": [
+      "--port",
+      "{mockPort}",
+      "--log",
+      "{out}\\mock.jsonl",
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "{providerPlan}"
+    ]
+  },
+  "scripts": {
+    "print-notice-429-queue-1": "@status 429\n{\"type\": \"error\", \"error\": {\"type\": \"rate_limit_error\", \"message\": \"NOTICE_RATE\"}}",
+    "print-notice-429-queue-5": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_pn_429\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"NOTICE_DONE\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "print-notice-401-queue-1": "@status 401\n{\"type\": \"error\", \"error\": {\"type\": \"authentication_error\", \"message\": \"NOTICE_AUTH\"}}",
+    "print-notice-401-queue-5": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_pn_401\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"NOTICE_DONE\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "print-notice-500-queue-1": "@header retry-after: 7\n@status 500\n{\"type\": \"error\", \"error\": {\"type\": \"api_error\", \"message\": \"NOTICE_HEADER\"}}",
+    "print-notice-500-queue-2": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_pn_500\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"NOTICE_DONE\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n"
+  },
+  "expected": {
+    "tools": "Every main request uses the order in fixtures/authorization/ask-user-question-print.json#/cases/0/observed/launches/0/requests/0/tools.",
+    "toolDescriptionCharacters": {
+      "tools/0/description": 3225,
+      "tools/0/input_schema/properties/description/description": 42,
+      "tools/0/input_schema/properties/prompt/description": 33,
+      "tools/0/input_schema/properties/subagent_type/description": 50,
+      "tools/0/input_schema/properties/model/description": 358,
+      "tools/0/input_schema/properties/effort/description": 341,
+      "tools/0/input_schema/properties/run_in_background/description": 286,
+      "tools/0/input_schema/properties/isolation/description": 221,
+      "tools/1/description": 2741,
+      "tools/1/input_schema/properties/command/description": 22,
+      "tools/1/input_schema/properties/timeout/description": 70,
+      "tools/1/input_schema/properties/description/description": 926,
+      "tools/1/input_schema/properties/run_in_background/description": 181,
+      "tools/1/input_schema/properties/dangerouslyDisableSandbox/description": 90,
+      "tools/2/description": 360,
+      "tools/2/input_schema/properties/file_path/description": 39,
+      "tools/2/input_schema/properties/old_string/description": 19,
+      "tools/2/input_schema/properties/new_string/description": 63,
+      "tools/2/input_schema/properties/replace_all/description": 53,
+      "tools/3/description": 140,
+      "tools/3/input_schema/properties/pattern/description": 39,
+      "tools/3/input_schema/properties/path/description": 268,
+      "tools/4/description": 477,
+      "tools/4/input_schema/properties/pattern/description": 61,
+      "tools/4/input_schema/properties/path/description": 80,
+      "tools/4/input_schema/properties/glob/description": 76,
+      "tools/4/input_schema/properties/output_mode/description": 246,
+      "tools/4/input_schema/properties/-B/description": 102,
+      "tools/4/input_schema/properties/-A/description": 101,
+      "tools/4/input_schema/properties/-C/description": 18,
+      "tools/4/input_schema/properties/context/description": 112,
+      "tools/4/input_schema/properties/-n/description": 106,
+      "tools/4/input_schema/properties/-i/description": 31,
+      "tools/4/input_schema/properties/-o/description": 187,
+      "tools/4/input_schema/properties/type/description": 125,
+      "tools/4/input_schema/properties/head_limit/description": 303,
+      "tools/4/input_schema/properties/offset/description": 140,
+      "tools/4/input_schema/properties/multiline/description": 118,
+      "tools/5/description": 1433,
+      "tools/5/input_schema/properties/channel/description": 41,
+      "tools/5/input_schema/properties/q/description": 41,
+      "tools/5/input_schema/properties/cursor/description": 96,
+      "tools/6/description": 790,
+      "tools/6/input_schema/properties/file_path/description": 37,
+      "tools/6/input_schema/properties/offset/description": 92,
+      "tools/6/input_schema/properties/limit/description": 83,
+      "tools/6/input_schema/properties/pages/description": 113,
+      "tools/6/input_schema/properties/allow_large/description": 281,
+      "tools/7/description": 574,
+      "tools/7/input_schema/properties/level/description": 30,
+      "tools/7/input_schema/properties/findings/description": 60,
+      "tools/7/input_schema/properties/findings/items/properties/file/description": 48,
+      "tools/7/input_schema/properties/findings/items/properties/line/description": 37,
+      "tools/7/input_schema/properties/findings/items/properties/summary/description": 23,
+      "tools/7/input_schema/properties/findings/items/properties/short_summary/description": 96,
+      "tools/7/input_schema/properties/findings/items/properties/failure_scenario/description": 42,
+      "tools/7/input_schema/properties/findings/items/properties/category/description": 110,
+      "tools/7/input_schema/properties/findings/items/properties/severity/description": 166,
+      "tools/7/input_schema/properties/findings/items/properties/verdict/description": 57,
+      "tools/7/input_schema/properties/findings/items/properties/outcome/description": 78,
+      "tools/8/description": 3396,
+      "tools/8/input_schema/properties/delaySeconds/description": 98,
+      "tools/8/input_schema/properties/reason/description": 136,
+      "tools/8/input_schema/properties/prompt/description": 355,
+      "tools/8/input_schema/properties/stop/description": 154,
+      "tools/8/input_schema/properties/noop/description": 307,
+      "tools/9/description": 1417,
+      "tools/9/input_schema/properties/skill/description": 71,
+      "tools/9/input_schema/properties/args/description": 32,
+      "tools/10/description": 952,
+      "tools/10/input_schema/properties/query/description": 99,
+      "tools/10/input_schema/properties/max_results/description": 48,
+      "tools/11/description": 3496,
+      "tools/11/input_schema/properties/script/description": 207,
+      "tools/11/input_schema/properties/name/description": 105,
+      "tools/11/input_schema/properties/description/description": 68,
+      "tools/11/input_schema/properties/title/description": 62,
+      "tools/11/input_schema/properties/args/description": 280,
+      "tools/11/input_schema/properties/scriptPath/description": 329,
+      "tools/11/input_schema/properties/resumeFromRunId/description": 568,
+      "tools/12/description": 83,
+      "tools/13/description": 240,
+      "tools/13/input_schema/properties/file_path/description": 71,
+      "tools/13/input_schema/properties/content/description": 32
+    }
+  },
+  "variants": [
+    {
+      "variant": "print-notice-429",
+      "providerPlan": [
+        "--queue-events",
+        "{script:print-notice-429-queue-1}",
+        "--queue-events",
+        "{script:print-notice-429-queue-1}",
+        "--queue-events",
+        "{script:print-notice-429-queue-1}",
+        "--queue-events",
+        "{script:print-notice-429-queue-1}",
+        "--queue-events",
+        "{script:print-notice-429-queue-5}"
+      ],
+      "runs": [
+        "print-notice-429/run-1"
+      ],
+      "conditions": [
+        "Optional wait up to 20000 ms for any of [\"Retrying\",\"attempt 4\",\"4/\"].",
+        "sleep-last-wait sleeps 4000 ms.",
+        "sleep-exit sleeps 400 ms."
+      ],
+      "expected": {
+        "notice-wait": {
+          "atMs": 10657,
+          "afterExit": false,
+          "consoleRows": [
+            "Rate limited · retrying in 5s · attempt 4 of 10"
+          ]
+        },
+        "notice-exit": {
+          "atMs": 12090,
+          "afterExit": true,
+          "consoleRows": [
+            "Rate limited · retrying in 5s · attempt 4 of 10",
+            "NOTICE_DONE"
+          ]
+        },
+        "noticeCount": 1,
+        "exitCode": 0,
+        "providerRequests": 5,
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "NOTICE_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "status": 429,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": "same as main request 1",
+            "response": {
+              "status": 429,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": "same as main request 2",
+            "response": {
+              "status": 429,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": "same as main request 3",
+            "response": {
+              "status": 429,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": "same as main request 4",
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true
+            }
+          }
+        ],
+        "prose": {
+          "systemCharacters": [
+            74,
+            62,
+            7127
+          ],
+          "attributionReminderCharacters": 580,
+          "environmentCharacters": 9267,
+          "markers": []
+        },
+        "observedRequestMs": [
+          1924,
+          2537,
+          3684,
+          5866,
+          10826
+        ],
+        "observedGapsMs": [
+          614,
+          1147,
+          2181,
+          4960
+        ]
+      }
+    },
+    {
+      "variant": "print-notice-401",
+      "providerPlan": [
+        "--queue-events",
+        "{script:print-notice-401-queue-1}",
+        "--queue-events",
+        "{script:print-notice-401-queue-1}",
+        "--queue-events",
+        "{script:print-notice-401-queue-1}",
+        "--queue-events",
+        "{script:print-notice-401-queue-1}",
+        "--queue-events",
+        "{script:print-notice-401-queue-5}"
+      ],
+      "runs": [
+        "print-notice-401/run-1"
+      ],
+      "conditions": [
+        "sleep-wait sleeps 6000 ms.",
+        "sleep-exit sleeps 400 ms."
+      ],
+      "expected": {
+        "notice-wait": {
+          "atMs": 6443,
+          "afterExit": false,
+          "consoleRows": [
+            "Authentication failed · retrying in 5s · attempt 4 of 10"
+          ]
+        },
+        "notice-exit": {
+          "atMs": 11955,
+          "afterExit": true,
+          "consoleRows": [
+            "Authentication failed · retrying in 5s · attempt 4 of 10",
+            "NOTICE_DONE"
+          ]
+        },
+        "noticeCount": 1,
+        "exitCode": 0,
+        "providerRequests": 5,
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "NOTICE_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "status": 401,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": "same as main request 1",
+            "response": {
+              "status": 401,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": "same as main request 2",
+            "response": {
+              "status": 401,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": "same as main request 3",
+            "response": {
+              "status": 401,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": "same as main request 4",
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true
+            }
+          }
+        ],
+        "prose": {
+          "systemCharacters": [
+            74,
+            62,
+            7127
+          ],
+          "attributionReminderCharacters": 580,
+          "environmentCharacters": 9267,
+          "markers": []
+        },
+        "observedRequestMs": [
+          1762,
+          2362,
+          3435,
+          5732,
+          10684
+        ],
+        "observedGapsMs": [
+          599,
+          1074,
+          2296,
+          4952
+        ]
+      }
+    },
+    {
+      "variant": "print-notice-500",
+      "providerPlan": [
+        "--queue-events",
+        "{script:print-notice-500-queue-1}",
+        "--queue-events",
+        "{script:print-notice-500-queue-2}"
+      ],
+      "runs": [
+        "print-notice-500/run-1"
+      ],
+      "conditions": [
+        "Optional wait up to 20000 ms for any of [\"Retrying\",\"500\"].",
+        "sleep-wait sleeps 2000 ms.",
+        "sleep-exit sleeps 400 ms."
+      ],
+      "expected": {
+        "notice-wait": {
+          "atMs": 22859,
+          "afterExit": true,
+          "consoleRows": [
+            "API error · retrying in 9s · attempt 1 of 10",
+            "NOTICE_DONE"
+          ]
+        },
+        "notice-exit": {
+          "atMs": 24098,
+          "afterExit": true,
+          "consoleRows": [
+            "API error · retrying in 9s · attempt 1 of 10",
+            "NOTICE_DONE"
+          ]
+        },
+        "noticeCount": 1,
+        "note": "The optional wait did not match. Both snapshots were taken after exit.",
+        "exitCode": 0,
+        "providerRequests": 2,
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "NOTICE_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "status": 500,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": "same as main request 1",
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true
+            }
+          }
+        ],
+        "prose": {
+          "systemCharacters": [
+            74,
+            62,
+            7127
+          ],
+          "attributionReminderCharacters": 580,
+          "environmentCharacters": 9267,
+          "markers": []
+        },
+        "observedRequestMs": [
+          1753,
+          10417
+        ],
+        "observedGapsMs": [
+          8664
+        ]
+      }
+    }
+  ],
+  "identity": {
+    "undecided": {
+      "notice": "Retry labels as in fixtures/print/retry-notice-terminal-stderr.json#/identity/undecided/messages."
+    }
+  },
+  "normalizations": [
+    "{out} is the run output directory. {mockPort} is the loopback mock port. {dummyKey} replaces the dummy API key. {providerPlan} expands to the variant arguments. Each {script:NAME} names the corresponding scripts entry in queue order, including unused replies. The mock substitutes the requested model for {{model}}.",
+    "Requests and providerRequests count main requests only, starting at 1. Message and block indexes start at 0. observedRequestMs gives approximate arrival times from the first launch using the mock wall clock and process creation time. observedGapsMs uses consecutive arrival times on the mock monotonic clock. Times are observed milliseconds, not compared.",
+    "For each main request, prose gives character counts before normalization. systemCharacters follows system[].text in order. {attributionReminder} is messages[0].content[0].text. {environment} is messages[1].content[0].text or the later string content. Tool description counts use zero-based paths from the request root. None of these texts contains a case marker."
+  ],
+  "coverage": "One run each for 429, 401 and 500. Each showed one notice and the reply. No separate stdout or stderr capture. The 500 has no in-wait snapshot."
+}

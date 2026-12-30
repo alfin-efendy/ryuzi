@@ -1,0 +1,89 @@
+{
+  "case": "print-session-fork",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "bc29ac80-c9e5-4bfc-b106-e9c6a72894eb",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "the conditions of print-create.json",
+    "four steps in one profile and one workspace (ws-a), one after another, each with its own loopback mock answering with that step's reply"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["--resume", "{S1}", "--fork-session", "-p", "Second prompt.", "--output-format", "json"],
+  "stdinUtf8": "",
+  "steps": [
+    {
+      "n": 1,
+      "argv": ["-p", "First prompt.", "--output-format", "json"],
+      "expected": "print-create.json: session S1, 24 records (12 with a uuid: user, 9 attachments, assistant, attachment)"
+    },
+    {
+      "n": 2,
+      "argv": ["--resume", "{S1}", "--fork-session", "-p", "Second prompt.", "--output-format", "json"],
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "sessionId": "S2, a fresh UUID v4, in the JSON result, the request header and metadata",
+        "result": "'Reply two.', total_cost_usd 0.00029600000000000004: the parent's cost is carried into the fork",
+        "requestMessages": "[user: reminder, 'First prompt.'], [system], [assistant: 'Reply one.'], [user: 'Second prompt.']",
+        "parentFile": "S1.jsonl unchanged byte for byte (sha256 equal before and after this step and after steps 3 and 4)",
+        "forkFile": {
+          "path": "projects/{keyA}/S2.jsonl",
+          "recordCount": 28,
+          "records": [
+            "mode {mode: 'normal'}", "atis-latch", "api-request-route", "queue-operation enqueue (content 'Second prompt.')", "queue-operation dequeue",
+            "copies of S1's 12 records with a uuid, in S1's order",
+            "user 'Second prompt.' (new uuid; parent: the last copied record)",
+            "api-request-shape", "api-request-blob x2", "api-request",
+            "assistant 'Reply two.'",
+            "last-prompt {lastPrompt: 'First prompt.', leafUuid: the new assistant}",
+            "mode {mode: 'normal'}", "atis-latch", "api-request-route", "cost-state"
+          ],
+          "copiedRecords": "same uuid, parentUuid, timestamp and content as in S1; sessionId is S2. Copied user records take the forking invocation's promptId. The copied assistant record gains requestSessionId: S1. S1's records without a uuid (queue operations, request records, last-prompt, cost-state) are not copied",
+          "lastPromptQuirk": "the fork's last-prompt record names the first prompt of the chain ('First prompt.'), not the prompt of this step, while its leafUuid is this step's assistant"
+        },
+        "ancestry": "requestSessionId on the copied assistant records is the only field in the fork that names another session; there is no parent-session field on the fork's own records, and S1 holds no reference to S2"
+      }
+    },
+    {
+      "n": 3,
+      "argv": ["-c", "-p", "Third prompt.", "--output-format", "json"],
+      "expected": {
+        "exitCode": 0,
+        "sessionId": "S2: -c continues the newest session file of the directory, here the fork",
+        "result": "'Reply three.', total_cost_usd 0.00044400000000000006",
+        "requestMessages": "[user: reminder, 'First prompt.'], [system], [assistant: 'Reply one.'], [user: 'Second prompt.'], [assistant: 'Reply two.'], [user: 'Third prompt.']",
+        "forkFile": "S2.jsonl gains 9 records (print-continue.json step 4's set: no mode record); its new last-prompt names 'Third prompt.'. S1 unchanged"
+      }
+    },
+    {
+      "n": 4,
+      "argv": ["-c", "--fork-session", "-p", "Fourth prompt.", "--output-format", "json"],
+      "expected": {
+        "exitCode": 0,
+        "sessionId": "S3, a fresh UUID v4",
+        "result": "'Reply four.', total_cost_usd 0.0005920000000000001",
+        "requestMessages": "the full chain of S2 (turns 1 to 3), then [user: 'Fourth prompt.']",
+        "forkFile": "projects/{keyA}/S3.jsonl with 32 records: the five leading records of step 2, copies of S2's 16 records with a uuid, then the new user and the records that follow it as in step 2. In the copies the turn-1 assistant keeps requestSessionId S1 and the assistants of turns 2 and 3 gain requestSessionId S2. last-prompt again names 'First prompt.'",
+        "otherFiles": "S1.jsonl and S2.jsonl unchanged"
+      }
+    }
+  ],
+  "expected": {
+    "summary": "--fork-session with --resume or -c writes a new session ID and a new file holding a copy of the parent's message chain, then appends the new turn there. The parent file is never changed. The only ancestry trace is requestSessionId on copied assistant records",
+    "profileAfterRun": [".claude.json", "backups/.claude.json.backup.{epochMs}", "plugins/store/cc-plugin-agents-md_builtin-{hash}.json", "projects/{keyA}/S1.jsonl (24 records)", "projects/{keyA}/S2.jsonl (37 records)", "projects/{keyA}/S3.jsonl (32 records)", "projects/{keyA}/memory/", "sessions/ (empty)"]
+  },
+  "negativePath": "--session-id with --resume and without --fork-session is refused (print-session-id.json step 4); a fork of an unknown ID was not measured",
+  "decisions": "ADR 0027 (docs/adr/0027-record-fork-ancestry-as-the-comparator-does.md, D25) makes this ancestry format parity in Ryuzi's own session store. A Ryuzi fork copies the parent's records with the comparator's fields and values. Each copied assistant record carries requestSessionId, naming the session whose request produced it, and keeps that value through later forks (step 4). No other field names the parent, and the parent's records are not changed. The records live in Ryuzi's profile (ADR 0004), and ADR 0010's journal rules still apply to every record. No command record is involved, so ADR 0013 does not apply here. Interactive forks and a fork of a session made in another workspace stay unmeasured",
+  "normalizations": [
+    "S1, S2, S3 and {keyA} are per run. Record field values other than those listed are not compared; transient files as in print-create.json."
+  ],
+  "timing": "the fork and continue steps exited 408 to 491 ms after launch (observed, not compared; evidenceId)",
+  "coverage": "Two runs in separate fresh profiles (fork/run-1 and run-2 of evidenceId) agreed on every step's exit code, streams after normalization, request messages, record types and order, sessionId values, parentUuid chains and file changes, and the record-by-record comparison of fork and parent (same uuid, parentUuid and timestamp; differing only in sessionId, promptId and requestSessionId). Interactive forks and a fork of a session made in another workspace were not measured; a fork into a chosen ID is print-session-id.json step 5."
+}

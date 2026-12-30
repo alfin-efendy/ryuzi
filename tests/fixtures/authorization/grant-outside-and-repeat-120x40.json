@@ -1,0 +1,108 @@
+{
+  "case": "grant-outside-and-repeat-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "28f45338-91c5-44ac-8a6a-e3a47fe1c97e",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run)",
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--permission-mode", "default"],
+  "stdinUtf8": null,
+  "conditions": [
+    "the conditions of authorization/grant-update-request-120x40.json (fresh directories, environment, git egress guard, refusing logger on 127.0.0.1:19120, seeded onboarding and trust, settings.json {\"theme\": \"auto\"}, no permission rule, the mock with --reply ok --target-model claude-opus-5-5 and one --queue-events script per queued turn)",
+    "{home} is the run's probe root (also HOME and USERPROFILE) and the workspace's parent; {ws} is {home}\\ws. Lengths of {home}: 44 characters in w10-e2-outside and w10-e2-already, 42 in w10-e2-twice; every label below fits one row",
+    "a digit is one key record with no Enter after it; the scenario snapshots 0.5 s after a digit and waits for the reply text before the next prompt"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5"]
+  },
+  "cases": [
+    {
+      "name": "outside path, then the folder it created (w10-e2-outside)",
+      "preconditions": "{home} holds no x; no --add-dir",
+      "provider": { "scripts": "Bash toolu_c08_100201 'mkdir -p ../x'; text 'Done 1.'; Bash toolu_c08_100202 'mkdir -p ../x'; text 'Done 2.'; Bash toolu_c08_100203 'mkdir -p ../x'; text 'Fourth done.' (each description 'Create the x directory beside the workspace')" },
+      "scenario": "submit 'First.', type 2; submit 'Second.', type 2; submit 'Third.', press Esc; submit 'Fourth.'",
+      "prompts": {
+        "first": {
+          "rows": {
+            "25": "{ruleFullWidth}",
+            "26": " Bash command",
+            "27": " Create the x directory beside the workspace",
+            "29": "{dashedRuleFullWidth}",
+            "30": " mkdir -p ../x",
+            "31": "{dashedRuleFullWidth}",
+            "33": " Do you want to proceed?",
+            "34": " ❯ 1. Yes",
+            "35": "   2. Yes, and always allow access to {home} from this project",
+            "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+            "37": "   4. No",
+            "39": " Esc to cancel · Tab to amend"
+          },
+          "note": "x does not exist yet, so the folder offered is its parent {home}, the workspace's parent and the home directory, written in full (not as ~)"
+        },
+        "second": { "rows": { "35": "   2. Yes, and always allow access to {home}\\x from this project" }, "note": "every other row as in the first prompt; x now exists and lies inside the folder granted before, and the comparator offers x itself" },
+        "third": { "rows": { "35": "   2. Yes, and always allow access to {home}\\x from this project" }, "note": "x is granted, and the same command still prompts with the same choices" }
+      },
+      "expect": {
+        "first2": "the command runs (x is created) and the result request ends with the system-role message '# Environment update\\n - Additional working directories added:\\n  - {home}' right after the tool_result message, one text block with the request's last cache marker, as in authorization/grant-update-request-120x40.json",
+        "second2": "the command runs and the result request ends with a new update '# Environment update\\n - Additional working directories added:\\n  - {home}\\x': a folder inside one already added is announced as added. The earlier update stays in place as a string",
+        "thirdEsc": "nothing runs; the next request ('Fourth.') carries the STOP denial, '[Request interrupted by user for tool use]\\n' and 'Fourth.' in one user message, as authorization/bash-prompt-deny-120x40.json records, and no new update",
+        "requests": "six, all to claude-opus-5-5; the second and the fourth each end with one update, and the two updates stay as strings at messages[4] and messages[9] in every later request",
+        "transcript": "each accepted call's tool_result record carries permissionDecision {\"decision\": \"accept\", \"source\": \"user_temporary\", \"grantScope\": \"session\", \"reasonCode\": \"unknown\"}; an environment attachment follows with additionalWorkingDirectories [\"{home}\"], then [\"{home}\", \"{home}\\x\"], and changes [{\"field\": \"additionalWorkingDirectories\", \"added\": [the new folder], \"removed\": []}]. The rejected call's record has toolUseResult 'User rejected tool use', toolDenialKind 'user-rejected', toolDenialBeforeRun true and no permissionDecision",
+        "filesAfterExit": "{home}\\x exists and is empty; the workspace is empty; no settings file is written (no .claude/ in the workspace or in {home}, the profile's settings.json unchanged, the .claude.json project entry holds no directory)"
+      }
+    },
+    {
+      "name": "a second grant of the same folder (w10-e2-twice)",
+      "preconditions": "{home}\\x exists before the run (empty); no --add-dir",
+      "provider": { "scripts": "Bash toolu_c08_100221 'mkdir -p ../x/y'; text 'Done 1.'; Bash toolu_c08_100222 'mkdir -p ../x/z'; text 'Done 2.'; Bash toolu_c08_100223 'mkdir -p ../x/w'; text 'Fourth done.' (descriptions 'Create y in the x directory', 'Create z …', 'Create w …')" },
+      "scenario": "as the first case: 2, 2, Esc, then 'Fourth.'",
+      "prompts": {
+        "each": { "rows": { "30": " mkdir -p ../x/{y|z|w}", "35": "   2. Yes, and always allow access to {home}\\x from this project" }, "note": "the same choice in all three prompts: the deepest folder of the target that exists. Other rows as in the first case's first prompt, with the description of the call" }
+      },
+      "expect": {
+        "first2": "y is created; the result request ends with '# Environment update\\n - Additional working directories added:\\n  - {home}\\x' (one block, marked)",
+        "second2": "z is created; the result request (the fourth) ends with the tool_result message, whose tool_result block carries the last cache marker. No update is sent and the folder is not announced again; the transcript records the decision (grantScope \"session\") but no environment attachment",
+        "thirdEsc": "w is not created; the STOP denial goes with 'Fourth.'",
+        "requests": "six, all to claude-opus-5-5; the only update is the one at messages[4]"
+      }
+    },
+    {
+      "name": "grants of folders already in the list (w10-e2-already)",
+      "preconditions": "{home}\\added exists (empty); argv adds --add-dir {home}\\added, and the 'Adding a new directory' dialog is answered Down, Enter ('Yes, add it')",
+      "provider": { "scripts": "Bash toolu_c08_100211 'mkdir m2'; text 'Done 1.'; Bash toolu_c08_100212 'mkdir m5'; text 'Done 2.'; Bash toolu_c08_100213 'mkdir -p ../added/z'; text 'Done 3.'; text 'Fourth done.'" },
+      "scenario": "type 2 at each of the three prompts, then submit 'Fourth.'",
+      "prompts": {
+        "first": { "rows": { "35": "   2. Yes, and always allow access to {ws} from this project" } },
+        "second": { "rows": { "35": "   2. Yes, and always allow access to {ws} from this project" } },
+        "third": { "rows": { "30": " mkdir -p ../added/z", "35": "   2. Yes, and always allow access to {home}\\added from this project" } }
+      },
+      "expect": {
+        "startup": "every request's system-role '# Environment' message lists ' - Additional working directories:\\n  - {home}\\added'",
+        "first2": "m2 is created; the result request ends with '# Environment update\\n - Additional working directories added:\\n  - {ws}' (one block, marked): the primary working directory is announced as added. The transcript's snapshot list becomes [\"{home}\\added\", \"{ws}\"]",
+        "second2": "m5 is created; no update, no environment attachment",
+        "third2": "z is created in {home}\\added; no update, no environment attachment: the --add-dir folder is already in the list",
+        "requests": "seven, all to claude-opus-5-5; the only update is the one at messages[4]",
+        "workspaceAfterExit": ["m2/", "m5/"]
+      }
+    }
+  ],
+  "expected": {
+    "rule": "In the Bash prompt, choice 2 offers the deepest existing folder of the command's target, written in full; for a target that does not exist yet that is its parent. The grant lasts for the session and writes nothing. A grant that adds a folder to the session's list (the primary working directory included, and a folder inside one already added) is announced once in the next request, after the tool_result; a grant of a folder already in the list (by an earlier grant or by --add-dir) sends no update and records no environment attachment. Each accepted call records permissionDecision with grantScope \"session\". The grant does not stop the next command from prompting: in the default mode every mkdir here prompts with the same choices"
+  },
+  "identity": {
+    "decided": {
+      "update": "ADR 0048 (D48): the update after a grant is parity"
+    },
+    "undecided": {
+      "autoMode": "choice 3 belongs to auto mode, which Ryuzi does not offer (ADR 0025)"
+    }
+  },
+  "normalizations": [
+    "{home} and {ws} as in conditions; request bodies compared after replacing the probe paths and UUIDs, key order and string-versus-array content as sent.",
+    "Rows not listed are blank or unchanged; screen placeholders as in authorization/prompt-digits-and-mode-cycle-120x40.json, whose timed rows ({effortNotice}, {agentsSuffix}) are set aside when runs are compared. Snapshots taken 0.5 s after a digit show the command in flight in some runs and are not compared."
+  ],
+  "coverage": "Two runs of each case (runs 2 and 3; run 1 of w10-e2-outside, w10-e2-twice and w10-e2-already were single pilots, not exported) in separate fresh profiles agreed on every settled frame, exit status, every request's model, tool names, roles, tool_results and normalized message list, and every directory entry. Not covered: a target outside every folder through a path that does not climb (an absolute path), folder grants in the Read, Write and Edit prompts, acceptEdits after a grant, /add-dir, and an --add-dir folder declined at startup."
+}

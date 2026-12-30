@@ -1,0 +1,149 @@
+{
+  "case": "descriptions-wide-120x40",
+  "family": "F03",
+  "status": "characterized",
+  "evidenceId": "4317399f-1c9b-498e-a999-0a49319c8598",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set, alternate screen buffer",
+  "conditions": [
+    "Measured on 2026-12-15 inside a command sandbox. The run has its own home, profile, app data, temporary directory and trusted workspace {workspace}. The workspace holds the files in contributions.workspace before launch.",
+    "Comparator version 2.1.337 (SHA-256 prefix 22c67de30d21ccd5). The profile starts with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key approved and hasTrustDialogAccepted true for the workspace in .claude.json. User settings.json holds {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}.",
+    "No inherited environment. SystemDrive={systemDrive}, SystemRoot and windir are {systemRoot}, ComSpec={systemRoot}\\system32\\cmd.exe. PATH contains {systemRoot}\\system32, {systemRoot}, {systemRoot}\\System32\\Wbem and {systemRoot}\\System32\\WindowsPowerShell\\v1.0\\ in that order. PATHEXT=.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC.",
+    "OS=Windows_NT, PROCESSOR_ARCHITECTURE=AMD64, NUMBER_OF_PROCESSORS={processorCount}. HOME and USERPROFILE are {runDir}. HOMEDRIVE and HOMEPATH are its drive and path. APPDATA={runDir}\\AppData\\Roaming, LOCALAPPDATA={runDir}\\AppData\\Local, TEMP and TMP are {runDir}\\temp, CLAUDE_CONFIG_DIR={profileDir}.",
+    "DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, NO_COLOR=1, WT_SESSION={wtSession}.",
+    "GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND='{gitShell}' '{sshStub}'. HTTP_PROXY and HTTPS_PROXY point to the dead proxy at http://127.0.0.1:{proxyPort}, NO_PROXY=127.0.0.1,localhost.",
+    "ANTHROPIC_API_KEY={dummyKey}, ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}. The loopback mock had an empty reply queue and a fixed title reply of ok. No request reached it. Its command line was not captured.",
+    "Win32 input mode, one write per text input. The start snapshot follows a wait for the composer and a 1500 ms pause."
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "contributions": {
+    "workspace": {
+      ".claude/commands/wide-probe.md": "---\ndescription: DESC_ZWJ 👩‍💻 DESC_FLAG 🇮🇩 DESC_TONE 👍🏽 DESC_END\n---\nWIDE_COMMAND_BODY\n",
+      ".claude/agents/wide-agent.md": "---\nname: wide-agent\ndescription: WIDE_BEGIN 漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢 WIDE_END\n---\nWIDE_AGENT_BODY\n"
+    }
+  },
+  "summary": "Emoji spans in a project command description and a clipped Han description in an agent mention.",
+  "observed": {
+    "slash": "Row 35 has a description in cells 32–86 including the project suffix in 77–86. DESC_END ends at 76. There is no clipping, ellipsis or Han character.",
+    "emoji": "On row 35 U+1F469 occupies cells 41–42, U+1F1EE occupies cell 54 and U+1F44D occupies cells 66–67. wideCells lists only the spans at 41 and 66. See fixtures/discovery/menu-wide-descriptions-120x40.json#/observed/zwjNotMeasured.",
+    "mention": "The description on row 32 occupies 60 cells (27–86). The 24 visible U+6F22 characters start in cell 38. The last is character 61 in cells 84–85. U+2026 is character 62 in cell 86. WIDE_END is absent.",
+    "pathRows": "Row 31 shows the relative file name. Rows 33–35 show absolute paths with backslashes. See fixtures/discovery/agent-mentions-120x40.json#/pathDependence.",
+    "exit": "The main screen was blank after exit, as in fixtures/discovery/agent-mentions-120x40.json#/launches/0/steps/8/mainScreenAfterExit.",
+    "files": "The seeded command and agent files were unchanged. The profile had no history.jsonl or project journal."
+  },
+  "launches": [
+    {
+      "name": "launch 1 – descriptions-wide",
+      "startRows": {
+        "rowRange": [
+          4,
+          39
+        ],
+        "35": "{effort}",
+        "36": "{ruleFullWidth}",
+        "37": "{emptyDraft}",
+        "38": "{ruleFullWidth}",
+        "39": "{startFooter}"
+      },
+      "startDrawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "steps": [
+        {
+          "label": "slash-wide",
+          "input": {
+            "text": "/wide-p",
+            "readAfterMs": 1500
+          },
+          "draft": "/wide-p",
+          "selected": "/wide-probe",
+          "rowsChanged": {
+            "35": "  ❯ /wide-probe                 DESC_ZWJ 👩 DESC_FLAG 🇮 DESC_TONE 👍 DESC_END (project)",
+            "37": "❯ /wide-p",
+            "39": "{draftFooter}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 9
+          }
+        },
+        {
+          "label": "key-clear-cmd",
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "readAfterMs": 1000
+          }
+        },
+        {
+          "label": "mention-wide",
+          "input": {
+            "text": "@wide-a",
+            "readAfterMs": 1500
+          },
+          "draft": "@wide-a",
+          "selected": null,
+          "rowsChanged": {
+            "31": "    + .claude\\agents\\wide-agent.md",
+            "32": "    * wide-agent (agent)   WIDE_BEGIN 漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢…",
+            "33": "    + {workspace}\\.claude\\agents\\wide-agent.md",
+            "34": "    + {workspace}\\.claude\\",
+            "35": "    + {workspace}\\.claude\\agents\\",
+            "37": "❯ @wide-a"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 9
+          }
+        },
+        {
+          "label": "key-clear-end",
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "readAfterMs": 1000
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          }
+        }
+      ],
+      "files": {},
+      "timedFiles": [],
+      "timedTemp": [],
+      "historyAfterLaunch": null,
+      "mockRequests": [],
+      "proxyEvents": [],
+      "exitStatus": 0
+    }
+  ],
+  "normalizations": [
+    "{runDir} is the run directory, {profileDir} its profile subdirectory and {workspace} its ws subdirectory. These paths use backslashes.",
+    "{systemDrive} and {systemRoot} replace the Windows drive and directory. {processorCount} replaces the processor count. {gitShell} and {sshStub} replace the shell and SSH stub paths in GIT_SSH_COMMAND.",
+    "{dummyKey} replaces the API key, {wtSession} the WT_SESSION value, {mockPort} the loopback mock port and {proxyPort} the dead proxy port.",
+    "Rows, columns and character indices are zero-based. Cell ranges include both ends. startRows covers rows 4–39. Unlisted rows in that range are blank. rowsChanged lists changes since the preceding named snapshot, ignoring frames between snapshots. drawnCursor is the inverse cell. The prompt separator is U+00A0.",
+    "{effort}, {ruleFullWidth} and {startFooter} are respectively rows 35, 36 and 39 of fixtures/authorization/mode-cycle-no-auto-120x40.json#/steps/0/rows. {emptyDraft} is fixtures/discovery/unknown-command.json#/steps/1/rows/37.",
+    "{draftFooter} is fixtures/settings/detailed-view-draft-keys-120x40.json#/screens/normalDraft/rows/39.",
+    "readAfterMs gives the scripted pause before the snapshot or next input. Ctrl+C clears each draft. The last two presses exit.",
+    "The files field covers persistent changes relative to the seeded files, excluding .claude.json, its backups and the empty sessions directory.",
+    "timedFiles and timedTemp are empty because no timed filesystem changes were captured. proxyEvents lists proxy connections seen in the network samples. No endpoints were observed.",
+    "Project paths follow fixtures/discovery/project-commands-120x40.json#/normalizations/7 (ADR 0005). The profile file .claude.json follows ADR 0004. Comparator environment names are recorded as captured. Their equivalents remain undecided."
+  ],
+  "coverage": "One run of descriptions-wide. Both drafts were read on the alternate screen. No independent repeat or comparison across workspace paths. The captured cells do not establish the original emoji sequences emitted or measured by the comparator. No step failed or process remained after exit."
+}

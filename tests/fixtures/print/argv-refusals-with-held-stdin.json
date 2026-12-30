@@ -1,0 +1,147 @@
+{
+  "case": "argv-refusals-with-held-stdin",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "dd04a195-3c1b-4dfd-b858-7366560104b8",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "the conditions of fixtures/print/input-and-value-errors.json: fresh profile, workspace, home and temporary directories per run under a probe root on another drive, the home directory being the workspace's parent and also holding the profile, app data and temporary directories; no directory from the workspace up to the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; environment built from scratch with a PATH of the Windows system folders only, which hold no git; telemetry, nonessential traffic and updates disabled; color disabled",
+    "dummy API key; ANTHROPIC_BASE_URL at the loopback recording mock (tools/mock-provider), running in every case; ANTHROPIC_MODEL=claude-opus-5-5; project instruction-file discovery disabled (CLAUDE_CODE_DISABLE_CLAUDE_MDS=1)",
+    "git egress guard set although no git is on PATH: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a stub that logs its arguments and exits 255; the stub logged nothing",
+    "HTTPS_PROXY and HTTP_PROXY at a refusing logger on the node's assigned loopback port; NO_PROXY=127.0.0.1,localhost. The logger recorded no connection in any run, and a 25 ms sample of the TCP table showed no connection beyond loopback",
+    "stdout and stderr piped and read to their end. Held cases: the stdin pipe is held open and nothing is written to it; the harness would close it 10000 ms after the start, and every process exited before then, so it was closed after the exit. EOF cases: stdin closed at once with nothing written",
+    "the process shares the harness's console and starts suspended inside a job object; every run created one process and left none",
+    "the runs held the machine-wide serial lock; times count from the harness's process-creation call, so they include start-up, and are observed minimum-maximum values over both runs, not compared bounds"
+  ],
+  "cases": [
+    {
+      "argv": ["-p", "--output-format", "nope"],
+      "stdin": "held",
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "error: option '--output-format <format>' argument 'nope' is invalid. Allowed choices are text, json, stream-json.\n",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "entriesAfterExit": "none"
+      },
+      "observedMs": { "stderr": "113-134", "exit": "127-150" },
+      "note": "refused by the option parser without waiting for stdin; the bytes of fixtures/print/invalid-output-format.json"
+    },
+    {
+      "argv": ["-p", "--input-format", "nope"],
+      "stdin": "held",
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "error: option '--input-format <format>' argument 'nope' is invalid. Allowed choices are text, stream-json.\n",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "entriesAfterExit": "none"
+      },
+      "observedMs": { "exit": "137-140" },
+      "note": "refused by the option parser without waiting for stdin; the bytes of fixtures/print/invalid-input-format.json"
+    },
+    {
+      "argv": ["-p", "--no-such-option"],
+      "stdin": "held",
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "error: unknown option '--no-such-option'\n",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "entriesAfterExit": "none"
+      },
+      "observedMs": { "stderr": "130-148", "exit": "145-163" },
+      "note": "refused by the option parser without waiting for stdin; the message of fixtures/cli/unknown-option.json"
+    },
+    {
+      "argv": ["-p", "--input-format", "stream-json"],
+      "stdin": "held",
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "Error: --input-format=stream-json requires output-format=stream-json.\n",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "entriesAfterExit": { "profile": [".claude.json", "backups/", "backups/.claude.json.backup.{epochMs}"] }
+      },
+      "observedMs": { "stderr": "209-247", "exit": "224-262" },
+      "note": "the stream-json input check runs at start-up, before stdin is read, so it does not wait either; the effects of the same case in fixtures/print/input-and-value-errors.json"
+    },
+    {
+      "argv": ["-p", "--output-format", "stream-json"],
+      "stdin": "held",
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "Warning: no stdin data received in 3s, proceeding without it. If piping from a slow command, redirect stdin explicitly: < /dev/null to skip, or wait longer.\nError: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "entriesAfterExit": {
+          "profile": [".claude.json", "backups/", "backups/.claude.json.backup.{epochMs}", "sessions/"],
+          "temporary directory": ["claude/"]
+        }
+      },
+      "observedMs": { "warning": "3222-3223", "error": "3292-3296", "exit": "3327-3329" },
+      "note": "the stream-json output requirement is checked after the input, so this argv-only refusal waits: stdin is read first, the 3 s timer fires, and the empty input gives the no-input error, not the '--output-format=stream-json requires --verbose' message that a prompt on stdin reaches (input-and-value-errors.json)"
+    },
+    {
+      "argv": ["-p", ""],
+      "stdin": "held",
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "Warning: no stdin data received in 3s, proceeding without it. If piping from a slow command, redirect stdin explicitly: < /dev/null to skip, or wait longer.\nError: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "entriesAfterExit": {
+          "profile": [".claude.json", "backups/", "backups/.claude.json.backup.{epochMs}", "sessions/"],
+          "temporary directory": ["claude/"]
+        }
+      },
+      "observedMs": { "warning": "3232-3237", "error": "3308-3310", "exit": "3339-3340" },
+      "note": "an empty prompt argument is no input, so stdin is waited for as with no argument"
+    },
+    {
+      "argv": ["-p"],
+      "stdin": "held",
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "Warning: no stdin data received in 3s, proceeding without it. If piping from a slow command, redirect stdin explicitly: < /dev/null to skip, or wait longer.\nError: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "entriesAfterExit": {
+          "profile": [".claude.json", "backups/", "backups/.claude.json.backup.{epochMs}", "sessions/"],
+          "temporary directory": ["claude/"]
+        }
+      },
+      "observedMs": { "warning": "3226-3271", "error": "3298-3364", "exit": "3330-3408" },
+      "note": "with no argument and a stdin that sends nothing, the 3 s timer ends the wait and the empty input gives the no-input error, with the no-input effects of fixtures/print/no-input.json"
+    },
+    {
+      "argv": ["-p", "--output-format", "nope"],
+      "stdin": "eof",
+      "expect": { "sameAsHeldCase": true },
+      "observedMs": { "exit": "131-142" },
+      "note": "control: the same bytes, status and entries with stdin at EOF"
+    },
+    {
+      "argv": ["-p", "--input-format", "nope"],
+      "stdin": "eof",
+      "expect": { "sameAsHeldCase": true },
+      "observedMs": { "exit": "117-127" },
+      "note": "control, as above"
+    },
+    {
+      "argv": ["-p", "--no-such-option"],
+      "stdin": "eof",
+      "expect": { "sameAsHeldCase": true },
+      "observedMs": { "exit": "121-124" },
+      "note": "control, as above"
+    }
+  ],
+  "staticReading": "Print mode reads stdin only when stdin is not a terminal, after the option parser and the start-up checks. The read waits for the end of stdin; a 3000 ms timer, cancelled by the first data, ends the wait early and writes the warning. Refusals made by the option parser (an invalid choice, an unknown option, a missing value) and the start-up stream-json input check therefore never wait. Checks made after the input (the no-input and whitespace errors and the stream-json output requirement) come after the wait.",
+  "forRyuzi": "An earlier ticket's carried point 'argv-only refusals wait for stdin's end' (ticket 20): the comparator refuses parser errors and the stream-json input check at once with stdin held, and waits for its 3000 ms stdin timer (static reading) before the input-dependent errors, whose message is then the no-input error: the warning came 3222-3271 ms and the exit 3327-3408 ms after the start (dd04a195-3c1b-4dfd-b858-7366560104b8). An empty prompt argument behaves as no argument.",
+  "normalizations": [
+    "{epochMs} is the backup's time stamp in ms since the Unix epoch.",
+    "Profile entries are the comparator's own layout under its configuration directory (ADR 0001, ADR 0004); compare the workspace, home and temporary-directory effects, with claude/ named ryuzi/ (ADR 0019)."
+  ],
+  "coverage": "Ten cases, twice each in fresh profiles; the runs agreed on stdout, stderr, exit status, request count and the directory listings. Not covered: data that arrives after the 3 s warning while the process still runs (static reading: ignored), a stdin that sends data but never closes, and a terminal stdin (fixtures/print/unreadable-or-terminal-stdin.json)."
+}

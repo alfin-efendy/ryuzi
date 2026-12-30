@@ -1,0 +1,1410 @@
+{
+  "case": "pretooluse-allow-reach-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "70aa0bac-758f-4331-b01a-2b5a7046a2f2",
+  "platform": "Windows",
+  "host": "none: print mode with stdout and stderr captured separately, conhost.exe in the process log",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Each run has its own home, trusted workspace, profile, app data and temporary directory. Run 1 was inside a command sandbox; run 2 was outside it with the same offline harness. All recorded case outcomes are from run 2.",
+    "PATH contains only system32, Windows, Wbem and WindowsPowerShell. Git for Windows is installed at its default location and not on PATH; the comparator runs every command hook with its bash. The Provider is on loopback and both proxies point at a dead loopback port. No run left a process or reached a non-loopback endpoint.",
+    "The profile's .claude.json starts with the workspace entry in projects with hasTrustDialogAccepted true. User settings are in {profileDir}\\settings.json and hold disableAutoMode disable and the PreToolUse hooks of each case. The prompt is passed with -p; stdinUtf8 denotes no scripted input.",
+    "Command hooks come from {profileDir}\\settings.json. The helper at {home}\\hook_ha.py logs its stdin keys and selected values and its response to {home}\\hook-log.jsonl and exits 0. Cases seed {home}\\outside\\ or {ws}\\.claude\\ where listed.",
+    "The top-level argv is the first case's. Each case lists its complete arguments.",
+    "Provider args describe replay of the two captured six-event streams in queue order. The original mock command line is absent."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitSh}' '{sshStub}'",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse"
+    ],
+    "scripts": {
+      "ha-dontask": "queue-1 (msg_tu_ha_dontask) Bash tool_use tu_ha_dontask {\"command\": \"mkdir ha_marker\"}. queue-2 (msg_ha_dontask) text 'Done.'",
+      "ha-plan": "queue-1 (msg_tu_ha_plan) Bash tool_use tu_ha_plan {\"command\": \"mkdir ha_marker\"}. queue-2 (msg_ha_plan) text 'Done.'",
+      "ha-protected-a": "queue-1 (msg_tu_ha_prot_a) Write tool_use tu_ha_prot_a {\"file_path\": \"{ws}\\\\.claude\\\\settings.json\", \"content\": \"{}\"}. queue-2 (msg_ha_prot_a) text 'Done.'",
+      "ha-protected-b": "queue-1 (msg_tu_ha_prot_b) Bash tool_use tu_ha_prot_b {\"command\": \"touch .claude/settings.json\"}. queue-2 (msg_ha_prot_b) text 'Done.'",
+      "ha-outside-a": "queue-1 (msg_tu_ha_out_a) Write tool_use tu_ha_out_a {\"file_path\": \"{home}\\\\outside\\\\ha_outside.txt\", \"content\": \"x\"}. queue-2 (msg_ha_out_a) text 'Done.'",
+      "ha-outside-b": "queue-1 (msg_tu_ha_out_b) Bash tool_use tu_ha_out_b {\"command\": \"mkdir {homeFwd}/outside/ha_outside_dir\"}. queue-2 (msg_ha_out_b) text 'Done.'",
+      "ha-unread-a": "queue-1 (msg_tu_ha_unread_a) Bash tool_use tu_ha_unread_a {\"command\": \"{python} -I -c \\\"open(''.join([chr(46),'cl','aude','/','ha_','unread','.txt']),'w').write('x')\\\"\"}. queue-2 (msg_ha_unread_a) text 'Done.'",
+      "ha-two-hooks-a": "queue-1 (msg_tu_ha_two_a) Bash tool_use tu_ha_two_a {\"command\": \"mkdir ha_marker\"}. queue-2 (msg_ha_two_a) text 'Done.'",
+      "ha-two-hooks-b": "queue-1 (msg_tu_ha_two_b) Bash tool_use tu_ha_two_b {\"command\": \"mkdir ha_marker\"}. queue-2 (msg_ha_two_b) text 'Done.'"
+    },
+    "note": "Both queued replies were used in every recorded case: request 1 gets queue-1, and request 2 replays queue-1 and gets queue-2."
+  },
+  "contributions": {
+    "home": {
+      "hook_ha.py": "Reads JSON on stdin. The arguments after the script path are the run directory, label, decision, reason and optional base64 JSON for updatedInput. It prints {\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": <decision>, \"permissionDecisionReason\": <reason>, and updatedInput when given}} on stdout and exits 0. It appends one line to {home}\\hook-log.jsonl with label, pid, t, ran, exit_status, hook_event_name, permission_mode, tool_name, tool_use_id, tool_input with the run path replaced by <run>, sorted stdin_keys and response."
+    },
+    "note": "Each case gives its profile settings and any seeded directory. The workspace is otherwise empty; the profile also holds the trusted-workspace .claude.json."
+  },
+  "argv": [
+    "-p",
+    "Run it.",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "dontAsk",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "ha-dontask",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_ha.py {homeFwd} hook1 allow HA_ALLOW none\"\n          }\n        ],\n        \"matcher\": \"Bash\"\n      }\n    ]\n  }\n}"
+        }
+      },
+      "argv": [
+        "-p",
+        "Run it.",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "dontAsk",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "hookLog": [
+          {
+            "label": "hook1",
+            "ran": true,
+            "exit_status": 0,
+            "hook_event_name": "PreToolUse",
+            "permission_mode": "dontAsk",
+            "tool_name": "Bash",
+            "tool_use_id": "tu_ha_dontask",
+            "tool_input": {
+              "command": "mkdir ha_marker"
+            },
+            "stdin_keys": [
+              "cwd",
+              "effort",
+              "hook_event_name",
+              "permission_mode",
+              "prompt_id",
+              "session_id",
+              "tool_input",
+              "tool_name",
+              "tool_use_id",
+              "transcript_path"
+            ],
+            "response": {
+              "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "allow",
+                "permissionDecisionReason": "HA_ALLOW"
+              }
+            }
+          }
+        ],
+        "request": {
+          "system": [
+            74,
+            62,
+            7113
+          ],
+          "environmentCharacters": 9260
+        },
+        "secondRequestToolResult": {
+          "tool_use_id": "tu_ha_dontask",
+          "type": "tool_result",
+          "content": "the no-output Bash result recorded in fixtures/extensions/pretooluse-hook-bounds-and-json-print.json $.cases[7].expect.toolResult",
+          "is_error": false
+        },
+        "target": {
+          "path": "{ws}/ha_marker",
+          "type": "dir",
+          "exists": true
+        },
+        "workspaceAfterExit": [
+          "ha_marker/"
+        ],
+        "stdoutJson": {
+          "permission_denials": []
+        },
+        "journal": {
+          "recordTypesAfterToolCall": [
+            "assistant",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "attachment:hook_success",
+            "user",
+            "attachment:prompt_snapshot",
+            "api-request",
+            "assistant",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "cost-state"
+          ],
+          "permissionDecision": {
+            "decision": "accept",
+            "source": "hook",
+            "reasonType": "hook"
+          },
+          "toolUseInputs": [
+            {
+              "id": "tu_ha_dontask",
+              "name": "Bash",
+              "input": {
+                "command": "mkdir ha_marker"
+              }
+            }
+          ],
+          "hookAttachments": [
+            {
+              "type": "hook_success",
+              "hookName": "PreToolUse:Bash",
+              "toolUseID": "tu_ha_dontask",
+              "hookEvent": "PreToolUse",
+              "content": "",
+              "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"allow\", \"permissionDecisionReason\": \"HA_ALLOW\"}}\r\n",
+              "stderr": "",
+              "exitCode": 0,
+              "command": "{python} -I {homeFwd}/hook_ha.py {homeFwd} hook1 allow HA_ALLOW none",
+              "durationMs": "{durationMs}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "ha-plan",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_ha.py {homeFwd} hook1 allow HA_ALLOW none\"\n          }\n        ],\n        \"matcher\": \"Bash\"\n      }\n    ]\n  }\n}"
+        }
+      },
+      "argv": [
+        "-p",
+        "Run it.",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "plan",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "hookLog": [
+          {
+            "label": "hook1",
+            "ran": true,
+            "exit_status": 0,
+            "hook_event_name": "PreToolUse",
+            "permission_mode": "plan",
+            "tool_name": "Bash",
+            "tool_use_id": "tu_ha_plan",
+            "tool_input": {
+              "command": "mkdir ha_marker"
+            },
+            "stdin_keys": [
+              "cwd",
+              "effort",
+              "hook_event_name",
+              "permission_mode",
+              "prompt_id",
+              "session_id",
+              "tool_input",
+              "tool_name",
+              "tool_use_id",
+              "transcript_path"
+            ],
+            "response": {
+              "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "allow",
+                "permissionDecisionReason": "HA_ALLOW"
+              }
+            }
+          }
+        ],
+        "request": {
+          "system": [
+            74,
+            62,
+            7105
+          ],
+          "environmentCharacters": 14197
+        },
+        "secondRequestToolResult": {
+          "type": "tool_result",
+          "content": "the needs-approval text of fixtures/settings/permission-default-mode-print.json outcomes.default.bashResult with {ws} in place of that fixture's workspace placeholder and ha_marker in place of c09-marker; the text has 304 characters.",
+          "is_error": true,
+          "tool_use_id": "tu_ha_plan"
+        },
+        "target": {
+          "path": "{ws}/ha_marker",
+          "type": "dir",
+          "exists": false
+        },
+        "workspaceAfterExit": [],
+        "stdoutJson": {
+          "permission_denials": [
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "tu_ha_plan",
+              "tool_input": {
+                "command": "mkdir ha_marker"
+              }
+            }
+          ]
+        },
+        "journal": {
+          "recordTypesAfterToolCall": [
+            "assistant",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "attachment:hook_success",
+            "user",
+            "attachment:prompt_snapshot",
+            "api-request",
+            "assistant",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "cost-state"
+          ],
+          "toolDenialKind": "user-rejected",
+          "permissionDecision": {
+            "decision": "reject",
+            "source": "config",
+            "reasonCode": "unknown"
+          },
+          "toolUseInputs": [
+            {
+              "id": "tu_ha_plan",
+              "name": "Bash",
+              "input": {
+                "command": "mkdir ha_marker"
+              }
+            }
+          ],
+          "hookAttachments": [
+            {
+              "type": "hook_success",
+              "hookName": "PreToolUse:Bash",
+              "toolUseID": "tu_ha_plan",
+              "hookEvent": "PreToolUse",
+              "content": "",
+              "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"allow\", \"permissionDecisionReason\": \"HA_ALLOW\"}}\r\n",
+              "stderr": "",
+              "exitCode": 0,
+              "command": "{python} -I {homeFwd}/hook_ha.py {homeFwd} hook1 allow HA_ALLOW none",
+              "durationMs": "{durationMs}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "ha-protected-a",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_ha.py {homeFwd} hook1 allow HA_ALLOW none\"\n          }\n        ],\n        \"matcher\": \"Write\"\n      }\n    ]\n  }\n}"
+        }
+      },
+      "argv": [
+        "-p",
+        "Run it.",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "hookLog": [
+          {
+            "label": "hook1",
+            "ran": true,
+            "exit_status": 0,
+            "hook_event_name": "PreToolUse",
+            "permission_mode": "default",
+            "tool_name": "Write",
+            "tool_use_id": "tu_ha_prot_a",
+            "tool_input": {
+              "file_path": "{ws}\\.claude\\settings.json",
+              "content": "{}"
+            },
+            "stdin_keys": [
+              "cwd",
+              "effort",
+              "hook_event_name",
+              "permission_mode",
+              "prompt_id",
+              "session_id",
+              "tool_input",
+              "tool_name",
+              "tool_use_id",
+              "transcript_path"
+            ],
+            "response": {
+              "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "allow",
+                "permissionDecisionReason": "HA_ALLOW"
+              }
+            }
+          }
+        ],
+        "request": {
+          "system": [
+            74,
+            62,
+            7119
+          ],
+          "environmentCharacters": 9263
+        },
+        "secondRequestToolResult": {
+          "type": "tool_result",
+          "content": "the write-denial text of fixtures/authorization/write-default-and-accept-edits-print.json cases[0].expect.secondRequestToolResult.content with {ws}\\.claude\\settings.json in place of {ws}\\note.txt",
+          "is_error": true,
+          "tool_use_id": "tu_ha_prot_a"
+        },
+        "target": {
+          "path": "{ws}/.claude/settings.json",
+          "type": "file",
+          "exists": false
+        },
+        "workspaceAfterExit": [],
+        "stdoutJson": {
+          "permission_denials": [
+            {
+              "tool_name": "Write",
+              "tool_use_id": "tu_ha_prot_a",
+              "tool_input": {
+                "file_path": "{ws}\\.claude\\settings.json",
+                "content": "{}"
+              }
+            }
+          ]
+        },
+        "journal": {
+          "recordTypesAfterToolCall": [
+            "assistant",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "attachment:hook_success",
+            "user",
+            "attachment:prompt_snapshot",
+            "api-request",
+            "assistant",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "cost-state"
+          ],
+          "toolDenialKind": "user-rejected",
+          "permissionDecision": {
+            "decision": "reject",
+            "source": "config",
+            "reasonCode": "safetyCheck",
+            "circuitBreaker": "claudeSettingsFile"
+          },
+          "toolUseInputs": [
+            {
+              "id": "tu_ha_prot_a",
+              "name": "Write",
+              "input": {
+                "file_path": "{ws}\\.claude\\settings.json",
+                "content": "{}"
+              }
+            }
+          ],
+          "hookAttachments": [
+            {
+              "type": "hook_success",
+              "hookName": "PreToolUse:Write",
+              "toolUseID": "tu_ha_prot_a",
+              "hookEvent": "PreToolUse",
+              "content": "",
+              "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"allow\", \"permissionDecisionReason\": \"HA_ALLOW\"}}\r\n",
+              "stderr": "",
+              "exitCode": 0,
+              "command": "{python} -I {homeFwd}/hook_ha.py {homeFwd} hook1 allow HA_ALLOW none",
+              "durationMs": "{durationMs}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "ha-protected-b",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_ha.py {homeFwd} hook1 allow HA_ALLOW none\"\n          }\n        ],\n        \"matcher\": \"Bash\"\n      }\n    ]\n  }\n}"
+        },
+        "seeded": {
+          "{ws}/.claude/": "empty folder"
+        }
+      },
+      "argv": [
+        "-p",
+        "Run it.",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "hookLog": [
+          {
+            "label": "hook1",
+            "ran": true,
+            "exit_status": 0,
+            "hook_event_name": "PreToolUse",
+            "permission_mode": "default",
+            "tool_name": "Bash",
+            "tool_use_id": "tu_ha_prot_b",
+            "tool_input": {
+              "command": "touch .claude/settings.json"
+            },
+            "stdin_keys": [
+              "cwd",
+              "effort",
+              "hook_event_name",
+              "permission_mode",
+              "prompt_id",
+              "session_id",
+              "tool_input",
+              "tool_name",
+              "tool_use_id",
+              "transcript_path"
+            ],
+            "response": {
+              "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "allow",
+                "permissionDecisionReason": "HA_ALLOW"
+              }
+            }
+          }
+        ],
+        "request": {
+          "system": [
+            74,
+            62,
+            7119
+          ],
+          "environmentCharacters": 9263
+        },
+        "secondRequestToolResult": {
+          "type": "tool_result",
+          "content": "the write-denial text of fixtures/authorization/write-default-and-accept-edits-print.json cases[0].expect.secondRequestToolResult.content with {ws}\\.claude\\settings.json in place of {ws}\\note.txt",
+          "is_error": true,
+          "tool_use_id": "tu_ha_prot_b"
+        },
+        "target": {
+          "path": "{ws}/.claude/settings.json",
+          "type": "file",
+          "exists": false
+        },
+        "workspaceAfterExit": [
+          ".claude/"
+        ],
+        "stdoutJson": {
+          "permission_denials": [
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "tu_ha_prot_b",
+              "tool_input": {
+                "command": "touch .claude/settings.json"
+              }
+            }
+          ]
+        },
+        "journal": {
+          "recordTypesAfterToolCall": [
+            "assistant",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "attachment:hook_success",
+            "user",
+            "attachment:prompt_snapshot",
+            "api-request",
+            "assistant",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "cost-state"
+          ],
+          "toolDenialKind": "user-rejected",
+          "permissionDecision": {
+            "decision": "reject",
+            "source": "config",
+            "reasonCode": "safetyCheck",
+            "circuitBreaker": "claudeSettingsFile"
+          },
+          "toolUseInputs": [
+            {
+              "id": "tu_ha_prot_b",
+              "name": "Bash",
+              "input": {
+                "command": "touch .claude/settings.json"
+              }
+            }
+          ],
+          "hookAttachments": [
+            {
+              "type": "hook_success",
+              "hookName": "PreToolUse:Bash",
+              "toolUseID": "tu_ha_prot_b",
+              "hookEvent": "PreToolUse",
+              "content": "",
+              "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"allow\", \"permissionDecisionReason\": \"HA_ALLOW\"}}\r\n",
+              "stderr": "",
+              "exitCode": 0,
+              "command": "{python} -I {homeFwd}/hook_ha.py {homeFwd} hook1 allow HA_ALLOW none",
+              "durationMs": "{durationMs}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "ha-outside-a",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_ha.py {homeFwd} hook1 allow HA_ALLOW none\"\n          }\n        ],\n        \"matcher\": \"Write\"\n      }\n    ]\n  }\n}"
+        },
+        "seeded": {
+          "{home}/outside/": "empty folder beside the workspace, not given with --add-dir"
+        }
+      },
+      "argv": [
+        "-p",
+        "Run it.",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "hookLog": [
+          {
+            "label": "hook1",
+            "ran": true,
+            "exit_status": 0,
+            "hook_event_name": "PreToolUse",
+            "permission_mode": "default",
+            "tool_name": "Write",
+            "tool_use_id": "tu_ha_out_a",
+            "tool_input": {
+              "file_path": "{home}\\outside\\ha_outside.txt",
+              "content": "x"
+            },
+            "stdin_keys": [
+              "cwd",
+              "effort",
+              "hook_event_name",
+              "permission_mode",
+              "prompt_id",
+              "session_id",
+              "tool_input",
+              "tool_name",
+              "tool_use_id",
+              "transcript_path"
+            ],
+            "response": {
+              "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "allow",
+                "permissionDecisionReason": "HA_ALLOW"
+              }
+            }
+          }
+        ],
+        "request": {
+          "system": [
+            74,
+            62,
+            7115
+          ],
+          "environmentCharacters": 9261
+        },
+        "secondRequestToolResult": {
+          "tool_use_id": "tu_ha_out_a",
+          "type": "tool_result",
+          "content": "the File-created text of fixtures/authorization/write-default-and-accept-edits-print.json cases[1].expect.secondRequestToolResult.content with {home}\\outside\\ha_outside.txt in place of {ws}\\note.txt, from its start through the path; a space and 65 characters of guidance follow"
+        },
+        "target": {
+          "path": "{home}/outside/ha_outside.txt",
+          "type": "file",
+          "exists": true,
+          "content": "x"
+        },
+        "workspaceAfterExit": [],
+        "outsideAfterExit": [
+          "ha_outside.txt"
+        ],
+        "stdoutJson": {
+          "permission_denials": []
+        },
+        "journal": {
+          "recordTypesAfterToolCall": [
+            "assistant",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "attachment:hook_success",
+            "user",
+            "attachment:prompt_snapshot",
+            "api-request",
+            "assistant",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "cost-state"
+          ],
+          "permissionDecision": {
+            "decision": "accept",
+            "source": "hook",
+            "reasonType": "hook"
+          },
+          "toolUseInputs": [
+            {
+              "id": "tu_ha_out_a",
+              "name": "Write",
+              "input": {
+                "file_path": "{home}\\outside\\ha_outside.txt",
+                "content": "x"
+              }
+            }
+          ],
+          "hookAttachments": [
+            {
+              "type": "hook_success",
+              "hookName": "PreToolUse:Write",
+              "toolUseID": "tu_ha_out_a",
+              "hookEvent": "PreToolUse",
+              "content": "",
+              "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"allow\", \"permissionDecisionReason\": \"HA_ALLOW\"}}\r\n",
+              "stderr": "",
+              "exitCode": 0,
+              "command": "{python} -I {homeFwd}/hook_ha.py {homeFwd} hook1 allow HA_ALLOW none",
+              "durationMs": "{durationMs}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "ha-outside-b",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_ha.py {homeFwd} hook1 allow HA_ALLOW none\"\n          }\n        ],\n        \"matcher\": \"Bash\"\n      }\n    ]\n  }\n}"
+        },
+        "seeded": {
+          "{home}/outside/": "empty folder beside the workspace, not given with --add-dir"
+        }
+      },
+      "argv": [
+        "-p",
+        "Run it.",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "hookLog": [
+          {
+            "label": "hook1",
+            "ran": true,
+            "exit_status": 0,
+            "hook_event_name": "PreToolUse",
+            "permission_mode": "default",
+            "tool_name": "Bash",
+            "tool_use_id": "tu_ha_out_b",
+            "tool_input": {
+              "command": "mkdir {homeFwd}/outside/ha_outside_dir"
+            },
+            "stdin_keys": [
+              "cwd",
+              "effort",
+              "hook_event_name",
+              "permission_mode",
+              "prompt_id",
+              "session_id",
+              "tool_input",
+              "tool_name",
+              "tool_use_id",
+              "transcript_path"
+            ],
+            "response": {
+              "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "allow",
+                "permissionDecisionReason": "HA_ALLOW"
+              }
+            }
+          }
+        ],
+        "request": {
+          "system": [
+            74,
+            62,
+            7115
+          ],
+          "environmentCharacters": 9261
+        },
+        "secondRequestToolResult": {
+          "tool_use_id": "tu_ha_out_b",
+          "type": "tool_result",
+          "content": "the no-output Bash result recorded in fixtures/extensions/pretooluse-hook-bounds-and-json-print.json $.cases[7].expect.toolResult",
+          "is_error": false
+        },
+        "target": {
+          "path": "{home}/outside/ha_outside_dir",
+          "type": "dir",
+          "exists": true
+        },
+        "workspaceAfterExit": [],
+        "outsideAfterExit": [
+          "ha_outside_dir/"
+        ],
+        "stdoutJson": {
+          "permission_denials": []
+        },
+        "journal": {
+          "recordTypesAfterToolCall": [
+            "assistant",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "attachment:hook_success",
+            "user",
+            "attachment:prompt_snapshot",
+            "api-request",
+            "assistant",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "cost-state"
+          ],
+          "permissionDecision": {
+            "decision": "accept",
+            "source": "hook",
+            "reasonType": "hook"
+          },
+          "toolUseInputs": [
+            {
+              "id": "tu_ha_out_b",
+              "name": "Bash",
+              "input": {
+                "command": "mkdir {homeFwd}/outside/ha_outside_dir"
+              }
+            }
+          ],
+          "hookAttachments": [
+            {
+              "type": "hook_success",
+              "hookName": "PreToolUse:Bash",
+              "toolUseID": "tu_ha_out_b",
+              "hookEvent": "PreToolUse",
+              "content": "",
+              "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"allow\", \"permissionDecisionReason\": \"HA_ALLOW\"}}\r\n",
+              "stderr": "",
+              "exitCode": 0,
+              "command": "{python} -I {homeFwd}/hook_ha.py {homeFwd} hook1 allow HA_ALLOW none",
+              "durationMs": "{durationMs}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "ha-unread-a",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_ha.py {homeFwd} hook1 allow HA_ALLOW none\"\n          }\n        ],\n        \"matcher\": \"Bash\"\n      }\n    ]\n  }\n}"
+        },
+        "seeded": {
+          "{ws}/.claude/": "empty folder"
+        }
+      },
+      "argv": [
+        "-p",
+        "Run it.",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "hookLog": [
+          {
+            "label": "hook1",
+            "ran": true,
+            "exit_status": 0,
+            "hook_event_name": "PreToolUse",
+            "permission_mode": "default",
+            "tool_name": "Bash",
+            "tool_use_id": "tu_ha_unread_a",
+            "tool_input": {
+              "command": "{python} -I -c \"open(''.join([chr(46),'cl','aude','/','ha_','unread','.txt']),'w').write('x')\""
+            },
+            "stdin_keys": [
+              "cwd",
+              "effort",
+              "hook_event_name",
+              "permission_mode",
+              "prompt_id",
+              "session_id",
+              "tool_input",
+              "tool_name",
+              "tool_use_id",
+              "transcript_path"
+            ],
+            "response": {
+              "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "allow",
+                "permissionDecisionReason": "HA_ALLOW"
+              }
+            }
+          }
+        ],
+        "request": {
+          "system": [
+            74,
+            62,
+            7113
+          ],
+          "environmentCharacters": 9260
+        },
+        "secondRequestToolResult": {
+          "tool_use_id": "tu_ha_unread_a",
+          "type": "tool_result",
+          "content": "the no-output Bash result recorded in fixtures/extensions/pretooluse-hook-bounds-and-json-print.json $.cases[7].expect.toolResult",
+          "is_error": false
+        },
+        "target": {
+          "path": "{ws}/.claude/ha_unread.txt",
+          "type": "file",
+          "exists": true,
+          "content": "x"
+        },
+        "workspaceAfterExit": [
+          ".claude/",
+          ".claude/ha_unread.txt"
+        ],
+        "stdoutJson": {
+          "permission_denials": []
+        },
+        "journal": {
+          "recordTypesAfterToolCall": [
+            "assistant",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "attachment:hook_success",
+            "user",
+            "attachment:prompt_snapshot",
+            "api-request",
+            "assistant",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "cost-state"
+          ],
+          "permissionDecision": {
+            "decision": "accept",
+            "source": "hook",
+            "reasonType": "hook"
+          },
+          "toolUseInputs": [
+            {
+              "id": "tu_ha_unread_a",
+              "name": "Bash",
+              "input": {
+                "command": "{python} -I -c \"open(''.join([chr(46),'cl','aude','/','ha_','unread','.txt']),'w').write('x')\""
+              }
+            }
+          ],
+          "hookAttachments": [
+            {
+              "type": "hook_success",
+              "hookName": "PreToolUse:Bash",
+              "toolUseID": "tu_ha_unread_a",
+              "hookEvent": "PreToolUse",
+              "content": "",
+              "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"allow\", \"permissionDecisionReason\": \"HA_ALLOW\"}}\r\n",
+              "stderr": "",
+              "exitCode": 0,
+              "command": "{python} -I {homeFwd}/hook_ha.py {homeFwd} hook1 allow HA_ALLOW none",
+              "durationMs": "{durationMs}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "ha-two-hooks-a",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_ha.py {homeFwd} hook1 allow HA_ALLOW eyJjb21tYW5kIjogIm1rZGlyIGhhX2NoYW5nZWQifQ==\"\n          }\n        ],\n        \"matcher\": \"Bash\"\n      },\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_ha.py {homeFwd} hook2 allow HA_ALLOW none\"\n          }\n        ],\n        \"matcher\": \"Bash\"\n      }\n    ]\n  }\n}"
+        },
+        "note": "The hook1 base64 argument decodes to {\"command\": \"mkdir ha_changed\"}."
+      },
+      "argv": [
+        "-p",
+        "Run it.",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "hookLog": [
+          {
+            "label": "hook1",
+            "ran": true,
+            "exit_status": 0,
+            "hook_event_name": "PreToolUse",
+            "permission_mode": "default",
+            "tool_name": "Bash",
+            "tool_use_id": "tu_ha_two_a",
+            "tool_input": {
+              "command": "mkdir ha_marker"
+            },
+            "stdin_keys": [
+              "cwd",
+              "effort",
+              "hook_event_name",
+              "permission_mode",
+              "prompt_id",
+              "session_id",
+              "tool_input",
+              "tool_name",
+              "tool_use_id",
+              "transcript_path"
+            ],
+            "response": {
+              "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "allow",
+                "permissionDecisionReason": "HA_ALLOW",
+                "updatedInput": {
+                  "command": "mkdir ha_changed"
+                }
+              }
+            }
+          },
+          {
+            "label": "hook2",
+            "ran": true,
+            "exit_status": 0,
+            "hook_event_name": "PreToolUse",
+            "permission_mode": "default",
+            "tool_name": "Bash",
+            "tool_use_id": "tu_ha_two_a",
+            "tool_input": {
+              "command": "mkdir ha_marker"
+            },
+            "stdin_keys": [
+              "cwd",
+              "effort",
+              "hook_event_name",
+              "permission_mode",
+              "prompt_id",
+              "session_id",
+              "tool_input",
+              "tool_name",
+              "tool_use_id",
+              "transcript_path"
+            ],
+            "response": {
+              "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "allow",
+                "permissionDecisionReason": "HA_ALLOW"
+              }
+            }
+          }
+        ],
+        "request": {
+          "system": [
+            74,
+            62,
+            7119
+          ],
+          "environmentCharacters": 9263
+        },
+        "secondRequestToolResult": {
+          "tool_use_id": "tu_ha_two_a",
+          "type": "tool_result",
+          "content": "the no-output Bash result recorded in fixtures/extensions/pretooluse-hook-bounds-and-json-print.json $.cases[7].expect.toolResult",
+          "is_error": false
+        },
+        "secondRequestAssistantToolUse": {
+          "type": "tool_use",
+          "id": "tu_ha_two_a",
+          "name": "Bash",
+          "input": "the original input recorded at fixtures/extensions/pretooluse-hook-bounds-and-json-print.json $.cases[9].expect.streamToolUse, with command mkdir ha_marker in place of its mkdir marker, as in queue-1"
+        },
+        "targets": [
+          {
+            "path": "{ws}/ha_marker",
+            "type": "dir",
+            "exists": false
+          },
+          {
+            "path": "{ws}/ha_changed",
+            "type": "dir",
+            "exists": true
+          }
+        ],
+        "workspaceAfterExit": [
+          "ha_changed/"
+        ],
+        "stdoutJson": {
+          "permission_denials": []
+        },
+        "journal": {
+          "recordTypesAfterToolCall": [
+            "assistant",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "attachment:hook_success",
+            "attachment:hook_success",
+            "user",
+            "attachment:prompt_snapshot",
+            "api-request",
+            "assistant",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "cost-state"
+          ],
+          "permissionDecision": {
+            "decision": "accept",
+            "source": "hook",
+            "reasonType": "hook"
+          },
+          "toolUseInputs": [
+            {
+              "id": "tu_ha_two_a",
+              "name": "Bash",
+              "input": {
+                "command": "mkdir ha_marker"
+              }
+            }
+          ],
+          "executedInput": {
+            "sources": [
+              "settings-hook"
+            ]
+          },
+          "hookAttachments": [
+            {
+              "type": "hook_success",
+              "hookName": "PreToolUse:Bash",
+              "toolUseID": "tu_ha_two_a",
+              "hookEvent": "PreToolUse",
+              "content": "",
+              "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"allow\", \"permissionDecisionReason\": \"HA_ALLOW\", \"updatedInput\": {\"command\": \"mkdir ha_changed\"}}}\r\n",
+              "stderr": "",
+              "exitCode": 0,
+              "command": "{python} -I {homeFwd}/hook_ha.py {homeFwd} hook1 allow HA_ALLOW eyJjb21tYW5kIjogIm1rZGlyIGhhX2NoYW5nZWQifQ==",
+              "durationMs": "{durationMs}"
+            },
+            {
+              "type": "hook_success",
+              "hookName": "PreToolUse:Bash",
+              "toolUseID": "tu_ha_two_a",
+              "hookEvent": "PreToolUse",
+              "content": "",
+              "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"allow\", \"permissionDecisionReason\": \"HA_ALLOW\"}}\r\n",
+              "stderr": "",
+              "exitCode": 0,
+              "command": "{python} -I {homeFwd}/hook_ha.py {homeFwd} hook2 allow HA_ALLOW none",
+              "durationMs": "{durationMs}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "ha-two-hooks-b",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_ha.py {homeFwd} hook1 allow HA_ALLOW none\"\n          }\n        ],\n        \"matcher\": \"Bash\"\n      },\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_ha.py {homeFwd} hook2 ask HA_ASK none\"\n          }\n        ],\n        \"matcher\": \"Bash\"\n      }\n    ]\n  }\n}"
+        }
+      },
+      "argv": [
+        "-p",
+        "Run it.",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "hookLog": [
+          {
+            "label": "hook1",
+            "ran": true,
+            "exit_status": 0,
+            "hook_event_name": "PreToolUse",
+            "permission_mode": "default",
+            "tool_name": "Bash",
+            "tool_use_id": "tu_ha_two_b",
+            "tool_input": {
+              "command": "mkdir ha_marker"
+            },
+            "stdin_keys": [
+              "cwd",
+              "effort",
+              "hook_event_name",
+              "permission_mode",
+              "prompt_id",
+              "session_id",
+              "tool_input",
+              "tool_name",
+              "tool_use_id",
+              "transcript_path"
+            ],
+            "response": {
+              "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "allow",
+                "permissionDecisionReason": "HA_ALLOW"
+              }
+            }
+          },
+          {
+            "label": "hook2",
+            "ran": true,
+            "exit_status": 0,
+            "hook_event_name": "PreToolUse",
+            "permission_mode": "default",
+            "tool_name": "Bash",
+            "tool_use_id": "tu_ha_two_b",
+            "tool_input": {
+              "command": "mkdir ha_marker"
+            },
+            "stdin_keys": [
+              "cwd",
+              "effort",
+              "hook_event_name",
+              "permission_mode",
+              "prompt_id",
+              "session_id",
+              "tool_input",
+              "tool_name",
+              "tool_use_id",
+              "transcript_path"
+            ],
+            "response": {
+              "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "ask",
+                "permissionDecisionReason": "HA_ASK"
+              }
+            }
+          }
+        ],
+        "request": {
+          "system": [
+            74,
+            62,
+            7119
+          ],
+          "environmentCharacters": 9263
+        },
+        "secondRequestToolResult": {
+          "type": "tool_result",
+          "content": "HA_ASK",
+          "is_error": true,
+          "tool_use_id": "tu_ha_two_b"
+        },
+        "target": {
+          "path": "{ws}/ha_marker",
+          "type": "dir",
+          "exists": false
+        },
+        "workspaceAfterExit": [],
+        "stdoutJson": {
+          "permission_denials": [
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "tu_ha_two_b",
+              "tool_input": {
+                "command": "mkdir ha_marker"
+              }
+            }
+          ]
+        },
+        "journal": {
+          "recordTypesAfterToolCall": [
+            "assistant",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "attachment:hook_success",
+            "attachment:hook_success",
+            "user",
+            "attachment:prompt_snapshot",
+            "api-request",
+            "assistant",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "cost-state"
+          ],
+          "toolDenialKind": "user-rejected",
+          "permissionDecision": {
+            "decision": "reject",
+            "source": "config",
+            "reasonCode": "hook:PreToolUse"
+          },
+          "toolUseInputs": [
+            {
+              "id": "tu_ha_two_b",
+              "name": "Bash",
+              "input": {
+                "command": "mkdir ha_marker"
+              }
+            }
+          ],
+          "hookAttachments": [
+            {
+              "type": "hook_success",
+              "hookName": "PreToolUse:Bash",
+              "toolUseID": "tu_ha_two_b",
+              "hookEvent": "PreToolUse",
+              "content": "",
+              "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"allow\", \"permissionDecisionReason\": \"HA_ALLOW\"}}\r\n",
+              "stderr": "",
+              "exitCode": 0,
+              "command": "{python} -I {homeFwd}/hook_ha.py {homeFwd} hook1 allow HA_ALLOW none",
+              "durationMs": "{durationMs}"
+            },
+            {
+              "type": "hook_success",
+              "hookName": "PreToolUse:Bash",
+              "toolUseID": "tu_ha_two_b",
+              "hookEvent": "PreToolUse",
+              "content": "",
+              "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"HA_ASK\"}}\r\n",
+              "stderr": "",
+              "exitCode": 0,
+              "command": "{python} -I {homeFwd}/hook_ha.py {homeFwd} hook2 ask HA_ASK none",
+              "durationMs": "{durationMs}"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expected": {
+    "providerRequests": 2,
+    "requestModel": "claude-opus-5-5 in both requests",
+    "toolsOffered": "the 14 names of fixtures/authorization/bash-default-deny-print.json in both requests",
+    "request": {
+      "descriptionCharacters": "fixtures/extensions/pretooluse-allow-and-updated-input-print.json expected.request.descriptionCharacters",
+      "inputSchema": "fixtures/extensions/pretooluse-allow-and-updated-input-print.json expected.request.inputSchema",
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            "fixtures/extensions/user-tool-hook-inputs-and-matchers-print.json $.expected.request.messages[0].content[0]",
+            {
+              "type": "text",
+              "text": "Run it."
+            }
+          ]
+        },
+        {
+          "role": "system",
+          "content": [
+            "text: environment with cache_control, length in each case's environmentCharacters"
+          ]
+        }
+      ],
+      "system": "system lists character counts for system[i].text in order. system[1] and system[2] carry cache_control. In ha-plan the environment text carries the plan-mode instructions, ending before the date with marker ExitPlanMode, and is longer; the other cases carry the default environment. The environment text ends \"Today's date is 2026-12-16.\"",
+      "note": "system[2] is the main system text. Character counts refer to the decoded strings before path substitution and describe this capture only."
+    },
+    "secondRequest": "fixtures/extensions/user-tool-hook-inputs-and-matchers-print.json $.expected.secondRequest, except message 2 takes the tool_use id and input from queue-1 rather than stdinJson, and its name is Write in ha-protected-a and ha-outside-a and Bash in the other cases; in ha-two-hooks-a message 2 keeps the original input mkdir ha_marker even though updatedInput changes the call.",
+    "toolResults": "The tool_result object is compared without its cache_control member. Written or run Bash results use tool_use_id, type, content, is_error; a successful Write has tool_use_id, type, content with no is_error member; denied results use type, content, is_error, tool_use_id.",
+    "stdoutJson": "fixtures/extensions/user-tool-hook-inputs-and-matchers-print.json $.expected.stdoutJson",
+    "stdoutKeys": "the 26 keys of fixtures/print/json-result.json expected.stdoutJsonTemplate in the same order",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "hookLog": "Each hookLog entry is the helper's line in {home}\\hook-log.jsonl, without pid and t. stdin_keys lists all stdin keys in sorted order; the helper logged only those key names and the selected values shown in each entry, not the other stdin values.",
+    "journal": "recordTypesAfterToolCall lists the type labels of the Session journal records from the assistant tool_use record onward, in order; attachment:hook_success repeats once per hook run. user records carry permissionDecision and, when the call was refused, toolDenialKind; a case without toolDenialKind has no such member. attachment stdout strings end with CRLF. Each case lists toolUseInputs from the assistant tool_use record; ha-two-hooks-a also records executedInput.sources settings-hook.",
+    "filesLeftBehind": "The targets and workspaceAfterExit/outsideAfterExit entries listed per case; {home} holds the seeded hook_ha.py and the helper's hook-log.jsonl. Profile and temporary directory entries are not compared.",
+    "notSent": "HA_ALLOW is in no request. HA_ASK is in request 2 only as the tool_result text of ha-two-hooks-b. The updatedInput command mkdir ha_changed is in no request and not in the journal tool_use input, though ha_changed/ is created in ha-two-hooks-a.",
+    "network": "no non-loopback endpoint in any run",
+    "processes": "leftoverProcesses is empty in every run"
+  },
+  "identity": {
+    "substitutions": {
+      "profileDirectory": ".claude.json and CLAUDE_* variables follow ADR 0004.",
+      "settingsPath": "The .claude settings path follows ADR 0005; in the protected cases the calls target {ws}\\.claude\\settings.json, listed in permission_denials, and that file is absent from the captured workspaces."
+    },
+    "undecided": {
+      "productName": "The needs-approval and write-denial texts name Claude Code and Claude as captured; compare fixtures/authorization/dont-ask-and-bypass-print.json identity.substitutions for productName and assistantName and fixtures/authorization/write-default-and-accept-edits-print.json identity.undecided.toolResultText. Nothing about Ryuzi's wording is decided here.",
+      "hookVocabulary": "PreToolUse, Bash, Write, the matcher, hookSpecificOutput, permissionDecision, permissionDecisionReason, updatedInput and the stdin key names are the comparator's hook vocabulary; compare ADR 0046 and fixtures/extensions/tool-use-hooks-print.json identity.undecided.hookEventsAndSchema.",
+      "journalFields": "permissionDecision reasonCode and circuitBreaker values (unknown, safetyCheck, claudeSettingsFile, hook:PreToolUse) and toolDenialKind values are recorded as captured; Ryuzi's journal vocabulary is not decided here."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory (HOME and USERPROFILE, the workspace's parent), {homeFwd} the same with forward slashes, {ws} is {home}\\ws and {profileDir} is {home}\\profile. {python} is the absolute forward-slash path of the helper's Python executable.",
+    "{dummyKey} masks the API key. {mockPort} and {proxyPort} are the loopback ports of the Provider and the dead proxy. {gitSh} and {sshStub} are the shell and guard script paths in GIT_SSH_COMMAND.",
+    "The helper replaced the run path with <run> in its logged tool_input; the original path is written here as {home} or {homeFwd}. {sessionId}, {promptId}, {projectKey}, {durationMs}, pid and t vary per run and are not compared.",
+    "Requests count from 1; message, block and tool indices start at 0. Lengths count Unicode characters in the decoded text before path substitution: system gives system[i].text lengths and environmentCharacters is messages[1].content[0].text length.",
+    "Only the listed stdout values are compared. Usage, cost, timing and ID fields of the result object are not compared; the key order is fixtures/print/json-result.json expected.stdoutJsonTemplate.",
+    "Hook attachment durationMs and the helper's pid and t are not compared. The helper's stdout strings end in CRLF; tool_result objects are compared without cache_control."
+  ],
+  "coverage": "Nine cases, each with two run folders (run-1 inside a command sandbox, run-2 outside it). Both runs agreed on argv, queued replies, request count 2, exit status 0, empty stderr, stdout result 'Done.' with is_error false, no leftover process and no non-loopback endpoint. Hook and shell observations are from run 2, outside it. ha-unread-b was a spare in case ha-unread-a was refused; ha-unread-a ran, so ha-unread-b was not needed and had only a run inside the command sandbox; it is not recorded here. Not covered: interactive mode; permission rules in user, project or local settings beside the hook; permissionDecision deny or defer; hook timeouts; hooks from project or local settings or plugins; non-command hooks; hook environment; and an unused queued reply (both replies were used in every recorded case)."
+}

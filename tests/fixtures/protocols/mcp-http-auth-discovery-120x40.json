@@ -1,0 +1,158 @@
+{
+  "case": "mcp-http-auth-discovery-120x40",
+  "family": "F11",
+  "status": "characterized",
+  "evidence": "engine-session-and-turn/31: five runs of the comparator harness (slow-start twice, fast-start twice, search once); the raw captures stay outside the repository, redacted as ADR 0011 says (no account or host name was found in them)",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console, 120x40, through the comparator harness; WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked by the harness before each run)",
+  "conditions": [
+    "fresh directories per run under the harness's probe folder: the run folder is HOME and USERPROFILE and holds the working folder, the profile (CLAUDE_CONFIG_DIR), AppData and temp; the environment is built from scratch with a dummy key and ANTHROPIC_BASE_URL at the loopback mock, telemetry, nonessential traffic and the autoupdater off, HTTPS_PROXY and HTTP_PROXY at 127.0.0.1:9 (nothing listens), NO_PROXY=127.0.0.1,localhost, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, the git egress guard, and BROWSER naming a program that does not exist",
+    "the profile's .claude.json is seeded with completed onboarding for this version, the key's last 20 characters approved and the working folder's trust entry; the settings file holds {\"theme\": \"auto\"}",
+    "the peer answers as tools/mcp-peer --auth does (the server of mcp-http-auth-discovery-print): every POST /mcp without 'Authorization: Bearer mcp-peer-token' gets 401 with WWW-Authenticate: Bearer error=\"invalid_token\", resource_metadata=\"http://127.0.0.1:{peerPort}/.well-known/oauth-protected-resource/mcp\"; it serves the protected-resource and authorization-server metadata, answers POST /register with 201, POST /token with 400 and everything else with 404",
+    "the server entry, in mcp.json in the working folder and passed with --mcp-config mcp.json, is {\"type\": \"http\", \"url\": \"http://127.0.0.1:{peerPort}/mcp\"}",
+    "slow-start: the peer holds its answer to the first POST /mcp for 12 s; the first prompt is typed as soon as the composer shows, then the driver waits 20 s and sends two more prompts",
+    "fast-start: no hold; the driver waits 6 s after the composer shows, then sends two prompts",
+    "search: as fast-start, with one prompt whose reply calls ToolSearch with select:mcp__peer__authenticate,mcp__peer__complete_authentication; neither tool is called",
+    "the mock answers each main request with a text reply and each title request (claude-haiku-5-5) with 'ok'"
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--mcp-config",
+    "mcp.json"
+  ],
+  "summary": "The interactive Session does not add print mode's 'require authentication' text. A tool server that needs a sign-in is told to the Model as two deferred tools, mcp__peer__authenticate and mcp__peer__complete_authentication, named in the deferred-tool list of the first request sent after the tool servers have started. A request sent while the server is still connecting carries a 'still connecting' text that names it instead; the next request after the startup completes adds a system message that announces the two tools. The system blocks and the tools array do not change between requests.",
+  "expected": {
+    "peerExchange": {
+      "fast-start": [
+        "POST /mcp (server/discover) -> 401",
+        "GET /.well-known/oauth-protected-resource/mcp -> 200",
+        "GET /.well-known/oauth-authorization-server -> 200"
+      ],
+      "slow-start": [
+        "POST /mcp (server/discover), held 12 s; the comparator sends the next request about 5 s after it, and the held answer fails because the connection was reset",
+        "POST /mcp (initialize) -> 401",
+        "GET /.well-known/oauth-protected-resource/mcp -> 200",
+        "GET /.well-known/oauth-authorization-server -> 200"
+      ],
+      "notes": "no request carries Authorization; no POST /register, /authorize or /token in any run"
+    },
+    "screen": {
+      "notice": "⚠ 1 MCP server needs authentication · run /mcp",
+      "when": "fast-start: already on the composer's first matched screen; slow-start: absent when the first prompt is submitted (4.9 s after the capture started), shown from the next snapshot (7.2 s) on and on every later screen"
+    },
+    "requests": {
+      "slow-start": [
+        {
+          "seq": 2,
+          "model": "claude-opus-5-5",
+          "sent": "first prompt, before the startup completes",
+          "messages": [
+            "user: the attribution reminder, then 'First prompt.'",
+            "system: the context message (environment, model, deferred tools, ...)"
+          ],
+          "deferredTools": "CronCreate\nCronDelete\nCronList\nEnterPlanMode\nEnterWorktree\nExitPlanMode\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch",
+          "contextParagraphsAfterDeferredTools": [
+            "The following MCP servers are still connecting — their tools (typically named mcp__<server>__*) are not yet available but will appear shortly:\npeer",
+            "If the user's request might be served by one of these servers (even if they didn't name it explicitly), call ToolSearch with a relevant keyword — ToolSearch will wait for connecting servers and search their tools once available. Do not report a capability as unavailable without first searching."
+          ]
+        },
+        {
+          "seq": 4,
+          "model": "claude-opus-5-5",
+          "sent": "second prompt, after the startup completed",
+          "messages": [
+            "user",
+            "system: the context message of seq 2, unchanged",
+            "assistant",
+            "user: 'Second prompt.'",
+            "system: the announcement in addedSystemMessage"
+          ],
+          "addedSystemMessage": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nmcp__peer__authenticate\nmcp__peer__complete_authentication",
+          "firstRequestThatCarriesTheText": true
+        },
+        {
+          "seq": 6,
+          "model": "claude-opus-5-5",
+          "sent": "third prompt",
+          "messages": [
+            "the messages of seq 4",
+            "assistant",
+            "user: 'Third prompt.'"
+          ],
+          "added": "nothing; the announcement is not repeated"
+        }
+      ],
+      "fast-start": [
+        {
+          "seq": 2,
+          "model": "claude-opus-5-5",
+          "sent": "first prompt, after the startup completed",
+          "messages": [
+            "user: the attribution reminder, then 'First prompt.'",
+            "system: the context message"
+          ],
+          "deferredTools": "CronCreate\nCronDelete\nCronList\nEnterPlanMode\nEnterWorktree\nExitPlanMode\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch\nmcp__peer__authenticate\nmcp__peer__complete_authentication",
+          "stillConnectingText": "absent",
+          "firstRequestThatCarriesTheText": true
+        },
+        {
+          "seq": 4,
+          "model": "claude-opus-5-5",
+          "sent": "second prompt",
+          "added": "nothing; the context message of seq 2 is kept unchanged"
+        }
+      ],
+      "everyMainRequest": "no system block and no message holds 'require authentication' or print mode's sign-in text; within a run the system blocks and the tools array (15 tools, no mcp__ tool) are equal in every main request"
+    },
+    "deferredSignInTools": {
+      "loadedBy": "ToolSearch select:mcp__peer__authenticate,mcp__peer__complete_authentication; its tool_result is two tool_reference blocks, and the next request's tools array holds both with defer_loading true",
+      "tools": [
+        {
+          "name": "mcp__peer__authenticate",
+          "description": "The \"peer\" MCP server (http at http://127.0.0.1:{peerPort}) is installed but requires authentication. Call this tool to start the OAuth flow — you'll receive an authorization URL to share with the user. Once the user completes authorization in their browser, the server's real tools will become available automatically.",
+          "input_schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "mcp__peer__complete_authentication",
+          "description": "Complete an in-progress OAuth flow for the \"peer\" MCP server by submitting the callback URL. Call `mcp__peer__authenticate` first to start the flow and get the authorization URL. After the user authorizes in their browser, the browser is redirected to a `http://localhost:<port>/callback?code=...&state=...` URL — on remote sessions that page fails to load, but the URL in the address bar is still valid. Pass that full URL here as `callback_url`. If the user declines this call, do not retry it. If this session cannot ask them, tell them to finish signing in by running /mcp.",
+          "input_schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "callback_url": {
+                "description": "The full callback URL from the browser address bar after authorizing, e.g. http://localhost:<port>/callback?code=...&state=...",
+                "type": "string"
+              }
+            },
+            "required": [
+              "callback_url"
+            ],
+            "additionalProperties": false
+          }
+        }
+      ]
+    },
+    "exit": "Ctrl+C twice; exit code 0 in every run",
+    "network": "every socket of the comparator went to the peer or the mock on loopback; no non-loopback connection and no process left over"
+  },
+  "identity": {
+    "undecided": {
+      "signInTools": "the comparator's names and descriptions of mcp__<server>__authenticate and mcp__<server>__complete_authentication and the flow behind them; Ryuzi's wording and whether it offers such tools are not decided here",
+      "contextText": "the deferred-tool and still-connecting texts name the comparator's tools (ToolSearch); Ryuzi's wording is not decided here"
+    }
+  },
+  "normalizations": [
+    "{peerPort} is the peer's loopback port; the run folder is <run> (the requests show it as D:\\... only).",
+    "Usage, timing, uuid and session fields are not compared. The system blocks differ between runs (same length) and are compared within a run only."
+  ],
+  "coverage": "slow-start and fast-start ran twice each and agreed on the request messages, the texts above and the peer exchange (the first slow-start run's peer log missed the held request, which that version logged only on answering; the second logs on arrival). Not covered: several servers, a server that needs a sign-in beside one that connects, a stored token, a server that signs in later, the /mcp panel, and calling either sign-in tool."
+}

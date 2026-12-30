@@ -1,0 +1,610 @@
+{
+ "case": "project-commands-120x40",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "02f67bad-1b22-4321-b679-1d8331f38407",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "the environment of fixtures/discovery/slash-menu-120x40.json: fresh profile, home, app data, temporary and workspace directories for each run, all under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH without git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; a dummy API key; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok'); a loopback responder on the mandated proxy address that answers only the two startup reachability checks and refuses everything else",
+  "every measured launch is a relaunch in a profile and workspace prepared by a first launch that completed onboarding (theme Auto, key approved) and trusted the workspace",
+  "API key profile without a claude.ai account; default model and effort",
+  "keys are win32-input-mode records; typed text is sent in one write",
+  "the workspace is not a git repository; before launch 1 the probe wrote the project files and the user files of 'contributions'",
+  "launch 2 only browses; launch 3 submits '/review-pr 42' to the loopback mock",
+  "key form, read from this evidence's driver and the mock log: ANTHROPIC_API_KEY held a dummy key beginning 'sk-ant-api03-', sent as x-api-key with no Authorization header; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL were unset"
+ ],
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [],
+ "stdinUtf8": null,
+ "summary": "project commands from the trusted workspace's .claude/commands/, including nested subdirectories and a name that clashes with a user command",
+ "contributions": {
+  "profile": {
+   "commands/review-pr.md": "---\ndescription: Review a pull request (user copy)\n---\nUser copy: review pull request $ARGUMENTS.\n",
+   "commands/deploy.md": "---\ndescription: Deploy the probe build to a target\nargument-hint: \"[environment] [--dry-run]\"\n---\nDeploy the probe build to $ARGUMENTS.\n"
+  },
+  "workspace": {
+   ".claude/commands/review-pr.md": "---\ndescription: Review a pull request (project copy)\nargument-hint: \"<pr-number>\"\n---\nProject copy: review pull request $ARGUMENTS.\n",
+   ".claude/commands/frontend/component.md": "---\ndescription: Scaffold a frontend component\nargument-hint: \"<name>\"\n---\nScaffold the component $ARGUMENTS.\n",
+   ".claude/commands/frontend/forms/field.md": "---\ndescription: Add a form field\n---\nAdd the form field $ARGUMENTS.\n",
+   ".claude/commands/build.md": "Build the probe workspace.\n"
+  }
+ },
+ "menu": {
+  "order": [
+   "/add-dir",
+   "/auto-mode-setup",
+   "/autocompact",
+   "/background",
+   "/branch",
+   "/btw",
+   "/bug",
+   "/cd",
+   "/clear",
+   "/color",
+   "/compact",
+   "/config",
+   "/context",
+   "/copy",
+   "/diff",
+   "/effort",
+   "/exit",
+   "/export",
+   "/fast",
+   "/feedback",
+   "/focus",
+   "/fork",
+   "/goal",
+   "/help",
+   "/hooks",
+   "/ide",
+   "/keybindings",
+   "/list-agents",
+   "/login",
+   "/logout",
+   "/mcp",
+   "/memory",
+   "/mobile",
+   "/model",
+   "/output-style",
+   "/permissions",
+   "/plan",
+   "/plugin",
+   "/powerup",
+   "/radio",
+   "/recap",
+   "/release-notes",
+   "/reload-plugins",
+   "/reload-skills",
+   "/rename",
+   "/resume",
+   "/rewind",
+   "/scroll-speed",
+   "/skills",
+   "/status",
+   "/stickers",
+   "/subtask",
+   "/tasks",
+   "/terminal-setup",
+   "/theme",
+   "/tui",
+   "/usage",
+   "/workflows",
+   "/deploy",
+   "/review-pr",
+   "/build",
+   "/frontend:component",
+   "/frontend:forms:field",
+   "/batch",
+   "/claude-api",
+   "/code-review",
+   "/dataviz",
+   "/debug",
+   "/deep-research",
+   "/doctor",
+   "/fewer-permission-prompts",
+   "/init",
+   "/insights",
+   "/loop",
+   "/plugin-authoring",
+   "/run",
+   "/run-skill-generator",
+   "/security-review",
+   "/simplify",
+   "/statusline",
+   "/team-onboarding",
+   "/update-config",
+   "/verify",
+   "/workflow-authoring"
+  ],
+  "groups": "built-in commands; the user group (/deploy, /review-pr); the project group (/build, /frontend:component, /frontend:forms:field); then the prompt commands that come with the program. Each group is sorted by name",
+  "projectEntries": [
+   {
+    "name": "/build",
+    "description": "Build the probe workspace. (project)",
+    "source": ".claude/commands/build.md (no front matter)"
+   },
+   {
+    "name": "/frontend:component",
+    "description": "Scaffold a frontend component (project)",
+    "argumentHint": "<name>"
+   },
+   {
+    "name": "/frontend:forms:field",
+    "description": "Add a form field (project)"
+   },
+   {
+    "name": "/review-pr",
+    "hiddenBy": "the user command of the same name"
+   }
+  ],
+  "clash": "a user command and a project command with the same name: the user command is listed, completed, shown in help and run; the project command is not offered at all",
+  "descriptionColumn": "32 (4 + '/fewer-permission-prompts' + 3); '/frontend:forms:field' is shorter"
+ },
+ "staticReading": "the menu's group order is user and local settings, then project settings; within the command list a later duplicate of the same type and name is dropped, so whichever source is loaded first wins. In this build user commands load before project commands",
+ "helperModel": "the first request of a submission is the session-naming helper request (no tools). With ANTHROPIC_BASE_URL at the loopback mock it goes to claude-haiku-5-5 because the key begins with 'sk-ant-api' and none of ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL is set (static reading of the pinned build). With another key form the same request goes to the main model, claude-opus-5-5: 'sk-dummy-…' (evidence 8222dcf0-…, F09) and 'sk-ant-dummy-…' (the F05 re-verification, wave 3 report finding 3). The turn uses the default main model, claude-opus-5-5, whatever the key form. Which model Ryuzi uses for titles, if any, follows ADR 0007",
+ "launches": [
+  {
+   "name": "launch 2: menu, filter, Tab and help with user and project commands",
+   "steps": [
+    {
+     "input": {
+      "text": "/"
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "31": "  ❯ /add-dir                    Add a working directory",
+      "32": "    /auto-mode-setup            Teach auto mode about your environment",
+      "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+      "34": "    /background                 Send this session to the background and free the terminal",
+      "35": "    /branch                     Create a branch of the current conversation at this point",
+      "36": "{ruleFullWidth}",
+      "37": "❯ /",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 37,
+      "column": 3
+     },
+     "note": "the first window is unchanged"
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "repeat": 86
+     },
+     "result": "84 entries in menu.order; the 84th press returns to /add-dir. The window rule of slash-menu-120x40.json matched at all 87 positions (the open menu and the 86 presses) in both runs"
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "afterPresses": 58
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       35
+      ],
+      "31": "    /usage                      Show session cost, plan usage, and activity stats",
+      "32": "    /workflows                  Browse running and completed workflows",
+      "33": "  ❯ /deploy                     Deploy the probe build to a target (user)",
+      "34": "    /review-pr                  Review a pull request (user copy) (user)",
+      "35": "    /build                      Build the probe workspace. (project)"
+     },
+     "selected": "/deploy",
+     "note": "the user group follows the built-in commands"
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "afterPresses": 60
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       35
+      ],
+      "31": "    /deploy                     Deploy the probe build to a target (user)",
+      "32": "    /review-pr                  Review a pull request (user copy) (user)",
+      "33": "  ❯ /build                      Build the probe workspace. (project)",
+      "34": "    /frontend:component         Scaffold a frontend component (project)",
+      "35": "    /frontend:forms:field       Add a form field (project)"
+     },
+     "selected": "/build",
+     "note": "the project group follows the user group"
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "afterPresses": 63
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       35
+      ],
+      "31": "    /frontend:component         Scaffold a frontend component (project)",
+      "32": "    /frontend:forms:field       Add a form field (project)",
+      "33": "  ❯ /batch                      {bundledSkillDescription '/batch'}",
+      "34": "    /claude-api                 {bundledSkillDescription '/claude-api'}",
+      "35": "    /code-review                {bundledSkillDescription '/code-review'}"
+     },
+     "selected": "/batch",
+     "note": "the prompt commands that come with the program follow the project group"
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ /",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "text": "/rev",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "32": "  ❯ /review-pr                  Review a pull request (user copy) (user)",
+      "33": "    /code-review (review)       {bundledSkillDescription '/code-review'}",
+      "34": "    /security-review            {bundledSkillDescription '/security-review'}",
+      "35": "    /simplify                   {bundledSkillDescription '/simplify'}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ /rev",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "only one /review-pr is offered, the user copy: when a user and a project command share a name the user command is kept and the project command is not listed anywhere. '/code-review (review)' matches through its alias"
+    },
+    {
+     "input": {
+      "keys": [
+       "Tab"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ /review-pr",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "Tab completes '/review-pr ' with no hint: the kept user copy has no argument-hint, and the project copy's '<pr-number>' is not shown"
+    },
+    {
+     "input": {
+      "text": "/front",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "32": "  ❯ /frontend:component         Scaffold a frontend component (project)",
+      "33": "    /frontend:forms:field       Add a form field (project)",
+      "34": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "35": "                                {bundledSkillDescription '/doctor' line 2}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ /front",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "a file in a subdirectory is named with ':' between the directory names and the file name: .claude/commands/frontend/component.md is /frontend:component and .claude/commands/frontend/forms/field.md is /frontend:forms:field"
+    },
+    {
+     "input": {
+      "keys": [
+       "Tab"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ /frontend:component  <name>",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 37,
+      "column": 22
+     }
+    },
+    {
+     "input": {
+      "text": "/frontend:f",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "34": "  ❯ /frontend:forms:field       Add a form field (project)",
+      "35": "    /frontend:component         Scaffold a frontend component (project)",
+      "36": "{ruleFullWidth}",
+      "37": "❯ /frontend:f",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Tab"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ /frontend:forms:field",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "no argument-hint, so no hint"
+    },
+    {
+     "input": {
+      "text": "/build",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "32": "  ❯ /build                      Build the probe workspace. (project)",
+      "33": "    /run-skill-generator        {bundledSkillDescription '/run-skill-generator'}",
+      "34": "    /deploy                     Deploy the probe build to a target (user)",
+      "35": "    /dataviz                    {bundledSkillDescription '/dataviz'}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ /build",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "a project file without front matter takes the first body line as its description, with ' (project)'"
+    },
+    {
+     "input": {
+      "text": "/help",
+      "afterDraft": "",
+      "then": [
+       "Enter",
+       "Right",
+       "Right"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       28,
+       39
+      ],
+      "29": "  ⌕ type to search",
+      "31": "  ❯ /build                  Build the probe workspace. (project)",
+      "32": "    /deploy                 Deploy the probe build to a target (user)",
+      "33": "    /frontend:component     Scaffold a frontend component (project)",
+      "34": "    /frontend:forms:field   Add a form field (project)",
+      "35": "    /review-pr              Review a pull request (user copy) (user)",
+      "37": "  For more help: {docsOverviewUrl}",
+      "39": "  ↓ to navigate · ←/→ to switch · Esc to close"
+     },
+     "note": "the Custom commands tab lists user and project commands together in alphabetical order, each with its suffix; the hidden project /review-pr is not listed. The Commands tab, passed on the way, still lists 79 entries from /add-dir (28 rows and '↓ 51 more') without the custom commands"
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    }
+   ],
+   "files": {
+    "profile": [
+     "added history.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}"
+   ],
+   "mockRequests": [],
+   "proxyEvents": []
+  },
+  {
+   "name": "launch 3: submitting the clashing command",
+   "steps": [
+    {
+     "input": {
+      "text": "/review-pr 42"
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ /review-pr 42",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ /review-pr 42",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "Esc closes the menu; the draft stays"
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 3000
+     },
+     "rows": {
+      "rowRange": [
+       4,
+       39
+      ],
+      "6": "❯ /review-pr 42",
+      "8": "● ok",
+      "10": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "the user copy runs: the transcript shows the typed command line, then the reply. The project copy is never read"
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects",
+     "added projects/{projectKey}",
+     "added projects/{projectKey}/memory",
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}"
+   ],
+   "mockRequests": [
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-haiku-5-5",
+     "stream": true,
+     "tools": 0,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "<session>\n/review-pr 42\nReview a pull request (user copy)\n</session>{titleInstruction}"
+       ]
+      }
+     ]
+    },
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-opus-5-5",
+     "stream": true,
+     "tools": 15,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "{attributionReminder}",
+        "<command-message>review-pr</command-message>\n<command-name>/review-pr</command-name>\n<command-args>42</command-args>\n",
+        "User copy: review pull request 42.\n"
+       ]
+      },
+      {
+       "role": "system",
+       "content": [
+        "{environmentBlock: 'Is a git repository: false'}"
+       ]
+      }
+     ]
+    }
+   ],
+   "proxyEvents": [],
+   "mockRequestsNote": "two requests, both after Enter: the session-naming request with the small model and no tools, whose <session> holds the typed line and the expanded command's description, then the model turn. In the turn, the user message holds the attribution reminder, a block naming the command (command-message, command-name, command-args) and the user copy's body with $ARGUMENTS replaced by '42'. A trailing message with role 'system' holds the environment block"
+  }
+ ],
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/slash-menu-120x40.json: {productName}, {assistantName}, {activeModelLabel} and {instructionsFile} in built-in descriptions, {ruleFullWidth}, {padTo118}, {bundledSkillDescription '/name'} for the menu description of a bundled skill or workflow (not copied; 'line k' marks the k-th row of a wrapping one) and {agentRow 'name'} for a built-in agent's mention row (the agent label, padding and a description cut to end with '…'; ' selected' when the row starts with '  ❯ '). {workspace} is the workspace path, {profileDir} the profile directory (CLAUDE_CONFIG_DIR) and {runDir} the run directory that holds both, all with backslashes.",
+  "{docsOverviewUrl} is the product's documentation overview link, as in fixtures/discovery/filter-and-help.json.",
+  "{sessionId}, {projectKey} (the profile's per-workspace directory), {pid} and {hash} vary and are not compared, as in fixtures/discovery/filter-and-help.json. sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid} and {hash}.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a space as in fixtures/terminal/first-run-120x40.json.",
+  "Step inputs: text is typed in one write at the cursor. afterDraft \"\" means the driver first deleted the draft that the previous step left, with Backspace presses (at least one per character), and typed the text into the empty composer; in both runs the screen read before typing showed the composer empty. A text step without afterDraft is typed into the draft that the previous step left, which is empty at the start of a launch. then lists keys sent after the text, in order; the rows describe the screen after the last of them. keys are sent in order. repeat n sends the keys n times, one press at a time once the screen has settled; 'selected' lists the selection after each press, and 'result' describes all n presses. afterPresses k sends nothing more: the rows describe the screen after the k-th press of the preceding repeat. waitMs n: the screen is read about n ms after the output that followed the input settled; a step with only waitMs sends nothing and is read n ms after the previous screen.",
+  "Row 35, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json. Row 35 is listed only when a menu row or notice holds it; footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
+  "The profile's commands/, skills/, agents/ and plugins/ directories are the comparator's; Ryuzi's profile layout follows ADR 0004 (D2). The workspace's .claude/ directory (commands/, skills/, agents/, settings.local.json) is the comparator's project settings location; Ryuzi's is .ryuzi/ under ADR 0005 (D3). The suffixes, ordering, naming and precedence are the measured contract; the directories they come from follow ADR 0004 and ADR 0005.",
+  "{titleInstruction}, {attributionReminder} and {environmentBlock} stand for comparator prompt text that is not copied; only its position is recorded. The session title request and the environment block's wording are not Ryuzi's to copy.",
+  "{verb}, {seconds} and {clock} in the completion line vary and are not compared.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch or step added, modified or removed. They are timed effects, observed but not compared (ADR 0015), and stay out of files. sessionFiles in fixtures/discovery/slash-menu-120x40.json gives their timeline: in the fullscreen renderer the key file is written before the first screen (the composer in a relaunch, the theme picker in a first launch), sessions/{pid}.json is created without a status before the composer's first frame, in first launches too, and rewritten with status idle shortly after that frame and again when the status, the name or the session ID changes, and both are removed at exit. The times sessionFiles gives are the smallest and largest values observed, not bounds. Whether a step's snapshot shows a rewrite depends on when the snapshot is taken. timedTemp lists the file-watch probe in the temporary directory: claude/fswatch-probe-{hex12}/ and its file probe, where {hex12} is 12 hexadecimal digits. Every watched process of evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc added it shortly after the composer's first frame, changed the file once or twice and removed both within the first second, before the first input, so no step lists it (sessionFiles.fswatchProbe in fixtures/discovery/slash-menu-120x40.json gives the times observed). It is observed but not compared (ADR 0015)."
+ ],
+ "coverage": "Two runs in fresh directories under a probe root outside the account's home directory (run-project-1 of this evidence, first input 1 s after the composer was first seen, and run-project-2, first input 12 s after, once the timed effects had expired) agreed on every captured screen row, cursor visibility, buffer, exit status, file change, mock request and proxy event of the measured launches, after the normalizations. Unverified: a project command that clashes with a built-in command or a bundled skill, the same name in a project skill, invalid front matter."
+}

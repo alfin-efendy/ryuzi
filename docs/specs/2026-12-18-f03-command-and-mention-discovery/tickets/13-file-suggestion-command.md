@@ -1,0 +1,67 @@
+---
+id: f03-command-and-mention-discovery/13
+type: story
+title: "The fileSuggestion setting replaces the built-in file index"
+status: draft
+blocked_by: [10]
+covers: [R27]
+areas: [discovery/file-suggestion]
+size: M
+risk: low
+human_gate: review
+runs: isolated
+tracker_key: ""
+tracker_url: ""
+pr: ""
+---
+
+# 13: The fileSuggestion setting replaces the built-in file index
+
+## Outcome
+
+The `fileSuggestion` setting replaces the built-in file index with a command's output for @ suggestions, and is skipped with the recorded debug line in a folder nobody trusted. Demo path: set the key to a script that prints two paths, type `@` and see both.
+
+## Why
+
+Row R27 is unmeasured: nothing records the command, and Ryuzi only knows the key's name. Spec: f03-command-and-mention-discovery R27.
+
+## Interfaces
+
+Consumes (exists at this ticket's base):
+- The @ file index, with its ignore rules, as the one source of file rows (from 10).
+- The command hook runner and the JSON input that a hook command receives (existing).
+Produces (exact, because no other ticket builds on it):
+- Nothing that another ticket builds on.
+
+## Acceptance criteria
+
+- [ ] AC1 The reference's behaviour for a `fileSuggestion` command is recorded in new fixtures under `tests/fixtures/discovery/`, for each case: a command that prints paths, a command that prints nothing, a command that exits non-zero, a command that runs past 5 seconds, `disableAllHooks: true`, and the query as the command receives it. The reference starts a shell for the command, which the probe harness cannot do inside its sandbox, so the cases are marked `To be run outside the sandbox` and run by whoever owns the harness. Verify: manual: the fixtures exist, each records its `conditions` as the existing discovery fixtures do, and the pull request names the recording steps and the reference build used.
+- [ ] AC2 Given `fileSuggestion` set to `{"type": "command", "command": "<script>"}` and a command that prints paths, when `@` lists suggestions in a trusted folder, then the rows equal the recording. Verify: a test at the terminal seam compares the fixture.
+- [ ] AC3 Given a folder nobody trusted, then the command is not run and the debug line equals the recording. This criterion waits for open question 1. Verify: a test at the terminal seam compares the fixture.
+- [ ] AC4 Given a command that fails, prints nothing or runs past 5 seconds, and given `disableAllHooks: true`, then the list behaves as recorded. Verify: a test at the terminal seam compares the fixtures.
+- [ ] AC5 The ledger row of R27 has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+
+## Test seam
+
+The terminal at AS2 of the root spec: keys and paste into a pseudo console on conhost (ADR 0001), observed through the terminal cells, the cursor and the profile's files, with the mock Provider recording that no request is sent.
+
+## Edge cases to pin
+
+The reference's source settles these, and the recording of AC1 confirms them. Where a recording differs from this list, the recording wins.
+- The command runs through the hook runner, with the hook JSON input plus the field `query`. It has 5 seconds.
+- The output is split at line ends, each line trimmed, empty lines dropped, and the list is capped at the list's row limit. A non-zero exit, an abort or a timeout gives no rows, and the built-in index is not used then.
+- The command replaces the built-in index for every query, the bare `@` included. With `disableAllHooks: true` the built-in index is used.
+
+## Scope
+
+Owns: discovery/file-suggestion.
+Touches shared: the settings reader (one key, `fileSuggestion`).
+Out of scope: the settings sources and trust (F09), the built-in index (10).
+
+## Hints (may be stale)
+
+The reference declares the key in `chunk-w5hzhzjk.js`. The skip line is in `chunk-apeq4vjx.js`, in the function that reads the setting, which sits beside the function that runs the command and the line `Skipping FileSuggestion command execution - workspace trust not accepted`. The listing that calls them is `cgc` in `chunk-bvx2hrjb.js`.
+
+## Open questions
+
+- Q1 What does R27's "skipped with the recorded debug line in a folder nobody trusted" mean for Ryuzi? In the reference, the line `Skipping the fileSuggestion command: nobody vouched for this folder. Using the built-in file index.` is written only when the run is non-interactive, its trust flag `CLAUDE_CODE_IGNORE_PERSISTED_TRUST` is set, and the hosted feature gate `tengu_precious_candle` is on. An interactive session has answered the trust dialog before the first `@`. The probe harness trusts the folder and has no hosted gate. So AC1 and AC3 cannot record the line, and no @ list exists in a non-interactive run. Recommended answer: reword R27's second clause in the spec, and then AC3 and the first clause of the outcome.

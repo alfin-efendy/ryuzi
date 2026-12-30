@@ -1,0 +1,450 @@
+{
+ "case": "skills-120x40",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "b12d1b09-ee5d-48e4-b712-4204e76322fd",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "the environment of fixtures/discovery/slash-menu-120x40.json: fresh profile, home, app data, temporary and workspace directories for each run, all under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH without git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; a dummy API key; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok'); a loopback responder on the mandated proxy address that answers only the two startup reachability checks and refuses everything else",
+  "every measured launch is a relaunch in a profile and workspace prepared by a first launch that completed onboarding (theme Auto, key approved) and trusted the workspace",
+  "API key profile without a claude.ai account; default model and effort",
+  "keys are win32-input-mode records; typed text is sent in one write",
+  "the workspace is not a git repository; before launch 1 the probe wrote the skill files of 'contributions'",
+  "nothing is submitted to the model"
+ ],
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [],
+ "stdinUtf8": null,
+ "summary": "user and project skills (skills/<name>/SKILL.md) in the slash menu, filter, Tab and /skills",
+ "contributions": {
+  "profile": {
+   "skills/probe-user-skill/SKILL.md": "---\nname: probe-user-skill\ndescription: Probe user skill for discovery checks\n---\nAnswer with the word probe.\n",
+   "skills/hidden-user-skill/SKILL.md": "---\nname: hidden-user-skill\ndescription: Probe skill hidden from the menu\nuser-invocable: false\n---\nAnswer with the word hidden.\n"
+  },
+  "workspace": {
+   ".claude/skills/probe-project-skill/SKILL.md": "---\nname: probe-project-skill\ndescription: Probe project skill for discovery checks\nargument-hint: \"[topic]\"\n---\nAnswer with the word project.\n",
+   ".claude/skills/nodesc-skill/SKILL.md": "---\nname: nodesc-skill\n---\nFirst body line of the skill without a description.\n\nMore text.\n"
+  }
+ },
+ "menu": {
+  "order": [
+   "/add-dir",
+   "/auto-mode-setup",
+   "/autocompact",
+   "/background",
+   "/branch",
+   "/btw",
+   "/bug",
+   "/cd",
+   "/clear",
+   "/color",
+   "/compact",
+   "/config",
+   "/context",
+   "/copy",
+   "/diff",
+   "/effort",
+   "/exit",
+   "/export",
+   "/fast",
+   "/feedback",
+   "/focus",
+   "/fork",
+   "/goal",
+   "/help",
+   "/hooks",
+   "/ide",
+   "/keybindings",
+   "/list-agents",
+   "/login",
+   "/logout",
+   "/mcp",
+   "/memory",
+   "/mobile",
+   "/model",
+   "/output-style",
+   "/permissions",
+   "/plan",
+   "/plugin",
+   "/powerup",
+   "/radio",
+   "/recap",
+   "/release-notes",
+   "/reload-plugins",
+   "/reload-skills",
+   "/rename",
+   "/resume",
+   "/rewind",
+   "/scroll-speed",
+   "/skills",
+   "/status",
+   "/stickers",
+   "/subtask",
+   "/tasks",
+   "/terminal-setup",
+   "/theme",
+   "/tui",
+   "/usage",
+   "/workflows",
+   "/probe-user-skill",
+   "/nodesc-skill",
+   "/probe-project-skill",
+   "/batch",
+   "/claude-api",
+   "/code-review",
+   "/dataviz",
+   "/debug",
+   "/deep-research",
+   "/doctor",
+   "/fewer-permission-prompts",
+   "/init",
+   "/insights",
+   "/loop",
+   "/plugin-authoring",
+   "/run",
+   "/run-skill-generator",
+   "/security-review",
+   "/simplify",
+   "/statusline",
+   "/team-onboarding",
+   "/update-config",
+   "/verify",
+   "/workflow-authoring"
+  ],
+  "entries": [
+   {
+    "name": "/probe-user-skill",
+    "description": "Probe user skill for discovery checks (user)"
+   },
+   {
+    "name": "/nodesc-skill",
+    "description": "First body line of the skill without a description. (project)"
+   },
+   {
+    "name": "/probe-project-skill",
+    "description": "Probe project skill for discovery checks (project)",
+    "argumentHint": "[topic]"
+   },
+   {
+    "name": "/hidden-user-skill",
+    "listed": false,
+    "reason": "user-invocable: false"
+   }
+  ],
+  "groups": "skills share the groups of commands from the same source: user skills with user commands, project skills with project commands"
+ },
+ "launches": [
+  {
+   "name": "launch 2",
+   "steps": [
+    {
+     "input": {
+      "text": "/"
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "31": "  ❯ /add-dir                    Add a working directory",
+      "32": "    /auto-mode-setup            Teach auto mode about your environment",
+      "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+      "34": "    /background                 Send this session to the background and free the terminal",
+      "35": "    /branch                     Create a branch of the current conversation at this point",
+      "36": "{ruleFullWidth}",
+      "37": "❯ /",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 37,
+      "column": 3
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "repeat": 84
+     },
+     "result": "82 entries in menu.order. The window rule matched at all 85 positions (the open menu and after each press) in both runs"
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "afterPresses": 58
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       35
+      ],
+      "31": "    /usage                      Show session cost, plan usage, and activity stats",
+      "32": "    /workflows                  Browse running and completed workflows",
+      "33": "  ❯ /probe-user-skill           Probe user skill for discovery checks (user)",
+      "34": "    /nodesc-skill               First body line of the skill without a description. (project)",
+      "35": "    /probe-project-skill        Probe project skill for discovery checks (project)"
+     },
+     "selected": "/probe-user-skill",
+     "note": "a user skill sits in the user group, after the built-in commands"
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "afterPresses": 59
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       35
+      ],
+      "31": "    /workflows                  Browse running and completed workflows",
+      "32": "    /probe-user-skill           Probe user skill for discovery checks (user)",
+      "33": "  ❯ /nodesc-skill               First body line of the skill without a description. (project)",
+      "34": "    /probe-project-skill        Probe project skill for discovery checks (project)",
+      "35": "    /batch                      {bundledSkillDescription '/batch'}"
+     },
+     "selected": "/nodesc-skill",
+     "note": "project skills form the project group"
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ /",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "text": "/probe",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "34": "  ❯ /probe-user-skill           Probe user skill for discovery checks (user)",
+      "35": "    /probe-project-skill        Probe project skill for discovery checks (project)",
+      "36": "{ruleFullWidth}",
+      "37": "❯ /probe",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Tab"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ /probe-user-skill",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "no argument-hint, so no hint"
+    },
+    {
+     "input": {
+      "text": "/probe-p",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "34": "  ❯ /probe-project-skill        Probe project skill for discovery checks (project)",
+      "35": "    /probe-user-skill           Probe user skill for discovery checks (user)",
+      "36": "{ruleFullWidth}",
+      "37": "❯ /probe-p",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Tab"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ /probe-project-skill  [topic]",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 37,
+      "column": 23
+     },
+     "note": "the skill's argument-hint is shown"
+    },
+    {
+     "input": {
+      "text": "/hidden",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "35": "  No commands match \"/hidden\"",
+      "36": "{ruleFullWidth}",
+      "37": "❯ /hidden",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "a skill with 'user-invocable: false' is not offered in the menu"
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "35": "  No commands match \"/hidden\"",
+      "36": "{ruleFullWidth}",
+      "37": "❯ /hidden",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "Esc leaves the no-match row and the draft as they were"
+    },
+    {
+     "input": {
+      "text": "/nodesc",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "35": "  ❯ /nodesc-skill               First body line of the skill without a description. (project)",
+      "36": "{ruleFullWidth}",
+      "37": "❯ /nodesc",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "a skill without a description takes the first body line"
+    },
+    {
+     "input": {
+      "text": "/skills",
+      "afterDraft": "",
+      "then": [
+       "Enter"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       28,
+       39
+      ],
+      "28": "{overlineFullWidth}",
+      "29": "  Skills",
+      "30": "  4 skills",
+      "32": "  ⌕ Search skills…",
+      "34": "  ❯ ✔ nodesc-skill          project · ~20 tokens",
+      "35": "    ✔ probe-project-skill   project · ~20 tokens",
+      "36": "    ✔ hidden-user-skill     user · < 20 tokens",
+      "37": "    ✔ probe-user-skill      user · < 20 tokens",
+      "39": "  ↑/↓ to navigate · Space to change · / to search · t to sort · Esc to close"
+     },
+     "note": "/skills lists all four skills, the hidden one included, project skills first, each with its source and a token estimate"
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    }
+   ],
+   "files": {
+    "profile": [
+     "added history.jsonl",
+     "added projects",
+     "added projects/{projectKey}",
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}"
+   ],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "filesNote": "running /skills creates the session transcript under projects/{projectKey}/; /help in the other cases does not"
+  }
+ ],
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/slash-menu-120x40.json: {productName}, {assistantName}, {activeModelLabel} and {instructionsFile} in built-in descriptions, {ruleFullWidth}, {padTo118}, {bundledSkillDescription '/name'} for the menu description of a bundled skill or workflow (not copied; 'line k' marks the k-th row of a wrapping one) and {agentRow 'name'} for a built-in agent's mention row (the agent label, padding and a description cut to end with '…'; ' selected' when the row starts with '  ❯ '). {workspace} is the workspace path, {profileDir} the profile directory (CLAUDE_CONFIG_DIR) and {runDir} the run directory that holds both, all with backslashes.",
+  "{overlineFullWidth} is ▔ repeated to the full width, as in fixtures/discovery/filter-and-help.json.",
+  "{sessionId}, {projectKey} (the profile's per-workspace directory), {pid} and {hash} vary and are not compared, as in fixtures/discovery/filter-and-help.json. sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid} and {hash}.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a space as in fixtures/terminal/first-run-120x40.json.",
+  "Step inputs: text is typed in one write at the cursor. afterDraft \"\" means the driver first deleted the draft that the previous step left, with Backspace presses (at least one per character), and typed the text into the empty composer; in both runs the screen read before typing showed the composer empty. A text step without afterDraft is typed into the draft that the previous step left, which is empty at the start of a launch. then lists keys sent after the text, in order; the rows describe the screen after the last of them. keys are sent in order. repeat n sends the keys n times, one press at a time once the screen has settled; 'selected' lists the selection after each press, and 'result' describes all n presses. afterPresses k sends nothing more: the rows describe the screen after the k-th press of the preceding repeat.",
+  "Row 35, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json. Row 35 is listed only when a menu row or notice holds it; footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
+  "The profile's commands/, skills/, agents/ and plugins/ directories are the comparator's; Ryuzi's profile layout follows ADR 0004 (D2). The workspace's .claude/ directory (commands/, skills/, agents/, settings.local.json) is the comparator's project settings location; Ryuzi's is .ryuzi/ under ADR 0005 (D3). The suffixes, ordering, naming and precedence are the measured contract; the directories they come from follow ADR 0004 and ADR 0005.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch or step added, modified or removed. They are timed effects, observed but not compared (ADR 0015), and stay out of files. sessionFiles in fixtures/discovery/slash-menu-120x40.json gives their timeline: in the fullscreen renderer the key file is written before the first screen (the composer in a relaunch, the theme picker in a first launch), sessions/{pid}.json is created without a status before the composer's first frame, in first launches too, and rewritten with status idle shortly after that frame and again when the status, the name or the session ID changes, and both are removed at exit. The times sessionFiles gives are the smallest and largest values observed, not bounds. Whether a step's snapshot shows a rewrite depends on when the snapshot is taken. timedTemp lists the file-watch probe in the temporary directory: claude/fswatch-probe-{hex12}/ and its file probe, where {hex12} is 12 hexadecimal digits. Every watched process of evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc added it shortly after the composer's first frame, changed the file once or twice and removed both within the first second, before the first input, so no step lists it (sessionFiles.fswatchProbe in fixtures/discovery/slash-menu-120x40.json gives the times observed). It is observed but not compared (ADR 0015)."
+ ],
+ "coverage": "Two runs in fresh directories under a probe root outside the account's home directory (run-skills-1 of this evidence, first input 1 s after the composer was first seen, and run-skills-2, first input 12 s after, once the timed effects had expired) agreed on every captured screen row, cursor visibility, buffer, exit status, file change, mock request and proxy event of the measured launches, after the normalizations. Unverified: running a skill, a skill and a command with the same name, the 'name' field differing from the directory name, and model-invocation settings."
+}

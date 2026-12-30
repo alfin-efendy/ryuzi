@@ -1,0 +1,990 @@
+{
+  "case": "print-connection-error-before-response",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "134efd8f-7755-4aa3-a5cc-6e390e701459",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor (checked before each run); the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on (CLAUDE_CODE_DISABLE_CLAUDE_MDS is not set)",
+    "the environment is built from scratch: SystemRoot, SystemDrive, windir, ComSpec, PATHEXT, OS, PROCESSOR_ARCHITECTURE, NUMBER_OF_PROCESSORS, a minimal PATH (system32, Windows, Wbem, WindowsPowerShell), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05w4AA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19140 and NO_COLOR=1; ProgramFiles is not set",
+    "127.0.0.1:19140 is owned by the probe for the whole session; it logs and refuses every connection, and it logged none during any print run",
+    "the comparator runs in its own hidden console with Ctrl+C processing enabled, inside a job object that ends it if the driver stops; stdin is piped, carries 'Say hello.' and LF and is then closed; stdout and stderr are piped separately",
+    "the loopback mock is tools/mock-provider as changed on this branch (status plans with response headers, the close plan), built outside the repository; it applies its --respond plans, in order, to requests for claude-opus-5-5. No print run requested any other model",
+    "refused: ANTHROPIC_BASE_URL is http://127.0.0.1:{closedPort}, a loopback port outside 19000-19999 that the driver bound once to learn a free number and closed again before the run; no mock runs",
+    "close: the mock reads each claude-opus-5-5 request and then closes the connection without writing a byte (an orderly close, FIN; the mock cannot send a TCP reset). The 15th plan, a reply, is never reached"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{closedPort} or http://127.0.0.1:{mockPort}"
+  },
+  "argv": "see variants",
+  "stdinUtf8": "Say hello.\n",
+  "provider": {
+    "tool": "tools/mock-provider (close variants only)",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "{providerPlan}"
+    ]
+  },
+  "expected": {
+    "retries": "a connection that is refused, or closed before the status line, is retried like a 529 or 500: 10 retries to the same destination, the wait before retry n is min(500 ms x 2^(n-1), 32000 ms) plus 0-25 %, as for 529 and 500 (print/retry-before-stream.json), so retries 7-10 wait 32000-40000 ms. The Turn then fails after 11 attempts, about 3 minutes",
+    "requestIdentity": "close: all 11 requests carry a byte-identical body and X-Stainless-Retry-Count: 0. The first request sends 'Connection: keep-alive'; the 10 retries omit that header and are otherwise identical to it, in the same order",
+    "classification": "the client reports a refused connection as ECONNREFUSED and a close before the status line as ECONNRESET ('Connection dropped'); api_retry records carry error_status null and error 'unknown', and the synthetic assistant record error 'server_error' with api_error 'connection_failed'",
+    "sessionFile": "not read in print mode; see terminal/connection-error-120x40.json"
+  },
+  "variants": [
+    {
+      "variant": "refused-text",
+      "argv": [
+        "-p"
+      ],
+      "runs": [
+        "pconn-closed-text-1",
+        "pconn-closed-text-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)\n",
+        "retryNotice": "none: with stderr piped no retry line is written",
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": "none can arrive: nothing listens on the port",
+        "attempts": "11 (the first and 10 retries), counted from the api_retry records in stream-json",
+        "observedExitMs": [
+          169499,
+          181894
+        ]
+      },
+      "baseUrl": "http://127.0.0.1:{closedPort}",
+      "providerPlan": "no mock",
+      "portCheck": {
+        "note": "the driver's own TCP connect to the port, with a 1 s timeout, before the comparator started and after it exited; 'timed out' means no listener accepted",
+        "runs": [
+          [
+            "error timed out",
+            "error timed out"
+          ],
+          [
+            "error timed out",
+            "error timed out"
+          ]
+        ]
+      }
+    },
+    {
+      "variant": "refused-sj",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "runs": [
+        "pconn-closed-sj-1",
+        "pconn-closed-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 1,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 2,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 3,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 4,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 5,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 6,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 7,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 8,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 9,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 10,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "assistant (synthetic)",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "diagnostics": null,
+                "id": "{uuid}",
+                "container": null,
+                "model": "<synthetic>",
+                "role": "assistant",
+                "stop_details": null,
+                "stop_reason": "stop_sequence",
+                "stop_sequence": "",
+                "type": "message",
+                "usage": {
+                  "output_tokens_details": null,
+                  "input_tokens": 0,
+                  "output_tokens": 0,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": null,
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": null,
+                  "iterations": null,
+                  "speed": null,
+                  "fallback_credit": null
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)"
+                  }
+                ],
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "timestamp": "{isoTime}",
+              "error": "server_error",
+              "is_api_error_message": true,
+              "api_error": "connection_failed"
+            }
+          },
+          {
+            "record": "result/success with is_error true",
+            "template": {
+              "duration_api_ms": 0,
+              "stop_reason": "stop_sequence",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0,
+              "usage": {
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "input_tokens": 0,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 0,
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {},
+              "permission_denials": [],
+              "terminal_reason": "api_error",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": "as in the result/success record of print/retry-before-stream.json",
+              "safety_stops": 0,
+              "is_error": true,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "api_error": "connection_failed",
+              "result": "API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {},
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "observedAnnouncedDelayMs": {
+          "attempt1": [
+            552,
+            505
+          ],
+          "attempt2": [
+            1072,
+            1123
+          ],
+          "attempt3": [
+            2382,
+            2005
+          ],
+          "attempt4": [
+            4287,
+            4649
+          ],
+          "attempt5": [
+            8709,
+            8560
+          ],
+          "attempt6": [
+            18488,
+            16821
+          ],
+          "attempt7": [
+            38398,
+            36401
+          ],
+          "attempt8": [
+            36631,
+            39580
+          ],
+          "attempt9": [
+            37705,
+            33275
+          ],
+          "attempt10": [
+            39840,
+            36214
+          ]
+        },
+        "observedAttemptMs": {
+          "note": "not compared. For each attempt, the time from its due moment (the previous api_retry record plus its retry_delay_ms, or system/init for the first) to the record that reports its failure (the next api_retry record, or the result record for the last), from the records' written_at",
+          "runs": [
+            [
+              65,
+              4,
+              7,
+              4,
+              4,
+              5,
+              5,
+              3,
+              5,
+              5,
+              24
+            ],
+            [
+              44,
+              6,
+              4,
+              4,
+              6,
+              5,
+              5,
+              6,
+              3,
+              5,
+              16
+            ]
+          ]
+        },
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": "none can arrive: nothing listens on the port",
+        "attempts": "11 (the first and 10 retries), counted from the api_retry records in stream-json",
+        "observedExitMs": [
+          189000,
+          179766
+        ]
+      },
+      "baseUrl": "http://127.0.0.1:{closedPort}",
+      "providerPlan": "no mock",
+      "portCheck": {
+        "note": "the driver's own TCP connect to the port, with a 1 s timeout, before the comparator started and after it exited; 'timed out' means no listener accepted",
+        "runs": [
+          [
+            "error timed out",
+            "error timed out"
+          ],
+          [
+            "error timed out",
+            "error timed out"
+          ]
+        ]
+      }
+    },
+    {
+      "variant": "close-text",
+      "argv": [
+        "-p"
+      ],
+      "runs": [
+        "pconn-reset-text-1",
+        "pconn-reset-text-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "API Error: Connection dropped (ECONNRESET). Check the gateway set in ANTHROPIC_BASE_URL, then try again.\n",
+        "retryNotice": "none: with stderr piped no retry line is written",
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 11,
+        "responses": "none: the mock closes each connection after reading the request (logged as dropped, eventsWritten 0, response status 0)",
+        "observedGapsMs": {
+          "afterAttempt1": [
+            591,
+            616
+          ],
+          "afterAttempt2": [
+            1151,
+            1033
+          ],
+          "afterAttempt3": [
+            2256,
+            2362
+          ],
+          "afterAttempt4": [
+            4232,
+            4429
+          ],
+          "afterAttempt5": [
+            8779,
+            9994
+          ],
+          "afterAttempt6": [
+            19269,
+            18652
+          ],
+          "afterAttempt7": [
+            37688,
+            33321
+          ],
+          "afterAttempt8": [
+            35265,
+            32502
+          ],
+          "afterAttempt9": [
+            34825,
+            37866
+          ],
+          "afterAttempt10": [
+            35940,
+            33945
+          ]
+        },
+        "observedExitMs": [
+          180819,
+          175292
+        ]
+      },
+      "providerPlan": [
+        "--respond",
+        "close",
+        "--respond",
+        "close",
+        "--respond",
+        "close",
+        "--respond",
+        "close",
+        "--respond",
+        "close",
+        "--respond",
+        "close",
+        "--respond",
+        "close",
+        "--respond",
+        "close",
+        "--respond",
+        "close",
+        "--respond",
+        "close",
+        "--respond",
+        "close",
+        "--respond",
+        "close",
+        "--respond",
+        "close",
+        "--respond",
+        "close",
+        "--respond",
+        "reply:Hello world."
+      ]
+    },
+    {
+      "variant": "close-sj",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "runs": [
+        "pconn-reset-sj-1",
+        "pconn-reset-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 1,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 2,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 3,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 4,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 5,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 6,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 7,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 8,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 9,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 10,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "assistant (synthetic)",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "diagnostics": null,
+                "id": "{uuid}",
+                "container": null,
+                "model": "<synthetic>",
+                "role": "assistant",
+                "stop_details": null,
+                "stop_reason": "stop_sequence",
+                "stop_sequence": "",
+                "type": "message",
+                "usage": {
+                  "output_tokens_details": null,
+                  "input_tokens": 0,
+                  "output_tokens": 0,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": null,
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": null,
+                  "iterations": null,
+                  "speed": null,
+                  "fallback_credit": null
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "API Error: Connection dropped (ECONNRESET). Check the gateway set in ANTHROPIC_BASE_URL, then try again."
+                  }
+                ],
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "timestamp": "{isoTime}",
+              "error": "server_error",
+              "is_api_error_message": true,
+              "api_error": "connection_failed"
+            }
+          },
+          {
+            "record": "result/success with is_error true",
+            "template": {
+              "duration_api_ms": 0,
+              "stop_reason": "stop_sequence",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0,
+              "usage": {
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "input_tokens": 0,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 0,
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {},
+              "permission_denials": [],
+              "terminal_reason": "api_error",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": "as in the result/success record of print/retry-before-stream.json",
+              "safety_stops": 0,
+              "is_error": true,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "api_error": "connection_failed",
+              "result": "API Error: Connection dropped (ECONNRESET). Check the gateway set in ANTHROPIC_BASE_URL, then try again.",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {},
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "observedAnnouncedDelayMs": {
+          "attempt1": [
+            508,
+            603
+          ],
+          "attempt2": [
+            1147,
+            1239
+          ],
+          "attempt3": [
+            2321,
+            2230
+          ],
+          "attempt4": [
+            4359,
+            4879
+          ],
+          "attempt5": [
+            8467,
+            9991
+          ],
+          "attempt6": [
+            19250,
+            16742
+          ],
+          "attempt7": [
+            32208,
+            32842
+          ],
+          "attempt8": [
+            38216,
+            38072
+          ],
+          "attempt9": [
+            34994,
+            37859
+          ],
+          "attempt10": [
+            38101,
+            32113
+          ]
+        },
+        "observedAttemptMs": {
+          "note": "not compared. For each attempt, the time from its due moment (the previous api_retry record plus its retry_delay_ms, or system/init for the first) to the record that reports its failure (the next api_retry record, or the result record for the last), from the records' written_at",
+          "runs": [
+            [
+              77,
+              8,
+              8,
+              6,
+              6,
+              8,
+              6,
+              7,
+              6,
+              6,
+              17
+            ],
+            [
+              51,
+              7,
+              6,
+              6,
+              8,
+              7,
+              6,
+              5,
+              6,
+              6,
+              15
+            ]
+          ]
+        },
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 11,
+        "responses": "none: the mock closes each connection after reading the request (logged as dropped, eventsWritten 0, response status 0)",
+        "observedGapsMs": {
+          "afterAttempt1": [
+            519,
+            612
+          ],
+          "afterAttempt2": [
+            1154,
+            1244
+          ],
+          "afterAttempt3": [
+            2328,
+            2236
+          ],
+          "afterAttempt4": [
+            4365,
+            4886
+          ],
+          "afterAttempt5": [
+            8474,
+            9997
+          ],
+          "afterAttempt6": [
+            19256,
+            16748
+          ],
+          "afterAttempt7": [
+            32214,
+            32847
+          ],
+          "afterAttempt8": [
+            38222,
+            38077
+          ],
+          "afterAttempt9": [
+            35000,
+            37864
+          ],
+          "afterAttempt10": [
+            38107,
+            32118
+          ]
+        },
+        "observedExitMs": [
+          180528,
+          177255
+        ]
+      },
+      "providerPlan": [
+        "--respond",
+        "close",
+        "--respond",
+        "close",
+        "--respond",
+        "close",
+        "--respond",
+        "close",
+        "--respond",
+        "close",
+        "--respond",
+        "close",
+        "--respond",
+        "close",
+        "--respond",
+        "close",
+        "--respond",
+        "close",
+        "--respond",
+        "close",
+        "--respond",
+        "close",
+        "--respond",
+        "close",
+        "--respond",
+        "close",
+        "--respond",
+        "close",
+        "--respond",
+        "reply:Hello world."
+      ]
+    }
+  ],
+  "files": "entries left after exit are those of print/retry-before-stream.json (profile: .claude.json, backups/, plugins/store/cc-plugin-agents-md_builtin-{hash}.json, projects/{projectKey}/ with the session file and memory/, sessions/; temporary directory: claude/), plus the profile's .last-cleanup, which is timing-dependent and never compared (present in every run here; each lived about 3 minutes). Workspace, home outside the probe directories and both app data directories stay empty; no Credential Manager target was added or removed",
+  "identity": {
+    "undecided": {
+      "errorText": "both messages are the comparator's wording; the reset message names the comparator's variable ANTHROPIC_BASE_URL",
+      "apiRetry": "'unknown', 'server_error' and 'connection_failed' are the comparator's own categories"
+    }
+  },
+  "decisionInput": "ADR 0009 (D7) names connection errors among the failures before response content for which Ryuzi matches the comparator's retries and left them unmeasured; this fixture supplies the measurement",
+  "normalizations": [
+    "{sessionId}, {uuid}, {isoTime}, \"{ms}\", {projectKey}, {epochMs}, {hash} and {packageVersion} are as in print/retry-before-stream.json. {mockPort} is the mock's loopback port, chosen per run. {hex12} is 12 lowercase hex digits.",
+    "msg_mock_{seq} and req_mock_{seq} are the mock's own ids; {seq} counts the mock's requests from 1, zero-padded to six digits.",
+    "retry_delay_ms and the request gaps are jittered; compare them against the delay rule, not as exact values. A gap is measured on the mock's clock from the end of one response to the next request, so it adds the client's scheduling time to the wait.",
+    "{closedPort} is a free loopback port outside 19000-19999 with no listener.",
+    "On this host the driver's own blocking connect to the closed port did not fail within its 1 s timeout, while the comparator's attempts failed with ECONNREFUSED within a few milliseconds (observedAttemptMs); the port check shows only that nothing accepted the connection."
+  ],
+  "coverage": "Each variant ran twice in separate fresh profiles and the two runs agreed on stdout or record order and content, stderr, exit status and, for close, request count and identity. Not covered: a TCP reset (RST) before the status line, DNS failure, TLS errors, a proxy, a connection that succeeds on a later attempt, and a stderr on a terminal."
+}

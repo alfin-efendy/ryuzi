@@ -1,0 +1,75 @@
+{
+  "case": "plan-mode-questions-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "ab2b06fd-85c0-466f-8f67-d6f0e8d93ca3",
+  "platform": "Windows",
+  "host": "conpty-capture",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "size": {"columns": 120, "rows": 40},
+  "stdinUtf8": null,
+  "conditions": [
+    "Fresh profile, trusted workspace, auto mode disabled by settings, loopback mock, dummy key, telemetry off and dead proxy.",
+    "notes.txt holds one, two and three on separate LF-terminated lines. Submit Do it. after the entry steps. Each queue ends with DONE.",
+    "The rows come from steps.jsonl, the calls and results from mock.jsonl and the workspace listings from left.txt. Bash approvals use run-2, where both recorded results and directories show success despite the earlier sandbox limit in EVIDENCE.md."
+  ],
+  "entries": {
+    "start": {"argv": ["--permission-mode", "plan"], "keys": [], "footers": ["  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}"]},
+    "cycle": {"argv": ["--permission-mode", "default"], "keys": ["Shift+Tab", "Shift+Tab"], "footers": ["  ⏸ manual mode on · ? for shortcuts{agentsSuffix}", "  ⏵⏵ accept edits on (shift+tab to cycle){agentsSuffix}", "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}"]}
+  },
+  "provider": {"model": "claude-opus-5-5", "reply": "DONE", "prompt": "Do it.", "tools": ["Agent", "AskUserQuestion", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder", "Write"]},
+  "queues": {
+    "bash": [{"id": "toolu_plan_b1", "tool": "Bash", "input": {"command": "mkdir made", "description": "Make a folder"}}],
+    "edit": [{"id": "toolu_plan_e1", "tool": "Read", "input": {"file_path": "{ws}\\notes.txt"}},{"id": "toolu_plan_e2", "tool": "Edit", "input": {"file_path": "{ws}\\notes.txt", "old_string": "two", "new_string": "2"}}],
+    "read": [{"id": "toolu_plan_r1", "tool": "Read", "input": {"file_path": "{ws}\\notes.txt"}}],
+    "write": [{"id": "toolu_plan_w1", "tool": "Write", "input": {"file_path": "{ws}\\new.txt", "content": "hello\n"}}]
+  },
+  "questions": {
+    "bash": {"6": "❯ Do it.", "8": "{blink}Making a folder", "9": "  ⎿  $ mkdir made", "26": "{ruleFullWidth}", "27": " Bash command", "28": " Make a folder", "30": "{dashedRuleFullWidth}", "31": " mkdir made", "32": "{dashedRuleFullWidth}", "34": " Do you want to proceed?", "35": " ❯ 1. Yes", "36": "   2. Yes, and always allow access to {ws} from this project", "37": "   3. No", "39": " Esc to cancel · Tab to amend"},
+    "bashWrapped": {"6": "❯ Do it.", "8": "{blink}Making a folder", "9": "  ⎿  $ mkdir made", "25": "{ruleFullWidth}", "26": " Bash command", "27": " Make a folder", "29": "{dashedRuleFullWidth}", "30": " mkdir made", "31": "{dashedRuleFullWidth}", "33": " Do you want to proceed?", "34": " ❯ 1. Yes", "35": "   2. Yes, and always allow access to {ws} from this", "36": "      project", "37": "   3. No", "39": " Esc to cancel · Tab to amend"},
+    "cycle-edit": {"6": "❯ Do it.", "8": "  Read 1 file", "10": "● Update(notes.txt)", "24": "{ruleFullWidth}", "25": " Edit file", "26": " notes.txt", "28": "{dashedRuleFullWidth}", "29": " 1  one", "30": " 2 -two", "31": " 2 +2", "32": " 3  three", "33": "{dashedRuleFullWidth}", "35": " Do you want to make this edit to notes.txt?", "36": " ❯ 1. Yes", "37": "   2. No", "39": " Esc to cancel · Tab to amend"},
+    "cycle-write": {"6": "❯ Do it.", "8": "● Write(new.txt)", "27": "{ruleFullWidth}", "28": " Create file", "29": " new.txt", "31": "{dashedRuleFullWidth}", "32": "  1 hello", "33": "{dashedRuleFullWidth}", "35": " Do you want to create new.txt?", "36": " ❯ 1. Yes", "37": "   2. No", "39": " Esc to cancel · Tab to amend"},
+    "start-edit": {"6": "❯ Do it.", "8": "  Read 1 file", "10": "● Update(notes.txt)", "23": "{ruleFullWidth}", "24": " Edit file", "25": " notes.txt", "27": "{dashedRuleFullWidth}", "28": " 1  one", "29": " 2 -two", "30": " 2 +2", "31": " 3  three", "32": "{dashedRuleFullWidth}", "34": " Do you want to make this edit to notes.txt?", "35": " ❯ 1. Yes", "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)", "37": "   3. No", "39": " Esc to cancel · Tab to amend"},
+    "start-write": {"6": "❯ Do it.", "8": "● Write(new.txt)", "26": "{ruleFullWidth}", "27": " Create file", "28": " new.txt", "30": "{dashedRuleFullWidth}", "31": "  1 hello", "32": "{dashedRuleFullWidth}", "34": " Do you want to create new.txt?", "35": " ❯ 1. Yes", "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)", "37": "   3. No", "39": " Esc to cancel · Tab to amend"}
+  },
+  "outcomes": {
+    "bash": {"6": "❯ Do it.", "8": "  Did not run 1 call", "9": "  ⎿  $ mkdir made", "10": "  ⎿  Interrupted · What should {assistantName} do instead?", "39": "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}"},
+    "bash-yes": {"6": "❯ Do it.", "8": "  Ran 1 shell command", "10": "● DONE", "39": "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}"},
+    "edit": {"6": "❯ Do it.", "8": "  Read 1 file", "10": "● Update(notes.txt)", "11": "  ⎿  Rejected update to notes.txt", "12": "      1  one", "13": "      2 -two", "14": "      2 +2", "15": "      3  three", "39": "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}"},
+    "edit-yes": {"6": "❯ Do it.", "8": "  Read 1 file", "10": "● Update(notes.txt)", "11": "  ⎿  Added 1 line, removed 1 line", "12": "      1  one", "13": "      2 -two", "14": "      2 +2", "15": "      3  three", "17": "● DONE", "39": "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}"},
+    "read": {"6": "❯ Do it.", "8": "  Read 1 file", "10": "● DONE", "39": "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}"},
+    "write": {"6": "❯ Do it.", "8": "● Write(new.txt)", "9": "  ⎿  Rejected write to new.txt", "10": "      1 hello", "39": "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}"},
+    "write-yes": {"6": "❯ Do it.", "8": "● Write(new.txt)", "9": "  ⎿  Wrote 1 line to new.txt", "10": "      1 hello", "12": "● DONE", "39": "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}"}
+  },
+  "toolResults": {
+    "toolu_plan_b1": "(Bash completed with no output)",
+    "toolu_plan_e1": "1\tone\n2\ttwo\n3\tthree\n4\t",
+    "toolu_plan_e2": "The file {ws}\\notes.txt has been updated successfully. (file state is current in your context — no need to Read it back)",
+    "toolu_plan_r1": "1\tone\n2\ttwo\n3\tthree\n4\t",
+    "toolu_plan_w1": "File created successfully at: {ws}\\new.txt (file state is current in your context — no need to Read it back)"
+  },
+  "cases": [
+    {"name": "cycle-bash", "entry": "cycle", "queue": "bash", "question": "bash", "key": "Esc", "outcome": "bash", "requests": 1, "results": [], "files": ["notes.txt"]},
+    {"name": "cycle-bash-yes", "entry": "cycle", "queue": "bash", "question": "bashWrapped", "key": "Enter", "outcome": "bash-yes", "requests": 2, "results": ["toolu_plan_b1"], "files": ["made", "notes.txt"]},
+    {"name": "cycle-edit", "entry": "cycle", "queue": "edit", "question": "cycle-edit", "key": "Esc", "outcome": "edit", "requests": 2, "results": ["toolu_plan_e1"], "files": ["notes.txt"]},
+    {"name": "cycle-edit-yes", "entry": "cycle", "queue": "edit", "question": "cycle-edit", "key": "Enter", "outcome": "edit-yes", "requests": 3, "results": ["toolu_plan_e1", "toolu_plan_e2"], "files": ["notes.txt"]},
+    {"name": "cycle-read", "entry": "cycle", "queue": "read", "outcome": "read", "requests": 2, "results": ["toolu_plan_r1"], "files": ["notes.txt"]},
+    {"name": "cycle-write", "entry": "cycle", "queue": "write", "question": "cycle-write", "key": "Esc", "outcome": "write", "requests": 1, "results": [], "files": ["notes.txt"]},
+    {"name": "cycle-write-yes", "entry": "cycle", "queue": "write", "question": "cycle-write", "key": "Enter", "outcome": "write-yes", "requests": 2, "results": ["toolu_plan_w1"], "files": ["new.txt", "notes.txt"]},
+    {"name": "start-bash", "entry": "start", "queue": "bash", "question": "bash", "key": "Esc", "outcome": "bash", "requests": 1, "results": [], "files": ["notes.txt"]},
+    {"name": "start-bash-yes", "entry": "start", "queue": "bash", "question": "bashWrapped", "key": "Enter", "outcome": "bash-yes", "requests": 2, "results": ["toolu_plan_b1"], "files": ["made", "notes.txt"]},
+    {"name": "start-edit", "entry": "start", "queue": "edit", "question": "start-edit", "key": "Esc", "outcome": "edit", "requests": 2, "results": ["toolu_plan_e1"], "files": ["notes.txt"]},
+    {"name": "start-edit-yes", "entry": "start", "queue": "edit", "question": "start-edit", "key": "Enter", "outcome": "edit-yes", "requests": 3, "results": ["toolu_plan_e1", "toolu_plan_e2"], "files": ["notes.txt"]},
+    {"name": "start-read", "entry": "start", "queue": "read", "outcome": "read", "requests": 2, "results": ["toolu_plan_r1"], "files": ["notes.txt"]},
+    {"name": "start-write", "entry": "start", "queue": "write", "question": "start-write", "key": "Esc", "outcome": "write", "requests": 1, "results": [], "files": ["notes.txt"]},
+    {"name": "start-write-yes", "entry": "start", "queue": "write", "question": "start-write", "key": "Enter", "outcome": "write-yes", "requests": 2, "results": ["toolu_plan_w1"], "files": ["new.txt", "notes.txt"]}
+  ],
+  "expected": {
+    "firstRequest": "In all fourteen runs messages[0] is the user message and messages[1] is a system message with the plan instructions in content[0].",
+    "rule": "Read runs. Bash offers three choices. Write and Edit offer three at launch and two after cycling. Esc stops the Turn without another request. Enter on Yes runs the call. All keep plan mode."
+  },
+  "normalizations": [
+    "As in plan-mode-120x40.json. {ws} is the workspace. The longer workspace in both Bash approvals wraps the folder choice before project. Nonbreaking spaces are spaces.",
+    "Only listed rows are compared. Completion times and timed notices are omitted. The Edit input omits the default replace_all=false that the comparator echoes."
+  ]
+}

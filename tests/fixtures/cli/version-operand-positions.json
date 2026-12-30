@@ -1,0 +1,52 @@
+{
+  "case": "version-operand-positions",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "8a39abcb-3d17-46fa-8026-03b2f1705bbb",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "the conditions of fixtures/cli/version-extra-operand.json: fresh profile and workspace per run under a probe root on another drive, the home directory being the workspace's parent and also holding the profile, app data and temporary directories; no directory from the workspace up to the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; environment built from scratch with a PATH of the Windows system folders only, which hold no git; telemetry, nonessential traffic and updates disabled; no provider keys and no mock; color disabled",
+    "git egress guard set although no git is on PATH: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a stub that logs its arguments and exits 255; the stub logged nothing",
+    "HTTPS_PROXY and HTTP_PROXY at a refusing logger on the node's assigned loopback port; NO_PROXY=127.0.0.1,localhost. The logger recorded no connection in any run, and a 25 ms sample of the TCP table showed no connection owned by the process",
+    "piped stdin, stdout and stderr; stdin at EOF",
+    "the process shares the harness's console and starts suspended inside a job object, so every process that joins its job is counted"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "argv": ["--version", "a", "b"],
+      "expect": {
+        "stdoutUtf8Template": "{packageVersion} (Ryuzi)\n",
+        "stdoutUtf8": "2.1.337 (Claude Code)\n",
+        "stderrUtf8": "",
+        "exitCode": 0
+      },
+      "note": "two operands after --version are not reported, as one operand is not (version-extra-operand.json)"
+    },
+    {
+      "argv": ["a", "--version"],
+      "expect": {
+        "stdoutUtf8Template": "{packageVersion} (Ryuzi)\n",
+        "stdoutUtf8": "2.1.337 (Claude Code)\n",
+        "stderrUtf8": "",
+        "exitCode": 0
+      },
+      "note": "an operand before --version does not start a prompt or an error: the option after it is still parsed and prints the version"
+    }
+  ],
+  "expected": {
+    "entriesAfterExit": "none in the workspace, home, profile, local app data, roaming app data or temporary directory",
+    "processes": { "created": 1, "runningAfterExit": 0 },
+    "proxyConnections": 0,
+    "credentialStore": "no Windows Credential Manager target added or removed"
+  },
+  "staticReading": "The start-up fast path prints the version only when the argument list is exactly one of --version, -v or -V, alone or followed by --verbose. Neither list here qualifies, so both go through the root command's option parser. Its version option (-v, --version) writes the version line and exits as soon as it is parsed, wherever it stands and whatever operands surround it.",
+  "identity": "'(Claude Code)' in the version line is the comparator's product name; root-version.json gives Ryuzi's form '{packageVersion} (Ryuzi)', which stdoutUtf8Template records (ADR 0001, ADR 0003).",
+  "pinned": "an earlier clearance file pins both lists as non-successful in Ryuzi until a fixture and a an earlier ticket cycle clear them. This fixture is that characterization: the comparator prints the version and exits 0 for both.",
+  "normalizations": [
+    "Substitute the Ryuzi package version and display name only; preserve punctuation, spacing and the final LF. {packageVersion} is the version under test; the comparator printed 2.1.337."
+  ],
+  "timing": "Exit 110-155 ms after the process-creation call over the 8 runs of this batch (both fixtures), observed, not compared.",
+  "coverage": "Two argument lists, twice each in fresh profiles; the runs agreed on stdout, stderr, exit status and the directory listings, which stayed empty. The comparator side matches what an earlier ticket's differentials recorded (d6a9c714-2c76-4a75-8f99-b8a983dc9d94). Not covered: operands that look like options, an operand followed by --verbose and --version, and operands with a subcommand name such as 'mcp --version'."
+}

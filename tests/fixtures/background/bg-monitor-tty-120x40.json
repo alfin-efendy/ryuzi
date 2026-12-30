@@ -1,0 +1,583 @@
+{
+  "case": "bg-monitor-tty-120x40",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "7076caf7-8c7c-4ce1-99ef-7b361ea82479",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "conditions": [
+    "Case bg-monitor-tty. The comparator is Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5. Two run folders per case; the results are those of the run outside the command sandbox.",
+    "The run outside the command sandbox was interactive 120x40 with the offline harness: fresh home, profile, app data and temporary directories; loopback mock Provider, dead proxy and telemetry off; working directory {ws}.",
+    "Profile .claude.json has hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the approved key tail and hasTrustDialogAccepted true for {ws}. {profile}\\settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}. Workspace starts with .claude\\settings.local.json holding {\"permissions\":{\"allow\":[\"Bash\",\"Monitor\",\"TaskStop\"]}}.",
+    "No hook and no MCP server is configured. The Model is claude-haiku-5-5; argv is --model claude-haiku-5-5 --permission-mode default. Provider args describe the queue in fixture notation; the fallback reply is ok. No title request occurred.",
+    "Wait up to 90000 ms for “for shortcuts”, “/effort” or “shift+tab to cycle”, sleep 1500 ms and take the start snapshot: its header follows fixtures/context/tool-search-120x40.json cases[0].observed.launches[0].steps[0].rows except row 2 reads “▝▜██████▀  Haiku 5.5 · API Usage Billing”, and the prompt spacing follows fixtures/background/attach-120x40.json launches[0].steps[0].rows[37]. Then type MON_PROBE, press Enter, take eight snapshots one second apart (MON_T1 to MON_T8), wait up to 3000 ms for Ack, take MON_END, then Ctrl+C twice. No dialog appeared."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "WT_SESSION": "{dummyGuid}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{temp}",
+    "TMP": "{temp}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-haiku-5-5", "--permission-mode", "default"],
+  "stdinUtf8": null,
+  "summary": "In an interactive Session, Monitor runs the three-second command. The screen shows the running call and composer footer, then Watching., the three Monitor event rows, the stream-ended row and Ack 1.",
+  "seededFiles": {
+    "{profile}\\settings.json": "{\r\n  \"theme\": \"auto\",\r\n  \"disableAutoMode\": \"disable\"\r\n}",
+    "{ws}\\.claude\\settings.local.json": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash\",\n      \"Monitor\",\n      \"TaskStop\"\n    ]\n  }\n}"
+  },
+  "launches": [
+    {
+      "n": 1,
+      "label": "run-2",
+      "provider": {
+        "tool": "pymock.py",
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-haiku-5-5",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse",
+          "--queue-events",
+          "queue-3.sse",
+          "--queue-events",
+          "queue-4.sse",
+          "--queue-events",
+          "queue-5.sse",
+          "--queue-events",
+          "queue-6.sse",
+          "--queue-events",
+          "queue-7.sse"
+        ],
+        "scripts": [
+          {
+            "id": "msg_tu_bg_mtty_1",
+            "toolUse": {
+              "id": "tu_bg_mtty_1",
+              "name": "ToolSearch",
+              "input": { "query": "select:Monitor" }
+            },
+            "request": 1
+          },
+          {
+            "id": "msg_tu_bg_mtty_2",
+            "toolUse": {
+              "id": "tu_bg_mtty_2",
+              "name": "Monitor",
+              "input": {
+                "command": "for i in 1 2 3; do echo MON_$i; sleep 1; done",
+                "description": "m",
+                "timeout_ms": 10000
+              }
+            },
+            "request": 2
+          },
+          { "id": "msg_bg_mtty_3", "delayMs": 7000, "text": "Watching.", "request": 3 },
+          { "id": "msg_bg_mtty_ack1", "text": "Ack 1.", "request": 4 },
+          { "id": "msg_bg_mtty_ack2", "text": "Ack 2.", "request": null },
+          { "id": "msg_bg_mtty_ack3", "text": "Ack 3.", "request": null },
+          { "id": "msg_bg_mtty_ack4", "text": "Ack 4.", "request": null }
+        ]
+      },
+      "steps": [
+        {
+          "label": "composer",
+          "input": { "waitFor": ["for shortcuts", "/effort", "shift+tab to cycle"], "timeoutMs": 90000, "required": true }
+        },
+        { "label": "start-idle", "input": { "sleepMs": 1500 } },
+        { "label": "start", "input": { "snapshot": true } },
+        { "label": "type-mon", "input": { "text": "MON_PROBE" } },
+        { "label": "submit-mon", "input": { "keys": ["Enter"] } },
+        { "label": "MON_T1-wait", "input": { "sleepMs": 1000 } },
+        {
+          "label": "MON_T1",
+          "input": { "snapshot": true },
+          "rows": {
+            "8": "● Monitor(m)",
+            "9": "  ⎿ \u00a0Monitor started · task {taskId} · timeout 10s",
+            "34": "✽ Baking… (3s · ↓ 10 tokens)",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{rule120}",
+            "37": "❯\u00a0",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · 1 monitor · esc to interrupt · ← for agents · ↓ to manage"
+          }
+        },
+        { "label": "MON_T2-wait", "input": { "sleepMs": 1000 } },
+        {
+          "label": "MON_T2",
+          "input": { "snapshot": true },
+          "rows": {
+            "8": "● Monitor(m)",
+            "9": "  ⎿ \u00a0Monitor started · task {taskId} · timeout 10s",
+            "34": "✽ Baking… (5s · ↓ 10 tokens)",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{rule120}",
+            "37": "❯\u00a0",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+          }
+        },
+        { "label": "MON_T3-wait", "input": { "sleepMs": 1000 } },
+        {
+          "label": "MON_T3",
+          "input": { "snapshot": true },
+          "rows": {
+            "8": "● Monitor(m)",
+            "9": "  ⎿ \u00a0Monitor started · task {taskId} · timeout 10s",
+            "34": "✽ Baking… (7s · ↓ 10 tokens)",
+            "36": "{rule120}",
+            "37": "❯\u00a0",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          }
+        },
+        { "label": "MON_T4-wait", "input": { "sleepMs": 1000 } },
+        {
+          "label": "MON_T4",
+          "input": { "snapshot": true },
+          "rows": {
+            "8": "● Monitor(m)",
+            "9": "  ⎿ \u00a0Monitor started · task {taskId} · timeout 10s",
+            "11": "● Watching.",
+            "13": "✻ Churned for 7s · done {clock}",
+            "15": "● Monitor event: MON_1 · m",
+            "17": "● Monitor event: MON_2 · m",
+            "19": "● Monitor event: MON_3 · m",
+            "21": "● Monitor \"m\" stream ended",
+            "23": "● Ack 1.",
+            "25": "✻ Cooked for 0s · done {clock}",
+            "36": "{rule120}",
+            "37": "❯\u00a0",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        { "label": "MON_T5-wait", "input": { "sleepMs": 1000 } },
+        {
+          "label": "MON_T5",
+          "input": { "snapshot": true },
+          "rows": {
+            "8": "● Monitor(m)",
+            "9": "  ⎿ \u00a0Monitor started · task {taskId} · timeout 10s",
+            "11": "● Watching.",
+            "13": "✻ Churned for 7s · done {clock}",
+            "15": "● Monitor event: MON_1 · m",
+            "17": "● Monitor event: MON_2 · m",
+            "19": "● Monitor event: MON_3 · m",
+            "21": "● Monitor \"m\" stream ended",
+            "23": "● Ack 1.",
+            "25": "✻ Cooked for 0s · done {clock}",
+            "36": "{rule120}",
+            "37": "❯\u00a0",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        { "label": "MON_T6-wait", "input": { "sleepMs": 1000 } },
+        {
+          "label": "MON_T6",
+          "input": { "snapshot": true },
+          "rows": {
+            "8": "● Monitor(m)",
+            "9": "  ⎿ \u00a0Monitor started · task {taskId} · timeout 10s",
+            "11": "● Watching.",
+            "13": "✻ Churned for 7s · done {clock}",
+            "15": "● Monitor event: MON_1 · m",
+            "17": "● Monitor event: MON_2 · m",
+            "19": "● Monitor event: MON_3 · m",
+            "21": "● Monitor \"m\" stream ended",
+            "23": "● Ack 1.",
+            "25": "✻ Cooked for 0s · done {clock}",
+            "36": "{rule120}",
+            "37": "❯\u00a0",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        { "label": "MON_T7-wait", "input": { "sleepMs": 1000 } },
+        {
+          "label": "MON_T7",
+          "input": { "snapshot": true },
+          "rows": {
+            "8": "● Monitor(m)",
+            "9": "  ⎿ \u00a0Monitor started · task {taskId} · timeout 10s",
+            "11": "● Watching.",
+            "13": "✻ Churned for 7s · done {clock}",
+            "15": "● Monitor event: MON_1 · m",
+            "17": "● Monitor event: MON_2 · m",
+            "19": "● Monitor event: MON_3 · m",
+            "21": "● Monitor \"m\" stream ended",
+            "23": "● Ack 1.",
+            "25": "✻ Cooked for 0s · done {clock}",
+            "36": "{rule120}",
+            "37": "❯\u00a0",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        { "label": "MON_T8-wait", "input": { "sleepMs": 1000 } },
+        {
+          "label": "MON_T8",
+          "input": { "snapshot": true },
+          "rows": {
+            "8": "● Monitor(m)",
+            "9": "  ⎿ \u00a0Monitor started · task {taskId} · timeout 10s",
+            "11": "● Watching.",
+            "13": "✻ Churned for 7s · done {clock}",
+            "15": "● Monitor event: MON_1 · m",
+            "17": "● Monitor event: MON_2 · m",
+            "19": "● Monitor event: MON_3 · m",
+            "21": "● Monitor \"m\" stream ended",
+            "23": "● Ack 1.",
+            "25": "✻ Cooked for 0s · done {clock}",
+            "36": "{rule120}",
+            "37": "❯\u00a0",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        { "label": "wait-ack", "input": { "waitFor": "Ack", "timeoutMs": 3000, "required": false } },
+        {
+          "label": "MON_END",
+          "input": { "snapshot": true },
+          "rows": {
+            "8": "● Monitor(m)",
+            "9": "  ⎿ \u00a0Monitor started · task {taskId} · timeout 10s",
+            "11": "● Watching.",
+            "13": "✻ Churned for 7s · done {clock}",
+            "15": "● Monitor event: MON_1 · m",
+            "17": "● Monitor event: MON_2 · m",
+            "19": "● Monitor event: MON_3 · m",
+            "21": "● Monitor \"m\" stream ended",
+            "23": "● Ack 1.",
+            "25": "✻ Cooked for 0s · done {clock}",
+            "36": "{rule120}",
+            "37": "❯\u00a0",
+            "38": "{rule120}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        { "label": "exit-1", "input": { "keys": ["Ctrl+C"] } },
+        { "label": "exit-2", "input": { "keys": ["Ctrl+C"] } },
+        { "label": "wait-exit", "input": { "waitExit": true, "timeoutMs": 20000 }, "exitCode": 0 }
+      ]
+    }
+  ],
+  "expected": {
+    "providerRequests": 4,
+    "requestOrder": "Requests 1 to 4 receive scripts 1 to 4; scripts 5, 6 and 7 are unused. Request 2 replays ToolSearch; request 3 replays Monitor and its result; request 4 replays Watching. and the four notification blocks at messages[9] blocks 0 to 3, answered by Ack 1.",
+    "requests": [
+      {
+        "n": 1,
+        "model": "claude-haiku-5-5",
+        "stream": true,
+        "tools": "fixtures/context/tool-search-120x40.json cases[0].observed.launches[0].requests[0].tools",
+        "messages": [
+          {
+            "index": 0,
+            "role": "user",
+            "content": [
+              { "type": "text", "kind": "attributionReminder", "length": 581 },
+              { "type": "text", "text": "MON_PROBE" }
+            ]
+          },
+          {
+            "index": 1,
+            "role": "system",
+            "content": [
+              {
+                "type": "text",
+                "kind": "environment",
+                "length": 10419,
+                "markers": ["# Environment", "Primary working directory: {ws}", "Platform: win32", "Shell: bash"],
+                "deferredAnnouncement": "fixtures/context/tool-search-120x40.json cases[0].observed.launches[0].requests[0].newMessages[1].content[0].text.keptParagraphs[0]"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "n": 2,
+        "model": "claude-haiku-5-5",
+        "stream": true,
+        "tools": "Request 1 tool list with Monitor at slot 7 and defer_loading true; the other 15 keep the order of request 1.",
+        "newMessages": [
+          {
+            "index": 1,
+            "role": "system",
+            "content": "string",
+            "sameAs": "request 1 messages[1].content"
+          },
+          {
+            "index": 2,
+            "role": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "tu_bg_mtty_1",
+                "name": "ToolSearch",
+                "input": { "query": "select:Monitor" }
+              }
+            ]
+          },
+          {
+            "index": 3,
+            "role": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "tu_bg_mtty_1",
+                "is_error": "no is_error member",
+                "content": [
+                  { "type": "tool_reference", "tool_name": "Monitor" }
+                ]
+              },
+              { "type": "text", "text": "fixtures/context/tool-search-120x40.json $.cases[0].observed.launches[0].requests[1].newMessages[2].content[1].text" }
+            ]
+          },
+          {
+            "index": 4,
+            "role": "system",
+            "content": [
+              { "type": "text", "text": "<total_tokens>14999983 tokens left</total_tokens>" }
+            ]
+          }
+        ]
+      },
+      {
+        "n": 3,
+        "model": "claude-haiku-5-5",
+        "stream": true,
+        "tools": "As in request 2.",
+        "newMessages": [
+          {
+            "index": 4,
+            "role": "system",
+            "content": "string",
+            "sameAs": "request 2 messages[4].content"
+          },
+          {
+            "index": 5,
+            "role": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "tu_bg_mtty_2",
+                "name": "Monitor",
+                "input": {
+                  "command": "for i in 1 2 3; do echo MON_$i; sleep 1; done",
+                  "description": "m",
+                  "timeout_ms": 10000
+                }
+              }
+            ]
+          },
+          {
+            "index": 6,
+            "role": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "tu_bg_mtty_2",
+                "is_error": "no is_error member",
+                "content": "expected.toolResults[1].content"
+              }
+            ]
+          },
+          {
+            "index": 7,
+            "role": "system",
+            "content": [
+              { "type": "text", "text": "<total_tokens>14999983 tokens left</total_tokens>" }
+            ]
+          }
+        ]
+      },
+      {
+        "n": 4,
+        "model": "claude-haiku-5-5",
+        "stream": true,
+        "tools": "As in request 2.",
+        "newMessages": [
+          {
+            "index": 7,
+            "role": "system",
+            "content": "string",
+            "sameAs": "request 3 messages[7].content"
+          },
+          {
+            "index": 8,
+            "role": "assistant",
+            "content": [{ "type": "text", "text": "Watching." }]
+          },
+          {
+            "index": 9,
+            "role": "user",
+            "content": [
+              { "type": "text", "kind": "taskNotification", "length": 660, "notification": "expected.notifications[0]" },
+              { "type": "text", "kind": "taskNotification", "length": 660, "notification": "expected.notifications[1]" },
+              { "type": "text", "kind": "taskNotification", "length": 660, "notification": "expected.notifications[2]" },
+              { "type": "text", "kind": "taskNotification", "length": 893, "notification": "expected.notifications[3]" }
+            ]
+          }
+        ]
+      }
+    ],
+    "definitions": {
+      "Monitor": {
+        "descriptionChars": 6357,
+        "defer_loading": true,
+        "input_schema": "fixtures/context/bg-select-print.json expected.definitions.Monitor.input_schema with timeout_ms descriptionChars 149 and its description stating the cap as 1800000ms; maximum is 3600000 in both layouts."
+      },
+      "existing": "The 15 request-1 definitions and otherDefinitionsSha256 follow fixtures/context/tool-search-120x40.json cases[0].observed.definitions and observed.otherDefinitionsSha256."
+    },
+    "toolResults": [
+      {
+        "request": 2,
+        "message": 3,
+        "block": 0,
+        "type": "tool_result",
+        "tool_use_id": "tu_bg_mtty_1",
+        "content": [
+          { "type": "tool_reference", "tool_name": "Monitor" }
+        ],
+        "is_error": "no is_error member"
+      },
+      {
+        "request": 3,
+        "message": 6,
+        "block": 0,
+        "type": "tool_result",
+        "tool_use_id": "tu_bg_mtty_2",
+        "is_error": "no is_error member",
+        "content": "Monitor started (task {taskId}",
+        "contentLength": 302,
+        "guidanceLength": 271,
+        "guidanceMarkers": ["expires in 10s", "source ends first", "one notice at expiry", "re-arm if you still need the watch", "You will be notified on each event", "Keep working", "do not poll or sleep", "Events may arrive"]
+      }
+    ],
+    "journal": {
+      "toolUseResults": [
+        {
+          "line": 28,
+          "tool_use_ids": ["tu_bg_mtty_1"],
+          "value": {
+            "matches": ["Monitor"],
+            "query": "select:Monitor",
+            "total_deferred_tools": 13
+          }
+        },
+        {
+          "line": 39,
+          "tool_use_ids": ["tu_bg_mtty_2"],
+          "value": {
+            "taskId": "{taskId}",
+            "timeoutMs": 10000,
+            "persistent": false
+          }
+        }
+      ]
+    },
+    "taskIdForm": "^b[a-z0-9]{8}$",
+    "notifications": [
+      {
+        "request": 4,
+        "message": 9,
+        "block": 0,
+        "type": "text",
+        "length": 660,
+        "markers": ["<system-reminder>", "[SYSTEM NOTIFICATION - NOT USER INPUT]", "<task-notification>", "<task-id>{taskId}</task-id>", "Monitor event: \"m\"", "<event>MON_1</event>"],
+        "taskNotification": {
+          "task-id": "{taskId}",
+          "summary": "Monitor event: \"m\"",
+          "event": "MON_1"
+        }
+      },
+      {
+        "request": 4,
+        "message": 9,
+        "block": 1,
+        "type": "text",
+        "length": 660,
+        "markers": ["<system-reminder>", "[SYSTEM NOTIFICATION - NOT USER INPUT]", "<task-notification>", "<task-id>{taskId}</task-id>", "Monitor event: \"m\"", "<event>MON_2</event>"],
+        "taskNotification": {
+          "task-id": "{taskId}",
+          "summary": "Monitor event: \"m\"",
+          "event": "MON_2"
+        }
+      },
+      {
+        "request": 4,
+        "message": 9,
+        "block": 2,
+        "type": "text",
+        "length": 660,
+        "markers": ["<system-reminder>", "[SYSTEM NOTIFICATION - NOT USER INPUT]", "<task-notification>", "<task-id>{taskId}</task-id>", "Monitor event: \"m\"", "<event>MON_3</event>"],
+        "taskNotification": {
+          "task-id": "{taskId}",
+          "summary": "Monitor event: \"m\"",
+          "event": "MON_3"
+        }
+      },
+      {
+        "request": 4,
+        "message": 9,
+        "block": 3,
+        "type": "text",
+        "length": 893,
+        "markers": ["<system-reminder>", "[SYSTEM NOTIFICATION - NOT USER INPUT]", "<task-notification>", "<task-id>{taskId}</task-id>", "<tool-use-id>tu_bg_mtty_2</tool-use-id>", "<status>completed</status>", "Monitor \"m\" stream ended"],
+        "taskNotification": {
+          "task-id": "{taskId}",
+          "tool-use-id": "tu_bg_mtty_2",
+          "output-file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+          "status": "completed",
+          "summary": "Monitor \"m\" stream ended"
+        }
+      }
+    ],
+    "captureExit": 0,
+    "exit": { "code": 0, "terminatedByHarness": false },
+    "stepFailures": [],
+    "files": {
+      "workspace": "Only the seeded .claude/settings.local.json.",
+      "temporary": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output exists with content \"MON_1\\nMON_2\\nMON_3\\n\\n[exited with code 0]\\n\".",
+      "processesLeft": "none"
+    },
+    "network": "No non-loopback endpoints recorded.",
+    "identity": {
+      "undecided": {
+        "product": "Claude Code in the comparator conditions and the referenced start screen; Claude Haiku 5.5 in the attribution reminder at messages[0].content[0] and the start screen row 2; the Model ID claude-haiku-5-5 is recorded as sent.",
+        "paths": "CLAUDE_ and ANTHROPIC_ environment prefixes, .claude.json, profile\\settings.json, workspace .claude\\settings.local.json and temporary claude directory."
+      }
+    }
+  },
+  "normalizations": [
+    "{home} is the run root (also HOME and USERPROFILE), {ws} its ws directory, {profile} its profile directory and {temp} its temp directory. {mockPort} and {proxyPort} are loopback ports, {dummyKey} the dummy credential, {dummyGuid} the WT_SESSION value and {sshStub} the Git SSH stub command.",
+    "{taskId} is the 9-character background task identifier matching ^b[a-z0-9]{8}$; {hex16} is the 16-digit lowercase hexadecimal directory under temp\\claude; {sessionId} is the Session UUID.",
+    "Message and block numbers start at 0; request numbers start at 1. Lengths count Unicode characters before substitutions. Tool results omit cache_control; a result without the member is written \"is_error\": \"no is_error member\". contentLength counts the full captured tool result string; content is its functional prefix and the guidance suffix is given by guidanceLength and guidanceMarkers.",
+    "Rows are zero-based in the alternate buffer. Shown rows retain spaces and U+00A0. {rule120} is 120 box drawing dashes and {pad100} is 100 spaces. {clock} replaces the local completion time. Capture times in milliseconds, elapsed seconds, title glyphs, spinner and completion verbs and timed hints are observations only."
+  ],
+  "coverage": "Two run folders per case; the results are those of the run outside the command sandbox. One outside run; repeatability of the outside result was not measured. MON_T1 to MON_T3 show the running call, spinner and live footer; MON_T4 to MON_T8 and MON_END show Watching., MON_1 to MON_3, stream ended and Ack 1. No dialog appeared. Not covered: timeout expiry, a failing monitor, the ws WebSocket input, TaskStop on an existing task, other keys, and title requests."
+}

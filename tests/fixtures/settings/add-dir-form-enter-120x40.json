@@ -1,0 +1,99 @@
+{
+  "case": "add-dir-form-enter-120x40",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "f832b3a9-3080-47c5-b23d-3ee343cca59d",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost (ConPTY), 120 columns x 40 rows",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "size": { "columns": 120, "rows": 40 },
+  "summary": "Pressing Enter with the empty path input leaves the Add directory to workspace form open and shifted one row up, adding '✘ Give a directory path.' on row 37. No directory is added; no Provider request is sent and no settings file changes.",
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "conditions": [
+    "One interactive run in a fresh probe root {home}, with {home}\\ws as the trusted workspace, {profile} as CLAUDE_CONFIG_DIR, {home}\\AppData\\Roaming and {home}\\AppData\\Local, and {home}\\temp as TEMP and TMP; HOME and USERPROFILE are {home}; the launch inherits no environment variables.",
+    "The environment is built from scratch: a minimal Windows PATH holding only the Windows, System32, Wbem and WindowsPowerShell directories, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, HTTPS_PROXY and HTTP_PROXY at the unused loopback proxy port {proxyPort}, NO_PROXY=127.0.0.1,localhost, NO_COLOR=1, GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND={sshStub}, ANTHROPIC_API_KEY={dummyKey} (form sk-ant-api03-…), ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, WT_SESSION={wtSession}, and EDITOR and VISUAL={editorCommand}.",
+    "The profile's .claude.json holds hasCompletedOnboarding true, lastOnboardingVersion \"2.1.337\", customApiKeyResponses.approved [the last 20 characters of the dummy key], customApiKeyResponses.rejected [], and projects[\"{workspaceFwd}\"].hasTrustDialogAccepted true. The user settings file {profile}\\settings.json holds {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}. The workspace is empty before the launch.",
+    "The mock Provider is tools/mock-provider on loopback; no queue file exists for this case.",
+    "The input record holds the text /add-dir at step 3, Enter at step 5, Enter at step 9, Escape at step 12 and Ctrl+C at steps 14 and 15. After a 1500 ms wait on the composer ('for shortcuts', '/effort' or 'shift+tab to cycle'), /add-dir, a 500 ms pause, Enter, the form wait and a 1500 ms pause, the run snapshots before-enter; after Enter on the empty input and a 1500 ms pause it snapshots after-enter; then it sends Escape and Ctrl+C twice.",
+    "The editor stand-in is {home}\\editor_stub.py; run with {python} -I, it appends one JSON line carrying its working directory and arguments to {home}\\out\\editor_calls.jsonl and exits without editing anything."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "DISABLE_TELEMETRY": "1",
+    "EDITOR": "{editorCommand}",
+    "VISUAL": "{editorCommand}",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "GIT_TERMINAL_PROMPT": "0",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_COLOR": "1",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "WT_SESSION": "{wtSession}"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5"],
+    "reply": "ok",
+    "queue": []
+  },
+  "steps": [
+    {
+      "input": { "text": "/add-dir", "keys": ["Enter"], "waitFor": ["Add directory", "Enter the path", "path"] },
+      "label": "before-enter",
+      "rows": "fixtures/settings/add-dir-120x40-and-print.json screens.noArgumentForm.rows; the frame is on rows 31 to 39, with its focus on row 39 ('  Enter to add · Esc to cancel')",
+      "note": "the path form of the no-argument /add-dir command, with the empty input showing the placeholder '  > ../other-project'"
+    },
+    {
+      "input": { "keys": ["Enter"] },
+      "label": "after-enter",
+      "rows": {
+        "30": "{upperEighthBlockRule}",
+        "31": "  Add directory to workspace",
+        "33": "  Claude Code will be able to read files in this directory and make edits when auto-accept edits is on.",
+        "35": "  Directory path",
+        "36": "  > ../other-project",
+        "37": "  ✘ Give a directory path.",
+        "39": "  Enter to add · Esc to cancel"
+      },
+      "note": "the form stays open, shifted up one row: the frame begins on row 30, the title on row 31, the description on row 33, the label on row 35 and the placeholder on row 36; row 37 is the new error row"
+    },
+    {
+      "input": { "keys": ["Escape", "Ctrl+C", "Ctrl+C"] },
+      "exitCode": 0,
+      "note": "the capture ended by itself after the exit keys; exit atMs 17094, terminatedByHarness false"
+    }
+  ],
+  "expected": {
+    "providerRequests": "0: result.json records requestSeqs [] and models []; no mock request log exists",
+    "files": {
+      "workspace": "unchanged and empty; {ws}\\.claude does not exist",
+      "profile": "{profile}\\settings.json unchanged; {profile}\\.claude.json modified by start-up and exit metadata (keys firstStartTime, firstStartVersion, hasResetAutoModeOptInForDefaultOffer, lastClawdEntranceVersion, lastReleaseNotesSeen, machineID, migrationVersion, numStartups, officialMarketplaceAutoInstallAttempted, officialMarketplaceAutoInstallFailReason, officialMarketplaceAutoInstalled, opusProMigrationComplete, pluginUsage, projects, seenNotifications, userID)"
+    }
+  },
+  "identity": {
+    "undecided": {
+      "productName": "the form names the comparator ('Claude Code will be able to read files in this directory and make edits when auto-accept edits is on.'); Ryuzi's wording is undecided",
+      "settingsPaths": "the comparator's local settings file is {ws}\\.claude\\settings.local.json; Ryuzi's local file is .ryuzi/settings.local.json (ADR 0005)"
+    }
+  },
+  "normalizations": [
+    "{home} is the run folder (also HOME and USERPROFILE), {ws} its workspace {home}\\ws, {profile} the configuration folder {home}\\profile, {workspaceFwd} the workspace with forward slashes, {mockPort} the loopback mock Provider port, {proxyPort} the unused loopback proxy port, {dummyKey} the dummy API key, {wtSession} the fixed WT_SESSION value, {sshStub} the harness SSH stub command, {python} the harness Python executable and {editorCommand} the command line {python} -I {home}\\editor_stub.py {home}\\out\\editor_calls.jsonl.",
+    "{upperEighthBlockRule} is a row of 120 '▔' (U+2594); {boxRule} is a row of 120 '─' (U+2500). Rows are 0-based. Trailing ASCII spaces are dropped; U+00A0 is written \\u00a0.",
+    "Rows not listed are blank or unchanged; the three header rows are those of fixtures/settings/additional-directories-settings-120x40.json screens.addedComposer.rows[1,2,3]. Clock times, spinner verbs and durations are not part of this case."
+  ],
+  "coverage": "One run folder (k-m13/run-1), one run; no repeat and no comparison across runs. Not covered: typing a path in this form, keys other than Enter and Escape, other terminal sizes, and any Provider request in this state."
+}

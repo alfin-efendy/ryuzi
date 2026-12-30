@@ -1,0 +1,180 @@
+{
+  "case": "enabled-plugins-and-disable-all-hooks-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "fedb55db-788e-410f-a822-dbdb89cd59ac",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own inside a kill-on-close job object",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before every case and after the last run of the wave)",
+  "conditions": [
+    "directories, environment, proxy logger at 127.0.0.1:19170, git egress guard (no stub line logged), no git on PATH, trusted workspace and stdin as in fixtures/extensions/pretooluse-hook-bounds-and-json-print.json; the mock answers 'Mock reply.'",
+    "user settings ({profileDir}\\settings.json) are written by the runner before the launch where a case lists them; marketplace cases instead run two comparator CLI commands in the same directories and environment first and then edit the settings they wrote"
+  ],
+  "comparatorEnvironment": "as in fixtures/extensions/pretooluse-hook-bounds-and-json-print.json",
+  "contributions": {
+    "hooks": "{\"SessionStart\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"bash .claude/hooks/c10-hook.sh SessionStart ok\"}]}], \"UserPromptSubmit\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"bash .claude/hooks/c10-hook.sh UserPromptSubmit ok\"}]}]}, used as the hooks value of user or project settings, with .claude/hooks/c10-hook.sh in the workspace",
+    "c10-plugin/": "the plugin of fixtures/extensions/plugin-dir-print.json (command, skill, UserPromptSubmit hook), loaded with --plugin-dir ./c10-plugin",
+    "c10-market/": "a directory marketplace: .claude-plugin/marketplace.json {\"name\": \"c10-market\", \"owner\": {\"name\": \"C10 probe\"}, \"plugins\": [{\"name\": \"c10-plugin\", \"source\": \"./plugins/c10-plugin\", \"description\": \"C10 probe plugin\"}]} and plugins/c10-plugin/ (the same plugin)"
+  },
+  "argv": [
+    "-p",
+    "Reply with one line.",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--include-hook-events"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "disableAllHooks true in user settings, hooks in project settings",
+      "userSettings": "{\"disableAllHooks\": true}",
+      "projectSettings": "{\"hooks\": {hooks}}",
+      "expect": {
+        "hooksRun": "none",
+        "records": "no hook records; one record {\"type\": \"system\", \"subtype\": \"ui_invalidate\", \"event\": \"ui.render\"} before system/init",
+        "notice": "none on stdout or stderr and none in the request"
+      }
+    },
+    {
+      "name": "disableAllHooks true and hooks, both in project settings",
+      "projectSettings": "{\"disableAllHooks\": true, \"hooks\": {hooks}}",
+      "expect": {
+        "hooksRun": "none",
+        "records": "as the first case"
+      }
+    },
+    {
+      "name": "disableAllHooks true in project settings, hooks in user settings",
+      "userSettings": "{\"hooks\": {hooks}}",
+      "projectSettings": "{\"disableAllHooks\": true}",
+      "expect": {
+        "hooksRun": "none",
+        "records": "as the first case"
+      }
+    },
+    {
+      "name": "disableAllHooks true and hooks, both in user settings",
+      "userSettings": "{\"disableAllHooks\": true, \"hooks\": {hooks}}",
+      "expect": {
+        "hooksRun": "none",
+        "records": "as the first case"
+      }
+    },
+    {
+      "name": "disableAllHooks true in user settings, false in project settings with hooks",
+      "userSettings": "{\"disableAllHooks\": true}",
+      "projectSettings": "{\"disableAllHooks\": false, \"hooks\": {hooks}}",
+      "expect": {
+        "hooksRun": "SessionStart and UserPromptSubmit, as in fixtures/extensions/session-start-and-prompt-submit-hooks-print.json",
+        "records": "hook records, no ui_invalidate record",
+        "request": "the system-role message has 'SessionStart:startup hook success: c10 SessionStart stdout line' and 'UserPromptSubmit hook success: c10 UserPromptSubmit stdout line'"
+      }
+    },
+    {
+      "name": "disableAllHooks true in user settings, --plugin-dir plugin",
+      "argvAdd": [
+        "--plugin-dir",
+        "./c10-plugin"
+      ],
+      "userSettings": "{\"disableAllHooks\": true}",
+      "expect": {
+        "hooksRun": "none (the plugin's hook does not run)",
+        "plugin": "still loaded: c10-plugin@inline in init.plugins and its command and skill in the request's skill listing"
+      }
+    },
+    {
+      "name": "enabledPlugins false for the --plugin-dir plugin, in user or in project settings",
+      "argvAdd": [
+        "--plugin-dir",
+        "./c10-plugin"
+      ],
+      "settings": "{\"enabledPlugins\": {\"c10-plugin@inline\": false}} in user settings, or the same in project settings",
+      "expect": {
+        "plugin": "not loaded: init.plugins has only the four built-in plugins, no plugin command or skill, no plugin hook run, no plugins/data/c10-plugin-inline/",
+        "notice": "none"
+      }
+    },
+    {
+      "name": "marketplace install from the CLI, then the launch",
+      "prep": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./c10-market"
+          ],
+          "stdoutUtf8": "Adding marketplace…√ Successfully added marketplace: c10-market (declared in user settings)\n",
+          "exitCode": 0
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "c10-plugin@c10-market",
+            "--scope",
+            "user"
+          ],
+          "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: user)\n",
+          "exitCode": 0
+        }
+      ],
+      "afterPrep": {
+        "userSettings": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\c10-market\"\n      }\n    }\n  },\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+        "profile": [
+          "plugins/known_marketplaces.json: {\"c10-market\": {\"source\": {\"source\": \"directory\", \"path\": \"{ws}\\\\c10-market\"}, \"installLocation\": \"{ws}\\\\c10-market\", \"lastUpdated\": \"{isoTime}\"}}",
+          "plugins/installed_plugins.json: {\"version\": 2, \"plugins\": {\"c10-plugin@c10-market\": [{\"scope\": \"user\", \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\0.0.1\", \"version\": \"0.0.1\", \"installedAt\": \"{isoTime}\", \"lastUpdated\": \"{isoTime}\"}]}}",
+          "plugins/cache/c10-market/c10-plugin/0.0.1/: a copy of the plugin's files",
+          "plugins/marketplaces/: empty"
+        ]
+      },
+      "variants": [
+        {
+          "settings": "as the CLI wrote them",
+          "loaded": true
+        },
+        {
+          "settings": "user enabledPlugins {\"c10-plugin@c10-market\": false}",
+          "loaded": false
+        },
+        {
+          "settings": "user as written, project {\"enabledPlugins\": {\"c10-plugin@c10-market\": false}}",
+          "loaded": false
+        },
+        {
+          "settings": "user enabledPlugins {}, project {\"enabledPlugins\": {\"c10-plugin@c10-market\": true}}",
+          "loaded": true
+        },
+        {
+          "settings": "user enabledPlugins {}, no project settings",
+          "loaded": false
+        }
+      ],
+      "expect": {
+        "whenLoaded": "c10-plugin@c10-market in init.plugins, its command and skill listed, its UserPromptSubmit hook run with CLAUDE_PLUGIN_ROOT {wsFwd}/c10-market/plugins/c10-plugin (the marketplace source directory, not the cache) and CLAUDE_PLUGIN_DATA {profileDirFwd}/plugins/data/c10-plugin-c10-market (created at that launch); .claude.json gains pluginUsage['c10-plugin@c10-market']",
+        "whenNotLoaded": "only the built-in plugins; no plugin hook; no plugins/data/c10-plugin-c10-market/; the cache and both JSON files stay",
+        "notice": "none in any variant",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "summary": "disableAllHooks stops user, project and plugin hooks alike, whichever of user or project settings sets it; a project value of false overrides a user value of true. enabledPlugins false in user or project settings unloads a plugin, including a --plugin-dir plugin (key {name}@inline); project false overrides user true; a project true enables a user-installed marketplace plugin whose user entry is absent; with no entry the installed plugin stays off. None of this is reported on stdout, stderr or to the model",
+    "network": "no connection to the proxy and none outside loopback",
+    "credentialManager": "no target added or removed"
+  },
+  "staticReading": "A helper in chunk-apeq4vjx.js counts enabledPlugins true from user, flag and policy settings, from local settings only when the file is not tracked, and never from project settings; its callers check repository-authored content. Loading at launch did honour a project true for a plugin already installed at user scope, so that helper does not decide loading on its own.",
+  "identity": {
+    "substitutions": {
+      "projectSettingsPath": ".claude/settings.json becomes .ryuzi/settings.json (ADR 0005)"
+    },
+    "undecided": {
+      "pluginKeys": "the {plugin}@inline key for --plugin-dir plugins and the marketplace file names under plugins/ are the comparator's"
+    }
+  },
+  "normalizations": [
+    "{ws}, {wsFwd}, {profileDir}, {profileDirFwd} and {isoTime} as in fixtures/extensions/plugin-dir-print.json; usage, cost, timing and ID fields of result and stream-json records are not compared."
+  ],
+  "coverage": "Two runs per variant in separate fresh profiles agreed on stdout records (volatile fields removed), stderr, exit status, every request's model, tools, roles and texts, hook stdin and environment, the settings at launch and every directory entry. Not covered: local settings (.claude/settings.local.json), policy settings, --settings, disableAllHooks in interactive mode (where a notice may be shown), and project-scope installs (see fixtures/extensions/plugin-marketplace-install-remove-120x40.json)."
+}

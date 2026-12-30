@@ -1,0 +1,139 @@
+{
+  "case": "composer-history-search-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "06dbb2b1-156c-464a-bf2e-a9aa8cf50a15",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set",
+  "conditions": [
+    "Pin 22c67de30d21ccd5. Each launch has a fresh home, onboarded profile, app data and temporary directory. The trusted workspace {ws} starts empty. User settings in {profile}/settings.json are {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}.",
+    "Fullscreen with a loopback mock Provider, dead loopback proxy and telemetry off. No non-loopback connections or leftover processes recorded. One run inside a command sandbox.",
+    "HOME and USERPROFILE point to {home}, CLAUDE_CONFIG_DIR to {profile}, TEMP and TMP to {temp}, APPDATA to {home}\\AppData\\Roaming and LOCALAPPDATA to {home}\\AppData\\Local. WT_SESSION={wtSession} and NO_COLOR=1.",
+    "ANTHROPIC_API_KEY={dummyKey} and ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}. HTTP_PROXY and HTTPS_PROXY point to http://127.0.0.1:{proxyPort} with NO_PROXY=127.0.0.1,localhost.",
+    "DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND='{sh}' '{sshStub}'.",
+    "After the composer appeared, a 1500 ms wait preceded the start snapshot. Initial footer as in fixtures/selection/model-command-result-rows-120x40.json cases[0].steps[0].rows.39. Keys use win32-input-mode records. After the last snapshot send Ctrl+C twice and wait for exit.",
+    "Wait for each reply marker and then 1500 ms. Wait 1000 ms after Ctrl+R, 1500 ms after typing alp, then 1000 ms after each of Enter and Escape."
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse"
+    ]
+  },
+  "scripts": [
+    { "id": "msg_c2_sr_1", "text": "ALPHA_REPLY", "request": 1 },
+    { "id": "msg_c2_sr_2", "text": "BETA_REPLY", "request": 2 },
+    { "id": "msg_c2_sr_3", "text": "SEARCH_EXTRA", "request": null }
+  ],
+  "steps": [
+    {
+      "input": { "text": "alpha one", "keys": ["Enter"] },
+      "rows": { "6": "❯ alpha one", "8": "● ALPHA_REPLY" },
+      "drawnCursor": { "row": 37, "column": 2 }
+    },
+    {
+      "input": { "text": "beta two", "keys": ["Enter"] },
+      "rows": { "12": "❯ beta two", "14": "● BETA_REPLY" },
+      "drawnCursor": { "row": 37, "column": 2 }
+    },
+    {
+      "input": { "keys": ["Ctrl+R"] },
+      "rows": {
+        "27": "{ruleFullWidth}",
+        "28": "  Search prompts · everywhere",
+        "29": "{padTo24}╭{boxRule92}╮",
+        "30": "{padTo24}│ beta two{padTo117}│",
+        "31": "{padTo24}│{padTo117}│",
+        "32": "{padTo24}│{padTo117}│",
+        "33": "{padTo24}│{padTo117}│",
+        "34": "{padTo24}│{padTo117}│",
+        "35": "    6s ago   alpha one  │{padTo117}│",
+        "36": "  ❯ 2s ago   beta two   ╰{boxRule92}╯",
+        "37": "  ⌕ Filter history…",
+        "38": "",
+        "39": "  ↑/↓ to navigate · ctrl+s to change scope · Enter to use · Esc to cancel"
+      },
+      "drawnCursor": { "row": 37, "column": 4 },
+      "note": "The newer prompt is selected and previewed."
+    },
+    {
+      "input": { "text": "alp" },
+      "rows": {
+        "30": "{padTo24}│ alpha one{padTo117}│",
+        "35": "{padTo24}│{padTo117}│",
+        "36": "  ❯ 8s ago   alpha one  ╰{boxRule92}╯",
+        "37": "  ⌕ alp"
+      },
+      "drawnCursor": { "row": 37, "column": 7 },
+      "note": "Only alpha one remains. It is selected and previewed in the same box."
+    },
+    {
+      "input": { "keys": ["Enter"] },
+      "rows": { "37": "❯ alpha one" },
+      "drawnCursor": { "row": 37, "column": 11 },
+      "note": "The panel closes. The selected text is a draft with the footer of fixtures/authorization/turn-keys-120x40.json cases[6].held.39. No request is sent."
+    },
+    {
+      "input": { "keys": ["Escape"] },
+      "rows": { "37": "❯ alpha one" },
+      "drawnCursor": { "row": 37, "column": 11 },
+      "note": "The hint of fixtures/sessions/rewind-picker-open-cancel-120x40.json launches[0].steps[12].rows.35 appears briefly. The draft remains."
+    }
+  ],
+  "expected": {
+    "providerRequests": 2,
+    "toolsOffered": "fixtures/authorization/plan-mode-questions-120x40.json provider.tools. Input keys, types and description lengths as in fixtures/terminal/composer-shell-exit-code-120x40.json expected.toolsOffered.",
+    "systemCharacters": [70, 57, 7382],
+    "reminder": { "place": "Each main request, messages[0].content[0], system-reminder", "characters": 580 },
+    "firstRequest": {
+      "message": 0,
+      "role": "user",
+      "block": 1,
+      "type": "text",
+      "text": "alpha one",
+      "environment": { "message": 1, "block": 0, "characters": 10365, "marker": "# Environment" }
+    },
+    "secondRequest": {
+      "messageRoles": ["user", "system", "assistant", "user"],
+      "messages": [
+        "The same reminder and prompt as request 1.",
+        "The same environment as request 1, now a string of 10365 characters.",
+        { "message": 2, "block": 0, "type": "text", "text": "ALPHA_REPLY" },
+        { "message": 3, "block": 0, "type": "text", "text": "beta two" }
+      ]
+    },
+    "exitCode": 0,
+    "files": {
+      "workspace": "No entries.",
+      "profile": "The display values of history.jsonl are listed in file order. Other fields as in fixtures/sessions/resume-picker-and-continue-120x40.json launches[0].expected.files.added[0]. One Session journal under projects/.",
+      "history": ["alpha one", "beta two"]
+    }
+  },
+  "identity": {
+    "undecided": {
+      "header": "Claude Code v2.1.337 and Opus 5.5 in the opening header. The model ID in argv and provider.args is the captured value.",
+      "request": "The system blocks name Claude Code and Anthropic. The opening reminder names Claude Code. Only lengths are recorded for this prose.",
+      "environment": "The environment text names Claude, Claude Code and Anthropic."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws subdirectory, {profile} its profile subdirectory and {temp} its temp subdirectory. {dummyKey}, {mockPort}, {proxyPort} and {wtSession} replace the API key, loopback ports and terminal identifier. {sh} and {sshStub} stand for the shell and the probe’s SSH stub, both with forward slashes.",
+    "Rows, columns, messages and blocks start at zero. Requests start at one. Only the named rows are compared. U+00A0 is a space and trailing spaces are trimmed. drawnCursor is the inverse cell. {padToN} pads to column N and {ruleFullWidth} is 120 horizontal strokes.",
+    "scripts lists the queued text replies in file order. A null request means the reply was unused. systemCharacters counts Unicode characters in each main request’s system blocks before substitution. Waits are configured pauses unless identified as capture times.",
+    "{boxRule92} is 92 horizontal strokes. The ages are the readings at these snapshots and vary with elapsed time.",
+    "Lengths count Unicode characters in the original request before path or identifier substitutions. A numbered block is an element of the message content array."
+  ],
+  "coverage": "c2-search — One run. Two prompts from the same Session. The Ctrl+S scope switch, navigation keys, Escape inside the panel and history across Sessions were not measured."
+}

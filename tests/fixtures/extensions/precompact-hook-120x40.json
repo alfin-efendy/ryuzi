@@ -1,0 +1,200 @@
+{
+  "case": "precompact-hook-120x40",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "343eb7fd-8e57-4a7f-b7a3-59b6de3ee10d",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Each run has its own home, profile, app data, temporary directory and trusted workspace. Run 1 was inside a command sandbox. Run 2 was outside it with the same offline harness.",
+    "The profile’s .claude.json starts with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the final 20 characters of the dummy key in customApiKeyResponses.approved and the workspace entry in projects with hasTrustDialogAccepted true. User settings are in {profileDir}\\settings.json.",
+    "PATH contains System32, Windows, Wbem and WindowsPowerShell. The Provider is on loopback. Both proxies point to a dead loopback port.",
+    "The snapshot after /compact follows a wait for Compacted or SUMMARY_SIX and 1500 ms of idle time.",
+    "Keys use win32-input-mode. Each launch ends with two Ctrl+C presses. Title requests get ok and leave the queue untouched.",
+    "Provider args describe replay of the captured six-event streams in queue order. The original mock command line is absent."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "WT_SESSION": "{wtSession}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse",
+      "--queue-events",
+      "queue-4.sse"
+    ],
+    "scripts": "queue-1 (msg_h2_cmp_1) text 'FIRST_DONE'. queue-2 (msg_h2_cmp_2) text 'SECOND_DONE'. queue-3 (msg_h2_cmp_3) text 'SUMMARY_SIX'. queue-4 (msg_h2_cmp_4) text 'AFTER_COMPACT_DONE'"
+  },
+  "argv": [
+    "--permission-mode",
+    "default",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "contributions": {
+    "{home}/hook.py": "The hook script of fixtures/extensions/pretooluse-allow-and-updated-input-print.json contributions[\"{home}/hook.py\"]. The silent mode prints nothing and exits 0.",
+    "userSettings": "{\n  \"disableAutoMode\": \"disable\",\n  \"theme\": \"auto\",\n  \"hooks\": {\n    \"PreCompact\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} PreCompact silent\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+  },
+  "launches": [
+    {
+      "name": "h2-compact",
+      "steps": [
+        {
+          "input": [],
+          "rows": "Rows 1–3 and 35–38 as in fixtures/extensions/user-and-flag-hooks-untrusted-120x40-and-print.json interactive.snapshots.afterYes.rows with the effort notice visible. Row 39 as in fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json cases[0].observed.launches[0].steps[0].rows[39]. All other rows blank.",
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ]
+        },
+        {
+          "input": {
+            "text": "First prompt.",
+            "then": [
+              "Enter"
+            ],
+            "waitFor": "FIRST_DONE"
+          },
+          "rows": {
+            "6": "❯ First prompt.",
+            "8": "● FIRST_DONE"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "note": "Request 1 is for the title. Request 2 gets queue-1."
+        },
+        {
+          "input": {
+            "text": "Second prompt.",
+            "then": [
+              "Enter"
+            ],
+            "waitFor": "SECOND_DONE"
+          },
+          "rows": {
+            "12": "❯ Second prompt.",
+            "14": "● SECOND_DONE"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "note": "Request 3 is the second title. Request 4 replays FIRST_DONE in messages[2].content[0].text and gets queue-2."
+        },
+        {
+          "input": {
+            "text": "/compact",
+            "then": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "18": "❯ /compact",
+            "20": "     PreCompact [{python} -I",
+            "21": "     {homeFwd}/hook.py",
+            "22": "     {homeFwd} PreCompact silent] completed successfully"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "rowsFrom": "fixtures/context/compact-120x40.json steps[3].rows[23] at row 19. Rows 36–38 as in fixtures/extensions/user-and-flag-hooks-untrusted-120x40-and-print.json interactive.snapshots.afterYes.rows and row 39 as in fixtures/settings/permission-ask-rules-prompt-120x40.json cases[3].expect.footerAfterEsc.",
+          "note": "Both turns remain. The success notice below the compaction line spans rows 20–22."
+        }
+      ],
+      "hookRuns": [
+        {
+          "event": "PreCompact",
+          "stdinJson": {
+            "session_id": "{sessionId}",
+            "transcript_path": "{transcriptPath}",
+            "cwd": "{ws}",
+            "prompt_id": "{promptId}",
+            "hook_event_name": "PreCompact",
+            "trigger": "manual",
+            "custom_instructions": null
+          },
+          "exitCode": 0
+        }
+      ],
+      "providerRequests": 6,
+      "requests": "Requests 5 and 6 both replay FIRST_DONE and SECOND_DONE in messages[2] and messages[4], content[0].text. Queue-3 answers request 5. Queue-4 answers request 6. No request contains SUMMARY_SIX or AFTER_COMPACT_DONE.",
+      "exit": "Ctrl+C, Ctrl+C, exit status 0"
+    }
+  ],
+  "expected": {
+    "request": {
+      "title": "Requests 1, 3 as in fixtures/context/compact-120x40.json steps[0].requests[0] with the submitted prompt. system[0..2].text lengths 70, 57, 3059. messages[0].content[0].text lengths in request order 214, 215.",
+      "main": "Requests 2, 4, 5, 6. system[0..2].text lengths 70, 57, 7372. messages[0].content[0].text is the 580-character attribution reminder. Request 2 messages[1].content[0].text 10360, Request 4 messages[1].content (string) 10360, Request 5 messages[1].content (string) 10360, Request 6 messages[1].content (string) 10360.",
+      "toolsOffered": "fixtures/extensions/pretooluse-ask-with-allow-rule-120x40.json expected.request (toolsOffered, descriptionCharacters and inputSchema) for each main request.",
+      "compaction": "Requests 5 and 6 follow fixtures/context/compact-120x40.json steps[3].requests[0]. The user string at messages[5].content has 6912 characters in request 5 and 7306 in request 6."
+    },
+    "transcript": "The user entry with isCompactSummary true after compact_boundary has 1096 characters in message.content including SUMMARY_SIX. It does not contain AFTER_COMPACT_DONE.",
+    "transcriptKeys": "parentUuid, isSidechain, promptId, type, message, isVisibleInTranscriptOnly, isCompactSummary, uuid, timestamp, turnPosition, rowSource, session_id, userType, entrypoint, cwd, sessionId, version, gitBranch, slug"
+  },
+  "identity": {
+    "substitutions": {
+      "productName": "Claude Code in the comparator version and the header, as in fixtures/extensions/user-and-flag-hooks-untrusted-120x40-and-print.json interactive.snapshots.afterYes.rows[1].",
+      "paths": "The .claude.json profile file and CLAUDE_* variables follow ADR 0004."
+    },
+    "parity": "Hook event names, stdin members and hook output keys follow ADR 0046. Model IDs in argv and requests are Provider values."
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE, {homeFwd} the same with forward slashes, {ws} is {home}\\ws and {profileDir} is {home}\\profile. {python} is the absolute executable path with forward slashes.",
+    "{dummyKey} replaces the API key, {mockPort} and {proxyPort} replace the two loopback ports and {sshStub} replaces the git SSH stub command. {wtSession} replaces WT_SESSION.",
+    "Requests count from 1 across launches. Message, block and tool indices start at 0. Lengths count Unicode characters before path substitution. Description lengths follow the referenced tool order. Input schema entries give property path, JSON type and description length where present.",
+    "Rows and columns count from 0. Trailing ASCII spaces are ignored and U+00A0 is kept. Only listed or referenced rows are compared. inverse gives [row, from, to] spans. Esc denotes the Escape key. The header and footer references use the visible effort notice and agents suffix only where indicated.",
+    "{effortNotice} is the visible row 35 notice (100 spaces followed by '◐ medium · /effort'). {boxRule} is 120 '─' characters.",
+    "{sessionId} and {promptId} replace the Session and prompt IDs. {projectKey} is the workspace directory name under {profileDir}\\projects and {transcriptPath} is {profileDir}\\projects\\{projectKey}\\{sessionId}.jsonl.",
+    "Rows 20–22 preserve the original wrapping before path substitution."
+  ],
+  "coverage": "Two runs of h2-compact. Run 1 inside a command sandbox and run 2 outside it agreed on argv, queued replies, the input steps, exit status 0 and no processes left. Both runs had the same request count. Hook and shell observations are from run 2 alone. These runs do not cover PreCompact with trigger auto."
+}

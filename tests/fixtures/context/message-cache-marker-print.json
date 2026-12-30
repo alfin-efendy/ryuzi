@@ -1,0 +1,109 @@
+{
+  "case": "message-cache-marker-print",
+  "family": "F07",
+  "status": "characterized",
+  "evidenceId": "aab31c52-25ed-4ac3-95d2-2bed03abc3eb",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "directories, environment, proxy guard and mock as in prompt-sources-print.json: a fresh per-run home {home} with {profile} = {home}\\profile as CLAUDE_CONFIG_DIR, TEMP and TMP in {home}\\temp, the workspace {ws} = {home}\\ws (no instruction file) as the working directory, no .claude.json seeded (an untrusted workspace), PATH the Windows system directories only (git not on PATH)",
+    "HTTPS_PROXY and HTTP_PROXY name the node's assigned loopback port (19130 when measured), where nothing listened before or during any run",
+    "each case adds only the variables in its env; every other variable of the comparator's environment is as in prompt-sources-print.json, so CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 keeps the comparator's remote feature flags at their built-in defaults",
+    "the mock replies 'Mock reply.'; the tool-loop cases queue one streamed Read tool_use turn (id toolu_c07read1, input {\"file_path\": \"{ws}\\\\ten.txt\", \"limit\": 2}) for a ten-line file",
+    "print cases: '-p \"Reply with one line.\"' with stdin at end of file, unless the case gives other argv or stdin; stream-json cases: '-p --input-format stream-json --output-format stream-json --verbose' with the records on stdin, then end of file"
+  ],
+  "provider": { "tool": "tools/mock-provider", "reply": "Mock reply." },
+  "definitions": {
+    "marker": "\"cache_control\": {\"type\": \"ephemeral\"} on a content block",
+    "systemMarkers": "system[1] and system[2] carry the marker; system[0] (the billing header line) does not",
+    "environmentMessage": "the system-role message after the first user message (the environment text); with caching on and when it is the request's last message it is a one-block list whose block carries the marker, otherwise a plain string",
+    "messageMarker": "the one marker in messages: on the environment message's block when that message is the last, else on the last block of the last message",
+    "toolsMarker": "no tool definition carries a marker in any case"
+  },
+  "cases": [
+    { "name": "no variable (baseline)", "env": {}, "model": "claude-opus-5-5", "markers": ["system[1]", "system[2]", "messages[1].content[0] (the environment message)"] },
+    { "name": "DISABLE_PROMPT_CACHING=1", "env": { "DISABLE_PROMPT_CACHING": "1" }, "model": "claude-opus-5-5", "markers": [], "note": "no marker anywhere, the system blocks included; the environment message is sent as a plain string with the baseline block's text. Every other member of the body is the same as the baseline's, in the same order, once the per-run home, the project key made from it and the two per-run members of metadata.user_id are normalized: device_id (per profile) and session_id (per run: the X-Claude-Code-Session-Id header's value and the transcript's file name), so the two requests' metadata.user_id strings differ. The headers have the same names in the same order, and the same values except Host (the mock's port), X-Claude-Code-Session-Id (per run), x-api-key (each run's own dummy key) and Content-Length, which follows the shorter body; the request has no request ID header" },
+    { "name": "DISABLE_PROMPT_CACHING=0", "env": { "DISABLE_PROMPT_CACHING": "0" }, "markers": "as the baseline" },
+    { "name": "DISABLE_PROMPT_CACHING empty", "env": { "DISABLE_PROMPT_CACHING": "" }, "markers": "as the baseline" },
+    { "name": "DISABLE_PROMPT_CACHING_OPUS=1, Opus request", "env": { "DISABLE_PROMPT_CACHING_OPUS": "1" }, "model": "claude-opus-5-5", "markers": [], "note": "as DISABLE_PROMPT_CACHING=1" },
+    { "name": "DISABLE_PROMPT_CACHING_OPUS=0", "env": { "DISABLE_PROMPT_CACHING_OPUS": "0" }, "markers": "as the baseline" },
+    { "name": "DISABLE_PROMPT_CACHING_OPUS empty", "env": { "DISABLE_PROMPT_CACHING_OPUS": "" }, "markers": "as the baseline" },
+    { "name": "DISABLE_PROMPT_CACHING_HAIKU=1, Opus request", "env": { "DISABLE_PROMPT_CACHING_HAIKU": "1" }, "model": "claude-opus-5-5", "markers": "as the baseline" },
+    { "name": "DISABLE_PROMPT_CACHING_SONNET=1, Opus request", "env": { "DISABLE_PROMPT_CACHING_SONNET": "1" }, "model": "claude-opus-5-5", "markers": "as the baseline" },
+    { "name": "DISABLE_PROMPT_CACHING_FABLE=1, Opus request", "env": { "DISABLE_PROMPT_CACHING_FABLE": "1" }, "model": "claude-opus-5-5", "markers": "as the baseline" },
+    { "name": "DISABLE_PROMPT_CACHING_MYTHOS=1, Opus request", "env": { "DISABLE_PROMPT_CACHING_MYTHOS": "1" }, "model": "claude-opus-5-5", "markers": "as the baseline" },
+    { "name": "--model sonnet with DISABLE_PROMPT_CACHING_SONNET=1", "argv": ["-p", "Reply with one line.", "--model", "sonnet"], "env": { "DISABLE_PROMPT_CACHING_SONNET": "1" }, "model": "claude-sonnet-5-5", "markers": [], "note": "as DISABLE_PROMPT_CACHING=1" },
+    { "name": "--model sonnet with DISABLE_PROMPT_CACHING_OPUS=1", "argv": ["-p", "Reply with one line.", "--model", "sonnet"], "env": { "DISABLE_PROMPT_CACHING_OPUS": "1" }, "model": "claude-sonnet-5-5", "markers": "as the baseline", "note": "a variant that names another Model changes nothing" },
+    { "name": "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1", "env": { "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1" }, "markers": ["system[1]", "system[2]", "messages[0].content[1] (the prompt block, the last block of the user message)"], "note": "the environment message is a plain string and is not marked; anthropic-beta is 'claude-code-20250219,interleaved-thinking-2025-05-14,effort-2025-11-24' and the body has no context_management member" },
+    { "name": "CLAUDE_CODE_SIMULATE_PROXY_USAGE=1", "env": { "CLAUDE_CODE_SIMULATE_PROXY_USAGE": "1" }, "markers": ["system[1]", "system[2]", "messages[0].content[1] (the prompt block)"], "note": "as the previous case for the markers; the request has no anthropic-beta header and keeps context_management" },
+    { "name": "tool loop", "argv": ["-p", "Reply with one line.", "--allowedTools", "Read"], "providerRequests": 2, "request1.markers": "as the baseline", "request2": { "messageRoles": ["user", "system", "assistant", "user"], "markers": ["system[1]", "system[2]", "messages[3].content[0] (the tool_result, the request's last block)"], "environmentMessage": "a plain string" }, "note": "one message marker per request" },
+    { "name": "tool loop with DISABLE_PROMPT_CACHING=1", "argv": ["-p", "Reply with one line.", "--allowedTools", "Read"], "env": { "DISABLE_PROMPT_CACHING": "1" }, "providerRequests": 2, "markers": [], "note": "neither request has a marker; the tool_result's members are tool_use_id, type, content" },
+    { "name": "negative: a prompt argument of three spaces", "argv": ["-p", "   "], "providerRequests": 0, "stdoutUtf8": "", "stderrUtf8": "Error: Input contained only whitespace. Provide a prompt with text through stdin or as a prompt argument when using --print\n", "exitCode": 1 },
+    { "name": "negative: stdin of three spaces and a LF", "argv": ["-p"], "stdinUtf8": "   \n", "providerRequests": 0, "stderrUtf8": "as the previous case", "exitCode": 1 },
+    { "name": "stream-json record whose content is the string of three spaces", "argv": "stream-json", "stdinUtf8": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"   \"}}\n", "providerRequests": 0, "stdoutRecords": ["system/init", "{\"type\":\"system\",\"subtype\":\"informational\",\"content\":\"Blank prompt — the message was only whitespace, so nothing was sent to the model.\",\"level\":\"warning\",\"uuid\":\"{uuid}\",\"session_id\":\"{sessionId}\",\"written_at\":\"{timestamp}\"}", "result/success with is_error false, num_turns 0, stop_reason null, duration_api_ms 0, zero usage, permission_denials [] and result 'Blank prompt — the message was only whitespace, so nothing was sent to the model.'"], "exitCode": 0, "note": "nothing is sent; the transcript is still written. duration_ms is a measured time and is not compared: observed 109 and 124 ms in aab31c52-25ed-4ac3-95d2-2bed03abc3eb and 69 and 323 ms in 6cba633c-25d0-4098-b620-23becd1306b2" },
+    { "name": "stream-json record whose content is one text block of three spaces", "argv": "stream-json", "stdinUtf8": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"   \"}]}}\n", "providerRequests": 1, "messages[0]": ["{attributionReminder}"], "markers": "as the baseline", "note": "the blank block is left out of the request, so the user message holds only the attribution reminder; the transcript keeps the block as given; the reply is 'Mock reply.' and exit 0" },
+    { "name": "stream-json record whose content is one empty text block", "argv": "stream-json", "stdinUtf8": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"\"}]}}\n", "providerRequests": 1, "messages[0]": ["{attributionReminder}"], "markers": "as the baseline", "note": "as the previous case" },
+    { "name": "stream-json record with a text block and a blank block", "argv": "stream-json", "stdinUtf8": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Reply with one line.\"},{\"type\":\"text\",\"text\":\"  \"}]}}\n", "providerRequests": 1, "messages[0]": ["{attributionReminder}", { "type": "text", "text": "Reply with one line." }], "markers": "as the baseline", "note": "the blank block is dropped and the text block is sent" },
+    { "name": "second stream-json record of one blank text block", "argv": "stream-json", "stdinUtf8": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Reply with one line.\"}}\n{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"   \"}]}}\n", "providerRequests": 2, "request2": { "messageRoles": ["user", "system", "assistant", "user"], "messages[3]": [{ "type": "text", "text": "(no content)", "cache_control": { "type": "ephemeral" } }], "markers": ["system[1]", "system[2]", "messages[3].content[0]"] }, "note": "a last message whose only block is blank is sent as one text block '(no content)', and that block carries the message marker; the request is not skipped" }
+  ],
+  "staticReading": {
+    "source": "chunk-apeq4vjx.js (the request builder) and chunk-gw03y702.js, chunk-9684av70.js, chunk-az1p3t6g.js (the environment variable parser)",
+    "variables": "DISABLE_PROMPT_CACHING and the five variants are parsed as booleans: '1', 'true', 'yes' and 'on' (any case, trimmed) switch caching off; '0', empty and anything else leave it on. A variant applies only when the request's model is that family's model (HAIKU, SONNET, OPUS by the default model of the family; FABLE and MYTHOS by their own model tests).",
+    "systemMessageMarker": "the marker may sit on a trailing system-role message only when its content is a non-blank string, no request-scoped user message follows the last stampable one, and neither CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS (or the HIPAA mode), CLAUDE_CODE_SIMULATE_PROXY_USAGE nor a proxy demotion is in effect; otherwise it goes to the last block of the last user or assistant message",
+    "blankText": "user content: text blocks that are empty or blank are removed from a block list, and a list left empty becomes one '(no content)' block; a string content is sent as given (a blank string prompt never reaches the builder in print mode). Assistant content: whitespaceTextUnstampable (CLAUDE_CODE_STELLAR_DRIFT, or a remote flag, default off here) makes a trailing assistant message whose last block is blank text, or thinking, unstampable, so the marker moves to an earlier message. In print mode the last message of a main request is always a user or system-role message, so the option did not change any measured request.",
+    "secondMarker": "the builder can add one more message marker in four paths, none of which a print run here reaches: (1) a shared head: a subagent request, with the remote flag tengu_kind_lampson, whose first user message begins with the shared instruction text, marks the end of that text; (2) a fork pin: a forked request (a fork point), the resume_cache_warm query source, a main-thread request after tool results were cleared (context management), or the remote flag tengu_basalt_spur, marks the fork point, or the message before the last when there is no fork point; (3) a parent reply: an auxiliary request with the keep-alive header and the remote flag tengu_mellow_beacon marks the parent's prompt end; (4) a divergence point given by the caller. A top-level cache_control member suppresses (1) and (2)."
+  },
+  "expected": {
+    "everyCase": {
+      "requestPath": "/v1/messages?beta=true",
+      "messageMarkers": "at most one in every measured request",
+      "stdoutUtf8": "Mock reply.\n in the print cases that send a request; stream-json framing as in print/stream-json-input.json",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "workspaceAfterExit": "unchanged",
+      "profileAfterExit": "the entries of instruction-files-print.json, except in the two exit-1 whitespace cases (see exitBeforeRequest)",
+      "note": "a case's own providerRequests, stdout, stderr and exitCode replace these"
+    },
+    "exitBeforeRequest": {
+      "cases": ["negative: a prompt argument of three spaces", "negative: stdin of three spaces and a LF"],
+      "profileAfterExit": [".claude.json", "backups/", "backups/.claude.json.backup.{epochMs}", "sessions/"],
+      "temporaryDirectoryAfterExit": ["claude/"],
+      "note": "no plugins/ or projects/ entry is added; sessions/ and the temporary claude/ folder stay empty"
+    }
+  },
+  "negativePath": "DISABLE_PROMPT_CACHING or the variant of the request's model set to '0' or empty, and the variants of other models set to '1', change nothing. A blank prompt argument or stdin exits 1 before any request; a stream-json record whose string content is blank sends nothing and ends with a success result.",
+  "ryuziDifference": {
+    "adr": "docs/adr/0004-own-profile-and-environment-namespace.md",
+    "decided": [
+      "Where Ryuzi places the message marker and the system markers is the wire record of the Anthropic Messages route, compared exactly (docs/adr/0044-shape-the-system-field-as-the-comparator-does.md keeps the system field's cache_control placement).",
+      "ADR 0004 gives Ryuzi its own environment namespace, so the switches of these cases (DISABLE_PROMPT_CACHING and its variants, CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS, CLAUDE_CODE_SIMULATE_PROXY_USAGE) have no Ryuzi counterpart unless a decision names one; this fixture records what each does, not that Ryuzi offers it."
+    ],
+    "open": [
+      "Whether Ryuzi offers a switch that turns prompt caching off, and under which name: not decided by any ADR on this base."
+    ]
+  },
+  "normalizations": [
+    "{home} and {ws} as in instruction-files-print.json. metadata.user_id is a JSON string whose members are device_id, account_uuid (empty here) and session_id, in that order; its per-profile device ID and its per-run session ID (the X-Claude-Code-Session-Id header's value and the transcript's file name) are not compared. The Host header's port, stream-json timings, IDs and named pipe, and the transient fswatch probe in the temporary directory (ADR 0015) are not compared either."
+  ],
+  "coverage": "Two runs per case (run-1 and run-2), each in a fresh per-run home, agreed on stdout, stderr, exit status, the request count and every request body after the normalizations, and on the files each run added. No listener appeared on the proxy port, the Credential Manager target names did not change (41 before and after each batch), and the comparator's sha256 matched the pin before the first and after the last run of each batch. The two CLAUDE_CODE_ cases ran in a second batch of the same evidence ID under the same conditions. Not measured: interactive requests, the session-title and other auxiliary requests, a request that ends with an assistant message, subagent, fork and resume requests (the second-marker paths, static reading only), an Opus model named by --model, the FABLE and MYTHOS models themselves, and a 1-hour cache TTL.",
+  "remeasure": [{
+    "round": 1,
+    "evidenceId": "6cba633c-25d0-4098-b620-23becd1306b2",
+    "cases": ["no variable (baseline)", "DISABLE_PROMPT_CACHING=1", "negative: a prompt argument of three spaces", "negative: stdin of three spaces and a LF", "stream-json record whose content is the string of three spaces"],
+    "conditions": [
+      "the conditions and cases of this fixture, two runs per case (run-1 and run-2), each in a fresh per-run home under its own probe directory; HTTPS_PROXY and HTTP_PROXY named the fix round's assigned loopback port (19131), where nothing listened before or during any run"
+    ],
+    "observed": "the ten runs agreed with each other and with the main evidence on every expectation of these five cases. The baseline and DISABLE_PROMPT_CACHING=1 requests of each run pair, read from the bytes sent, differ only as the DISABLE_PROMPT_CACHING=1 case states: the markers, the environment message's form, the session ID in metadata.user_id once the home, the project key and the device ID are normalized, and the Host, X-Claude-Code-Session-Id, x-api-key and Content-Length values; the 21 header names are in the same order. The exit-1 cases added exactly the entries of exitBeforeRequest, as in the main evidence. The blank stream-json string's result record had duration_api_ms 0 in every run, and duration_ms 69 and 323 ms. The Credential Manager target names did not change (41 before and after), and the comparator's sha256 matched the pin before the first and after the last run",
+    "correction": "the earlier version gave the blank stream-json string's result duration_ms 0, where duration_api_ms is 0 and duration_ms is a measured time; claimed instruction-files-print.json's profile entries for every case, although the two exit-1 cases add fewer; and said that only the Host port and the session and request IDs differ in the DISABLE_PROMPT_CACHING=1 headers, although Content-Length and the per-run key differ too and there is no request ID header. An independent verifier's runs (0580f676-8466-4489-8817-a414ecb1a8aa, which checked commit 65d3e9a) showed the same. This round's observed text first left out the session ID in metadata.user_id; round 2 corrects it"
+  }, {
+    "round": 2,
+    "evidenceId": "939ca623-af76-457c-bd69-fb39468826d3",
+    "cases": ["no variable (baseline)", "DISABLE_PROMPT_CACHING=1"],
+    "reason": "an independent check of commit 25810cc (evidence cb87a8c4-809e-4221-9611-eb95634a888f, c-none/run-1 against c-dpc-1/run-1) found that metadata.user_id is a JSON string whose session_id is the per-run session ID, so it differs between the baseline and the DISABLE_PROMPT_CACHING=1 request, while the case note, round 1's observed text and the normalizations line named only the device ID",
+    "conditions": [
+      "the conditions of this fixture, two runs per case (run-1 and run-2), each in a fresh per-run home under another probe directory; HTTPS_PROXY and HTTP_PROXY named the round's assigned loopback port (19131), where nothing listened before or during any run; git was not on PATH and the GIT_SSH_COMMAND stub logged no line"
+    ],
+    "observed": "the four runs agreed with each other and with the check's observation. In every run metadata.user_id held device_id, account_uuid (an empty string) and session_id, in that order, and session_id was the X-Claude-Code-Session-Id header's value and the transcript's file name. Within each run pair, once the home, the project key and the device ID were normalized, the markers removed and the baseline's environment block turned into its string, the only body difference was metadata.user_id's session_id. With the session ID normalized too the bodies were equal, compared both as parsed members with their order and as the bytes sent after the same textual substitutions, and the two runs of each case were equal. The 21 header names were in the same order; the captured values differed in Host, X-Claude-Code-Session-Id and Content-Length, which was each body's byte count (the x-api-key values are each run's own dummy key, masked in the capture). The same reading of round 1's runs and of the main evidence's baseline and DISABLE_PROMPT_CACHING=1 runs (run-1 and run-2 of each) gave the same result. The Credential Manager target names did not change (41 before and after), and the comparator's sha256 matched the pin before the first and after the last run",
+    "correction": "the DISABLE_PROMPT_CACHING=1 case note, round 1's observed text and the normalizations line now name the per-run session ID in metadata.user_id beside the device ID"
+  }]
+}

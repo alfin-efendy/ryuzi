@@ -1,0 +1,149 @@
+{
+  "case": "bash-temp-env-print",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "32fb5e14-941b-4711-bc11-77e6df561402",
+  "platform": "Windows",
+  "host": "none: print mode with captured stdout and stderr in a Windows console job",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Each case ran once inside a command sandbox and once outside it. The observations below use run-2 outside it. Each run had a fresh home, profile, workspace, AppData and temporary directories.",
+    "The {wsForward} entry under projects in {profile}\\.claude.json sets hasTrustDialogAccepted to true. User settings in {profile}\\settings.json are {\"disableAutoMode\":\"disable\"}. The workspace file {ws}\\.claude\\settings.local.json holds {\"permissions\":{\"allow\":[\"Bash(printf 'SHELL_TMP=%s\\\\nCODE_TMP=%s\\\\nCHILD_TMP=%s\\\\n' \\\"$CLAUDE_TMPDIR\\\" \\\"$CLAUDE_CODE_TMPDIR\\\" \\\"$TMPDIR\\\")\"]}}.",
+    "Both {home}\\shell-tmp and {home}\\code-tmp existed before launch. TEMP and TMP shared {home}\\temp. A null CLAUDE_CODE_TMPDIR in a case means the variable was unset. A watcher sampled paths containing claude under these directories during the run and at exit.",
+    "Minimal Windows PATH without Git. Loopback mock, dead loopback HTTP_PROXY and HTTPS_PROXY, NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1.",
+    "The mock answers both requests in order with six events each. queue-1.sse is msg_st-env (Bash st-env {\"command\":\"printf 'SHELL_TMP=%s\\\\nCODE_TMP=%s\\\\nCHILD_TMP=%s\\\\n' \\\"$CLAUDE_TMPDIR\\\" \\\"$CLAUDE_CODE_TMPDIR\\\" \\\"$TMPDIR\\\"\"}, stop_reason tool_use). queue-2.sse is msg_st_done (\"SHELL_TMP_DONE\", stop_reason end_turn). The fallback reply for titles is \"ok\"."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse"
+    ]
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_TMPDIR": "{home}\\shell-tmp"
+  },
+  "argv": [
+    "-p",
+    "SHELL_TMP_CHECK",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "shell-temp-env-1",
+      "environment": {
+        "CLAUDE_CODE_TMPDIR": null
+      },
+      "expect": {
+        "secondRequestToolResult": {
+          "tool_use_id": "st-env",
+          "type": "tool_result",
+          "content": "SHELL_TMP={home}\\shell-tmp\nCODE_TMP=\nCHILD_TMP={homePosix}/temp",
+          "is_error": false
+        },
+        "claudeDirectoryUnder": "As in fixtures/print/temporary-directory-order.json $.cases[4].claudeDirectoryUnder.",
+        "emptyAfterExit": [
+          "{home}\\shell-tmp",
+          "{home}\\code-tmp"
+        ]
+      }
+    },
+    {
+      "name": "shell-temp-env-2",
+      "environment": {
+        "CLAUDE_CODE_TMPDIR": "{home}\\code-tmp"
+      },
+      "expect": {
+        "secondRequestToolResult": {
+          "tool_use_id": "st-env",
+          "type": "tool_result",
+          "content": "SHELL_TMP={home}\\shell-tmp\nCODE_TMP={home}\\code-tmp\nCHILD_TMP={homePosix}/code-tmp",
+          "is_error": false
+        },
+        "claudeDirectoryUnder": "As in fixtures/print/temporary-directory-order.json $.cases[5].claudeDirectoryUnder.",
+        "emptyAfterExit": [
+          "{home}\\shell-tmp",
+          "{home}\\temp"
+        ]
+      }
+    }
+  ],
+  "expected": {
+    "rule": "Both child shells printed CLAUDE_TMPDIR in Windows form. The journal records sandboxed as false for both calls. CODE_TMP was empty when CLAUDE_CODE_TMPDIR was unset and showed its Windows path when set. CHILD_TMP showed the MSYS path of the shared TEMP and TMP directory in the first case and of CLAUDE_CODE_TMPDIR in the second.",
+    "providerRequests": 2,
+    "request": "Both requests carry SHELL_TMP_CHECK at messages[0].content[1].text. Request 2 replays reply 1 at messages[2].content[0] (assistant tool_use) and carries secondRequestToolResult at messages[3].content[0] (user). Reply 2 supplies the printed result. No title request.",
+    "toolsOffered": "Both requests match fixtures/authorization/bash-default-deny-print.json expected.toolsOffered in order.",
+    "inputTypes": "For both requests see fixtures/extensions/skill-tool-print.json expected.descriptionLengths by tool name and properties. The Bash input keys and types match fixtures/authorization/subagent-bash-permissions-print.json expected.inputTypes.Bash. The call supplies only command (string).",
+    "descriptionLengths": "Both requests match fixtures/authorization/subagent-bash-permissions-print.json expected.descriptionLengths and expected.descriptionLengthsNote, including the nested property descriptions. No case markers occur in the descriptions or the text blocks referenced below.",
+    "textLengths": "Both requests match the system and reminder lengths in fixtures/sessions/print-resume-without-key.json $.expected.requestMessages. The second reminder is at messages[1].content[0].text in request 1 and messages[1].content in request 2.",
+    "journal": {
+      "keys": "The user record for st-env has the keys of fixtures/extensions/user-tool-hook-inputs-and-matchers-print.json cases[3].expect.journal.keys.",
+      "toolUseResult": {
+        "stdout": "Same as expect.secondRequestToolResult.content for this case.",
+        "stderr": "",
+        "interrupted": false,
+        "isImage": false,
+        "noOutputExpected": false
+      },
+      "sandboxed": false,
+      "toolResultScreened": false,
+      "permissionDecision": "For st-env, as in fixtures/extensions/skill-allowed-tools-print.json $.cases[0].expect.transcriptDecisions.toolu_pm_sp_1."
+    },
+    "stdoutJson": {
+      "type": "result",
+      "subtype": "success",
+      "is_error": false,
+      "num_turns": 2,
+      "result": "SHELL_TMP_DONE",
+      "permission_denials": []
+    },
+    "stdoutKeys": "Same order as fixtures/print/json-result.json expected.stdoutJsonTemplate.",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "processesLeft": [],
+    "nonLoopback": [],
+    "files": {
+      "workspace": "As in fixtures/authorization/bash-repeat-approval-120x40.json expected.files.workspace, with the seeded local rule.",
+      "home": "As in fixtures/authorization/bash-repeat-approval-120x40.json expected.files.home and expected.gitIgnoreBytesUtf8.",
+      "profile": "As in fixtures/authorization/bash-failures-print.json expected.files.profile for the foreground timeout case, plus the seeded settings.json.",
+      "temporaryDirectory": {
+        "where": "In the referenced cases, map both {tempA} and {tempB} to the shared TEMP and TMP directory, {tempC} to {home}\\code-tmp and {tempD} to {home}\\shell-tmp.",
+        "afterExit": "Under the root named by claudeDirectoryUnder, only the directories in fixtures/authorization/bash-repeat-approval-120x40.json $.expected.files.temporaryDirectory remained. The started/ and tasks/ directories were empty."
+      }
+    }
+  },
+  "identity": {
+    "undecided": {
+      "provider": "Claude Code, Claude, Anthropic, the model identifier and the ANTHROPIC_ and CLAUDE_ environment names belong to the measured launch and requests.",
+      "toolVocabulary": "Bash and the literal $CLAUDE_TMPDIR and $CLAUDE_CODE_TMPDIR references occur in the allow rule and the replayed command.",
+      "paths": "The comparator uses .claude.json, .claude/settings.local.json, claude/ and claude-{hex4}-cwd."
+    }
+  },
+  "normalizations": [
+    "{home} is the run root, HOME and USERPROFILE. {ws} and {profile} are its ws and profile directories. All three use backslashes. {wsForward} is {ws} with forward slashes for the projects key. {homePosix} is {home} with a leading slash, lowercase drive component and forward slashes.",
+    "{dummyKey} replaces the disposable credential, {mockPort} the loopback mock port and {sshStub} the command for the local SSH stub. {hex4} replaces four lowercase hex digits in the transient filename. {hex16}, {sessionId} and {taskId} are the random directory, session and task identifiers as in fixtures/authorization/bash-process-control-print.json $.normalizations[0]. Referenced paths use the placeholders defined in the cited fixtures.",
+    "Provider arguments describe the replay configuration. Requests start at 1 and message and block indices at 0. Text lengths count Unicode characters before normalization. Ignore cache_control as in fixtures/authorization/bash-process-control-print.json $.normalizations[1].",
+    "Compare only the listed stdout values. Exclude timing, cost, usage and run identifiers."
+  ],
+  "timings": "Samples from run-2 are excluded from comparison as in fixtures/print/file-watch-probe-timing.json $.expected.fileWatchProbe.compare. In both cases the probe entries from $.expected.fileWatchProbe.entries appeared before request 1 and were gone by the first sample with foreground output. With one request logged, the watcher saw claude/{hex16}/{sessionId}/tasks/{taskId}.output under the selected root and claude-{hex4}-cwd beside claude/. No sample showed claude/ under either other root. One sample showed both files in shell-temp-env-1. Separate samples showed them in shell-temp-env-2.",
+  "coverage": "f01/R17, shell-temp-env. Two runs per case, run-1 inside a command sandbox and run-2 outside it. Both runs of each case agreed on the request count, replayed call, permission decision, listed stdout fields, stderr, exit code, temporary root, directories retained and lack of leftover processes or observed non-loopback connections. The shell could not start inside a command sandbox. Only the single run outside it per case supplies the child values and successful tool result. The captures do not establish repeatability of the child values. They do not cover a child with sandboxed true, an unset CLAUDE_TMPDIR or distinct TEMP and TMP directories for this call. The child output does not establish whether or when the comparator reads CLAUDE_TMPDIR internally (fixtures/print/temporary-directory-order.json $.cases[4].note and $.staticReading)."
+}

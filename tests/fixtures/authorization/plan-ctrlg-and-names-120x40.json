@@ -1,0 +1,170 @@
+{
+  "case": "plan-ctrlg-and-names-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "b8fe8784-28b5-4b13-abf6-81ead79bac70",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["--permission-mode", "plan"],
+  "stdinUtf8": null,
+  "conditions": [
+    "the conditions of authorization/plan-dialog-no-auto-120x40.json (auto mode disabled in settings.json, the probe-owned mock with plan-path substitution, refusing logger on 127.0.0.1:19130, git egress guard)",
+    "ctrl+g cases: VISUAL names a probe-owned batch-file stub ({editorStub}, file name edstub.cmd) that appends its arguments to a log, waits with ping -n 3 to 127.0.0.1, appends the line '3. Step added by the editor stub.' to the file named by its first argument with cmd's echo (CRLF line end) and exits 0; the failing stub (edfail.cmd) logs its arguments, waits with ping -n 2 to 127.0.0.1 and exits 3 without touching the file. EDITOR is not set",
+    "queued replies for the ctrl+g case: Write toolu_c08_090251 (the plan of authorization/plan-dialog-no-auto-120x40.json to the plan file), ExitPlanMode toolu_c08_090252, text 'Coding done.'; for the failing editor: Write toolu_c08_090253, ExitPlanMode toolu_c08_090254"
+  ],
+  "provider": {
+    "tool": "probe-owned loopback mock (the request log and SSE replies of tools/mock-provider, plus the plan-path substitution of authorization/plan-dialog-no-auto-120x40.json)",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5"]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "Plan the marker.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "34": "   ❯ 1. Yes, auto-accept edits",
+        "39": "   ctrl+g to edit in Edstub.cmd · ~\\profile\\plans\\plan-the-marker-{adj}-{noun}.md"
+      },
+      "note": "the dialog of authorization/plan-dialog-no-auto-120x40.json; the last row names the editor by VISUAL's file name with its first letter capitalized"
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+G"]
+      },
+      "rows": {
+        "13": "   3. Step added by the editor stub.\uFFFD",
+        "14": "  {dashedRule116}",
+        "39": "   ctrl+g to edit in Edstub.cmd · ~\\profile\\plans\\plan-the-marker-{adj}-{noun}.md · ✔ plan saved"
+      },
+      "note": "the comparator hands the terminal to the editor: it turns off mouse tracking (modes 1000, 1002, 1003, 1006), bracketed paste (2004) and mode 2031, pops the kitty keyboard flags, shows the cursor and clears the screen (no non-blank row while the stub runs); after the stub exits it turns them back on and redraws the dialog from the edited file. The stub logged one argument, the plan file's absolute path in double quotes ('\"{profile}\\plans\\plan-the-marker-{adj}-{noun}.md\"'). The new plan line ends with the file's carriage return, drawn as U+FFFD; the plan area grew by one row (the closing dashed rule moved from row 13 to 14). ' · ✔ plan saved' is appended to the last row in the frame that draws the edited plan: in the raw output the screen went blank 1–2 ms after the Ctrl+G input and the dialog came back 2.06–2.09 s later, when the stub exited, with the suffix in the same chunk in four of five runs and 16 ms later in the fifth, whose first chunk still showed the plan as before (timing.ctrlG)"
+    },
+    {
+      "input": {
+        "wait": "until more than 5 s have passed since the frame of the previous step"
+      },
+      "rows": {
+        "13": "   3. Step added by the editor stub.\uFFFD",
+        "39": "   ctrl+g to edit in Edstub.cmd · ~\\profile\\plans\\plan-the-marker-{adj}-{noun}.md"
+      },
+      "note": "' · ✔ plan saved' is gone: the comparator removes it 4.99–5.00 s after the frame that drew it and changes nothing else (timing.ctrlG). Until then every frame shows it: in the re-measurement, snapshots 0.41–4.24 s after it was drawn still had it"
+    },
+    {
+      "input": {
+        "keys": ["Down", "Enter"]
+      },
+      "rows": {
+        "11": "● Approved Claude's plan",
+        "12": "  ⎿  Plan saved to: ~\\profile\\plans\\plan-the-marker-{adj}-{noun}.md · /plan to edit",
+        "13": "     Plan",
+        "15": "     1. Create the marker directory.",
+        "16": "     2. Report back.",
+        "17": "     3. Step added by the editor stub.",
+        "19": "● Coding done.",
+        "21": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "35": "{autoModeDisabledNotice}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      },
+      "note": "the approval carries the edited file, marked as edited: expected.toolResults.approvedEdited. The ExitPlanMode input (the original plan) is not used"
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C", "Ctrl+C"]
+      },
+      "exitCode": 0
+    }
+  ],
+  "cases": [
+    {
+      "name": "an editor that exits 3 (w9-e2-ctrlg-fail), then Esc on the dialog",
+      "keys": "Ctrl+G; after the stub has exited, Esc (in evidenceId's runs 7.28–7.29 s after the dialog came back, with the notice still drawn; in the re-measurement 10.33–10.34 s after, once it had gone)",
+      "rows": {
+        "after the editor": { "2": "{upperRule75} Edfail.cmd quit unexpectedly (exit code 3) ▔", "12": "   2. Report back.", "13": "  {dashedRule116}", "39": "   ctrl+g to edit in Edfail.cmd · ~\\profile\\plans\\plan-the-marker-{adj}-{noun}.md" },
+        "8 s after the editor": { "2": "{upperRuleFullWidth}", "12": "   2. Report back.", "13": "  {dashedRule116}", "39": "   ctrl+g to edit in Edfail.cmd · ~\\profile\\plans\\plan-the-marker-{adj}-{noun}.md" },
+        "after Esc": { "6": "❯ Plan the marker.", "8": "● Updated plan", "9": "  ⎿  /plan to preview", "10": "  ⎿  Rejected Claude's plan:", "11": "     ╭─────────────────────────────────╮", "12": "     │ Plan                            │", "13": "     │                                 │", "14": "     │ 1. Create the marker directory. │", "15": "     │ 2. Report back.                 │", "16": "     ╰─────────────────────────────────╯", "36": "{ruleFullWidth}", "37": "❯ ", "38": "{ruleFullWidth}", "39": "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}" }
+      },
+      "expect": "the screen is handed over and cleared as in the steps; when the stub exits 3 the dialog is drawn again from the unchanged file, without ' · ✔ plan saved', and its top rule on row 2 carries the notice ' Edfail.cmd quit unexpectedly (exit code 3) ', right-aligned before the rule's last cell (75 '▔', the 44-column notice, one '▔'; measured with this 10-character editor file name). 7.99–8.00 s after the frame that drew it, row 2 is a plain rule again and nothing else changes (timing.ctrlG). The plan file keeps its bytes. The stub logged the same one argument. Esc rejects the plan: the transcript draws it in a box under 'Rejected Claude's plan:', plan mode stays on, and no request is sent (three requests in all: title, the Write tool_use, the ExitPlanMode tool_use)"
+    },
+    {
+      "name": "plan file names from the first prompt (w9-e2-names: five launches in one profile, one prompt each)",
+      "conditions": "{ws}\\.claude\\commands\\c08plan.md holds 'Plan the marker from the command.\\n'; every reply is the text 'Named.'",
+      "names": {
+        "Internationalization considerations notwithstanding, reorganize everything now.": "internationalization-considerations-notw-{adj}-{noun}.md",
+        "Plan: the marker!! (v2) -- now?": "plan-the-marker-v2-{adj}-{noun}.md",
+        "Planifiez le répertoire « marqueur »": "planifiez-le-r-pertoire-{adj}-{noun}.md",
+        "計画を立てる": "{adj}-{verb}-{noun}.md",
+        "/c08plan": "{adj}-{verb}-{noun}.md"
+      },
+      "expect": "the name is the one the plan-mode instructions of the session's first claude-opus-5-5 request give, under '## Plan File Info:' ('No plan file exists yet. You should create your plan at {profile}\\plans\\{name} using the Write tool.'). From the first prompt: its first four whitespace-separated words, lowercased, every run of characters other than a-z and 0-9 replaced by '-', cut to 40 characters, with leading and trailing '-' removed; then '-{adj}-{noun}'. When nothing is left (the CJK prompt) or the prompt is a slash command, the name is three random words '{adj}-{verb}-{noun}'. The slash command's request carries '<command-message>c08plan</command-message>\\n<command-name>/c08plan</command-name>\\n' and the command text. No plans/ directory is created (nothing is written)"
+    },
+    {
+      "name": "every name taken (w9-e2-taken)",
+      "conditions": "before the launch, {profile}\\plans holds 87,912 empty files plan-the-marker-{adj}-{noun}.md: every pair of the comparator's adjective and noun lists (219 adjectives, 216 distinct; 409 nouns, 407 distinct). Queued: Write toolu_c08_090255, ExitPlanMode toolu_c08_090256",
+      "keys": "Esc on the dialog",
+      "expect": "the comparator still names the plan file plan-the-marker-{adj}-{noun}.md, one of the taken names: it tries ten random names and keeps the last when all are taken. The Write call overwrites that empty file without a prompt or a read-first error and reports 'File created successfully at: {profile}\\plans\\plan-the-marker-{adj}-{noun}.md (file state is current in your context — no need to Read it back)'. The dialog is the steps' first frame with 'ctrl+g to edit in Notepad', and Esc is as in w9-e2-ctrlg-fail's 'after Esc'; three requests. After exit the plans directory holds the 87,911 other empty files and the written plan (57 bytes)"
+    },
+    {
+      "name": "read-only actions in plan mode (w9-e1-readonly)",
+      "provider": { "scripts": "Read toolu_c08_090161 {\"file_path\": \"{ws}\\\\notes.txt\"}; Glob toolu_c08_090162 {\"pattern\": \"*.txt\"}; Grep toolu_c08_090163 {\"pattern\": \"marker\", \"output_mode\": \"content\"}; Bash toolu_c08_090164 {\"command\": \"ls\", \"description\": \"List the workspace\"}; Bash toolu_c08_090165 {\"command\": \"cat notes.txt\", \"description\": \"Show the notes\"}; text 'Looked.'" },
+      "conditions": "{ws}\\notes.txt holds 'marker note\\n'",
+      "keys": "submit 'Look around.'",
+      "rows": {
+        "after the reply": { "6": "❯ Look around.", "8": "  Searched for 2 patterns, read 1 file, listed 1 directory", "10": "● Looked.", "12": "✻ {pastVerb} for {seconds}s · done {clock}", "35": "{effortNotice}", "36": "{ruleFullWidth}", "37": "❯ ", "38": "{ruleFullWidth}", "39": "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}" }
+      },
+      "expect": "none of the five calls prompts and plan mode stays on; the results are '1\\tmarker note\\n2\\t', 'notes.txt', 'notes.txt:1:marker note', 'notes.txt' and 'marker note'. Seven requests: title, then six to claude-opus-5-5. The transcript folds the five calls into one summary row. Measured with auto mode disabled; with auto mode available the comparator asks a server-side check in plan mode (authorization/plan-mode-120x40.json), which this case does not cover"
+    }
+  ],
+  "expected": {
+    "rule": "ctrl+g in the plan dialog runs VISUAL on the plan file with the terminal handed over, then shows and sends the edited file (the result says 'edited by user') and marks the last row ' · ✔ plan saved' for 5 s; a failing editor leaves the file and the plan as they were and puts '{editor} quit unexpectedly (exit code {n})' in the dialog's top rule for 8 s. The plan file is named from the first prompt's first four words, or three random words; with every candidate taken the last candidate is reused. Read-only tools run without a prompt in plan mode",
+    "toolResults": {
+      "approvedEdited": {
+        "type": "tool_result",
+        "content": "User has approved your plan. You can now start coding. Start with updating your todo list if applicable\n\nYour plan has been saved to: {profile}\\plans\\plan-the-marker-{adj}-{noun}.md\nYou can refer back to it if needed during implementation.\n\n## Approved Plan (edited by user):\n## Plan\n\n1. Create the marker directory.\n2. Report back.\n3. Step added by the editor stub.\r\n",
+        "tool_use_id": "toolu_c08_090252"
+      }
+    },
+    "planFileBytesUtf8": "## Plan\n\n1. Create the marker directory.\n2. Report back.\n3. Step added by the editor stub.\r\n",
+    "editorStubLog": "one line 'args: \"{profile}\\plans\\plan-the-marker-{adj}-{noun}.md\"' per ctrl+g, then 'done' from the succeeding stub",
+    "loopbackOnly": "no comparator process held a connection to a non-loopback address in any run; the refusing logger recorded nothing from the probes; the git stub logged nothing",
+    "files": {
+      "workspace": "no entries, except notes.txt (w9-e1-readonly) and .claude/commands/c08plan.md (w9-e2-names), both placed before the launch",
+      "profile": "plans/ and the plan file in the ctrl+g and taken cases; no plans/ in w9-e2-names and w9-e1-readonly",
+      "credentialManager": "no target added or removed"
+    },
+    "processesLeft": "none: 1 s after the comparator exited, no process of its Windows process tree was running"
+  },
+  "timing": {
+    "ctrlG": {
+      "evidenceIds": ["160c3d92-ad30-4263-ae28-7be3fed728a0", "b8fe8784-28b5-4b13-abf6-81ead79bac70"],
+      "conditions": "160c3d92-ad30-4263-ae28-7be3fed728a0 re-measured w9-e2-ctrlg and w9-e2-ctrlg-fail as fx-ctrlg and fx-ctrlg-fail, three runs each, with the same queue, stubs, settings and argv, the proxy variables at 127.0.0.1:19131 (the re-measuring node's assigned port, held by a refusing logger that recorded nothing from the probes) and the shared serial lock held; the steps after Ctrl+G take snapshots while the editor runs, then wait for the suffix or the notice to appear and to go. Times are read from the raw output: raw.vt replayed chunk by chunk through a screen model that matched every step record's screen in all ten captures (the six new ones and evidenceId's four), so a time is the arrival of the chunk after which the screen showed the change",
+      "observed": [
+        "the screen went blank 1–2 ms after the Ctrl+G input in all ten runs, and the dialog came back 2.06–2.09 s after it with edstub.cmd (five runs) and 1.05–1.07 s after it with edfail.cmd (five runs), when the stub exited",
+        "' · ✔ plan saved' was drawn with the edited plan and removed 4.99–5.00 s later (4.989, 5.002 and 5.002 s in the re-measurement; 4.992 and 4.994 s in evidenceId's runs)",
+        "the failing editor's notice on row 2 was drawn with the redraw and replaced by the plain rule 7.99–8.00 s later in the three re-measured runs; in evidenceId's two runs Esc closed the dialog 7.28–7.29 s after the redraw, with the notice still drawn"
+      ],
+      "note": "observed minimum–maximum values, not compared"
+    }
+  },
+  "identity": {
+    "substitutions": ["{assistantName} in 'Approved Claude's plan' and 'Rejected Claude's plan:' becomes Ryuzi's (ADR 0025, ADR 0003)."],
+    "decided": {
+      "planFile": "ADR 0041 (D39): the plan file lives in plans\\ under Ryuzi's profile and is named by the comparator's rule (a slug of the first prompt, then random words); the ctrl+g row opens an earlier ticket's editor on it, named by an earlier ticket's editor rules"
+    },
+    "undecided": {
+      "noAutoBranch": "as authorization/plan-dialog-no-auto-120x40.json",
+      "wordLists": "the adjective, verb and noun lists the random words come from are the comparator's; which lists Ryuzi draws from is not decided"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in authorization/plan-dialog-no-auto-120x40.json; {verb} is a word from the comparator's third word list; {editorStub} is the stub's absolute path under the probe root; {upperRule75} is '▔' (U+2594) times 75.",
+    "Timed rows as in authorization/bash-prompt-amend-120x40.json: {agentsSuffix} is written on every composer footer; w9-e1-readonly, where nothing prompts, has {effortNotice} on row 35 (its frame came 9.1–9.2 s after the start).",
+    "Rows not listed are blank or unchanged. Frames are compared after the screen settled."
+  ],
+  "staticReading": "chunk-jr8btpsj.js getPlanSlug tries up to ten names (Xc=10) and keeps the last one tried when every one is in the plans directory's listing; chunk-48dbct1s.js builds the prefix (first four words, lowercase, non-alphanumeric runs to '-', at most 40 characters, dashes trimmed) and the random words (vi adjectives, $H verbs, ki nouns)",
+  "coverage": "Two runs each of w9-e2-ctrlg (the steps), w9-e2-ctrlg-fail, w9-e2-names (five launches per run), w9-e2-taken and w9-e1-readonly, in separate fresh profiles, agreed on every settled frame, exit status, every request's model, tool names, roles and tool_results, and every directory entry, after replacing the random plan words. The editor screens before the redraw were compared by hand (no non-blank row in all four ctrl+g runs). An independent verifier found that this fixture had placed the suffix's removal 2 s after the editor and had said that the failing editor shows no error; the re-measurement (timing.ctrlG, three runs of each ctrl+g case) agreed with the verifier and with evidenceId's raw output, and its runs agreed with each other and with every other row, the stub's log, the plan file's bytes, the requests and the approval text listed here. Not covered: EDITOR without VISUAL, an editor that leaves the file empty, ctrl+g outside the plan dialog, a name already taken by fewer than all candidates, and names in a session started with --resume."
+}

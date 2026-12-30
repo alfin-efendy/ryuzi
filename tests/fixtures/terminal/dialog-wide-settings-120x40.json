@@ -1,0 +1,80 @@
+{
+  "case": "dialog-wide-settings-120x40",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "b6c8a020-3a0c-4072-9c02-7e89b76597f7",
+  "platform": "Windows",
+  "host": "Inbox Windows pseudo console (conhost) with WT_SESSION set. Rows and cells are those of the capture's screen model.",
+  "conditions": [
+    "Each run used the default fullscreen renderer inside a command sandbox with a fresh home, profile, app data, temporary directory and workspace. The comparator's SHA-256 prefix was 22c67de30d21ccd5.",
+    "HOME and USERPROFILE point to {home}, CLAUDE_CONFIG_DIR to {profile} and the working directory is {home}\\ws. PATH contains only system directories without git. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND points to a stub.",
+    "NO_COLOR, DISABLE_TELEMETRY, DISABLE_AUTOUPDATER, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, CLAUDE_CODE_DISABLE_CLAUDE_MDS and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL are all set to 1. HTTP_PROXY and HTTPS_PROXY point to a closed loopback port. NO_PROXY=127.0.0.1,localhost.",
+    "The profile's .claude.json sets hasCompletedOnboarding to true and lastOnboardingVersion to 2.1.337. customApiKeyResponses.approved contains the dummy key's last 20 characters. The profile's settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The seed includes projects[{workspaceFwd}].hasTrustDialogAccepted true.",
+    "The only project file is .claude\\settings.json. It contains projectSettingsBytes with no final newline.",
+    "The path component is ws-a followed by 60 copies of 漢 (U+6F22). The directory just before it has an extra x in p1. asciiPrefixWidth counts the path through ws-a, excluding the row indent.",
+    "Wait for the settings dialog, sleep 2000 ms and take settings-wide. Press Escape, sleep 1000 ms and take after-esc. Both cleanup Ctrl+C writes follow process exit.",
+    "ANTHROPIC_API_KEY holds a dummy key and ANTHROPIC_BASE_URL points to the loopback mock. The queue was empty and the specified title reply was 'ok'. The mock's command line was not captured."
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "projectSettingsBytes": "{\"settings\":",
+  "dialog": {
+    "label": "settings-wide",
+    "buffer": "main",
+    "cursor": { "visible": false, "row": 14, "column": 34 },
+    "styles": [],
+    "softWrappedRows": [],
+    "rows": { "6": "  └ Invalid or malformed JSON (line 1, column 13)" },
+    "frame": "Rows 1, 2, 8, 11, 12 and 14 match fixtures/terminal/invalid-project-settings-dialog.json at $.dialog.rows. The selection on row 10 matches $.dialog.rows[\"10\"] there.",
+    "pathWrap": "Both rows start with two spaces and use backslashes. The 116-character wrap in fixtures/terminal/invalid-project-settings-dialog.json at $.dialog.pathWrap does not describe these wide paths. Row 4 holds 84 path characters in both cases, spanning 116 cells in p0 and 115 in p1. Column 117 stays empty in p1 and columns 118–119 stay empty in both. The next 漢 starts at column 2 on row 5."
+  },
+  "cases": [
+    {
+      "name": "settings-p0",
+      "asciiPrefixWidth": 52,
+      "rows": { "4": "  {probeDir}\\c02-b\\s0\\ws-a{32 × 漢}", "5": "  {28 × 漢}\\{run}\\ws\\.claude\\settings.json" },
+      "pathRows": [
+        { "row": 4, "displayWidth": 118, "hanCount": 32, "lastOccupiedCol": 117, "lastWideSpan": [116, 117] },
+        { "row": 5, "displayWidth": 89, "hanCount": 28, "lastOccupiedCol": 88, "lastWideSpan": [56, 57] }
+      ]
+    },
+    {
+      "name": "settings-p1",
+      "asciiPrefixWidth": 53,
+      "rows": { "4": "  {probeDir}\\c02-b\\s0x\\ws-a{31 × 漢}", "5": "  {29 × 漢}\\{run}\\ws\\.claude\\settings.json" },
+      "pathRows": [
+        { "row": 4, "displayWidth": 117, "hanCount": 31, "lastOccupiedCol": 116, "lastWideSpan": [115, 116] },
+        { "row": 5, "displayWidth": 91, "hanCount": 29, "lastOccupiedCol": 90, "lastWideSpan": [58, 59] }
+      ]
+    }
+  ],
+  "launches": [
+    {
+      "name": "escape",
+      "keys": ["Escape"],
+      "expect": {
+        "afterExit": "For both paths the exit code, after-esc screen and request count match fixtures/terminal/invalid-project-settings-dialog.json at $.launches[2].expect.",
+        "cursor": { "visible": true, "row": 15, "column": 0 },
+        "files": {
+          "profile": "The seeded workspace trust entry remains as in fixtures/terminal/lone-esc-hold-120x40.json at expected.settingsDialog.esc.files.profile.",
+          "workspace": "Only .claude/settings.json, unchanged byte for byte."
+        }
+      }
+    }
+  ],
+  "identity": {
+    "undecided": {
+      "assistantName": "Claude in settings-wide row 10.",
+      "projectSettingsPath": "The comparator's .claude\\settings.json suffix in row 5.",
+      "profileFormat": "The comparator's .claude.json contains the workspace trust entry."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {profile} its profile subdirectory and {workspaceFwd} the absolute workspace path with forward slashes. {run} replaces the five-character final directory name of {home}.",
+    "{probeDir} replaces the 38 ASCII cells before the separator preceding c02-b, using the separators shown in each row. {N × 漢} is N copies of 漢.",
+    "Rows and columns are zero-based. displayWidth counts the indent and two cells per 漢 before path substitution. lastWideSpan includes both endpoints. The full rows preserve the first 60 characters and any remaining suffix."
+  ],
+  "coverage": "One run each of settings-p0 and settings-p1 (two launches). Both showed the same diagnostic, choices, cursor and styles, kept the file and trust entry and agreed on the Escape outcome. Only the path rows differed. Neither parity was repeated. Other choices, sizes, renderers and Windows Terminal itself were not covered."
+}

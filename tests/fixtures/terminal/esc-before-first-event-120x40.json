@@ -1,0 +1,184 @@
+{
+  "case": "esc-before-first-event-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "6a9f3d16-23ca-4746-9489-4c5397e71368",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor; the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on (CLAUDE_CODE_DISABLE_CLAUDE_MDS is not set)",
+    "the environment is built from scratch: a minimal PATH (system32, Windows, Wbem, WindowsPowerShell), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05w3AA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19140 and NO_COLOR=1",
+    "127.0.0.1:19140 is owned by the probe. During the first launch it terminates CONNECT to api.anthropic.com:443 and platform.claude.com:443 with a probe CA (NODE_EXTRA_CA_CERTS) and answers the two reachability GETs; it refuses every other request with 403 (each first launch also tried CONNECT downloads.claude.ai:443). During the measured relaunch it logs and refuses everything; it saw no connection in any measured relaunch",
+    "a first launch in the same run completes the theme, custom-key approval, security notes and workspace trust, then exits with Ctrl+C twice; only the relaunch (no arguments) is described here",
+    "the loopback mock (tools/mock-provider) answers requests for other models (the session-title request to claude-haiku-5-5) at once with a streamed 'ok'; plans given with --respond apply, in order, to requests for claude-opus-5-5 only",
+    "the session-title request is a helper request. With a base URL other than Anthropic's, the comparator sends helper requests to claude-haiku-5-5 only while ANTHROPIC_AUTH_TOKEN is unset and the key (not a /login managed key) starts with 'sk-ant-' and has 'api' as its 8th-10th characters; with any other key form, or with ANTHROPIC_AUTH_TOKEN set, they go to the main model, claude-opus-5-5, and take that model's --respond plans in turn. ANTHROPIC_SMALL_FAST_MODEL, or else ANTHROPIC_DEFAULT_HAIKU_MODEL, names the helper model instead (static reading, chunk-48dbct1s.js and chunk-gx03qqms.js). Every run here had such a key and none of those variables, and every claude-haiku-5-5 request it logged was the session-naming request, one per submitted prompt, sent with the main request (wave-4 key-form sweep, read from each run's driver and request log)",
+    "with --manual-ticks the mock holds each claude-opus-5-5 stream and releases one SSE event per tick; the harness posts each tick with its 'post' step",
+    "the first prompt is typed about 2.3 s after the composer's first frame and Enter follows about 0.4 s later",
+    "the first claude-opus-5-5 request is held with no event written (not even message_start); Esc is pressed about 6.5 s after the request reaches the mock, and Enter about 2 s after Esc. The second is answered with 'Second answer.' (pieces 'Second ' and 'answer.'), one event per tick",
+    "after the resubmitting Enter the harness takes a snapshot about every 0.26 s, then posts the second stream's first tick about 5.4 s after its request reaches the mock and the other six 1.5-2 s apart. message_stop is therefore released about 16 s after the resubmitted request (16.05 and 16.04 s in the two runs) and more than 10 s after the composer's first frame (27.5 s in both runs)",
+    "keys are win32-input-mode records; terminal queries are left unanswered"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--manual-ticks",
+      "--respond",
+      "reply:Hello world.",
+      "--respond",
+      "reply:Second answer."
+    ]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "First prompt.",
+        "keys": [
+          "Enter"
+        ]
+      },
+      "rows": {
+        "6": "❯ First prompt.",
+        "34": "{spinner} {verb}…",
+        "35": "{effortNotice}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt{agentsSuffix}"
+      },
+      "title": "{titleSpinner} {productName}",
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      }
+    },
+    {
+      "input": {
+        "keys": [
+          "Esc"
+        ]
+      },
+      "rows": {
+        "6": "",
+        "34": "",
+        "35": "{effortNotice}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ First prompt.",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "title": "✳ {productName}",
+      "drawnCursor": {
+        "row": 37,
+        "column": 15
+      },
+      "provider": "the client closes the held request's connection after the key, before the mock has written any of the 7 events",
+      "note": "the Turn is withdrawn rather than interrupted: the prompt row leaves the transcript, no 'Interrupted' row is drawn, and the prompt text returns to the composer as an editable draft with the drawn cursor after it. The footer drops 'esc to interrupt'; with a draft, the agents suffix is not shown",
+      "timing": "not compared. Observed delay from the key's write to the close: 112 ms in both runs here (capture and mock clocks aligned by a sync tick posted 2-3 ms before the key), and 86 and 101 ms in an independent re-run. The first version of this fixture gave 78-93 ms, measured from the last frame taken before the key"
+    },
+    {
+      "after": "1.5 s",
+      "rows": {
+        "35": "{effortNotice}"
+      },
+      "note": "nothing else changes and no request is sent"
+    },
+    {
+      "input": {
+        "keys": [
+          "Enter"
+        ]
+      },
+      "rows": {
+        "6": "❯ First prompt.",
+        "33": "{spinner} {verb}…",
+        "34": "  ⎿  Tip: {tip}",
+        "35": "{effortNotice}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt{agentsSuffix}"
+      },
+      "title": "{titleSpinner} {productName}",
+      "note": "the restored draft is submitted as a new Turn; a tip row appears under the spinner"
+    },
+    {
+      "after": "message_start, content_block_start, first delta 'Second '",
+      "rows": {
+        "33": "{spinner} {verb}… ({seconds}s · ↓ 2 tokens)"
+      },
+      "replyRows": "none"
+    },
+    {
+      "after": "second delta 'answer.'",
+      "rows": {
+        "33": "{spinner} {verb}… ({seconds}s · ↓ 4 tokens)"
+      }
+    },
+    {
+      "after": "content_block_stop",
+      "rows": {
+        "8": "● Second answer."
+      }
+    },
+    {
+      "after": "message_stop",
+      "rows": {
+        "6": "❯ First prompt.",
+        "8": "● Second answer.",
+        "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "33": "",
+        "34": "",
+        "35": "",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "title": "✳ {productName}"
+    },
+    {
+      "input": {
+        "keys": [
+          "Ctrl+C",
+          "Ctrl+C"
+        ]
+      },
+      "exitCode": 0,
+      "buffer": "main",
+      "mainScreen": {
+        "1": "Resume this session with:",
+        "2": "{command} --resume {sessionId}"
+      },
+      "note": "the first Ctrl+C shows '  Press Ctrl-C again to exit' on row 39; the second exits"
+    }
+  ],
+  "expected": {
+    "providerRequests": "per submission one session-title request and one claude-opus-5-5 request: four in all. The resubmitted main request's body is byte-identical to the withdrawn one",
+    "history": "the second main request carries 'First prompt.' once, with no partial reply and no interruption marker: the withdrawn Turn leaves nothing in the conversation sent to the provider",
+    "files": {
+      "workspace": "no entries",
+      "home": "no entries outside the probe directories",
+      "credentialManager": "no target added or removed"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in terminal/stream-two-chunks-120x40.json: {spinner} is one animation frame of · ✢ ✳ ✶ ✻ ✽ *; {titleSpinner} is ◐ or ◑; {verb} is a random present-participle verb and {pastVerb} a random past-tense verb; {seconds} is elapsed whole seconds; {clock} is local time as h:mm AM/PM; {sessionId} is the session UUID; {productName} is the comparator's name in the title. {logo}, {version}, {activeModelLabel}, {billingLabel}, {workspace} ('~\\workspace' here), {command}, {ruleFullWidth} and {padTo118} are as in terminal/first-run-120x40.json.",
+    "Rows not listed are blank or unchanged from the previous step. Trailing spaces are ignored. The composer prompt is ❯ followed by U+00A0. In rows that start with '  ⎿', the space after ⎿ is U+00A0 in committed rows and in tip rows and U+0020 while a tool runs; both are compared as a space.",
+    "Timed rows: row 35 shows the effort notice '{padTo118}◐ medium · /effort' from the composer's first frame until about 10 s later, and the footer ends with ' · ← for agents' only while the draft is empty and only until about 10 s after that frame. This is the rule F03 recorded for the composer (evidence 09b62de4-c66a-4917-8174-ffe4f648ad99). Neither row is tied to the Turn's events. {effortNotice} matches the notice or a blank row 35 and {agentsSuffix} matches the suffix or nothing; they are written in every step where either state can occur under the stated conditions, and a step that gives row 35 as '' or the footer without {agentsSuffix} always comes more than 10 s after the composer's first frame. In the runs of this fixture the notice was last seen 9.80 and 9.81 s and gone by 10.06 and 10.07 s after the composer's first frame (frames about 0.26 s apart). The suffix was last seen 9.31 and 9.32 s, in the frame before Esc, and was absent from the Esc frame on, because Esc puts the draft back.",
+    "A drawn cursor is an inverse one-cell span (NO_COLOR leaves no other style). The terminal cursor stays hidden in the alternate buffer.",
+    "Frames are compared after the screen settled; byte sequences, repaint order and timing within a step are not compared unless a step gives a time.",
+    "{tip} is the tip text; both runs showed the same tip."
+  ],
+  "coverage": "Two runs in separate fresh profiles (runs tty-int-before-first-1 and tty-int-before-first-2) agreed on every listed row, title, drawn cursor, exit status, the closed connection and the second request's history; the withdrawn and the resubmitted main requests had byte-identical bodies and headers. They re-measure evidence cb1e421b-1c16-4011-9f88-98ae629203c2. Compare terminal/esc-interrupt-then-second-prompt-120x40.json, where Esc after a delta keeps the prompt and commits the partial reply. Not covered: Esc after message_start but before a delta, Esc with a draft typed during the Turn, and the classic renderer."
+}

@@ -1,0 +1,90 @@
+{
+  "case": "parser-error-stderr-closed",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "46aef1ca-f5d3-4381-9e9d-ff80d9efacdf",
+  "platform": "Windows",
+  "host": "none: stderr is an anonymous pipe whose read end is closed before the start, or whose reader closes after one short read; stdin piped at EOF; stdout piped and read to its end",
+  "conditions": [
+    "fresh profile and workspace per run under a probe root on another drive; the home directory is the workspace's parent and also holds the profile, app data and temporary directories. No directory from the workspace up to the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git",
+    "environment built from scratch: system variables and a minimal PATH; telemetry, nonessential traffic and updates disabled",
+    "HTTPS_PROXY and HTTP_PROXY at a refusing logger on a loopback port; NO_PROXY=127.0.0.1,localhost. The logger recorded no connection in any run",
+    "no provider keys supplied",
+    "color disabled",
+    "stdin at EOF; stdout read to its end",
+    "the process shares the harness's console: no creation flag gives it a console of its own",
+    "the process starts suspended inside a job object, so every process that joins its job is counted"
+  ],
+  "stdinUtf8": "",
+  "readers": {
+    "closedBefore": "the read end of the stderr pipe is closed before the process is created, so its first write to stderr has no reader",
+    "firstRead": "the stderr reader makes one read of at most 64 bytes, then closes its end of the pipe at once",
+    "readToEnd": "control: stderr read to its end, as in the fixtures named under stderrUtf8Source"
+  },
+  "cases": [
+    {
+      "argv": ["--verison"],
+      "stderrUtf8": "error: unknown option '--verison'\n(Did you mean --version?)\n",
+      "stderrUtf8Source": "fixtures/cli/near-miss-option.json",
+      "firstRead": { "stderrDeliveredUtf8": "error: unknown option '--verison'\n(Did you mean --version?)\n" }
+    },
+    {
+      "argv": ["--no-such-option"],
+      "stderrUtf8": "error: unknown option '--no-such-option'\n",
+      "stderrUtf8Source": "fixtures/cli/unknown-option.json",
+      "firstRead": { "stderrDeliveredUtf8": "error: unknown option '--no-such-option'\n" }
+    },
+    {
+      "argv": ["--model"],
+      "stderrUtf8": "error: option '--model <model>' argument missing\n",
+      "stderrUtf8Source": "fixtures/cli/missing-model-value.json",
+      "firstRead": { "stderrDeliveredUtf8": "error: option '--model <model>' argument missing\n" }
+    },
+    {
+      "argv": ["--output-format"],
+      "stderrUtf8": "error: option '--output-format <format>' argument missing\n",
+      "stderrUtf8Source": "fixtures/cli/missing-output-format-value.json",
+      "firstRead": { "stderrDeliveredUtf8": "error: option '--output-format <format>' argument missing\n" }
+    },
+    {
+      "argv": ["-p", "--output-format", "nope"],
+      "stderrUtf8": "error: option '--output-format <format>' argument 'nope' is invalid. Allowed choices are text, json, stream-json.\n",
+      "stderrUtf8Source": "fixtures/print/invalid-output-format.json",
+      "firstRead": {
+        "stderrDeliveredUtf8": "error: option '--output-format <format>' argument 'nope' is inva",
+        "note": "the 114-byte message is longer than the read; the other 50 bytes stay in the pipe when the reader closes"
+      }
+    }
+  ],
+  "expected": {
+    "closedBefore": {
+      "stdoutUtf8": "",
+      "stderrDeliveredUtf8": "",
+      "exitCode": 1,
+      "diagnostic": "none: the failed write to stderr is ignored; no panic text, no other stream, and the same status as with a reader",
+      "processes": { "created": 1, "runningAfterExit": 0 },
+      "stillEmptyAfterExit": ["workspace", "home", "configuration", "local app data", "roaming app data", "temporary directory"]
+    },
+    "firstRead": {
+      "stdoutUtf8": "",
+      "stderrDeliveredUtf8": "the first min(64, length) bytes of the case's stderrUtf8, listed per case",
+      "exitCode": 1,
+      "lifetime": "In every run the process was still running when the read returned and the reader closed; it then exited with status 1. The message is written before the close, so the close cannot change what was written, only what is read.",
+      "processes": { "created": 1, "runningAfterExit": 0 },
+      "stillEmptyAfterExit": ["workspace", "home", "configuration", "local app data", "roaming app data", "temporary directory"]
+    },
+    "readToEnd": {
+      "stdoutUtf8": "",
+      "stderrUtf8": "the case's stderrUtf8, byte for byte as in its source fixture",
+      "exitCode": 1,
+      "processes": { "created": 1, "runningAfterExit": 0 },
+      "stillEmptyAfterExit": ["workspace", "home", "configuration", "local app data", "roaming app data", "temporary directory"]
+    }
+  },
+  "staticReading": "The parser writes `error: <message>` and LF to stderr in one write and then exits with status 1 at once. Nothing waits for the write or checks it, so a stderr without a reader changes neither the status nor the other streams. The an earlier ticket Standards review reported that Ryuzi instead panics and exits 101 here (wave 3 report).",
+  "normalizations": [
+    "Times are not compared; lifetime states only the order observed.",
+    "processes.created counts every process in the job; with a console of the process's own the console host also joins (fixtures/cli/help-reader-closes-early.json)."
+  ],
+  "coverage": "Five parser errors, each with stderr closed before the start, with a reader that closes after one read of at most 64 bytes, and read to its end, twice each in fresh profiles. Not covered: a reader that closes during a later write (every message here is one write), stdout and stderr both closed, and errors raised after the parser (print-mode and Provider errors)."
+}

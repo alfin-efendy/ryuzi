@@ -1,0 +1,55 @@
+{
+  "case": "auth-status-env-key",
+  "family": "F04",
+  "status": "characterized",
+  "evidenceId": "0e2d3a4f-74eb-4f71-8929-722b702a1f20",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "directories, environment and proxy guard as in auth-status-no-key.json",
+    "a fresh random dummy key in ANTHROPIC_API_KEY (sk-ant-api03- prefix, 104 characters); no provider base URL; the key was never approved in the profile",
+    "piped stdin at EOF, stdout and stderr"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}"
+  },
+  "argv": ["auth", "status"],
+  "stdinUtf8": "",
+  "expected": {
+    "stdoutUtf8Template": "{\n  \"loggedIn\": true,\n  \"authMethod\": \"api_key\",\n  \"apiProvider\": \"firstParty\",\n  \"analyticsDisabled\": true,\n  \"projectsDirectory\": \"{profileDirJson}\\\\projects\",\n  \"configDirectory\": \"{profileDirJson}\",\n  \"loginExpiresAt\": null,\n  \"consoleProfileSignInOffered\": true,\n  \"apiKeySource\": \"ANTHROPIC_API_KEY\"\n}\n",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "keyEchoed": false,
+    "providerRequests": 0,
+    "proxyRequests": {
+      "count": "2 in both runs here; 2, 2, 2 and 3 across the four keyed runs with auth-status-text.json. The third came about 60 ms after the second, near process exit: the count races exit, and a connection can also close before sending a request line. Not contractual",
+      "each": "CONNECT api.anthropic.com:443 HTTP/1.1",
+      "note": "sent through the proxy right after start and answered 403 by the guard; the output does not wait for them. TLS was not terminated, so the request path and purpose are not identified. Without a key no such attempt was made"
+    },
+    "nonLoopbackConnections": 0,
+    "entriesAfterExit": {
+      "profile": [".claude.json", "backups/", "backups/.claude.json.backup.{epochMs}"]
+    },
+    "stillEmptyAfterExit": [
+      "workspace", "home (excluding the probe directories inside it)", "local app data", "roaming app data",
+      "temporary directory"
+    ],
+    "credentialStore": "no Windows Credential Manager entry whose target starts with this profile's service name; the environment key is not copied to the profile or the credential store"
+  },
+  "reportedMethodAndSource": "authMethod 'api_key' and apiKeySource 'ANTHROPIC_API_KEY' name the environment variable. No part of the key (whole key, first 20, last 20 or last 8 characters) appears on stdout or stderr.",
+  "negativePath": "auth-status-no-key.json: loggedIn false, authMethod none, no apiKeySource, exit 1.",
+  "profileEffects": ".claude.json has the same keys as without a key (auth-status-no-key.json); the key is not recorded and customApiKeyResponses is not created",
+  "staticOnly": "Other apiKeySource values ('apiKeyHelper', '/login managed key') and authMethod values (claude.ai, oauth_token, api_key_helper, third_party) exist in the bundle and were not measured.",
+  "multiProvider": "One credential source is reported for one provider. ADR 0002 keeps environment credentials out of persistent storage, which this comparator behavior also shows; how Ryuzi reports several Providers and saved-versus-environment precedence (D8) are open.",
+  "identity": {
+    "undecided": {
+      "apiKeySource": "the environment variable name is the comparator's; Ryuzi's environment namespace is open (D2)",
+      "configDirectory": "as in auth-status-no-key.json"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in auth-status-no-key.json. {dummyKey} is per run.",
+    "The number of CONNECT attempts is not contractual: it races process exit. Both runs here made 2."
+  ],
+  "coverage": "Two runs in separate fresh profiles agreed on stdout after the normalizations, stderr, exit status, directory listings and the proxy log. The request path behind the CONNECT attempts is unverified."
+}

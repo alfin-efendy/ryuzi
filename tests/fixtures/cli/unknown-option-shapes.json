@@ -1,0 +1,128 @@
+{
+  "case": "unknown-option-shapes",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "cd3ea593-7682-418b-9f1c-d336d2c0c86e",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "fresh profile and workspace per run under a probe root on another drive; the home directory is the workspace's parent and also holds the profile, app data and temporary directories. No directory from the workspace up to the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git",
+    "environment built from scratch: system variables and a minimal PATH; telemetry, nonessential traffic and updates disabled",
+    "HTTPS_PROXY and HTTP_PROXY at a refusing logger on a loopback port; NO_PROXY=127.0.0.1,localhost. The logger recorded no connection in any run",
+    "no provider keys supplied",
+    "color disabled",
+    "piped stdin, stdout and stderr; stdin at EOF",
+    "the process shares the harness's console: no creation flag gives it a console of its own",
+    "the process starts suspended inside a job object, so every process that joins its job is counted"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "shape": "unknown option, then the help option",
+      "argv": ["--verison", "--help"],
+      "expect": {
+        "stdout": "fixtures/cli/root-help.json expected.stdoutUtf8Lines, each followed by LF",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "entries": "none"
+      },
+      "note": "help wins over the unknown option: the help option is looked for among the unrecognized arguments before any of them is reported"
+    },
+    {
+      "shape": "unknown option, then the version option",
+      "argv": ["--verison", "--version"],
+      "expect": {
+        "stdoutUtf8Template": "{packageVersion} (Ryuzi)\n",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "entries": "none"
+      },
+      "note": "the version option acts when the parser reaches it, before unknown options are reported; same line as fixtures/cli/root-version.json"
+    },
+    {
+      "shape": "unknown option, then two operands",
+      "argv": ["--verison", "a", "b"],
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "error: unknown option '--verison'\n(Did you mean --version?)\n",
+        "exitCode": 1,
+        "entries": "none"
+      },
+      "note": "the operands are not mentioned"
+    },
+    {
+      "shape": "operand, then an unknown option",
+      "argv": ["a", "--verison"],
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "error: unknown option '--verison'\n(Did you mean --version?)\n",
+        "exitCode": 1,
+        "entries": "none"
+      }
+    },
+    {
+      "shape": "unknown option spelled --name=value",
+      "argv": ["--verison=1"],
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "error: unknown option '--verison=1'\n(Did you mean --version?)\n",
+        "exitCode": 1,
+        "entries": "none"
+      },
+      "note": "the whole word, value included, is quoted and compared; '--verison=1' is three edits from 'version'"
+    },
+    {
+      "shape": "value-taking option spelled --name=value",
+      "argv": ["--model=x"],
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8Template": "{productName} doesn't recognize the model \"x\", so it assumes a context window of 1m tokens. Update {productName}, or see {modelConfigDocsUrl} to set the window.\nError: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "exitCode": 1,
+        "entries": {
+          "configuration": [".claude.json", "backups/", "backups/.claude.json.backup.{ms}", "sessions/"],
+          "temporary directory": ["claude/"],
+          "others": "none"
+        }
+      },
+      "note": "accepted as `--model x`. With stdout piped and no -p the run is non-interactive, so it reaches print mode's empty-input error after the unknown-model warning of fixtures/selection/print-model-alias-and-unknown.json, with the profile effects of fixtures/print/no-input.json"
+    },
+    {
+      "shape": "choice option spelled --name=value",
+      "argv": ["--output-format=nope"],
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "error: option '--output-format <format>' argument 'nope' is invalid. Allowed choices are text, json, stream-json.\n",
+        "exitCode": 1,
+        "entries": "none"
+      },
+      "note": "the same bytes as `-p --output-format nope` (fixtures/print/invalid-output-format.json); -p is not needed for the check"
+    },
+    {
+      "shape": "combined short options, help first",
+      "argv": ["-hv"],
+      "expect": { "stdoutUtf8": "", "stderrUtf8": "error: unknown option '-hv'\n", "exitCode": 1, "entries": "none" },
+      "note": "neither -h nor -V starts a combined word: the parser recognizes the help option only as a whole word, and -V is known only to the version fast path, which takes it alone or before --verbose. A short word gets no suggestion"
+    },
+    {
+      "shape": "combined short options, version first",
+      "argv": ["-Vh"],
+      "expect": { "stdoutUtf8": "", "stderrUtf8": "error: unknown option '-Vh'\n", "exitCode": 1, "entries": "none" }
+    },
+    {
+      "shape": "numeric short option",
+      "argv": ["-1"],
+      "expect": { "stdoutUtf8": "", "stderrUtf8": "error: unknown option '-1'\n", "exitCode": 1, "entries": "none" },
+      "note": "a dash followed by a digit is an option word, not an operand"
+    }
+  ],
+  "expected": {
+    "processes": { "created": 1, "runningAfterExit": 0 },
+    "entriesNone": "none in the workspace, home, configuration, local app data, roaming app data or temporary directory"
+  },
+  "staticReading": "Arguments are read left to right. Known options act as they are reached (the version option prints and exits at once); the first word that is not a known option, and every word after it, is set aside as unrecognized. After the scan the help option is looked for among the set-aside words, then the first set-aside word is reported as unknown. A word starting with one dash is looked up whole, then by its first two characters: a registered option taking a value takes the rest of the word as its value, and a registered flag acts and leaves the rest to be read as another short word. The help option is not in that lookup, and -V is not registered with the parser at all.",
+  "normalizations": [
+    "Help and version stdout apply the substitutions of fixtures/cli/root-help.json and fixtures/cli/root-version.json.",
+    "In the --model=x case, {productName} is the Ryuzi display name and {modelConfigDocsUrl} is Ryuzi's own model-configuration reference (fixtures/selection/print-model-alias-and-unknown.json); the comparator printed its own product name and documentation URL. The backup file name carries a millisecond timestamp, {ms}. The file contents are not compared."
+  ],
+  "coverage": "Ten shapes, twice each in fresh profiles. Not covered: an unknown option after `--`, two unknown options (only the first is reported, by static reading), combined registered short flags such as `-pc`, a value-taking short option with an attached value such as `-dhooks`, and unknown subcommand words."
+}

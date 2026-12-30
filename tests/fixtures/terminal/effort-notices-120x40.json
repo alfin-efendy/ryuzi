@@ -1,0 +1,569 @@
+{
+  "case": "effort-notices-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "8e24755d-7eab-5367-ab55-429a36f2aba5",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost with WT_SESSION set",
+  "comparator": "Reference 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "conditions": [
+    "Each run used a fresh trusted Workspace with onboarding complete, theme auto, disableAutoMode disable, NO_COLOR unset and the default fullscreen renderer unless marked classic (tui default). The loopback mock Provider received no requests.",
+    "driver/f02_57_cases.py, label f02-57. Wait for the composer, sample every 90 ms between inputs without waiting for quiet, then exit with Ctrl+C twice. All times are milliseconds from launch. Input times are writes. Snapshot times include capture overhead.",
+    "Frames retain the measured row, including leading spaces, and its style runs (zero-based columns, end exclusive). Samples keep the first and last frame, the snapshots at inputs and both sides of every change. The overlap runs also bracket the replaced notice's original deadline.",
+    "The effort level shows for about 10 s from the first composer frame or a level change. /color does not restart it. Ctrl+X times out after about 3 s, showing feedback for 3 s. Ctrl+X Ctrl+K replaces feedback for 2 s. When feedback displaces active effort it returns for another 10 s.",
+    "Late run 2 wrote Ctrl+K 9966 ms after the composer snapshot. The last sample before feedback showed medium, the first after feedback was blank. The launch deadline lies within the sampling uncertainty. Span repeats with an 8100 ms idle step instead of 85 samples so the second key lands earlier."
+  ],
+  "coverage": {
+    "recorded": "Row 35 at 120x40, including a level changed by argument and by panel, and the classic footer for overlapping notices.",
+    "sourceOnly": []
+  },
+  "frames": {
+    "medium": {
+      "rows": {
+        "35": "                                                                                                    ◐ medium · /effort"
+      },
+      "styles": [
+        [35, 100, 120, "fg=#999999"]
+      ]
+    },
+    "noneRunning": {
+      "rows": {
+        "35": "                                                                                          No background agents running"
+      },
+      "styles": [
+        [35, 90, 120, "fg=#999999"]
+      ]
+    },
+    "blank": {
+      "rows": {
+        "35": ""
+      },
+      "styles": []
+    },
+    "noneRunning-at-expiry": {
+      "rows": {
+        "35": "                                                                                          No background agents running"
+      },
+      "styles": [
+        [35, 90, 118, "fg=#999999"]
+      ]
+    },
+    "menu": {
+      "rows": {
+        "35": "    /code-review                Review the current diff or a PR for bugs"
+      },
+      "styles": [
+        [35, 2, 72, "fg=#999999"]
+      ]
+    },
+    "slider": {
+      "rows": {
+        "35": "                             ──────────▲───────────────────────────────      Ultracode  off"
+      },
+      "styles": [
+        [35, 29, 39, "fg=#999999"],
+        [35, 39, 40, "bold"],
+        [35, 40, 72, "fg=#999999"],
+        [35, 77, 86, "bold"],
+        [35, 88, 91, "fg=#999999"]
+      ]
+    },
+    "sliderHigh": {
+      "rows": {
+        "35": "                             ────────────────────▲─────────────────────      Ultracode  off"
+      },
+      "styles": [
+        [35, 29, 49, "fg=#999999"],
+        [35, 49, 50, "bold"],
+        [35, 50, 72, "fg=#999999"],
+        [35, 77, 86, "bold"],
+        [35, 88, 91, "fg=#999999"]
+      ]
+    },
+    "panel-high": {
+      "rows": {
+        "35": "                                                                                                      ● high · /effort"
+      },
+      "styles": [
+        [35, 71, 72, "fg=#999999"],
+        [35, 102, 118, "fg=#999999"]
+      ]
+    },
+    "panel-blank": {
+      "rows": {
+        "35": ""
+      },
+      "styles": [
+        [35, 71, 72, "fg=#999999"]
+      ]
+    },
+    "timeout": {
+      "rows": {
+        "35": "                                                                              ctrl+x cancelled · no next key within 3s"
+      },
+      "styles": [
+        [35, 78, 120, "fg=#999999"]
+      ]
+    },
+    "high": {
+      "rows": {
+        "35": "                                                                                                      ● high · /effort"
+      },
+      "styles": [
+        [35, 102, 120, "fg=#999999"]
+      ]
+    },
+    "classic-medium": {
+      "rows": {
+        "8": "  ⏸ manual mode on                                                                                  ◐ medium · /effort"
+      },
+      "styles": [
+        [8, 2, 3, "fg=#999999"],
+        [8, 4, 10, "fg=#999999"],
+        [8, 11, 15, "fg=#999999"],
+        [8, 16, 18, "fg=#999999"],
+        [8, 100, 101, "fg=#999999"],
+        [8, 102, 108, "fg=#999999"],
+        [8, 109, 110, "fg=#999999"],
+        [8, 111, 118, "fg=#999999"]
+      ]
+    },
+    "classic-with-hints": {
+      "rows": {
+        "8": "  ⏸ manual mode on · ? for shortcuts · ← for agents                                                 ◐ medium · /effort"
+      },
+      "styles": [
+        [8, 2, 3, "fg=#999999"],
+        [8, 4, 10, "fg=#999999"],
+        [8, 11, 15, "fg=#999999"],
+        [8, 16, 51, "fg=#999999"],
+        [8, 100, 101, "fg=#999999"],
+        [8, 102, 108, "fg=#999999"],
+        [8, 109, 110, "fg=#999999"],
+        [8, 111, 118, "fg=#999999"]
+      ]
+    },
+    "classic-timeout": {
+      "rows": {
+        "8": "  ⏸ manual mode on · ? for shortcuts · ← for agents                           ctrl+x cancelled · no next key within 3s"
+      },
+      "styles": [
+        [8, 2, 3, "fg=#999999"],
+        [8, 4, 10, "fg=#999999"],
+        [8, 11, 15, "fg=#999999"],
+        [8, 16, 51, "fg=#999999"],
+        [8, 78, 108, "fg=#999999"],
+        [8, 109, 118, "fg=#999999"]
+      ]
+    },
+    "classic-noneRunning": {
+      "rows": {
+        "8": "  ⏸ manual mode on · ? for shortcuts · ← for agents                                       No background agents running"
+      },
+      "styles": [
+        [8, 2, 3, "fg=#999999"],
+        [8, 4, 10, "fg=#999999"],
+        [8, 11, 15, "fg=#999999"],
+        [8, 16, 51, "fg=#999999"],
+        [8, 90, 118, "fg=#999999"]
+      ]
+    },
+    "classic-restored": {
+      "rows": {
+        "8": "  ⏸ manual mode on · ? for shortcuts · ← for agents                                                 ◐ medium · /effort"
+      },
+      "styles": [
+        [8, 2, 3, "fg=#999999"],
+        [8, 4, 10, "fg=#999999"],
+        [8, 11, 15, "fg=#999999"],
+        [8, 16, 51, "fg=#999999"],
+        [8, 100, 118, "fg=#999999"]
+      ]
+    },
+    "classic-after-agents": {
+      "rows": {
+        "8": "  ⏸ manual mode on · ? for shortcuts                                                                ◐ medium · /effort"
+      },
+      "styles": [
+        [8, 2, 3, "fg=#999999"],
+        [8, 4, 10, "fg=#999999"],
+        [8, 11, 15, "fg=#999999"],
+        [8, 16, 36, "fg=#999999"],
+        [8, 100, 118, "fg=#999999"]
+      ]
+    },
+    "classic-expired": {
+      "rows": {
+        "8": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "styles": [
+        [8, 2, 3, "fg=#999999"],
+        [8, 4, 10, "fg=#999999"],
+        [8, 11, 15, "fg=#999999"],
+        [8, 16, 36, "fg=#999999"]
+      ]
+    }
+  },
+  "cases": {
+    "late": [
+      {
+        "run": 1,
+        "inputs": [
+          {"step": "again", "atMs": 9420, "keys": ["Ctrl+X"]},
+          {"step": "kill", "atMs": 9694, "keys": ["Ctrl+K"]}
+        ],
+        "samples": [
+          {"step": "composer", "atMs": 711, "frame": "medium"},
+          {"step": "again", "atMs": 9496, "frame": "medium"},
+          {"step": "kill", "atMs": 9755, "frame": "medium"},
+          {"step": "after0", "atMs": 9865, "frame": "noneRunning"},
+          {"step": "after8", "atMs": 10631, "frame": "noneRunning"},
+          {"step": "after9", "atMs": 10730, "frame": "noneRunning"},
+          {"step": "after19", "atMs": 11676, "frame": "noneRunning"},
+          {"step": "after20", "atMs": 11769, "frame": "medium"},
+          {"step": "after116", "atMs": 21735, "frame": "medium"},
+          {"step": "after117", "atMs": 21832, "frame": "blank"},
+          {"step": "after131", "atMs": 23205, "frame": "blank"}
+        ]
+      },
+      {
+        "run": 2,
+        "inputs": [
+          {"step": "again", "atMs": 11415, "keys": ["Ctrl+X"]},
+          {"step": "kill", "atMs": 11703, "keys": ["Ctrl+K"]}
+        ],
+        "samples": [
+          {"step": "composer", "atMs": 1737, "frame": "medium"},
+          {"step": "again", "atMs": 11491, "frame": "medium"},
+          {"step": "delay1", "atMs": 11700, "frame": "medium"},
+          {"step": "kill", "atMs": 11775, "frame": "noneRunning-at-expiry"},
+          {"step": "after18", "atMs": 13737, "frame": "noneRunning-at-expiry"},
+          {"step": "after19", "atMs": 13839, "frame": "blank"},
+          {"step": "after131", "atMs": 24960, "frame": "blank"}
+        ]
+      }
+    ],
+    "panel": [
+      {
+        "run": 1,
+        "inputs": [
+          {"step": "panel-type", "atMs": 1362, "text": "/effort"},
+          {"step": "panel-submit", "atMs": 1850, "keys": ["Enter"]},
+          {"step": "right", "atMs": 2861, "keys": ["Right"]},
+          {"step": "apply", "atMs": 3397, "keys": ["Enter"]}
+        ],
+        "samples": [
+          {"step": "composer", "atMs": 773, "frame": "medium"},
+          {"step": "panel-type", "atMs": 1363, "frame": "medium"},
+          {"step": "panel-draft0", "atMs": 1457, "frame": "menu"},
+          {"step": "panel-draft4", "atMs": 1848, "frame": "menu"},
+          {"step": "panel-submit", "atMs": 1911, "frame": "slider"},
+          {"step": "picker9", "atMs": 2858, "frame": "slider"},
+          {"step": "right", "atMs": 2921, "frame": "sliderHigh"},
+          {"step": "apply", "atMs": 3458, "frame": "sliderHigh"},
+          {"step": "applied0", "atMs": 3553, "frame": "panel-high"},
+          {"step": "applied99", "atMs": 13402, "frame": "panel-high"},
+          {"step": "applied100", "atMs": 13511, "frame": "panel-blank"},
+          {"step": "applied119", "atMs": 15410, "frame": "panel-blank"}
+        ]
+      },
+      {
+        "run": 2,
+        "inputs": [
+          {"step": "panel-type", "atMs": 2361, "text": "/effort"},
+          {"step": "panel-submit", "atMs": 2869, "keys": ["Enter"]},
+          {"step": "right", "atMs": 3950, "keys": ["Right"]},
+          {"step": "apply", "atMs": 4513, "keys": ["Enter"]}
+        ],
+        "samples": [
+          {"step": "composer", "atMs": 1737, "frame": "medium"},
+          {"step": "panel-type", "atMs": 2362, "frame": "medium"},
+          {"step": "panel-draft0", "atMs": 2469, "frame": "menu"},
+          {"step": "panel-submit", "atMs": 2939, "frame": "menu"},
+          {"step": "picker0", "atMs": 3048, "frame": "slider"},
+          {"step": "picker9", "atMs": 3947, "frame": "slider"},
+          {"step": "right", "atMs": 4024, "frame": "sliderHigh"},
+          {"step": "apply", "atMs": 4588, "frame": "sliderHigh"},
+          {"step": "applied0", "atMs": 4683, "frame": "panel-high"},
+          {"step": "applied94", "atMs": 14540, "frame": "panel-high"},
+          {"step": "applied95", "atMs": 14634, "frame": "panel-blank"},
+          {"step": "applied119", "atMs": 16948, "frame": "panel-blank"}
+        ]
+      }
+    ],
+    "colors": [
+      {
+        "run": 1,
+        "inputs": [
+          {"step": "red-type", "atMs": 2356, "text": "/color red"},
+          {"step": "red-submit", "atMs": 2847, "keys": ["Enter"]},
+          {"step": "blue-type", "atMs": 7001, "text": "/color blue"},
+          {"step": "blue-submit", "atMs": 7505, "keys": ["Enter"]}
+        ],
+        "samples": [
+          {"step": "composer", "atMs": 835, "frame": "medium"},
+          {"step": "red-type", "atMs": 2358, "frame": "medium"},
+          {"step": "red-submit", "atMs": 2908, "frame": "medium"},
+          {"step": "blue-type", "atMs": 7001, "frame": "medium"},
+          {"step": "blue-submit", "atMs": 7566, "frame": "medium"},
+          {"step": "blue33", "atMs": 10783, "frame": "medium"},
+          {"step": "blue34", "atMs": 10878, "frame": "blank"},
+          {"step": "blue93", "atMs": 16616, "frame": "blank"}
+        ]
+      },
+      {
+        "run": 2,
+        "inputs": [
+          {"step": "red-type", "atMs": 3321, "text": "/color red"},
+          {"step": "red-submit", "atMs": 3811, "keys": ["Enter"]},
+          {"step": "blue-type", "atMs": 8106, "text": "/color blue"},
+          {"step": "blue-submit", "atMs": 8609, "keys": ["Enter"]}
+        ],
+        "samples": [
+          {"step": "composer", "atMs": 1744, "frame": "medium"},
+          {"step": "red-type", "atMs": 3322, "frame": "medium"},
+          {"step": "red-submit", "atMs": 3875, "frame": "medium"},
+          {"step": "blue-type", "atMs": 8106, "frame": "medium"},
+          {"step": "blue-submit", "atMs": 8670, "frame": "medium"},
+          {"step": "blue29", "atMs": 11644, "frame": "medium"},
+          {"step": "blue30", "atMs": 11739, "frame": "blank"},
+          {"step": "blue93", "atMs": 18167, "frame": "blank"}
+        ]
+      }
+    ],
+    "chord": [
+      {
+        "run": 1,
+        "inputs": [
+          {"step": "prefix", "atMs": 1696, "keys": ["Ctrl+X"]}
+        ],
+        "samples": [
+          {"step": "composer", "atMs": 1084, "frame": "medium"},
+          {"step": "prefix", "atMs": 1771, "frame": "medium"},
+          {"step": "tick29", "atMs": 4660, "frame": "medium"},
+          {"step": "tick30", "atMs": 4769, "frame": "timeout"},
+          {"step": "tick61", "atMs": 7703, "frame": "timeout"},
+          {"step": "tick62", "atMs": 7799, "frame": "medium"},
+          {"step": "tick164", "atMs": 17715, "frame": "medium"},
+          {"step": "tick165", "atMs": 17823, "frame": "blank"},
+          {"step": "tick179", "atMs": 19186, "frame": "blank"}
+        ]
+      },
+      {
+        "run": 2,
+        "inputs": [
+          {"step": "prefix", "atMs": 1720, "keys": ["Ctrl+X"]}
+        ],
+        "samples": [
+          {"step": "composer", "atMs": 1131, "frame": "medium"},
+          {"step": "prefix", "atMs": 1782, "frame": "medium"},
+          {"step": "tick28", "atMs": 4751, "frame": "medium"},
+          {"step": "tick29", "atMs": 4861, "frame": "timeout"},
+          {"step": "tick58", "atMs": 7733, "frame": "timeout"},
+          {"step": "tick59", "atMs": 7858, "frame": "medium"},
+          {"step": "tick157", "atMs": 17779, "frame": "medium"},
+          {"step": "tick158", "atMs": 17892, "frame": "blank"},
+          {"step": "tick179", "atMs": 20005, "frame": "blank"}
+        ]
+      }
+    ],
+    "overlap": [
+      {
+        "run": 1,
+        "inputs": [
+          {"step": "prefix", "atMs": 1218, "keys": ["Ctrl+X"]},
+          {"step": "again", "atMs": 5690, "keys": ["Ctrl+X"]},
+          {"step": "kill", "atMs": 5970, "keys": ["Ctrl+K"]}
+        ],
+        "samples": [
+          {"step": "composer", "atMs": 626, "frame": "medium"},
+          {"step": "prefix", "atMs": 1303, "frame": "medium"},
+          {"step": "tick28", "atMs": 4145, "frame": "medium"},
+          {"step": "tick29", "atMs": 4238, "frame": "timeout"},
+          {"step": "again", "atMs": 5764, "frame": "timeout"},
+          {"step": "delay1", "atMs": 5967, "frame": "timeout"},
+          {"step": "kill", "atMs": 6045, "frame": "noneRunning"},
+          {"step": "next11", "atMs": 7179, "frame": "noneRunning"},
+          {"step": "next12", "atMs": 7283, "frame": "noneRunning"},
+          {"step": "next19", "atMs": 7955, "frame": "noneRunning"},
+          {"step": "next20", "atMs": 8048, "frame": "medium"},
+          {"step": "next122", "atMs": 17958, "frame": "medium"},
+          {"step": "next123", "atMs": 18052, "frame": "blank"},
+          {"step": "next132", "atMs": 18913, "frame": "blank"}
+        ]
+      },
+      {
+        "run": 2,
+        "inputs": [
+          {"step": "prefix", "atMs": 2165, "keys": ["Ctrl+X"]},
+          {"step": "again", "atMs": 6921, "keys": ["Ctrl+X"]},
+          {"step": "kill", "atMs": 7174, "keys": ["Ctrl+K"]}
+        ],
+        "samples": [
+          {"step": "composer", "atMs": 1444, "frame": "medium"},
+          {"step": "prefix", "atMs": 2233, "frame": "medium"},
+          {"step": "tick26", "atMs": 5109, "frame": "medium"},
+          {"step": "tick27", "atMs": 5210, "frame": "timeout"},
+          {"step": "again", "atMs": 6983, "frame": "timeout"},
+          {"step": "delay1", "atMs": 7171, "frame": "timeout"},
+          {"step": "kill", "atMs": 7252, "frame": "noneRunning"},
+          {"step": "next8", "atMs": 8164, "frame": "noneRunning"},
+          {"step": "next9", "atMs": 8283, "frame": "noneRunning"},
+          {"step": "next17", "atMs": 9165, "frame": "noneRunning"},
+          {"step": "next18", "atMs": 9274, "frame": "medium"},
+          {"step": "next108", "atMs": 19176, "frame": "medium"},
+          {"step": "next109", "atMs": 19277, "frame": "blank"},
+          {"step": "next132", "atMs": 22010, "frame": "blank"}
+        ]
+      }
+    ],
+    "effort": [
+      {
+        "run": 1,
+        "inputs": [
+          {"step": "effort-type", "atMs": 1276, "text": "/effort high"},
+          {"step": "effort-submit", "atMs": 1763, "keys": ["Enter"]},
+          {"step": "color-type", "atMs": 6117, "text": "/color red"},
+          {"step": "color-submit", "atMs": 6593, "keys": ["Enter"]}
+        ],
+        "samples": [
+          {"step": "composer", "atMs": 691, "frame": "medium"},
+          {"step": "effort-type", "atMs": 1277, "frame": "medium"},
+          {"step": "effort-draft4", "atMs": 1760, "frame": "medium"},
+          {"step": "effort-submit", "atMs": 1823, "frame": "high"},
+          {"step": "color-type", "atMs": 6118, "frame": "high"},
+          {"step": "color-submit", "atMs": 6654, "frame": "high"},
+          {"step": "red52", "atMs": 11751, "frame": "high"},
+          {"step": "red53", "atMs": 11844, "frame": "blank"},
+          {"step": "red119", "atMs": 18105, "frame": "blank"}
+        ]
+      },
+      {
+        "run": 2,
+        "inputs": [
+          {"step": "effort-type", "atMs": 3756, "text": "/effort high"},
+          {"step": "effort-submit", "atMs": 4410, "keys": ["Enter"]},
+          {"step": "color-type", "atMs": 9593, "text": "/color red"},
+          {"step": "color-submit", "atMs": 10132, "keys": ["Enter"]}
+        ],
+        "samples": [
+          {"step": "composer", "atMs": 3146, "frame": "medium"},
+          {"step": "effort-type", "atMs": 3758, "frame": "medium"},
+          {"step": "effort-submit", "atMs": 4536, "frame": "medium"},
+          {"step": "high3", "atMs": 4954, "frame": "medium"},
+          {"step": "high4", "atMs": 5084, "frame": "high"},
+          {"step": "color-type", "atMs": 9594, "frame": "high"},
+          {"step": "color-submit", "atMs": 10197, "frame": "high"},
+          {"step": "red44", "atMs": 15071, "frame": "high"},
+          {"step": "red45", "atMs": 15190, "frame": "blank"},
+          {"step": "red119", "atMs": 22997, "frame": "blank"}
+        ]
+      }
+    ],
+    "classic": [
+      {
+        "run": 1,
+        "inputs": [
+          {"step": "prefix", "atMs": 1521, "keys": ["Ctrl+X"]},
+          {"step": "again", "atMs": 6246, "keys": ["Ctrl+X"]},
+          {"step": "kill", "atMs": 6498, "keys": ["Ctrl+K"]}
+        ],
+        "samples": [
+          {"step": "composer", "atMs": 906, "frame": "classic-medium"},
+          {"step": "start0", "atMs": 1013, "frame": "classic-with-hints"},
+          {"step": "prefix", "atMs": 1606, "frame": "classic-with-hints"},
+          {"step": "tick27", "atMs": 4548, "frame": "classic-with-hints"},
+          {"step": "tick28", "atMs": 4650, "frame": "classic-timeout"},
+          {"step": "again", "atMs": 6307, "frame": "classic-timeout"},
+          {"step": "delay1", "atMs": 6496, "frame": "classic-timeout"},
+          {"step": "kill", "atMs": 6559, "frame": "classic-noneRunning"},
+          {"step": "next8", "atMs": 7450, "frame": "classic-noneRunning"},
+          {"step": "next9", "atMs": 7548, "frame": "classic-noneRunning"},
+          {"step": "next18", "atMs": 8452, "frame": "classic-noneRunning"},
+          {"step": "next19", "atMs": 8546, "frame": "classic-restored"},
+          {"step": "next43", "atMs": 10838, "frame": "classic-restored"},
+          {"step": "next44", "atMs": 10948, "frame": "classic-after-agents"},
+          {"step": "next112", "atMs": 18531, "frame": "classic-after-agents"},
+          {"step": "next113", "atMs": 18643, "frame": "classic-expired"},
+          {"step": "next132", "atMs": 21170, "frame": "classic-expired"}
+        ]
+      },
+      {
+        "run": 2,
+        "inputs": [
+          {"step": "prefix", "atMs": 5859, "keys": ["Ctrl+X"]},
+          {"step": "again", "atMs": 11173, "keys": ["Ctrl+X"]},
+          {"step": "kill", "atMs": 11446, "keys": ["Ctrl+K"]}
+        ],
+        "samples": [
+          {"step": "composer", "atMs": 5235, "frame": "classic-medium"},
+          {"step": "start2", "atMs": 5561, "frame": "classic-medium"},
+          {"step": "start3", "atMs": 5660, "frame": "classic-with-hints"},
+          {"step": "prefix", "atMs": 5932, "frame": "classic-with-hints"},
+          {"step": "tick26", "atMs": 9060, "frame": "classic-with-hints"},
+          {"step": "tick27", "atMs": 9174, "frame": "classic-timeout"},
+          {"step": "again", "atMs": 11252, "frame": "classic-timeout"},
+          {"step": "delay1", "atMs": 11444, "frame": "classic-timeout"},
+          {"step": "kill", "atMs": 11507, "frame": "classic-noneRunning"},
+          {"step": "next2", "atMs": 11820, "frame": "classic-noneRunning"},
+          {"step": "next3", "atMs": 11947, "frame": "classic-noneRunning"},
+          {"step": "next17", "atMs": 13494, "frame": "classic-noneRunning"},
+          {"step": "next18", "atMs": 13593, "frame": "classic-restored"},
+          {"step": "next34", "atMs": 15209, "frame": "classic-restored"},
+          {"step": "next35", "atMs": 15328, "frame": "classic-after-agents"},
+          {"step": "next108", "atMs": 23511, "frame": "classic-after-agents"},
+          {"step": "next109", "atMs": 23607, "frame": "classic-expired"},
+          {"step": "next132", "atMs": 26666, "frame": "classic-expired"}
+        ]
+      }
+    ],
+    "span": [
+      {
+        "run": 1,
+        "inputs": [
+          {"step": "again", "atMs": 10963, "keys": ["Ctrl+X"]},
+          {"step": "kill", "atMs": 11239, "keys": ["Ctrl+K"]}
+        ],
+        "samples": [
+          {"step": "composer", "atMs": 2213, "frame": "medium"},
+          {"step": "again", "atMs": 11043, "frame": "medium"},
+          {"step": "kill", "atMs": 11299, "frame": "medium"},
+          {"step": "after0", "atMs": 11395, "frame": "medium"},
+          {"step": "after1", "atMs": 11501, "frame": "noneRunning"},
+          {"step": "after7", "atMs": 12185, "frame": "noneRunning"},
+          {"step": "after8", "atMs": 12297, "frame": "noneRunning"},
+          {"step": "after18", "atMs": 13361, "frame": "noneRunning"},
+          {"step": "after19", "atMs": 13477, "frame": "medium"},
+          {"step": "after109", "atMs": 23399, "frame": "medium"},
+          {"step": "after110", "atMs": 23507, "frame": "blank"},
+          {"step": "after131", "atMs": 25827, "frame": "blank"}
+        ]
+      },
+      {
+        "run": 2,
+        "inputs": [
+          {"step": "again", "atMs": 10085, "keys": ["Ctrl+X"]},
+          {"step": "kill", "atMs": 10375, "keys": ["Ctrl+K"]}
+        ],
+        "samples": [
+          {"step": "composer", "atMs": 1338, "frame": "medium"},
+          {"step": "again", "atMs": 10159, "frame": "medium"},
+          {"step": "kill", "atMs": 10442, "frame": "medium"},
+          {"step": "after0", "atMs": 10547, "frame": "noneRunning"},
+          {"step": "after7", "atMs": 11268, "frame": "noneRunning"},
+          {"step": "after8", "atMs": 11376, "frame": "noneRunning"},
+          {"step": "after18", "atMs": 12450, "frame": "noneRunning"},
+          {"step": "after19", "atMs": 12554, "frame": "medium"},
+          {"step": "after114", "atMs": 22408, "frame": "medium"},
+          {"step": "after115", "atMs": 22501, "frame": "blank"},
+          {"step": "after131", "atMs": 24050, "frame": "blank"}
+        ]
+      }
+    ]
+  }
+}

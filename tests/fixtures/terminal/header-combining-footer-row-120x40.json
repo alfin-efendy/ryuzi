@@ -1,0 +1,61 @@
+{
+  "case": "header-combining-footer-row-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "e28d5578-a39b-4ded-b73c-ab09b7ea57fc",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself. The comparator's own bytes and conhost's screen buffer are recorded by hooking the comparator's console writes (below); what the harness receives is conhost's output",
+  "conditions": [
+    "the probe directories, environment, seeded onboarding and steps of fixtures/terminal/header-emoji-and-combining-paths-120x40.json: trusted workspace, the default fullscreen renderer, no arguments, the loopback logger as proxy and base URL (it logged no connection), the git egress variables set with a stub that logged nothing; snapshots at the composer's first frame ('first-frame-again') and 2.5 s later ('idle-2.5s'), then Ctrl+C twice",
+    "comb-long-fs: the workspace '{probeDir}\\{case}\\{run}\\ws-a' + 70 × EA, EA being 'e' U+0301 (e with a combining acute), as in that fixture's comb-long. Two plain runs (r01, r02 of evidenceId) and two hooked runs (h01, h02)",
+    "comb-long-nf, the negative path: the same with 70 × U+00E9 (the precomposed é). Two plain runs (r01, r02) and one hooked run (h01)",
+    "hooked runs: a probe-owned shim starts the comparator inside the pseudo console as its child, sharing the console and the environment block. It hooks kernelbase WriteConsoleW, WriteConsoleA and WriteFile, recording every write to a console handle unchanged, and after each snapshot step reads conhost's screen buffer (ReadConsoleOutputW). The comparator writes UTF-8 with WriteFile in console mode 7. Every hooked snapshot equals the plain run's, apart from the logo cells of the first frame (the start-up animation)",
+    "replay-fs and replay-nf, two runs each, without the comparator: a probe-owned writer replays comb-long-fs h01's recorded writes, up to the frame that draws the footer's second half, into a fresh pseudo console of 120x40 in one pass, and reads conhost's buffer afterwards. replay-nf normalizes the writes to NFC first (EA becomes U+00E9; nothing else changes)"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "expected": {
+    "screen": {
+      "comb-long-fs": {
+        "first-frame-again": { "35": "{100 spaces}◐ medium · /effort", "36": "{120 × ─}", "37": "❯", "38": "──⏵⏵─auto─mode─on{103 × ─}", "39": "" },
+        "idle-2.5s": { "35": "{100 spaces}◐ medium · /effort", "36": "{120 × ─}", "37": "❯", "38": "──⏵⏵─auto─mode─on{103 × ─}", "39": "{18 spaces}(shift+tab to cycle) · ← for agents" }
+      },
+      "comb-long-nf": {
+        "first-frame-again": { "35": "{100 spaces}◐ medium · /effort", "36": "{120 × ─}", "37": "❯", "38": "{120 × ─}", "39": "  ⏵⏵ auto mode on" },
+        "idle-2.5s": { "35": "{100 spaces}◐ medium · /effort", "36": "{120 × ─}", "37": "❯", "38": "{120 × ─}", "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents" }
+      },
+      "rowsAbove": "rows 0–34 are the same in both cases apart from the path's code points: the header row 3 holds '{logo3}{probeDir}\\{case}\\{run}\\ws-a{61 × é}…' in 116 cells, as in fixtures/terminal/header-emoji-and-combining-paths-120x40.json; row 4 is blank and row 5 starts the auto mode notice"
+    },
+    "comparatorBytes": {
+      "header": "the first full frame writes the header row once, as '{probeDir}\\{case}\\{run}\\ws-a' + 61 × EA + '…' at cell 11, the path's code points kept (61 U+0301 in comb-long-fs, 61 U+00E9 in comb-long-nf): 116 cells by the comparator's own count",
+      "rowsBelow": "after the header the frame reaches each later row only by CR and cursor-down (ESC[nB, 36 rows in all, from row 3 to row 39) and places text by ESC[nC and ESC[nG. It uses no absolute row and no cursor-up until its last bytes, ESC[40;1H ESC[38;3H",
+      "footer": "the footer's first half is the frame's last text: CR ESC[2C ESC[1B '⏵⏵' ESC[6G 'auto' ESC[11G 'mode' ESC[16G 'on', written right after the lower rule; the spaces between the words are not written",
+      "secondHalf": "the next frame adds the second half alone, from an absolute start: ESC[H CR ESC[18C ESC[39B '(shift+tab' ESC[30G 'to' ESC[33G 'cycle)' ESC[40G '·' ESC[42G '←' ESC[44G 'for' ESC[48G 'agents' ESC[40;1H ESC[38;3H",
+      "sameInBothCases": "comb-long-nf's frames equal comb-long-fs's once the path is normalized to NFC and the case and run names are replaced: the header row, everything after it in the first frame, and the second-half frame. h01 and h02 of comb-long-fs wrote the same frames apart from the run name and the logo cells before the header row"
+    },
+    "conhostBuffer": {
+      "comb-long-fs": {
+        "rule": "conhost gives each U+0301 a cell of its own, so the header row takes 11 + 43 + 122 + 1 = 177 cells and wraps: row 3 holds the logo, the prefix and 33 'e' U+0301 pairs (cells 54–119), row 4 the other 28 pairs and '…' (cells 0–56). Every row the comparator then reaches by a relative move lands one row lower than it meant",
+        "rows": { "36": "{100 spaces}◐ medium · /effort", "37": "{120 × ─}", "38": "❯", "39": "──⏵⏵─auto─mode─on─(shift+tab─to─cycle)─·─←─for─agents{67 × ─}" },
+        "cursor": { "row": 37, "cell": 2 },
+        "footerRow": "the lower rule lands on row 39, the screen's last; the footer's ESC[1B from there moves nowhere, so its first half is written over the rule on the same row, the rule's characters staying in the unwritten cells. The second half, placed from ESC[H, lands on row 39 as the comparator meant, after the first half"
+      },
+      "comb-long-nf": "the header row fits row 3 (last cell 115); rows 35–39 are those of the screen above: rule 36, '❯' 37, rule 38, footer 39"
+    },
+    "conhostSends": {
+      "header": "conhost sends buffer rows 3 and 4 as one run of text, without a line break between them, then '…' ESC[K CR LF ESC[K CR LF and the notice. The harness's emulator joins each 'e' with its U+0301 in one cell, so it draws the 177 buffer cells in 116 on its row 3, and shows every later buffer row one row higher: harness row r is buffer row r + 1 from row 4 on, and harness row 39 has no buffer row",
+      "footer": "the first frame's merged row is sent after the prompt row's CR LF and is drawn on harness row 38. The second half comes later as a partial update with an absolute position, ESC[40;19H '(shift+tab' ESC[1C 'to' ESC[1C 'cycle)' ESC[1C '·' ESC[1C '←' ESC[1C 'for' ESC[1C 'agents' (ESC[1C skips each unchanged rule cell), so the harness draws it on its row 39"
+    },
+    "replay": {
+      "replay-fs": "the comparator's recorded writes alone reproduce the buffer: row 39 '──⏵⏵─auto─mode─on─(shift+tab─to─cycle)─·─←─for─agents{67 × ─}', rows 3–4 the wrapped header. Painted in one pass, the harness then shows the whole merged row on its row 38 and leaves row 39 blank",
+      "replay-nf": "the same writes in NFC give the layout of comb-long-nf in the buffer and on the screen: rule 38, '  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents' on row 39"
+    },
+    "cause": "the comparator counts e with its combining mark as one cell and conhost gives the mark a cell of its own; the comparator's frame moves relatively below the header, so the wrapped header row pushes every later row down by one in conhost's buffer, and the footer, meant for the last row, is clamped onto the lower rule. The harness's emulator, which joins the mark with its letter again, shows that buffer one row higher. The comparator's bytes do not depend on whether the path is precomposed; the difference is conhost's",
+    "negativePath": "comb-long-nf: the same frames from the comparator, the header row on one buffer row, the lower rule on row 38 and the footer '  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents' on row 39, in the buffer and on the screen"
+  },
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/header-emoji-and-combining-paths-120x40.json: {logo3} is the third logo row with its gap (11 cells), {probeDir} the probe's label directory, an absolute path of 21 characters, and {case} and {run} the probe's own directory names, which together take 15 characters here as there; the cell counts above assume those lengths. {N × c} is N copies of c and {N spaces} N spaces. Bytes are written as escape sequences (ESC[…), quoted text and EA; CR is carriage return, LF line feed. Rows and cells are 0-based; ESC[r;cH and ESC[nG count from 1. Buffer rows are as ReadConsoleOutputW returns them, each U+0301 in a cell of its own. Trailing spaces are ignored. The logo cells of the first frame vary with the start-up animation and are not compared."
+  ],
+  "coverage": "comb-long-fs's four runs and comb-long-nf's three agreed on every snapshot at 2.5 s, and on the first frame apart from its logo cells; the hooked runs' buffers agreed, and the replays reproduced them in both runs. Not covered: Windows Terminal itself, whose console host may give the mark no cell of its own; the classic renderer; other combining marks and other counts; rows below the header after the composer's first frames."
+}

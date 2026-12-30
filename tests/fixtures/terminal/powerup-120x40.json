@@ -1,0 +1,2442 @@
+{
+ "case": "powerup-120x40",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "926aa131-1e1a-5645-8d67-189f89fd1913",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "comparator": "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+ "conditions": [
+  "Pin 22c67de30d21ccd5, the default fullscreen renderer, 120x40. One fresh run directory per case: it is {home}, with the workspace {home}\\ws (shown as ~\\ws), the profile {profile}, app data and a temporary directory under it. inheritEnv is empty; PATH holds only Windows system directories. The mock Provider and a dead proxy are on 127.0.0.1; no non-loopback connection, no Provider request and no leftover process were recorded.",
+  "{profile}/.claude.json holds hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's tail approved and hasTrustDialogAccepted true for the workspace; user settings are {\"theme\": \"auto\"}. NO_COLOR=1.",
+  "Each key is followed by 1.5 s (2 to 2.5 s where a step says so) and a snapshot; a lesson is snapshotted twice, 1.5 s and 3 s after its Enter (step names ending -later), to show the rows that move on their own.",
+  "Case a-powerup: no variable; wait for the composer, type /powerup, 0.8 s, Enter, 2 s; then for each of the ten lessons Enter (view), Enter (mark done), Down; then Esc; Ctrl+C twice.",
+  "Case b-banner: CLAUDE_CODE_POWERUP_ONBOARDING=banner; Enter on the theme picker, Enter on the security notes, wait for the composer, Ctrl+O twice, Ctrl+C twice.",
+  "Case c-step-tour: CLAUDE_CODE_POWERUP_ONBOARDING=step; Enter, Enter, Down, Up, Enter (Take the tour), Esc, Ctrl+C twice. Case c-step-skip: the same variable; Enter, Enter, Down, Enter (Skip for now), Ctrl+C twice; then a second launch in the same profile, whose first frame is snapshotted before Ctrl+C twice.",
+  "Cases d-other (CLAUDE_CODE_POWERUP_ONBOARDING=other) and d-unset (no variable): the first frame, Ctrl+C twice."
+ ],
+ "comparatorEnvironment": {
+  "ANTHROPIC_API_KEY": "{dummyKey}",
+  "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+  "CLAUDE_CONFIG_DIR": "{profile}",
+  "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+  "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+  "DISABLE_TELEMETRY": "1",
+  "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+  "DISABLE_AUTOUPDATER": "1",
+  "HTTPS_PROXY": "http://127.0.0.1:9",
+  "HTTP_PROXY": "http://127.0.0.1:9",
+  "NO_PROXY": "127.0.0.1,localhost",
+  "NO_COLOR": "1",
+  "WT_SESSION": "{wtSession}",
+  "GIT_ALLOW_PROTOCOL": "file"
+ },
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [],
+ "variable": {
+  "comparator": "CLAUDE_CODE_POWERUP_ONBOARDING",
+  "ryuzi": "RYUZI_POWERUP_ONBOARDING (ADR 0004)"
+ },
+ "launches": [
+  {
+   "name": "powerup",
+   "case": "a-powerup",
+   "env": {},
+   "steps": [
+    {
+     "step": "start",
+     "input": null,
+     "buffer": "alternate",
+     "cursor": {
+      "row": 1,
+      "column": 7,
+      "visible": false
+     },
+     "drawnCursor": [
+      {
+       "row": 37,
+       "column": 2,
+       "style": "inverse cell"
+      }
+     ],
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "step": "powerup-typed",
+     "input": [
+      "text \"/powerup\""
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 39,
+      "column": 119,
+      "visible": false
+     },
+     "drawnCursor": [
+      {
+       "row": 37,
+       "column": 10,
+       "style": "inverse cell"
+      }
+     ],
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "35": "  ❯ /powerup                    Learn {productName} features in short lessons",
+      "36": "{ruleFullWidth}",
+      "37": "❯ /powerup",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "step": "powerup",
+     "input": [
+      "Enter"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 39,
+      "column": 48,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "22": "{upperRuleFullWidth}",
+      "23": "  Power-ups",
+      "24": "  0/10 done",
+      "26": "  Each power-up teaches one thing {productName} can do that most people miss. Open one, read it, try it, mark it done.",
+      "28": "  ❯ ◯ Talk to your codebase     @ files, line refs",
+      "29": "    ◯ Steer with modes          shift+tab, plan, auto",
+      "30": "    ◯ Undo anything             /rewind, Esc-Esc",
+      "31": "    ◯ Run in the background     tasks, /tasks",
+      "32": "    ◯ Teach {assistantName} your rules   {instructionFile}, /memory",
+      "33": "    ◯ Extend with tools         MCP, /mcp",
+      "34": "    ◯ Automate your workflow    skills, hooks",
+      "35": "    ◯ Multiply yourself         subagents",
+      "36": "    ◯ Code from anywhere        /remote-control, /teleport",
+      "37": "    ◯ Dial the model            /model, /effort",
+      "39": "  ↑/↓ to navigate · Enter to view · Esc to close"
+     }
+    },
+    {
+     "step": "l01-view",
+     "input": [
+      "Enter"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 31,
+      "column": 36,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "23": "{upperRuleFullWidth}",
+      "24": "  Talk to your codebase",
+      "26": "  Type @ anywhere in your prompt to find and attach a file. {assistantName} reads it before answering.",
+      "28": "  ╭──────────────────────────────────────────────╮",
+      "29": "  │ > what does @src/auth.ts do?          ◐ demo │",
+      "30": "  │ Exports validateToken() which                │",
+      "31": "  │ checks JWT expiry and signature.             │",
+      "32": "  ╰──────────────────────────────────────────────╯",
+      "34": "  Reference specific lines with src/app.ts:42 and {assistantName} jumps straight there. Works in both directions: {assistantName} cites",
+      "35": "  files the same way, so you can open them in your editor.",
+      "37": "  Also try: @src/ to attach a whole directory.",
+      "39": "  Enter to mark done · Esc to go back"
+     }
+    },
+    {
+     "step": "l01-view-later",
+     "input": null,
+     "buffer": "alternate",
+     "cursor": {
+      "row": 31,
+      "column": 36,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "23": "{upperRuleFullWidth}",
+      "24": "  Talk to your codebase",
+      "26": "  Type @ anywhere in your prompt to find and attach a file. {assistantName} reads it before answering.",
+      "28": "  ╭──────────────────────────────────────────────╮",
+      "29": "  │ > what does @                         ◐ demo │",
+      "30": "  │ type a file name…                            │",
+      "31": "  │                                              │",
+      "32": "  ╰──────────────────────────────────────────────╯",
+      "34": "  Reference specific lines with src/app.ts:42 and {assistantName} jumps straight there. Works in both directions: {assistantName} cites",
+      "35": "  files the same way, so you can open them in your editor.",
+      "37": "  Also try: @src/ to attach a whole directory.",
+      "39": "  Enter to mark done · Esc to go back"
+     }
+    },
+    {
+     "step": "l01-done",
+     "input": [
+      "Enter"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 39,
+      "column": 48,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "22": "{upperRuleFullWidth}",
+      "23": "  Power-ups",
+      "24": "  1/10 done",
+      "26": "  Each power-up teaches one thing {productName} can do that most people miss. Open one, read it, try it, mark it done.",
+      "28": "  ❯ ✔ Talk to your codebase     @ files, line refs",
+      "29": "    ◯ Steer with modes          shift+tab, plan, auto",
+      "30": "    ◯ Undo anything             /rewind, Esc-Esc",
+      "31": "    ◯ Run in the background     tasks, /tasks",
+      "32": "    ◯ Teach {assistantName} your rules   {instructionFile}, /memory",
+      "33": "    ◯ Extend with tools         MCP, /mcp",
+      "34": "    ◯ Automate your workflow    skills, hooks",
+      "35": "    ◯ Multiply yourself         subagents",
+      "36": "    ◯ Code from anywhere        /remote-control, /teleport",
+      "37": "    ◯ Dial the model            /model, /effort",
+      "39": "  ↑/↓ to navigate · Enter to view · Esc to close"
+     }
+    },
+    {
+     "step": "l01-down",
+     "input": [
+      "Down"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 29,
+      "column": 3,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "22": "{upperRuleFullWidth}",
+      "23": "  Power-ups",
+      "24": "  1/10 done",
+      "26": "  Each power-up teaches one thing {productName} can do that most people miss. Open one, read it, try it, mark it done.",
+      "28": "    ✔ Talk to your codebase     @ files, line refs",
+      "29": "  ❯ ◯ Steer with modes          shift+tab, plan, auto",
+      "30": "    ◯ Undo anything             /rewind, Esc-Esc",
+      "31": "    ◯ Run in the background     tasks, /tasks",
+      "32": "    ◯ Teach {assistantName} your rules   {instructionFile}, /memory",
+      "33": "    ◯ Extend with tools         MCP, /mcp",
+      "34": "    ◯ Automate your workflow    skills, hooks",
+      "35": "    ◯ Multiply yourself         subagents",
+      "36": "    ◯ Code from anywhere        /remote-control, /teleport",
+      "37": "    ◯ Dial the model            /model, /effort",
+      "39": "  ↑/↓ to navigate · Enter to view · Esc to close"
+     }
+    },
+    {
+     "step": "l02-view",
+     "input": [
+      "Enter"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 39,
+      "column": 119,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "20": "{upperRuleFullWidth}",
+      "21": "  Steer with modes",
+      "23": "  Press shift+tab to cycle permission modes. Each mode changes how much {assistantName} asks before acting:",
+      "25": "  ╭──────────────────────────────────────────────╮",
+      "26": "  │ Press shift+tab now                 ◆ try it │",
+      "27": "  │                                              │",
+      "28": "  │   default                                    │",
+      "29": "  ╰──────────────────────────────────────────────╯",
+      "31": "    default — ask before every edit",
+      "32": "    accept edits — edit freely, ask for commands",
+      "33": "    plan — research and propose, never touch files",
+      "34": "    auto — {assistantName} decides what is safe",
+      "36": "  Use plan for big refactors you want to review first. Use auto for long unattended tasks. Run /permissions to",
+      "37": "  pre-allow specific commands so {assistantName} stops asking about them.",
+      "39": "  Enter to mark done · Esc to go back"
+     }
+    },
+    {
+     "step": "l02-view-later",
+     "input": null,
+     "buffer": "alternate",
+     "cursor": {
+      "row": 39,
+      "column": 119,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "20": "{upperRuleFullWidth}",
+      "21": "  Steer with modes",
+      "23": "  Press shift+tab to cycle permission modes. Each mode changes how much {assistantName} asks before acting:",
+      "25": "  ╭──────────────────────────────────────────────╮",
+      "26": "  │ Press shift+tab now                 ◆ try it │",
+      "27": "  │                                              │",
+      "28": "  │   default                                    │",
+      "29": "  ╰──────────────────────────────────────────────╯",
+      "31": "    default — ask before every edit",
+      "32": "    accept edits — edit freely, ask for commands",
+      "33": "    plan — research and propose, never touch files",
+      "34": "    auto — {assistantName} decides what is safe",
+      "36": "  Use plan for big refactors you want to review first. Use auto for long unattended tasks. Run /permissions to",
+      "37": "  pre-allow specific commands so {assistantName} stops asking about them.",
+      "39": "  Enter to mark done · Esc to go back"
+     }
+    },
+    {
+     "step": "l02-done",
+     "input": [
+      "Enter"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 39,
+      "column": 48,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "22": "{upperRuleFullWidth}",
+      "23": "  Power-ups",
+      "24": "  2/10 done",
+      "26": "  Each power-up teaches one thing {productName} can do that most people miss. Open one, read it, try it, mark it done.",
+      "28": "    ✔ Talk to your codebase     @ files, line refs",
+      "29": "  ❯ ✔ Steer with modes          shift+tab, plan, auto",
+      "30": "    ◯ Undo anything             /rewind, Esc-Esc",
+      "31": "    ◯ Run in the background     tasks, /tasks",
+      "32": "    ◯ Teach {assistantName} your rules   {instructionFile}, /memory",
+      "33": "    ◯ Extend with tools         MCP, /mcp",
+      "34": "    ◯ Automate your workflow    skills, hooks",
+      "35": "    ◯ Multiply yourself         subagents",
+      "36": "    ◯ Code from anywhere        /remote-control, /teleport",
+      "37": "    ◯ Dial the model            /model, /effort",
+      "39": "  ↑/↓ to navigate · Enter to view · Esc to close"
+     }
+    },
+    {
+     "step": "l02-down",
+     "input": [
+      "Down"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 30,
+      "column": 3,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "22": "{upperRuleFullWidth}",
+      "23": "  Power-ups",
+      "24": "  2/10 done",
+      "26": "  Each power-up teaches one thing {productName} can do that most people miss. Open one, read it, try it, mark it done.",
+      "28": "    ✔ Talk to your codebase     @ files, line refs",
+      "29": "    ✔ Steer with modes          shift+tab, plan, auto",
+      "30": "  ❯ ◯ Undo anything             /rewind, Esc-Esc",
+      "31": "    ◯ Run in the background     tasks, /tasks",
+      "32": "    ◯ Teach {assistantName} your rules   {instructionFile}, /memory",
+      "33": "    ◯ Extend with tools         MCP, /mcp",
+      "34": "    ◯ Automate your workflow    skills, hooks",
+      "35": "    ◯ Multiply yourself         subagents",
+      "36": "    ◯ Code from anywhere        /remote-control, /teleport",
+      "37": "    ◯ Dial the model            /model, /effort",
+      "39": "  ↑/↓ to navigate · Enter to view · Esc to close"
+     }
+    },
+    {
+     "step": "l03-view",
+     "input": [
+      "Enter"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 39,
+      "column": 119,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "23": "{upperRuleFullWidth}",
+      "24": "  Undo anything",
+      "26": "  {assistantName} checkpoints your files before every edit. Press Esc Esc to open /rewind and go back to any earlier point:",
+      "27": "  code, conversation, or both.",
+      "29": "  ╭──────────────────────────────────────────────╮",
+      "30": "  │ ✓ Updated regex in parser.ts          ◐ demo │",
+      "31": "  │ 8 tests failing                              │",
+      "32": "  │                                              │",
+      "33": "  ╰──────────────────────────────────────────────╯",
+      "35": "  Went down the wrong path? Rewind to before the detour and try a different prompt. Your git history stays clean.",
+      "37": "  Also: /clear starts fresh and keeps your files. /branch forks the conversation to try two approaches.",
+      "39": "  Enter to mark done · Esc to go back"
+     }
+    },
+    {
+     "step": "l03-view-later",
+     "input": null,
+     "buffer": "alternate",
+     "cursor": {
+      "row": 32,
+      "column": 29,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "23": "{upperRuleFullWidth}",
+      "24": "  Undo anything",
+      "26": "  {assistantName} checkpoints your files before every edit. Press Esc Esc to open /rewind and go back to any earlier point:",
+      "27": "  code, conversation, or both.",
+      "29": "  ╭──────────────────────────────────────────────╮",
+      "30": "  │ press Esc Esc                         ◐ demo │",
+      "31": "  │ Rewind to:                                   │",
+      "32": "  │   ❯ before parser.ts edit                    │",
+      "33": "  ╰──────────────────────────────────────────────╯",
+      "35": "  Went down the wrong path? Rewind to before the detour and try a different prompt. Your git history stays clean.",
+      "37": "  Also: /clear starts fresh and keeps your files. /branch forks the conversation to try two approaches.",
+      "39": "  Enter to mark done · Esc to go back"
+     }
+    },
+    {
+     "step": "l03-done",
+     "input": [
+      "Enter"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 39,
+      "column": 48,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "22": "{upperRuleFullWidth}",
+      "23": "  Power-ups",
+      "24": "  3/10 done",
+      "26": "  Each power-up teaches one thing {productName} can do that most people miss. Open one, read it, try it, mark it done.",
+      "28": "    ✔ Talk to your codebase     @ files, line refs",
+      "29": "    ✔ Steer with modes          shift+tab, plan, auto",
+      "30": "  ❯ ✔ Undo anything             /rewind, Esc-Esc",
+      "31": "    ◯ Run in the background     tasks, /tasks",
+      "32": "    ◯ Teach {assistantName} your rules   {instructionFile}, /memory",
+      "33": "    ◯ Extend with tools         MCP, /mcp",
+      "34": "    ◯ Automate your workflow    skills, hooks",
+      "35": "    ◯ Multiply yourself         subagents",
+      "36": "    ◯ Code from anywhere        /remote-control, /teleport",
+      "37": "    ◯ Dial the model            /model, /effort",
+      "39": "  ↑/↓ to navigate · Enter to view · Esc to close"
+     }
+    },
+    {
+     "step": "l03-down",
+     "input": [
+      "Down"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 31,
+      "column": 3,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "22": "{upperRuleFullWidth}",
+      "23": "  Power-ups",
+      "24": "  3/10 done",
+      "26": "  Each power-up teaches one thing {productName} can do that most people miss. Open one, read it, try it, mark it done.",
+      "28": "    ✔ Talk to your codebase     @ files, line refs",
+      "29": "    ✔ Steer with modes          shift+tab, plan, auto",
+      "30": "    ✔ Undo anything             /rewind, Esc-Esc",
+      "31": "  ❯ ◯ Run in the background     tasks, /tasks",
+      "32": "    ◯ Teach {assistantName} your rules   {instructionFile}, /memory",
+      "33": "    ◯ Extend with tools         MCP, /mcp",
+      "34": "    ◯ Automate your workflow    skills, hooks",
+      "35": "    ◯ Multiply yourself         subagents",
+      "36": "    ◯ Code from anywhere        /remote-control, /teleport",
+      "37": "    ◯ Dial the model            /model, /effort",
+      "39": "  ↑/↓ to navigate · Enter to view · Esc to close"
+     }
+    },
+    {
+     "step": "l04-view",
+     "input": [
+      "Enter"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 39,
+      "column": 119,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "23": "{upperRuleFullWidth}",
+      "24": "  Run in the background",
+      "26": "  Long builds and test suites do not have to block you. Add & to any bash command and it runs in the background — you",
+      "27": "  keep chatting, {assistantName} notifies you when it finishes.",
+      "29": "  ╭──────────────────────────────────────────────╮",
+      "30": "  │ > run the test suite &                ◐ demo │",
+      "31": "  │ task started in background                   │",
+      "32": "  │                                              │",
+      "33": "  ╰──────────────────────────────────────────────╯",
+      "35": "  Run /tasks to see what's running. {assistantName} can read the output and react to failures.",
+      "37": "  Subagents show up there too.",
+      "39": "  Enter to mark done · Esc to go back"
+     }
+    },
+    {
+     "step": "l04-view-later",
+     "input": null,
+     "buffer": "alternate",
+     "cursor": {
+      "row": 32,
+      "column": 20,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "23": "{upperRuleFullWidth}",
+      "24": "  Run in the background",
+      "26": "  Long builds and test suites do not have to block you. Add & to any bash command and it runs in the background — you",
+      "27": "  keep chatting, {assistantName} notifies you when it finishes.",
+      "29": "  ╭──────────────────────────────────────────────╮",
+      "30": "  │ > now fix the lint in app.ts          ◐ demo │",
+      "31": "  │ ◐ Editing app.ts…                            │",
+      "32": "  │ ◐ bun test · 12s                             │",
+      "33": "  ╰──────────────────────────────────────────────╯",
+      "35": "  Run /tasks to see what's running. {assistantName} can read the output and react to failures.",
+      "37": "  Subagents show up there too.",
+      "39": "  Enter to mark done · Esc to go back"
+     }
+    },
+    {
+     "step": "l04-done",
+     "input": [
+      "Enter"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 39,
+      "column": 48,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "22": "{upperRuleFullWidth}",
+      "23": "  Power-ups",
+      "24": "  4/10 done",
+      "26": "  Each power-up teaches one thing {productName} can do that most people miss. Open one, read it, try it, mark it done.",
+      "28": "    ✔ Talk to your codebase     @ files, line refs",
+      "29": "    ✔ Steer with modes          shift+tab, plan, auto",
+      "30": "    ✔ Undo anything             /rewind, Esc-Esc",
+      "31": "  ❯ ✔ Run in the background     tasks, /tasks",
+      "32": "    ◯ Teach {assistantName} your rules   {instructionFile}, /memory",
+      "33": "    ◯ Extend with tools         MCP, /mcp",
+      "34": "    ◯ Automate your workflow    skills, hooks",
+      "35": "    ◯ Multiply yourself         subagents",
+      "36": "    ◯ Code from anywhere        /remote-control, /teleport",
+      "37": "    ◯ Dial the model            /model, /effort",
+      "39": "  ↑/↓ to navigate · Enter to view · Esc to close"
+     }
+    },
+    {
+     "step": "l04-down",
+     "input": [
+      "Down"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 32,
+      "column": 3,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "22": "{upperRuleFullWidth}",
+      "23": "  Power-ups",
+      "24": "  4/10 done",
+      "26": "  Each power-up teaches one thing {productName} can do that most people miss. Open one, read it, try it, mark it done.",
+      "28": "    ✔ Talk to your codebase     @ files, line refs",
+      "29": "    ✔ Steer with modes          shift+tab, plan, auto",
+      "30": "    ✔ Undo anything             /rewind, Esc-Esc",
+      "31": "    ✔ Run in the background     tasks, /tasks",
+      "32": "  ❯ ◯ Teach {assistantName} your rules   {instructionFile}, /memory",
+      "33": "    ◯ Extend with tools         MCP, /mcp",
+      "34": "    ◯ Automate your workflow    skills, hooks",
+      "35": "    ◯ Multiply yourself         subagents",
+      "36": "    ◯ Code from anywhere        /remote-control, /teleport",
+      "37": "    ◯ Dial the model            /model, /effort",
+      "39": "  ↑/↓ to navigate · Enter to view · Esc to close"
+     }
+    },
+    {
+     "step": "l05-view",
+     "input": [
+      "Enter"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 39,
+      "column": 119,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "23": "{upperRuleFullWidth}",
+      "24": "  Teach {assistantName} your rules",
+      "26": "  Drop a {instructionFile} file in your repo and {assistantName} reads it at the start of every session. Put your conventions there:",
+      "27": "  test commands, style rules, do-not-touch directories.",
+      "29": "  ╭──────────────────────────────────────────────╮",
+      "30": "  │ ─ {instructionFile} ─                         ◐ demo │",
+      "31": "  │ Run tests with: bun test                     │",
+      "32": "  │ Never edit src/legacy/                       │",
+      "33": "  ╰──────────────────────────────────────────────╯",
+      "35": "  Run /init to generate a starter {instructionFile} from your codebase. Run /memory to edit it inline.",
+      "37": "  Works at three levels: repo, your home directory (all projects), and per-directory overrides.",
+      "39": "  Enter to mark done · Esc to go back"
+     }
+    },
+    {
+     "step": "l05-view-later",
+     "input": null,
+     "buffer": "alternate",
+     "cursor": {
+      "row": 32,
+      "column": 26,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "23": "{upperRuleFullWidth}",
+      "24": "  Teach {assistantName} your rules",
+      "26": "  Drop a {instructionFile} file in your repo and {assistantName} reads it at the start of every session. Put your conventions there:",
+      "27": "  test commands, style rules, do-not-touch directories.",
+      "29": "  ╭──────────────────────────────────────────────╮",
+      "30": "  │ > add tests for the cache             ◐ demo │",
+      "31": "  │ ◐ reading {instructionFile}…                         │",
+      "32": "  │                                              │",
+      "33": "  ╰──────────────────────────────────────────────╯",
+      "35": "  Run /init to generate a starter {instructionFile} from your codebase. Run /memory to edit it inline.",
+      "37": "  Works at three levels: repo, your home directory (all projects), and per-directory overrides.",
+      "39": "  Enter to mark done · Esc to go back"
+     }
+    },
+    {
+     "step": "l05-done",
+     "input": [
+      "Enter"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 39,
+      "column": 48,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "22": "{upperRuleFullWidth}",
+      "23": "  Power-ups",
+      "24": "  5/10 done",
+      "26": "  Each power-up teaches one thing {productName} can do that most people miss. Open one, read it, try it, mark it done.",
+      "28": "    ✔ Talk to your codebase     @ files, line refs",
+      "29": "    ✔ Steer with modes          shift+tab, plan, auto",
+      "30": "    ✔ Undo anything             /rewind, Esc-Esc",
+      "31": "    ✔ Run in the background     tasks, /tasks",
+      "32": "  ❯ ✔ Teach {assistantName} your rules   {instructionFile}, /memory",
+      "33": "    ◯ Extend with tools         MCP, /mcp",
+      "34": "    ◯ Automate your workflow    skills, hooks",
+      "35": "    ◯ Multiply yourself         subagents",
+      "36": "    ◯ Code from anywhere        /remote-control, /teleport",
+      "37": "    ◯ Dial the model            /model, /effort",
+      "39": "  ↑/↓ to navigate · Enter to view · Esc to close"
+     }
+    },
+    {
+     "step": "l05-down",
+     "input": [
+      "Down"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 33,
+      "column": 3,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "22": "{upperRuleFullWidth}",
+      "23": "  Power-ups",
+      "24": "  5/10 done",
+      "26": "  Each power-up teaches one thing {productName} can do that most people miss. Open one, read it, try it, mark it done.",
+      "28": "    ✔ Talk to your codebase     @ files, line refs",
+      "29": "    ✔ Steer with modes          shift+tab, plan, auto",
+      "30": "    ✔ Undo anything             /rewind, Esc-Esc",
+      "31": "    ✔ Run in the background     tasks, /tasks",
+      "32": "    ✔ Teach {assistantName} your rules   {instructionFile}, /memory",
+      "33": "  ❯ ◯ Extend with tools         MCP, /mcp",
+      "34": "    ◯ Automate your workflow    skills, hooks",
+      "35": "    ◯ Multiply yourself         subagents",
+      "36": "    ◯ Code from anywhere        /remote-control, /teleport",
+      "37": "    ◯ Dial the model            /model, /effort",
+      "39": "  ↑/↓ to navigate · Enter to view · Esc to close"
+     }
+    },
+    {
+     "step": "l06-view",
+     "input": [
+      "Enter"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 32,
+      "column": 25,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "23": "{upperRuleFullWidth}",
+      "24": "  Extend with tools",
+      "26": "  MCP servers give {assistantName} new tools: read your Slack, query your database, control your browser. Run /mcp to browse",
+      "27": "  and connect servers.",
+      "29": "  ╭──────────────────────────────────────────────╮",
+      "30": "  │ > anything urgent in #eng?            ◐ demo │",
+      "31": "  │ ◐ slack · reading channel…                   │",
+      "32": "  │                                              │",
+      "33": "  ╰──────────────────────────────────────────────╯",
+      "35": "  Once connected, ask {assistantName} to \"check my calendar\" or \"search our Notion\".",
+      "37": "  From your shell, run {command} mcp add my-server -- node ./my-server.js to add one.",
+      "39": "  Enter to mark done · Esc to go back"
+     }
+    },
+    {
+     "step": "l06-view-later",
+     "input": null,
+     "buffer": "alternate",
+     "cursor": {
+      "row": 32,
+      "column": 25,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "23": "{upperRuleFullWidth}",
+      "24": "  Extend with tools",
+      "26": "  MCP servers give {assistantName} new tools: read your Slack, query your database, control your browser. Run /mcp to browse",
+      "27": "  and connect servers.",
+      "29": "  ╭──────────────────────────────────────────────╮",
+      "30": "  │ > anything urgent in #eng?            ◐ demo │",
+      "31": "  │ ◐ slack · reading channel…                   │",
+      "32": "  │                                              │",
+      "33": "  ╰──────────────────────────────────────────────╯",
+      "35": "  Once connected, ask {assistantName} to \"check my calendar\" or \"search our Notion\".",
+      "37": "  From your shell, run {command} mcp add my-server -- node ./my-server.js to add one.",
+      "39": "  Enter to mark done · Esc to go back"
+     }
+    },
+    {
+     "step": "l06-done",
+     "input": [
+      "Enter"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 39,
+      "column": 48,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "22": "{upperRuleFullWidth}",
+      "23": "  Power-ups",
+      "24": "  6/10 done",
+      "26": "  Each power-up teaches one thing {productName} can do that most people miss. Open one, read it, try it, mark it done.",
+      "28": "    ✔ Talk to your codebase     @ files, line refs",
+      "29": "    ✔ Steer with modes          shift+tab, plan, auto",
+      "30": "    ✔ Undo anything             /rewind, Esc-Esc",
+      "31": "    ✔ Run in the background     tasks, /tasks",
+      "32": "    ✔ Teach {assistantName} your rules   {instructionFile}, /memory",
+      "33": "  ❯ ✔ Extend with tools         MCP, /mcp",
+      "34": "    ◯ Automate your workflow    skills, hooks",
+      "35": "    ◯ Multiply yourself         subagents",
+      "36": "    ◯ Code from anywhere        /remote-control, /teleport",
+      "37": "    ◯ Dial the model            /model, /effort",
+      "39": "  ↑/↓ to navigate · Enter to view · Esc to close"
+     }
+    },
+    {
+     "step": "l06-down",
+     "input": [
+      "Down"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 34,
+      "column": 3,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "22": "{upperRuleFullWidth}",
+      "23": "  Power-ups",
+      "24": "  6/10 done",
+      "26": "  Each power-up teaches one thing {productName} can do that most people miss. Open one, read it, try it, mark it done.",
+      "28": "    ✔ Talk to your codebase     @ files, line refs",
+      "29": "    ✔ Steer with modes          shift+tab, plan, auto",
+      "30": "    ✔ Undo anything             /rewind, Esc-Esc",
+      "31": "    ✔ Run in the background     tasks, /tasks",
+      "32": "    ✔ Teach {assistantName} your rules   {instructionFile}, /memory",
+      "33": "    ✔ Extend with tools         MCP, /mcp",
+      "34": "  ❯ ◯ Automate your workflow    skills, hooks",
+      "35": "    ◯ Multiply yourself         subagents",
+      "36": "    ◯ Code from anywhere        /remote-control, /teleport",
+      "37": "    ◯ Dial the model            /model, /effort",
+      "39": "  ↑/↓ to navigate · Enter to view · Esc to close"
+     }
+    },
+    {
+     "step": "l07-view",
+     "input": [
+      "Enter"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 31,
+      "column": 25,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "23": "{upperRuleFullWidth}",
+      "24": "  Automate your workflow",
+      "26": "  Save a prompt to .claude/skills/deploy/SKILL.md and it becomes /deploy. Run /skills to see what you have.",
+      "28": "  ╭──────────────────────────────────────────────╮",
+      "29": "  │ ✓ built                               ◐ demo │",
+      "30": "  │ ✓ tests pass                                 │",
+      "31": "  │ ◐ pushing to staging…                        │",
+      "32": "  ╰──────────────────────────────────────────────╯",
+      "34": "  Hooks run your scripts on events: before a tool call, after a response, on session start. Use them to enforce rules",
+      "35": "  or add context. Run /hooks to see what runs when.",
+      "37": "  Run /install-github-app to let {assistantName} review PRs when tagged.",
+      "39": "  Enter to mark done · Esc to go back"
+     }
+    },
+    {
+     "step": "l07-view-later",
+     "input": null,
+     "buffer": "alternate",
+     "cursor": {
+      "row": 31,
+      "column": 25,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "23": "{upperRuleFullWidth}",
+      "24": "  Automate your workflow",
+      "26": "  Save a prompt to .claude/skills/deploy/SKILL.md and it becomes /deploy. Run /skills to see what you have.",
+      "28": "  ╭──────────────────────────────────────────────╮",
+      "29": "  │ ✓ built                               ◐ demo │",
+      "30": "  │ ✓ tests pass                                 │",
+      "31": "  │ ◐ pushing to staging…                        │",
+      "32": "  ╰──────────────────────────────────────────────╯",
+      "34": "  Hooks run your scripts on events: before a tool call, after a response, on session start. Use them to enforce rules",
+      "35": "  or add context. Run /hooks to see what runs when.",
+      "37": "  Run /install-github-app to let {assistantName} review PRs when tagged.",
+      "39": "  Enter to mark done · Esc to go back"
+     }
+    },
+    {
+     "step": "l07-done",
+     "input": [
+      "Enter"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 39,
+      "column": 48,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "22": "{upperRuleFullWidth}",
+      "23": "  Power-ups",
+      "24": "  7/10 done",
+      "26": "  Each power-up teaches one thing {productName} can do that most people miss. Open one, read it, try it, mark it done.",
+      "28": "    ✔ Talk to your codebase     @ files, line refs",
+      "29": "    ✔ Steer with modes          shift+tab, plan, auto",
+      "30": "    ✔ Undo anything             /rewind, Esc-Esc",
+      "31": "    ✔ Run in the background     tasks, /tasks",
+      "32": "    ✔ Teach {assistantName} your rules   {instructionFile}, /memory",
+      "33": "    ✔ Extend with tools         MCP, /mcp",
+      "34": "  ❯ ✔ Automate your workflow    skills, hooks",
+      "35": "    ◯ Multiply yourself         subagents",
+      "36": "    ◯ Code from anywhere        /remote-control, /teleport",
+      "37": "    ◯ Dial the model            /model, /effort",
+      "39": "  ↑/↓ to navigate · Enter to view · Esc to close"
+     }
+    },
+    {
+     "step": "l07-down",
+     "input": [
+      "Down"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 35,
+      "column": 3,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "22": "{upperRuleFullWidth}",
+      "23": "  Power-ups",
+      "24": "  7/10 done",
+      "26": "  Each power-up teaches one thing {productName} can do that most people miss. Open one, read it, try it, mark it done.",
+      "28": "    ✔ Talk to your codebase     @ files, line refs",
+      "29": "    ✔ Steer with modes          shift+tab, plan, auto",
+      "30": "    ✔ Undo anything             /rewind, Esc-Esc",
+      "31": "    ✔ Run in the background     tasks, /tasks",
+      "32": "    ✔ Teach {assistantName} your rules   {instructionFile}, /memory",
+      "33": "    ✔ Extend with tools         MCP, /mcp",
+      "34": "    ✔ Automate your workflow    skills, hooks",
+      "35": "  ❯ ◯ Multiply yourself         subagents",
+      "36": "    ◯ Code from anywhere        /remote-control, /teleport",
+      "37": "    ◯ Dial the model            /model, /effort",
+      "39": "  ↑/↓ to navigate · Enter to view · Esc to close"
+     }
+    },
+    {
+     "step": "l08-view",
+     "input": [
+      "Enter"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 34,
+      "column": 28,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "26": "{upperRuleFullWidth}",
+      "27": "  Multiply yourself",
+      "29": "  {assistantName} can run subagents to work in parallel. Try \"use subagents to search these 5 directories\".",
+      "31": "  ╭──────────────────────────────────────────────╮",
+      "32": "  │ ◐ agent-1 · scanning api              ◐ demo │",
+      "33": "  │ ◐ agent-2 · scanning utils                   │",
+      "34": "  │ ◐ agent-3 · scanning cli                     │",
+      "35": "  ╰──────────────────────────────────────────────╯",
+      "37": "  Subagents run in isolated context. For true parallel sessions on separate branches, launch with {command} --worktree.",
+      "39": "  Enter to mark done · Esc to go back"
+     }
+    },
+    {
+     "step": "l08-view-later",
+     "input": null,
+     "buffer": "alternate",
+     "cursor": {
+      "row": 34,
+      "column": 28,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "26": "{upperRuleFullWidth}",
+      "27": "  Multiply yourself",
+      "29": "  {assistantName} can run subagents to work in parallel. Try \"use subagents to search these 5 directories\".",
+      "31": "  ╭──────────────────────────────────────────────╮",
+      "32": "  │ ◐ agent-1 · scanning api              ◐ demo │",
+      "33": "  │ ◐ agent-2 · scanning utils                   │",
+      "34": "  │ ◐ agent-3 · scanning cli                     │",
+      "35": "  ╰──────────────────────────────────────────────╯",
+      "37": "  Subagents run in isolated context. For true parallel sessions on separate branches, launch with {command} --worktree.",
+      "39": "  Enter to mark done · Esc to go back"
+     }
+    },
+    {
+     "step": "l08-done",
+     "input": [
+      "Enter"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 39,
+      "column": 48,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "22": "{upperRuleFullWidth}",
+      "23": "  Power-ups",
+      "24": "  8/10 done",
+      "26": "  Each power-up teaches one thing {productName} can do that most people miss. Open one, read it, try it, mark it done.",
+      "28": "    ✔ Talk to your codebase     @ files, line refs",
+      "29": "    ✔ Steer with modes          shift+tab, plan, auto",
+      "30": "    ✔ Undo anything             /rewind, Esc-Esc",
+      "31": "    ✔ Run in the background     tasks, /tasks",
+      "32": "    ✔ Teach {assistantName} your rules   {instructionFile}, /memory",
+      "33": "    ✔ Extend with tools         MCP, /mcp",
+      "34": "    ✔ Automate your workflow    skills, hooks",
+      "35": "  ❯ ✔ Multiply yourself         subagents",
+      "36": "    ◯ Code from anywhere        /remote-control, /teleport",
+      "37": "    ◯ Dial the model            /model, /effort",
+      "39": "  ↑/↓ to navigate · Enter to view · Esc to close"
+     }
+    },
+    {
+     "step": "l08-down",
+     "input": [
+      "Down"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 36,
+      "column": 3,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "22": "{upperRuleFullWidth}",
+      "23": "  Power-ups",
+      "24": "  8/10 done",
+      "26": "  Each power-up teaches one thing {productName} can do that most people miss. Open one, read it, try it, mark it done.",
+      "28": "    ✔ Talk to your codebase     @ files, line refs",
+      "29": "    ✔ Steer with modes          shift+tab, plan, auto",
+      "30": "    ✔ Undo anything             /rewind, Esc-Esc",
+      "31": "    ✔ Run in the background     tasks, /tasks",
+      "32": "    ✔ Teach {assistantName} your rules   {instructionFile}, /memory",
+      "33": "    ✔ Extend with tools         MCP, /mcp",
+      "34": "    ✔ Automate your workflow    skills, hooks",
+      "35": "    ✔ Multiply yourself         subagents",
+      "36": "  ❯ ◯ Code from anywhere        /remote-control, /teleport",
+      "37": "    ◯ Dial the model            /model, /effort",
+      "39": "  ↑/↓ to navigate · Enter to view · Esc to close"
+     }
+    },
+    {
+     "step": "l09-view",
+     "input": [
+      "Enter"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 31,
+      "column": 13,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "22": "{upperRuleFullWidth}",
+      "23": "  Code from anywhere",
+      "25": "  Run /remote-control to use this session from claude.ai/code or the Code tab in the Claude mobile app. It keeps",
+      "26": "  running on this computer.",
+      "28": "  ╭──────────────────────────────────────────────╮",
+      "29": "  │ > /remote-control                     ◐ demo │",
+      "30": "  │ ◐ connecting…                                │",
+      "31": "  │                                              │",
+      "32": "  ╰──────────────────────────────────────────────╯",
+      "34": "  Run /teleport to move a session between here and the cloud — send this one up to keep it going after you close the",
+      "35": "  lid, or pull a cloud session into this terminal with full history.",
+      "37": "  Kick off a long task, close your laptop, check progress from your phone.",
+      "39": "  Enter to mark done · Esc to go back"
+     }
+    },
+    {
+     "step": "l09-view-later",
+     "input": null,
+     "buffer": "alternate",
+     "cursor": {
+      "row": 31,
+      "column": 13,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "22": "{upperRuleFullWidth}",
+      "23": "  Code from anywhere",
+      "25": "  Run /remote-control to use this session from claude.ai/code or the Code tab in the Claude mobile app. It keeps",
+      "26": "  running on this computer.",
+      "28": "  ╭──────────────────────────────────────────────╮",
+      "29": "  │ > /remote-control                     ◐ demo │",
+      "30": "  │ ◐ connecting…                                │",
+      "31": "  │                                              │",
+      "32": "  ╰──────────────────────────────────────────────╯",
+      "34": "  Run /teleport to move a session between here and the cloud — send this one up to keep it going after you close the",
+      "35": "  lid, or pull a cloud session into this terminal with full history.",
+      "37": "  Kick off a long task, close your laptop, check progress from your phone.",
+      "39": "  Enter to mark done · Esc to go back"
+     }
+    },
+    {
+     "step": "l09-done",
+     "input": [
+      "Enter"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 39,
+      "column": 48,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "22": "{upperRuleFullWidth}",
+      "23": "  Power-ups",
+      "24": "  9/10 done",
+      "26": "  Each power-up teaches one thing {productName} can do that most people miss. Open one, read it, try it, mark it done.",
+      "28": "    ✔ Talk to your codebase     @ files, line refs",
+      "29": "    ✔ Steer with modes          shift+tab, plan, auto",
+      "30": "    ✔ Undo anything             /rewind, Esc-Esc",
+      "31": "    ✔ Run in the background     tasks, /tasks",
+      "32": "    ✔ Teach {assistantName} your rules   {instructionFile}, /memory",
+      "33": "    ✔ Extend with tools         MCP, /mcp",
+      "34": "    ✔ Automate your workflow    skills, hooks",
+      "35": "    ✔ Multiply yourself         subagents",
+      "36": "  ❯ ✔ Code from anywhere        /remote-control, /teleport",
+      "37": "    ◯ Dial the model            /model, /effort",
+      "39": "  ↑/↓ to navigate · Enter to view · Esc to close"
+     }
+    },
+    {
+     "step": "l09-down",
+     "input": [
+      "Down"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 37,
+      "column": 3,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "22": "{upperRuleFullWidth}",
+      "23": "  Power-ups",
+      "24": "  9/10 done",
+      "26": "  Each power-up teaches one thing {productName} can do that most people miss. Open one, read it, try it, mark it done.",
+      "28": "    ✔ Talk to your codebase     @ files, line refs",
+      "29": "    ✔ Steer with modes          shift+tab, plan, auto",
+      "30": "    ✔ Undo anything             /rewind, Esc-Esc",
+      "31": "    ✔ Run in the background     tasks, /tasks",
+      "32": "    ✔ Teach {assistantName} your rules   {instructionFile}, /memory",
+      "33": "    ✔ Extend with tools         MCP, /mcp",
+      "34": "    ✔ Automate your workflow    skills, hooks",
+      "35": "    ✔ Multiply yourself         subagents",
+      "36": "    ✔ Code from anywhere        /remote-control, /teleport",
+      "37": "  ❯ ◯ Dial the model            /model, /effort",
+      "39": "  ↑/↓ to navigate · Enter to view · Esc to close"
+     }
+    },
+    {
+     "step": "l10-view",
+     "input": [
+      "Enter"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 31,
+      "column": 22,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "23": "{upperRuleFullWidth}",
+      "24": "  Dial the model",
+      "26": "  Run /model to switch models. Fable for the hardest problems, Opus for complex work, Sonnet for most tasks, Haiku for",
+      "27": "  quick questions. Each trades speed for depth.",
+      "29": "  ╭──────────────────────────────────────────────╮",
+      "30": "  │ > why is the list page slow?          ◐ demo │",
+      "31": "  │ ◐ thinking deeply…                           │",
+      "32": "  │                                              │",
+      "33": "  ╰──────────────────────────────────────────────╯",
+      "35": "  /effort controls how long {assistantName} thinks before answering. high for tricky bugs, low when you just need a quick edit.",
+      "37": "  Also: /fast gives faster output from the same model.",
+      "39": "  Enter to mark done · Esc to go back"
+     }
+    },
+    {
+     "step": "l10-view-later",
+     "input": null,
+     "buffer": "alternate",
+     "cursor": {
+      "row": 31,
+      "column": 22,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "23": "{upperRuleFullWidth}",
+      "24": "  Dial the model",
+      "26": "  Run /model to switch models. Fable for the hardest problems, Opus for complex work, Sonnet for most tasks, Haiku for",
+      "27": "  quick questions. Each trades speed for depth.",
+      "29": "  ╭──────────────────────────────────────────────╮",
+      "30": "  │ > why is the list page slow?          ◐ demo │",
+      "31": "  │ ◐ thinking deeply…                           │",
+      "32": "  │                                              │",
+      "33": "  ╰──────────────────────────────────────────────╯",
+      "35": "  /effort controls how long {assistantName} thinks before answering. high for tricky bugs, low when you just need a quick edit.",
+      "37": "  Also: /fast gives faster output from the same model.",
+      "39": "  Enter to mark done · Esc to go back"
+     }
+    },
+    {
+     "step": "l10-done",
+     "input": [
+      "Enter"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 38,
+      "column": 119,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "22": "{upperRuleFullWidth}",
+      "23": "  Power-ups",
+      "24": "  10/10 done",
+      "26": "  All powered up. Now go build something.",
+      "28": "    ✔ Talk to your codebase     @ files, line refs",
+      "29": "    ✔ Steer with modes          shift+tab, plan, auto",
+      "30": "    ✔ Undo anything             /rewind, Esc-Esc",
+      "31": "    ✔ Run in the background     tasks, /tasks",
+      "32": "    ✔ Teach {assistantName} your rules   {instructionFile}, /memory",
+      "33": "    ✔ Extend with tools         MCP, /mcp",
+      "34": "    ✔ Automate your workflow    skills, hooks",
+      "35": "    ✔ Multiply yourself         subagents",
+      "36": "    ✔ Code from anywhere        /remote-control, /teleport",
+      "37": "  ❯ ✔ Dial the model            /model, /effort",
+      "39": "  ↑/↓ to navigate · Enter to view · Esc to close"
+     }
+    },
+    {
+     "step": "l10-down",
+     "input": [
+      "Down"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 37,
+      "column": 3,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "22": "{upperRuleFullWidth}",
+      "23": "  Power-ups",
+      "24": "  10/10 done",
+      "26": "  All powered up. Now go build something.",
+      "28": "  ❯ ✔ Talk to your codebase     @ files, line refs",
+      "29": "    ✔ Steer with modes          shift+tab, plan, auto",
+      "30": "    ✔ Undo anything             /rewind, Esc-Esc",
+      "31": "    ✔ Run in the background     tasks, /tasks",
+      "32": "    ✔ Teach {assistantName} your rules   {instructionFile}, /memory",
+      "33": "    ✔ Extend with tools         MCP, /mcp",
+      "34": "    ✔ Automate your workflow    skills, hooks",
+      "35": "    ✔ Multiply yourself         subagents",
+      "36": "    ✔ Code from anywhere        /remote-control, /teleport",
+      "37": "    ✔ Dial the model            /model, /effort",
+      "39": "  ↑/↓ to navigate · Enter to view · Esc to close"
+     }
+    },
+    {
+     "step": "list-esc",
+     "input": [
+      "Escape"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 39,
+      "column": 119,
+      "visible": false
+     },
+     "drawnCursor": [
+      {
+       "row": 37,
+       "column": 2,
+       "style": "inverse cell"
+      }
+     ],
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "10": "❯ /powerup",
+      "11": "  ⎿  Power-ups closed",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    }
+   ],
+   "exit": {
+    "exitCode": 0,
+    "buffer": "main",
+    "cursorVisible": true
+   },
+   "files": [
+    "modified .claude.json; keys added: firstStartTime, firstStartVersion, hasResetAutoModeOptInForDefaultOffer, hasSeenAutoDefaultNotice, lastClawdEntranceVersion, lastReleaseNotesSeen, machineID, migrationVersion, numStartups, officialMarketplaceAutoInstallAttempted, officialMarketplaceAutoInstallFailReason, officialMarketplaceAutoInstalled, opusProMigrationComplete, pluginUsage, powerupsUnlocked, seenNotifications, tipLifetimeShownCounts, tipsHistory, userID",
+    ".claude.json powerupsUnlocked: [\"at-mentions\", \"modes\", \"undo\", \"background\", \"memory\", \"mcp\", \"automate\", \"subagents\", \"cross-device\", \"model-dial\"]",
+    "settings.json rewritten as {\"theme\": \"auto\"} (before: {\"theme\": \"auto\"})",
+    "backups/.claude.json.backup.{timestamp} files: 2",
+    "workspace entries: none"
+   ]
+  },
+  {
+   "name": "banner",
+   "case": "b-banner",
+   "env": {
+    "CLAUDE_CODE_POWERUP_ONBOARDING": "banner"
+   },
+   "steps": [
+    {
+     "step": "start",
+     "input": null,
+     "buffer": "main",
+     "cursor": {
+      "row": 36,
+      "column": 52,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "0": "Welcome to {productName} v{version}",
+      "17": " Let's get started.",
+      "19": " Choose the text style that looks best with your terminal",
+      "20": " To change this later, run /theme",
+      "22": " ❯ ✔ Auto (match terminal)",
+      "23": "     Dark mode",
+      "24": "     Light mode",
+      "25": "     Dark mode (colorblind-friendly)",
+      "26": "     Light mode (colorblind-friendly)",
+      "27": "     Dark mode (ANSI colors only)",
+      "28": "     Light mode (ANSI colors only)",
+      "30": "{dashedRule}",
+      "31": "  1  function greet() {",
+      "32": "  2 -  console.log(\"Hello, World!\");",
+      "33": "  2 +  console.log(\"Hello, {assistantName}!\");",
+      "34": "  3  }",
+      "35": "{dashedRule}",
+      "36": "  Syntax theme: Monokai Extended (ctrl+t to disable)"
+     },
+     "regions": [
+      "rows 1-15: the comparator's welcome art (an identity substitution, ADR 0003)"
+     ]
+    },
+    {
+     "step": "b-theme-enter",
+     "input": [
+      "Enter"
+     ],
+     "buffer": "main",
+     "cursor": {
+      "row": 37,
+      "column": 119,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "0": "Welcome to {productName} v{version}",
+      "17": " Security notes:",
+      "19": " 1. {assistantName} can make mistakes.",
+      "20": "    You're responsible for {assistantName}'s actions and should always",
+      "21": "    review them, especially when running code.",
+      "23": " 2. Due to prompt injection risks, only use it with code you trust",
+      "24": "    Learn more: {securityDocsUrl}",
+      "26": " Press Enter to continue"
+     },
+     "regions": [
+      "rows 1-15: the comparator's welcome art (an identity substitution, ADR 0003)"
+     ]
+    },
+    {
+     "step": "b-notes-enter",
+     "input": [
+      "Enter"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 2,
+      "column": 9,
+      "visible": false
+     },
+     "drawnCursor": [
+      {
+       "row": 37,
+       "column": 2,
+       "style": "inverse cell"
+      }
+     ],
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "9": "  1 more notice hidden (ctrl+o to expand)",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "step": "b-composer",
+     "input": null,
+     "buffer": "alternate",
+     "cursor": {
+      "row": 2,
+      "column": 9,
+      "visible": false
+     },
+     "drawnCursor": [
+      {
+       "row": 37,
+       "column": 2,
+       "style": "inverse cell"
+      }
+     ],
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "9": "  1 more notice hidden (ctrl+o to expand)",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "step": "b-ctrlo",
+     "input": [
+      "Ctrl+O"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 39,
+      "column": 119,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "10": "  New here? Type /powerup for a 5-minute tour — modes, undo, @-mentions, and how to teach {assistantName} your rules.",
+      "38": "{ruleFullWidth}",
+      "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+     }
+    },
+    {
+     "step": "b-ctrlo-2",
+     "input": [
+      "Ctrl+O"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 39,
+      "column": 119,
+      "visible": false
+     },
+     "drawnCursor": [
+      {
+       "row": 37,
+       "column": 2,
+       "style": "inverse cell"
+      }
+     ],
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "9": "  1 more notice hidden (ctrl+o to expand)",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    }
+   ],
+   "exit": {
+    "exitCode": 0,
+    "buffer": "main",
+    "cursorVisible": true
+   },
+   "files": [
+    "modified .claude.json; keys added: firstStartTime, firstStartVersion, hasResetAutoModeOptInForDefaultOffer, hasSeenAutoDefaultNotice, lastClawdEntranceVersion, lastReleaseNotesSeen, machineID, migrationVersion, numStartups, officialMarketplaceAutoInstallAttempted, officialMarketplaceAutoInstallFailReason, officialMarketplaceAutoInstalled, opusProMigrationComplete, pluginUsage, seenNotifications, userID",
+    ".claude.json powerupsUnlocked: null",
+    "settings.json rewritten as {\"theme\": \"auto\"} (before: {\"theme\": \"auto\"})",
+    "backups/.claude.json.backup.{timestamp} files: 1",
+    "workspace entries: none"
+   ]
+  },
+  {
+   "name": "step, take the tour",
+   "case": "c-step-tour",
+   "env": {
+    "CLAUDE_CODE_POWERUP_ONBOARDING": "step"
+   },
+   "steps": [
+    {
+     "step": "start",
+     "input": null,
+     "buffer": "main",
+     "cursor": {
+      "row": 36,
+      "column": 52,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "0": "Welcome to {productName} v{version}",
+      "17": " Let's get started.",
+      "19": " Choose the text style that looks best with your terminal",
+      "20": " To change this later, run /theme",
+      "22": " ❯ ✔ Auto (match terminal)",
+      "23": "     Dark mode",
+      "24": "     Light mode",
+      "25": "     Dark mode (colorblind-friendly)",
+      "26": "     Light mode (colorblind-friendly)",
+      "27": "     Dark mode (ANSI colors only)",
+      "28": "     Light mode (ANSI colors only)",
+      "30": "{dashedRule}",
+      "31": "  1  function greet() {",
+      "32": "  2 -  console.log(\"Hello, World!\");",
+      "33": "  2 +  console.log(\"Hello, {assistantName}!\");",
+      "34": "  3  }",
+      "35": "{dashedRule}",
+      "36": "  Syntax theme: Monokai Extended (ctrl+t to disable)"
+     },
+     "regions": [
+      "rows 1-15: the comparator's welcome art (an identity substitution, ADR 0003)"
+     ]
+    },
+    {
+     "step": "c-theme-enter",
+     "input": [
+      "Enter"
+     ],
+     "buffer": "main",
+     "cursor": {
+      "row": 37,
+      "column": 119,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "0": "Welcome to {productName} v{version}",
+      "17": " Security notes:",
+      "19": " 1. {assistantName} can make mistakes.",
+      "20": "    You're responsible for {assistantName}'s actions and should always",
+      "21": "    review them, especially when running code.",
+      "23": " 2. Due to prompt injection risks, only use it with code you trust",
+      "24": "    Learn more: {securityDocsUrl}",
+      "26": " Press Enter to continue"
+     },
+     "regions": [
+      "rows 1-15: the comparator's welcome art (an identity substitution, ADR 0003)"
+     ]
+    },
+    {
+     "step": "c-notes-enter",
+     "input": [
+      "Enter"
+     ],
+     "buffer": "main",
+     "cursor": {
+      "row": 23,
+      "column": 18,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "0": "Welcome to {productName} v{version}",
+      "17": " Learn the moves 0/10",
+      "19": " Quick lessons on the things power users do — plan mode, undo,",
+      "20": " subagents, memory. About 5 minutes. Come back any time with /powerup.",
+      "22": " ❯ 1. Take the tour",
+      "23": "   2. Skip for now"
+     },
+     "regions": [
+      "rows 1-15: the comparator's welcome art (an identity substitution, ADR 0003)"
+     ]
+    },
+    {
+     "step": "c-down",
+     "input": [
+      "Down"
+     ],
+     "buffer": "main",
+     "cursor": {
+      "row": 23,
+      "column": 2,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "0": "Welcome to {productName} v{version}",
+      "17": " Learn the moves 0/10",
+      "19": " Quick lessons on the things power users do — plan mode, undo,",
+      "20": " subagents, memory. About 5 minutes. Come back any time with /powerup.",
+      "22": "   1. Take the tour",
+      "23": " ❯ 2. Skip for now"
+     },
+     "regions": [
+      "rows 1-15: the comparator's welcome art (an identity substitution, ADR 0003)"
+     ]
+    },
+    {
+     "step": "c-up",
+     "input": [
+      "Up"
+     ],
+     "buffer": "main",
+     "cursor": {
+      "row": 23,
+      "column": 2,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "0": "Welcome to {productName} v{version}",
+      "17": " Learn the moves 0/10",
+      "19": " Quick lessons on the things power users do — plan mode, undo,",
+      "20": " subagents, memory. About 5 minutes. Come back any time with /powerup.",
+      "22": " ❯ 1. Take the tour",
+      "23": "   2. Skip for now"
+     },
+     "regions": [
+      "rows 1-15: the comparator's welcome art (an identity substitution, ADR 0003)"
+     ]
+    },
+    {
+     "step": "c-tour",
+     "input": [
+      "Enter"
+     ],
+     "buffer": "main",
+     "cursor": {
+      "row": 24,
+      "column": 119,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "1": "{ruleFullWidth}",
+      "2": "  Power-ups",
+      "3": "  0/10 done",
+      "5": "  Each power-up teaches one thing {productName} can do that most people miss. Open one, read it, try it, mark it done.",
+      "7": "  ❯ ◯ Talk to your codebase     @ files, line refs",
+      "8": "    ◯ Steer with modes          shift+tab, plan, auto",
+      "9": "    ◯ Undo anything             /rewind, Esc-Esc",
+      "10": "    ◯ Run in the background     tasks, /tasks",
+      "11": "    ◯ Teach {assistantName} your rules   {instructionFile}, /memory",
+      "12": "    ◯ Extend with tools         MCP, /mcp",
+      "13": "    ◯ Automate your workflow    skills, hooks",
+      "14": "    ◯ Multiply yourself         subagents",
+      "15": "    ◯ Code from anywhere        /remote-control, /teleport",
+      "16": "    ◯ Dial the model            /model, /effort",
+      "18": "  ↑/↓ to navigate · Enter to view · Esc to close"
+     }
+    },
+    {
+     "step": "c-list-esc",
+     "input": [
+      "Escape"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 3,
+      "column": 9,
+      "visible": false
+     },
+     "drawnCursor": [
+      {
+       "row": 37,
+       "column": 2,
+       "style": "inverse cell"
+      }
+     ],
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "step": "c-composer",
+     "input": null,
+     "buffer": "alternate",
+     "cursor": {
+      "row": 3,
+      "column": 9,
+      "visible": false
+     },
+     "drawnCursor": [
+      {
+       "row": 37,
+       "column": 2,
+       "style": "inverse cell"
+      }
+     ],
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+     }
+    }
+   ],
+   "exit": {
+    "exitCode": 0,
+    "buffer": "main",
+    "cursorVisible": true
+   },
+   "files": [
+    "modified .claude.json; keys added: firstStartTime, firstStartVersion, hasResetAutoModeOptInForDefaultOffer, hasSeenAutoDefaultNotice, lastClawdEntranceVersion, lastReleaseNotesSeen, machineID, migrationVersion, numStartups, officialMarketplaceAutoInstallAttempted, officialMarketplaceAutoInstallFailReason, officialMarketplaceAutoInstalled, opusProMigrationComplete, pluginUsage, seenNotifications, userID",
+    ".claude.json powerupsUnlocked: null",
+    "settings.json rewritten as {\"theme\": \"auto\"} (before: {\"theme\": \"auto\"})",
+    "backups/.claude.json.backup.{timestamp} files: 1",
+    "workspace entries: none"
+   ]
+  },
+  {
+   "name": "step, skip",
+   "case": "c-step-skip",
+   "env": {
+    "CLAUDE_CODE_POWERUP_ONBOARDING": "step"
+   },
+   "steps": [
+    {
+     "step": "start",
+     "input": null,
+     "buffer": "main",
+     "cursor": {
+      "row": 36,
+      "column": 52,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "0": "Welcome to {productName} v{version}",
+      "17": " Let's get started.",
+      "19": " Choose the text style that looks best with your terminal",
+      "20": " To change this later, run /theme",
+      "22": " ❯ ✔ Auto (match terminal)",
+      "23": "     Dark mode",
+      "24": "     Light mode",
+      "25": "     Dark mode (colorblind-friendly)",
+      "26": "     Light mode (colorblind-friendly)",
+      "27": "     Dark mode (ANSI colors only)",
+      "28": "     Light mode (ANSI colors only)",
+      "30": "{dashedRule}",
+      "31": "  1  function greet() {",
+      "32": "  2 -  console.log(\"Hello, World!\");",
+      "33": "  2 +  console.log(\"Hello, {assistantName}!\");",
+      "34": "  3  }",
+      "35": "{dashedRule}",
+      "36": "  Syntax theme: Monokai Extended (ctrl+t to disable)"
+     },
+     "regions": [
+      "rows 1-15: the comparator's welcome art (an identity substitution, ADR 0003)"
+     ]
+    },
+    {
+     "step": "k-theme-enter",
+     "input": [
+      "Enter"
+     ],
+     "buffer": "main",
+     "cursor": {
+      "row": 37,
+      "column": 119,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "0": "Welcome to {productName} v{version}",
+      "17": " Security notes:",
+      "19": " 1. {assistantName} can make mistakes.",
+      "20": "    You're responsible for {assistantName}'s actions and should always",
+      "21": "    review them, especially when running code.",
+      "23": " 2. Due to prompt injection risks, only use it with code you trust",
+      "24": "    Learn more: {securityDocsUrl}",
+      "26": " Press Enter to continue"
+     },
+     "regions": [
+      "rows 1-15: the comparator's welcome art (an identity substitution, ADR 0003)"
+     ]
+    },
+    {
+     "step": "k-notes-enter",
+     "input": [
+      "Enter"
+     ],
+     "buffer": "main",
+     "cursor": {
+      "row": 23,
+      "column": 18,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "0": "Welcome to {productName} v{version}",
+      "17": " Learn the moves 0/10",
+      "19": " Quick lessons on the things power users do — plan mode, undo,",
+      "20": " subagents, memory. About 5 minutes. Come back any time with /powerup.",
+      "22": " ❯ 1. Take the tour",
+      "23": "   2. Skip for now"
+     },
+     "regions": [
+      "rows 1-15: the comparator's welcome art (an identity substitution, ADR 0003)"
+     ]
+    },
+    {
+     "step": "k-down",
+     "input": [
+      "Down"
+     ],
+     "buffer": "main",
+     "cursor": {
+      "row": 23,
+      "column": 2,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "0": "Welcome to {productName} v{version}",
+      "17": " Learn the moves 0/10",
+      "19": " Quick lessons on the things power users do — plan mode, undo,",
+      "20": " subagents, memory. About 5 minutes. Come back any time with /powerup.",
+      "22": "   1. Take the tour",
+      "23": " ❯ 2. Skip for now"
+     },
+     "regions": [
+      "rows 1-15: the comparator's welcome art (an identity substitution, ADR 0003)"
+     ]
+    },
+    {
+     "step": "k-skip",
+     "input": [
+      "Enter"
+     ],
+     "buffer": "alternate",
+     "cursor": {
+      "row": 1,
+      "column": 7,
+      "visible": false
+     },
+     "drawnCursor": [
+      {
+       "row": 37,
+       "column": 2,
+       "style": "inverse cell"
+      }
+     ],
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "step": "k-composer",
+     "input": null,
+     "buffer": "alternate",
+     "cursor": {
+      "row": 1,
+      "column": 7,
+      "visible": false
+     },
+     "drawnCursor": [
+      {
+       "row": 37,
+       "column": 2,
+       "style": "inverse cell"
+      }
+     ],
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+     }
+    }
+   ],
+   "exit": {
+    "exitCode": 0,
+    "buffer": "main",
+    "cursorVisible": true
+   }
+  },
+  {
+   "name": "step, relaunch after skip",
+   "case": "c-step-skip",
+   "env": {
+    "CLAUDE_CODE_POWERUP_ONBOARDING": "step"
+   },
+   "steps": [
+    {
+     "step": "start",
+     "input": null,
+     "buffer": "main",
+     "cursor": {
+      "row": 36,
+      "column": 52,
+      "visible": false
+     },
+     "drawnCursor": null,
+     "rows": {
+      "0": "Welcome to {productName} v{version}",
+      "17": " Let's get started.",
+      "19": " Choose the text style that looks best with your terminal",
+      "20": " To change this later, run /theme",
+      "22": " ❯ ✔ Auto (match terminal)",
+      "23": "     Dark mode",
+      "24": "     Light mode",
+      "25": "     Dark mode (colorblind-friendly)",
+      "26": "     Light mode (colorblind-friendly)",
+      "27": "     Dark mode (ANSI colors only)",
+      "28": "     Light mode (ANSI colors only)",
+      "30": "{dashedRule}",
+      "31": "  1  function greet() {",
+      "32": "  2 -  console.log(\"Hello, World!\");",
+      "33": "  2 +  console.log(\"Hello, {assistantName}!\");",
+      "34": "  3  }",
+      "35": "{dashedRule}",
+      "36": "  Syntax theme: Monokai Extended (ctrl+t to disable)"
+     },
+     "regions": [
+      "rows 1-15: the comparator's welcome art (an identity substitution, ADR 0003)"
+     ]
+    }
+   ],
+   "exit": {
+    "exitCode": 1,
+    "buffer": "main",
+    "cursorVisible": true
+   },
+   "files": [
+    "modified .claude.json; keys added: firstStartTime, firstStartVersion, hasResetAutoModeOptInForDefaultOffer, hasSeenAutoDefaultNotice, lastClawdEntranceVersion, lastReleaseNotesSeen, machineID, migrationVersion, numStartups, officialMarketplaceAutoInstallAttempted, officialMarketplaceAutoInstallFailReason, officialMarketplaceAutoInstalled, opusProMigrationComplete, pluginUsage, seenNotifications, userID",
+    ".claude.json powerupsUnlocked: null",
+    "settings.json rewritten as {\"theme\": \"auto\"} (before: {\"theme\": \"auto\"})",
+    "backups/.claude.json.backup.{timestamp} files: 1",
+    "workspace entries: none"
+   ]
+  },
+  {
+   "name": "other value",
+   "case": "d-other",
+   "env": {
+    "CLAUDE_CODE_POWERUP_ONBOARDING": "other"
+   },
+   "steps": [
+    {
+     "step": "start",
+     "input": null,
+     "buffer": "alternate",
+     "cursor": {
+      "row": 2,
+      "column": 9,
+      "visible": false
+     },
+     "drawnCursor": [
+      {
+       "row": 37,
+       "column": 2,
+       "style": "inverse cell"
+      }
+     ],
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+     }
+    }
+   ],
+   "exit": {
+    "exitCode": 0,
+    "buffer": "main",
+    "cursorVisible": true
+   },
+   "files": [
+    "modified .claude.json; keys added: firstStartTime, firstStartVersion, hasResetAutoModeOptInForDefaultOffer, hasSeenAutoDefaultNotice, lastClawdEntranceVersion, lastReleaseNotesSeen, machineID, migrationVersion, numStartups, officialMarketplaceAutoInstallAttempted, officialMarketplaceAutoInstallFailReason, officialMarketplaceAutoInstalled, opusProMigrationComplete, pluginUsage, seenNotifications, userID",
+    ".claude.json powerupsUnlocked: null",
+    "settings.json rewritten as {\"theme\": \"auto\"} (before: {\"theme\": \"auto\"})",
+    "backups/.claude.json.backup.{timestamp} files: 1",
+    "workspace entries: none"
+   ]
+  },
+  {
+   "name": "unset",
+   "case": "d-unset",
+   "env": {},
+   "steps": [
+    {
+     "step": "start",
+     "input": null,
+     "buffer": "alternate",
+     "cursor": {
+      "row": 2,
+      "column": 9,
+      "visible": false
+     },
+     "drawnCursor": [
+      {
+       "row": 37,
+       "column": 2,
+       "style": "inverse cell"
+      }
+     ],
+     "rows": {
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} ~\\ws",
+      "5": "▎ Auto mode is now {productName}'s default permission mode.",
+      "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ {permissionModesDocsUrl}",
+      "35": "                                                                                                    ◐ medium · /effort",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+     }
+    }
+   ],
+   "exit": {
+    "exitCode": 0,
+    "buffer": "main",
+    "cursorVisible": true
+   },
+   "files": [
+    "modified .claude.json; keys added: firstStartTime, firstStartVersion, hasResetAutoModeOptInForDefaultOffer, hasSeenAutoDefaultNotice, lastClawdEntranceVersion, lastReleaseNotesSeen, machineID, migrationVersion, numStartups, officialMarketplaceAutoInstallAttempted, officialMarketplaceAutoInstallFailReason, officialMarketplaceAutoInstalled, opusProMigrationComplete, pluginUsage, seenNotifications, userID",
+    ".claude.json powerupsUnlocked: null",
+    "settings.json rewritten as {\"theme\": \"auto\"} (before: {\"theme\": \"auto\"})",
+    "backups/.claude.json.backup.{timestamp} files: 1",
+    "workspace entries: none"
+   ]
+  }
+ ],
+ "observed": [
+  "With banner or step the comparator shows its onboarding again although it was completed: the theme picker, then the security notes (the key was approved and the workspace trusted, so neither the API key dialog nor the trust dialog). The first frame is the theme picker, not an offer.",
+  "banner: after the security notes the composer opens with the row '  1 more notice hidden (ctrl+o to expand)'; Ctrl+O shows the detailed transcript, whose row 10 is the offer, and a second Ctrl+O returns.",
+  "step: after the security notes 'Learn the moves 0/10' offers '1. Take the tour' and '2. Skip for now' in place of the security notes. Take the tour opens the power-ups list in the main buffer; Esc on it opens the composer. Skip for now opens the composer. A relaunch with the variable shows the theme picker again.",
+  "other value and unset: the first frame is the composer with no offer and no notice row.",
+  "/powerup lists ten power-ups; Enter views one, Enter in a lesson marks it done and returns to the list with the focus kept; Down past the last row wraps to the first; the list's top line reads 10/10 done and the intro row changes when all are done. Esc on the list closes it with '⎿  Power-ups closed' under the submitted '/powerup'. Ctrl+C does not close the list or a lesson.",
+  "Each lesson has a box of four rows with '◐ demo' (an animation that changes its rows on its own: compare l01-view with l01-view-later) or '◆ try it' (lesson 2: it waits for Shift+Tab). The spinner glyph and the demo frames move with time; a snapshot shows one frame.",
+  "The done lessons are saved as the ids of .claude.json powerupsUnlocked, in the order they were marked: at-mentions, modes, undo, background, memory, mcp, automate, subagents, cross-device, model-dial."
+ ],
+ "identity": {
+  "substituted": "Claude Code is {productName}, Claude (the assistant) is {assistantName}, CLAUDE.md is {instructionFile}, the command claude is {command}, the documentation URLs are *Url placeholders.",
+  "notSubstituted": "Spans that name the comparator's hosted services, apps and models are kept as captured: 'claude.ai/code', 'the Claude mobile app', '/remote-control', '/teleport', '/install-github-app', '.claude/skills/deploy/SKILL.md', 'Fable', 'Opus', 'Sonnet', 'Haiku'."
+ },
+ "normalizations": [
+  "Rows and columns are zero-based. rows lists the non-blank rows with trailing spaces removed; a row not listed is blank. {logo} is the mark (columns 0 to 10 of header rows 1 to 3) with the space after it; {activeModelLabel} and {billingLabel} are the comparator's identity spans on header row 2. {ruleFullWidth} is 120 '─', {upperRuleFullWidth} is 120 '▔', {dashedRule} is a space and 118 '╌'. The composer prompt is '❯' and U+00A0.",
+  "On the onboarding screens rows 1 to 15 hold the comparator's welcome art and are not listed (regions).",
+  "cursor is the terminal cursor as captured (hidden in every step; its position is not compared). drawnCursor lists the inverse cells, null when there is none.",
+  "input lists the keys and text sent since the previous snapshot. The rows of a demo box move with time and are compared by their frame (the box rules and the label row's right edge), not by their content.",
+  "files describe the profile and the working folder after exit against the seeded ones; run-dependent keys of .claude.json are named, not valued."
+ ],
+ "onboarding": {
+  "case": "c-step-skip, launch 2, Auto under NO_COLOR=1",
+  "previewStyles": [
+   [31, 1, 3, "dim"],
+   [31, 5, 13, "fg=81"],
+   [31, 14, 19, "fg=148"],
+   [32, 1, 7, "fg=167,bg=52"],
+   [32, 7, 36, "fg=231,bg=52"],
+   [32, 36, 117, "bg=52"],
+   [33, 1, 7, "fg=77,bg=22"],
+   [33, 7, 15, "fg=231,bg=22"],
+   [33, 15, 18, "fg=148,bg=22"],
+   [33, 18, 19, "fg=231,bg=22"],
+   [33, 19, 27, "fg=186,bg=22"],
+   [33, 27, 33, "fg=186,bg=28"],
+   [33, 33, 35, "fg=186,bg=22"],
+   [33, 35, 37, "fg=231,bg=22"],
+   [33, 37, 117, "bg=22"],
+   [34, 1, 3, "dim"]
+  ],
+  "afterFirstCtrlC": {"37": " Press Ctrl-C again to exit"},
+  "afterSecondCtrlC": { "mainScreen": "empty", "cursor": { "row": 0, "column": 0, "visible": true }, "exitCode": 1 }
+ },
+ "coverage": "Recorded at 120x40 only, the one size the harness gives: /powerup through every lesson and Esc; banner, step (tour and skip, and a relaunch), another value and unset. Not recorded: Shift+Tab inside the 'try it' box, Up and Esc inside a lesson's demo, a power-up list with some lessons done from an earlier launch, the onboarding offer on a first launch of an empty profile, other sizes, the classic renderer, Windows Terminal itself. The onboarding member adds the preview style runs and interrupt frames from the relaunch after skip. Source only for the unrecorded first-run keys (2.1.337): chunk-98y7xn1b.js, chunk-k4y2synw.js and chunk-nc8spxrb.js leave Esc inactive on the introductory picker and security notes and answer No on the key dialog. The notes share the picker’s padded Ctrl-C hint. The key dialog puts it in its footer (chunk-4kww8cxy.js). A second Ctrl-C within 800 ms exits (chunk-vzy3971b.js and chunk-9s2a9ah9.js)."
+}

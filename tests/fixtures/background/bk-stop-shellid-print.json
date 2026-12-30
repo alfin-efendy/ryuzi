@@ -1,0 +1,520 @@
+{
+  "case": "bk-stop-shellid-print",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "7deb9157-4eae-4b96-a4d9-0198d55365e1",
+  "platform": "Windows",
+  "host": "print mode with separate stdout and stderr captures and conhost.exe in the process timeline",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Two run folders for this case; the results below are those of the run outside the command sandbox. The offline harness gave run 2 a fresh home, profile, app data and temporary directory, the trusted workspace {ws} (the profile .claude.json projects entry for {ws} has hasTrustDialogAccepted true), and user settings {profile}\\settings.json {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}. The local settings {ws}\\.claude\\settings.local.json hold only {\"permissions\":{\"allow\":[\"Bash\",\"TaskStop\"]}}. No files were seeded, no hooks were set and no MCP server was configured.",
+    "The prompt is an argument. The loopback mock is pymock.py with targetModel, reply and six queueEvents in provider. A queued reply replaces __BGID__ with the ID of the last 'Command running in background with ID: {taskId}.' sentence in the request being answered; the place of __BGID__ is TaskStop's shell_id input. Requests are numbered from 1; the reply to request 1 is replayed in request 2.",
+    "PATH contains only Windows system directories. Git is limited to file protocol with terminal prompts off and an SSH stub. HTTP_PROXY and HTTPS_PROXY point to an unused loopback port. Telemetry, nonessential traffic, auto-update and Claude MDS are disabled as in comparatorEnvironment."
+  ],
+  "provider": {
+    "tool": "pymock.py",
+    "targetModel": "claude-haiku-5-5",
+    "reply": "ok",
+    "queue": "One FIFO per run for the target Model, shared by the main conversation and its agents. Delays precede the first event.",
+    "queueEvents": [
+      {
+        "id": "msg_tu_bk_sid_1",
+        "queuedToolUse": {
+          "id": "tu_bk_sid_1",
+          "name": "Bash",
+          "input": {
+            "command": "for i in 1 2 3 4 5 6; do echo TICK_$i; sleep 1; done",
+            "description": "BK_TICKS",
+            "run_in_background": true
+          }
+        },
+        "request": 1
+      },
+      {
+        "id": "msg_tu_bk_sid_2",
+        "delayMs": 2000,
+        "queuedToolUse": {
+          "id": "tu_bk_sid_2",
+          "name": "ToolSearch",
+          "input": {
+            "query": "select:TaskStop"
+          }
+        },
+        "request": 2
+      },
+      {
+        "id": "msg_tu_bk_sid_3",
+        "queuedToolUse": {
+          "id": "tu_bk_sid_3",
+          "name": "TaskStop",
+          "input": {
+            "shell_id": "__BGID__"
+          }
+        },
+        "request": 3
+      },
+      {
+        "id": "msg_bk_sid_4",
+        "delayMs": 6000,
+        "text": "Stopped.",
+        "request": 4
+      },
+      {
+        "id": "msg_bk_sid_ack1",
+        "text": "Ack 1.",
+        "request": null
+      },
+      {
+        "id": "msg_bk_sid_ack2",
+        "text": "Ack 2.",
+        "request": null
+      }
+    ]
+  },
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{temp}",
+    "TMP": "{temp}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "userSettings": { "theme": "auto", "disableAutoMode": "disable" },
+  "localSettings": { "permissions": { "allow": ["Bash", "TaskStop"] } },
+  "argv": [
+    "-p",
+    "Start the background command and stop it via shell_id.",
+    "--model",
+    "claude-haiku-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+  ],
+  "stdinUtf8": "",
+  "summary": "Bash starts a background command; a delayed ToolSearch loads TaskStop, and TaskStop with shell_id stops the running command. It returns the same success JSON string with no is_error member as with task_id. stdout emits task_updated killed, task_notification stopped and background_tasks_changed [] before the TaskStop tool_result; no request carries a task-notification.",
+  "expected": {
+    "providerRequests": 4,
+    "proseOmitted": "Provider prose is not copied. Places: in every request, system[0].text (74 characters, the x-anthropic-billing-header line), system[1].text (62 characters, identity) and system[2].text (9703 characters; markers claude-haiku-5-5, bk-stop-shellid, Claude); messages[0].content[0].text (the 581-character attribution reminder; marker Claude Haiku 5.5); messages[1] (role system, the environment text, 9320 characters; content[0].text in request 1 and the same string in later requests; markers # Environment, Primary working directory, claude-haiku-5-5, TaskStop); and the tool descriptions referenced under request 1 and expected.taskStopDefinition.",
+    "requests": [
+      {
+        "seq": 1,
+        "conversation": "main",
+        "model": "claude-haiku-5-5",
+        "stream": true,
+        "systemChars": [74, 62, 9703],
+        "toolsOffered": "The 14 names of fixtures/authorization/bash-default-deny-print.json expected.toolsOffered in the same order; definitions match fixtures/background/subagent-offer-print.json expected.toolDefinitions.",
+        "messages": [
+          {
+            "role": "user",
+            "blocks": [
+              { "type": "text", "chars": 581, "reminder": "attribution" },
+              { "type": "text", "text": "Start the background command and stop it via shell_id." }
+            ]
+          },
+          {
+            "role": "system",
+            "blocks": [
+              {
+                "type": "text",
+                "chars": 9320,
+                "section": "Environment",
+                "markers": ["# Environment", "Primary working directory", "claude-haiku-5-5", "TaskStop"]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "seq": 2,
+        "conversation": "main",
+        "model": "claude-haiku-5-5",
+        "stream": true,
+        "systemChars": [74, 62, 9703],
+        "toolsOffered": "As in request 1",
+        "messages": [
+          { "role": "user", "asIn": "request 1 messages[0]" },
+          {
+            "role": "system",
+            "string": {
+              "chars": 9320,
+              "section": "Environment",
+              "markers": ["# Environment", "Primary working directory", "claude-haiku-5-5", "TaskStop"]
+            }
+          },
+          {
+            "role": "assistant",
+            "blocks": [
+              {
+                "type": "tool_use",
+                "id": "tu_bk_sid_1",
+                "name": "Bash",
+                "input": {
+                  "command": "for i in 1 2 3 4 5 6; do echo TICK_$i; sleep 1; done",
+                  "description": "BK_TICKS",
+                  "run_in_background": true
+                }
+              }
+            ]
+          },
+          {
+            "role": "user",
+            "blocks": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "tu_bk_sid_1",
+                "is_error": false,
+                "content": {
+                  "functional": "as in fixtures/authorization/bash-failures-print.json $.cases[3].expect.secondRequestToolResult.content up to the output path and period",
+                  "guidanceChars": 92,
+                  "note": "The notification and polling guidance follows after the separating space; the referenced place includes it."
+                }
+              }
+            ]
+          },
+          {
+            "role": "system",
+            "blocks": [
+              { "type": "text", "chars": 49, "text": "<total_tokens>14999983 tokens left</total_tokens>" }
+            ]
+          }
+        ]
+      },
+      {
+        "seq": 3,
+        "conversation": "main",
+        "model": "claude-haiku-5-5",
+        "stream": true,
+        "systemChars": [74, 62, 9703],
+        "toolsOffered": "As in request 1 plus TaskStop inserted after Skill with defer_loading true (15 names; see expected.taskStopDefinition).",
+        "messages": [
+          { "role": "user", "asIn": "request 1 messages[0]" },
+          { "role": "system", "asIn": "request 2 messages[1]" },
+          { "role": "assistant", "asIn": "request 2 messages[2]" },
+          { "role": "user", "asIn": "request 2 messages[3]" },
+          {
+            "role": "system",
+            "string": {
+              "chars": 49,
+              "text": "<total_tokens>14999983 tokens left</total_tokens>"
+            }
+          },
+          {
+            "role": "assistant",
+            "blocks": [
+              {
+                "type": "tool_use",
+                "id": "tu_bk_sid_2",
+                "name": "ToolSearch",
+                "input": { "query": "select:TaskStop" }
+              }
+            ]
+          },
+          {
+            "role": "user",
+            "blocks": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "tu_bk_sid_2",
+                "content": [{ "type": "tool_reference", "tool_name": "TaskStop" }]
+              },
+              { "type": "text", "text": "as in fixtures/context/tool-search-select-print.json $.cases[0].observed.launches[0].requests[1].newMessages[2].content[1].text" }
+            ]
+          },
+          {
+            "role": "system",
+            "blocks": [
+              { "type": "text", "chars": 49, "text": "<total_tokens>14999983 tokens left</total_tokens>" }
+            ]
+          }
+        ],
+        "note": "No task-notification is in this request."
+      },
+      {
+        "seq": 4,
+        "conversation": "main",
+        "model": "claude-haiku-5-5",
+        "stream": true,
+        "systemChars": [74, 62, 9703],
+        "toolsOffered": "As in request 3",
+        "messages": [
+          { "role": "user", "asIn": "request 1 messages[0]" },
+          { "role": "system", "asIn": "request 2 messages[1]" },
+          { "role": "assistant", "asIn": "request 2 messages[2]" },
+          { "role": "user", "asIn": "request 2 messages[3]" },
+          {
+            "role": "system",
+            "string": {
+              "chars": 49,
+              "text": "<total_tokens>14999983 tokens left</total_tokens>"
+            }
+          },
+          { "role": "assistant", "asIn": "request 3 messages[5]" },
+          { "role": "user", "asIn": "request 3 messages[6]" },
+          {
+            "role": "system",
+            "string": {
+              "chars": 49,
+              "text": "<total_tokens>14999983 tokens left</total_tokens>"
+            }
+          },
+          {
+            "role": "assistant",
+            "blocks": [
+              {
+                "type": "tool_use",
+                "id": "tu_bk_sid_3",
+                "name": "TaskStop",
+                "input": { "shell_id": "{taskId}" }
+              }
+            ]
+          },
+          {
+            "role": "user",
+            "blocks": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "tu_bk_sid_3",
+                "content": "{\"message\":\"Successfully stopped task: {taskId} (for i in 1 2 3 4 5 6; do echo TICK_$i; sleep 1; done)\",\"task_id\":\"{taskId}\",\"task_type\":\"local_bash\",\"command\":\"for i in 1 2 3 4 5 6; do echo TICK_$i; sleep 1; done\"}"
+              }
+            ]
+          },
+          {
+            "role": "system",
+            "blocks": [
+              { "type": "text", "chars": 49, "text": "<total_tokens>14999983 tokens left</total_tokens>" }
+            ]
+          }
+        ],
+        "note": "The TaskStop call first appears in request 4; it is the reply to request 3 with __BGID__ filled with {taskId}, equal to the Bash result's backgroundTaskId. The successful TaskStop result has no is_error member."
+      }
+    ],
+    "taskStopDefinition": {
+      "descriptionChars": 364,
+      "markers": ["Stops a running background task", "task_id"],
+      "inputTypes": { "task_id": "string", "shell_id": "string" },
+      "inputDescriptionChars": { "task_id": 126, "shell_id": 31 },
+      "additionalProperties": false,
+      "defer_loading": true
+    },
+    "toolResultIsError": "The Bash background result carries is_error false. The ToolSearch and successful TaskStop tool_result blocks have no is_error member.",
+    "taskStopReplay": {
+      "firstSeenRequest": 4,
+      "toolUseId": "tu_bk_sid_3",
+      "input": { "shell_id": "{taskId}" },
+      "filledIdEqualsBashResultId": true
+    },
+    "stdout": {
+      "records": [
+        "system/init",
+        "assistant",
+        "system/background_tasks_changed",
+        "system/task_started",
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+        "system/task_updated",
+        "system/task_notification",
+        "system/background_tasks_changed",
+        "user",
+        "assistant",
+        "result/success"
+      ],
+      "taskRecords": [
+        {
+          "stdoutRecord": 3,
+          "record": {
+            "type": "system",
+            "subtype": "background_tasks_changed",
+            "tasks": [
+              {
+                "task_id": "{taskId}",
+                "run_id": "{runId}",
+                "task_type": "local_bash",
+                "description": "BK_TICKS"
+              }
+            ]
+          }
+        },
+        {
+          "stdoutRecord": 4,
+          "record": {
+            "type": "system",
+            "subtype": "task_started",
+            "task_id": "{taskId}",
+            "run_id": "{runId}",
+            "tool_use_id": "tu_bk_sid_1",
+            "description": "BK_TICKS",
+            "is_backgrounded": true,
+            "task_type": "local_bash"
+          }
+        },
+        {
+          "stdoutRecord": 9,
+          "record": {
+            "type": "system",
+            "subtype": "task_updated",
+            "task_id": "{taskId}",
+            "run_id": "{runId}",
+            "patch": { "status": "killed" }
+          }
+        },
+        {
+          "stdoutRecord": 10,
+          "record": {
+            "type": "system",
+            "subtype": "task_notification",
+            "task_id": "{taskId}",
+            "run_id": "{runId}",
+            "tool_use_id": "tu_bk_sid_1",
+            "status": "stopped",
+            "output_file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+            "summary": "BK_TICKS"
+          }
+        },
+        {
+          "stdoutRecord": 11,
+          "record": {
+            "type": "system",
+            "subtype": "background_tasks_changed",
+            "tasks": []
+          }
+        }
+      ],
+      "taskStopUserRecord": 12,
+      "taskRecordsRelativeToTaskStopUser": "all five task records (stdout records 3, 4, 9, 10 and 11) precede the TaskStop user record at 12",
+      "result": {
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "num_turns": 4,
+        "result": "Stopped.",
+        "stop_reason": "end_turn",
+        "terminal_reason": "completed",
+        "fast_mode_state": "off",
+        "fast_mode_disabled_reason": "sdk_opt_in_required",
+        "permission_denials": [],
+        "subagent_stats": "as in fixtures/background/subagent-offer-print.json expected.stdoutJson.subagent_stats",
+        "api_error_status": null,
+        "safety_stops": 0,
+        "queued_turn_count": 0,
+        "result_index": 0
+      }
+    },
+    "journal": {
+      "file": "{profile}\\projects\\{projectKey}\\{sessionId}.jsonl",
+      "toolUseResults": [
+        {
+          "line": 25,
+          "tool_use_ids": ["tu_bk_sid_1"],
+          "toolUseResult": {
+            "type": "object",
+            "members": [
+              { "name": "stdout", "type": "string", "value": "" },
+              { "name": "stderr", "type": "string", "value": "" },
+              { "name": "interrupted", "type": "boolean", "value": false },
+              { "name": "isImage", "type": "boolean", "value": false },
+              { "name": "noOutputExpected", "type": "boolean", "value": false },
+              { "name": "backgroundTaskId", "type": "string", "value": "{taskId}" },
+              { "name": "backgroundOutputPath", "type": "string", "value": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output" }
+            ]
+          }
+        },
+        {
+          "line": 35,
+          "tool_use_ids": ["tu_bk_sid_2"],
+          "toolUseResult": {
+            "type": "object",
+            "members": [
+              { "name": "matches", "type": "array", "value": ["TaskStop"] },
+              { "name": "query", "type": "string", "value": "select:TaskStop" },
+              { "name": "total_deferred_tools", "type": "number", "value": 11 }
+            ]
+          }
+        },
+        {
+          "line": 43,
+          "tool_use_ids": ["tu_bk_sid_3"],
+          "toolUseResult": {
+            "type": "object",
+            "members": [
+              { "name": "message", "type": "string", "value": "Successfully stopped task: {taskId} (for i in 1 2 3 4 5 6; do echo TICK_$i; sleep 1; done)" },
+              { "name": "task_id", "type": "string", "value": "{taskId}" },
+              { "name": "task_type", "type": "string", "value": "local_bash" },
+              { "name": "command", "type": "string", "value": "for i in 1 2 3 4 5 6; do echo TICK_$i; sleep 1; done" }
+            ]
+          }
+        }
+      ]
+    },
+    "outputFiles": [
+      {
+        "path": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+        "bytes": 24,
+        "text": "TICK_1\nTICK_2\n\n[killed]\n",
+        "tickLines": ["TICK_1", "TICK_2"],
+        "lastLine": "[killed]",
+        "suffixNote": "The suffix after the two tick lines, an empty line and then [killed], is the one recorded in fixtures/background/shell-no-output-and-stop-120x40.json $.expected.files"
+      }
+    ],
+    "entriesAfterExit": {
+      "workspace": [".claude/", ".claude/settings.local.json"],
+      "profile": [
+        ".claude.json",
+        ".last-cleanup",
+        "settings.json",
+        "backups/.claude.json.backup.{epochMs}",
+        "sessions/",
+        "session-env/",
+        "session-env/{sessionId}/",
+        "shell-snapshots/",
+        "shell-snapshots/login-path-{hex32}.sh",
+        "plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json",
+        "projects/{projectKey}/memory/",
+        "projects/{projectKey}/{sessionId}.jsonl"
+      ],
+      "temporary directory": [
+        "claude/",
+        "claude/{hex16}/",
+        "claude/{hex16}/{sessionId}/",
+        "claude/{hex16}/{sessionId}/started/",
+        "claude/{hex16}/{sessionId}/tasks/",
+        "claude/{hex16}/{sessionId}/tasks/{taskId}.output"
+      ]
+    },
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "processesLeft": [],
+    "network": "No non-loopback endpoints recorded."
+  },
+  "identity": {
+    "undecided": {
+      "product": "Claude Code in the comparator name and in the referenced print fixtures.",
+      "provider": "Captured names include the Model identifiers claude-haiku-5-5 and Haiku 5.5, x-anthropic-billing-header in system[0], Claude and Anthropic in identity blocks, Claude Code in the main instructions and the agent type claude.",
+      "paths": "Environment prefixes CLAUDE_ and ANTHROPIC_, profile file .claude.json, the temporary directory claude and the workspace .claude directory.",
+      "toolVocabulary": "Bash, ToolSearch and TaskStop, their input keys and TaskStop's success and refusal wording are the comparator's tool vocabulary."
+    }
+  },
+  "normalizations": [
+    "{home} is the run root (HOME and USERPROFILE), {ws}, {profile} and {temp} are its ws, profile and temp directories. {dummyKey} is the disposable credential, {mockPort} the loopback mock port, {proxyPort} the dead loopback proxy port and {sshStub} the harness SSH stub command. Paths use backslashes.",
+    "{projectKey} is the encoded workspace path, {sessionId} the session UUID, {hex16} the 16-digit lowercase hex directory under temp\\claude, {hex32} the 32-digit lowercase hex suffix of login-path, {taskId} the background task identifier, __BGID__ the literal token in queue-3.sse replaced with {taskId} in the replayed TaskStop call, {runId} a task run identifier and {epochMs} the backup timestamp.",
+    "Lengths count Unicode code points before path substitution. stdout UUIDs, timestamps, durations, usage, cost and timing fields of result are not compared; cache_control is ignored.",
+    "A tool_result with no is_error member in this fixture has no is_error member in the captured request. The Bash background result carries is_error false; the refused TaskStop call of bk-stop-ended carries is_error true.",
+    "Provider targetModel, reply and queueEvents describe the replay configuration; the capture omits the mock command line. Each queueEvents entry is one six-event queue file in order; delayMs precedes the first event. The request field identifies the request answered, counting from 1; null marks an unused queued reply."
+  ],
+  "coverage": "Two run folders for this case; the results are those of the run outside the command sandbox. Only one outside run exists, so run-to-run agreement outside is not claimed. Not covered: the timing of an individual tick line relative to the stop (the tick lines are untimed and the stop records in stdout (records 9 and 10) cannot establish when one was written), stopping a command that ignores the stop, another background ID or task type, a queued reply whose request has no background ID sentence, hooks, and interactive mode."
+}

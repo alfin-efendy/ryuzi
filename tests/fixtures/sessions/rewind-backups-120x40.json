@@ -1,0 +1,151 @@
+{
+  "case": "rewind-backups-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "43bea903-b140-469a-889d-b5aa20b52f1e",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself. The print run is piped",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after each batch)",
+  "conditions": [
+    "the conditions of rewind-picker-open-cancel-120x40.json: fresh seeded profile with its settings.json, workspace ws-a holding notes.txt 'line one\\nline two\\nline three\\n', the same environment",
+    "interactive launch (case backups): the mock answers the claude-opus-5-5 requests in order with: text 'Alpha reply.'; Edit notes.txt 'line two' to 'line 2 edited' (toolu_p26_0002); Edit notes.txt 'line three' to 'line 3 edited' (toolu_p26_0003); text 'Bravo reply.'; Edit notes.txt 'line one' to 'line 1 edited' (toolu_p26_0005); Write new.txt 'new file line 1\\nnew file line 2\\n' (toolu_p26_0006); text 'Charlie reply.'; Write new.txt 'second content\\n' (toolu_p26_0008); text 'Delta reply.'; text 'Echo reply.'",
+    "the driver records the workspace files, the files under {profile}/file-history and the session file's record count before the first prompt and after each turn",
+    "print run (print-edit): a second fresh profile and workspace with the same settings.json and notes.txt; '-p \"Edit the notes.\" --output-format json' with stdin closed; the mock answers with the Edit of toolu_p26_0002 and text 'Bravo reply.'"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "The comparator keeps what a file restore needs in {profile}/file-history/{sessionId}/, one flat folder per session. A file is tracked from the first Edit or Write that touches it: its content from before that call is copied to '{hash}@v1' ({hash} is the first 16 hexadecimal characters of the SHA-256 of the file's absolute path), or nothing is copied when the file did not exist. After that, each new prompt copies every tracked file that changed since its last copy to the next version. The session file carries one file-history-snapshot record per prompt and one file-history-delta record per file first tracked. Print mode writes neither backups nor these records.",
+  "launches": [
+    {
+      "n": 1,
+      "label": "backups",
+      "workingDirectory": "ws-a",
+      "argv": [],
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "files": "no {profile}/file-history folder exists; no session file yet"
+        },
+        {
+          "input": { "text": "Alpha topic.", "keys": ["Enter"], "waitFor": "Alpha reply." },
+          "files": "still no file-history folder",
+          "sessionFile": "a file-history-snapshot record for the prompt with empty trackedFileBackups (records.snapshotEmpty)"
+        },
+        {
+          "input": { "text": "Edit the notes twice.", "keys": ["Enter"], "waitFor": "Bravo reply." },
+          "files": "ws-a/notes.txt 'line one\\nline 2 edited\\nline 3 edited\\n'. file-history/{S1}/{hashNotes}@v1 added: 'line one\\nline two\\nline three\\n', the content from before the first Edit. The second Edit of the same file in the same turn adds no backup",
+          "sessionFile": "a file-history-snapshot for the prompt with empty trackedFileBackups, then, after the assistant record of the first Edit, one file-history-delta (records.deltaExisting). No record for the second Edit"
+        },
+        {
+          "input": { "text": "Edit and write.", "keys": ["Enter"], "waitFor": "Charlie reply." },
+          "files": "ws-a/notes.txt 'line 1 edited\\nline 2 edited\\nline 3 edited\\n', ws-a/new.txt added. file-history/{S1}/{hashNotes}@v2 added: 'line one\\nline 2 edited\\nline 3 edited\\n', notes.txt as it was when this prompt was sent. Nothing is added for new.txt",
+          "sessionFile": "a file-history-snapshot for the prompt that lists notes.txt at version 2 (records.snapshotTracked), and after the Write's assistant record a file-history-delta for new.txt with backupFileName null and version 1 (records.deltaNew). No delta for the Edit of notes.txt: the file is already tracked"
+        },
+        {
+          "input": { "text": "Write it again.", "keys": ["Enter"], "waitFor": "Delta reply." },
+          "files": "ws-a/new.txt 'second content\\n'. file-history/{S1}/{hashNotes}@v3 added ('line 1 edited\\nline 2 edited\\nline 3 edited\\n') and {hashNew}@v2 added ('new file line 1\\nnew file line 2\\n'): both files as they were when this prompt was sent",
+          "sessionFile": "a file-history-snapshot listing new.txt at version 2 and notes.txt at version 3; no delta"
+        },
+        {
+          "input": { "text": "Echo topic.", "keys": ["Enter"], "waitFor": "Echo reply." },
+          "files": "file-history/{S1}/{hashNew}@v3 added ('second content\\n'). notes.txt did not change in the turn before, so it gets no new copy",
+          "sessionFile": "a file-history-snapshot listing new.txt at version 3 and notes.txt still at version 3 with the backupTime of the earlier copy"
+        },
+        {
+          "input": { "text": "/rewind", "keys": ["Enter"], "waitFor": "(current)" },
+          "rows": {
+            "15": "{topRuleFullWidth}",
+            "16": "  Rewind",
+            "18": "  Restore the code and/or conversation to the point before…",
+            "20": "    Alpha topic.",
+            "21": "    No code changes",
+            "23": "    Edit the notes twice.",
+            "24": "    notes.txt +2 -2",
+            "26": "    Edit and write.",
+            "27": "    2 files changed +3 -1",
+            "29": "    Write it again.",
+            "30": "    new.txt +1 -2",
+            "32": "    Echo topic.",
+            "33": "    No code changes",
+            "35": "  ❯ (current)",
+            "39": "  ↑/↓ to navigate · Enter to continue · Esc to cancel"
+          },
+          "note": "each summary is the difference between the backups of that prompt's snapshot and the next one's (for the last prompt, the files on disk): a turn that changed two files shows '2 files changed' and the summed line counts"
+        },
+        {
+          "input": { "keys": ["Esc", "Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0
+        }
+      ]
+    }
+  ],
+  "printRun": {
+    "label": "print-edit",
+    "argv": ["-p", "Edit the notes.", "--output-format", "json"],
+    "exitCode": 0,
+    "result": "'Bravo reply.'; num_turns 2; the Edit ran: notes.txt is 'line one\\nline 2 edited\\nline three\\n'",
+    "files": "the profile has no file-history folder after the run",
+    "sessionFile": "31 records, none of type file-history-snapshot or file-history-delta",
+    "confirms": "the clearance an earlier clearance file statement that print mode keeps no file-history backup"
+  },
+  "layout": {
+    "folder": "{profile}/file-history/{sessionId}/, created with the first backup file; a session that never edits a file has none",
+    "fileName": "{hash}@v{version}: {hash} is the first 16 lowercase hexadecimal characters of the SHA-256 of the file's absolute path as the tool call gave it ('{workspace}\\notes.txt', backslashes, UTF-8); checked by computing it for both files of both runs",
+    "content": "the tracked file's content at the time of the backup (compared as text; every file here was a few LF-ended lines)",
+    "trackingPath": "the records name a file inside the workspace by its path relative to the workspace ('notes.txt')",
+    "versions": "v1 is the content before the first Edit or Write of the file in the session (no file when it did not exist; the record then has backupFileName null). Each later prompt's snapshot copies a tracked file to the next version only when it changed since its last backup; otherwise the snapshot repeats the earlier entry. A tracked file that is missing when a snapshot is taken is recorded with backupFileName null and the next version (rewind-both-120x40.json)",
+    "afterBackups": "listing after the five turns: {hashNotes}@v1, {hashNotes}@v2, {hashNotes}@v3, {hashNew}@v2, {hashNew}@v3"
+  },
+  "records": {
+    "snapshotEmpty": {
+      "type": "file-history-snapshot",
+      "messageId": "{uuid of the prompt's user record}",
+      "snapshot": { "messageId": "{the same uuid}", "trackedFileBackups": {}, "timestamp": "{time}" },
+      "isSnapshotUpdate": false
+    },
+    "snapshotTracked": {
+      "type": "file-history-snapshot",
+      "messageId": "{uuid of 'Edit and write.'}",
+      "snapshot": {
+        "messageId": "{the same uuid}",
+        "trackedFileBackups": {
+          "notes.txt": { "backupFileName": "{hashNotes}@v2", "version": 2, "backupTime": "{time}", "realParentDir": "{workspace}" }
+        },
+        "timestamp": "{time}"
+      },
+      "isSnapshotUpdate": false
+    },
+    "deltaExisting": {
+      "type": "file-history-delta",
+      "messageId": "{uuid of the assistant record that holds the Edit call}",
+      "trackingPath": "notes.txt",
+      "backup": { "backupFileName": "{hashNotes}@v1", "version": 1, "backupTime": "{time}", "realParentDir": "{workspace}" },
+      "snapshotMessageId": "{uuid of the turn's prompt}",
+      "timestamp": "{time}"
+    },
+    "deltaNew": {
+      "type": "file-history-delta",
+      "messageId": "{uuid of the assistant record that holds the Write call}",
+      "trackingPath": "new.txt",
+      "backup": { "backupFileName": null, "version": 1, "backupTime": "{time}", "realParentDir": "{workspace}" },
+      "snapshotMessageId": "{uuid of the turn's prompt}",
+      "timestamp": "{time}"
+    },
+    "placement": "the records have no uuid and no parentUuid. A delta follows the assistant record of its tool call. A snapshot with empty trackedFileBackups was written before its prompt's user record; one that lists files was written later in its turn, at a place that differed from turn to turn and was the same in both runs: after the first assistant record ('Edit and write.'), after the user record ('Write it again.'), after the turn_duration record ('Echo topic.'). It is found by messageId, not by position"
+  },
+  "negativePath": "print mode: no backup and no record (printRun)",
+  "staticReading": "Read from the bundle and not measured: file checkpointing is on by default interactively and can be turned off by the setting fileCheckpointingEnabled: false or CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING; outside the interactive shell it is on only with CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING. The code holds a limit on the number of snapshots it keeps; its value and what happens to older backup files were not established. Every snapshot record seen had isSnapshotUpdate false; when it is true was not established",
+  "identity": {
+    "substitute": [],
+    "undecided": {
+      "fileHistory": "the folder name file-history, its place under the comparator's profile directory and the '{hash}@v{n}' names are the comparator's layout; where Ryuzi keeps backups and whether it reads the comparator's is open (clearance an earlier clearance file, identity.undecided.fileHistory)",
+      "recordTypes": "file-history-snapshot and file-history-delta are the comparator's transcript record types; Ryuzi's journal records for the same facts are not decided here"
+    }
+  },
+  "normalizations": [
+    "Placeholders and row conventions as in rewind-picker-open-cancel-120x40.json. {hashNotes} and {hashNew} follow layout.fileName and differ per run with the workspace path; {workspace} is the absolute path of ws-a with '\\' separators; {time} is an ISO 8601 UTC time with milliseconds.",
+    "The session file's other records are those of resume-picker-and-continue-120x40.json and are not listed."
+  ],
+  "coverage": "Two runs in separate fresh profiles agreed on every step's rows after the normalizations, the exit status, the requests, the marks after each turn (workspace files, backup files and their contents, session record counts) and the files left; and the record type sequences. The print run was made once per interactive run, twice in all, with the same result. Not covered: a file outside the workspace (what trackingPath holds), a file in a subfolder, a file larger than a few lines or binary, a file edited by NotebookEdit, a tracked file deleted during the session, the limit on kept snapshots and what happens to old backups, file modes and times of the backups, and file checkpointing switched off."
+}

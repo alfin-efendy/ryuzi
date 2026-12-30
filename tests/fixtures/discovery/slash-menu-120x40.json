@@ -1,0 +1,775 @@
+{
+  "case": "slash-menu-120x40",
+  "family": "F03",
+  "status": "characterized",
+  "evidenceId": "34f864a2-c888-4c5a-b121-d48e4f88e72d",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the environment of fixtures/terminal/first-run-120x40.json: fresh profile, home, app data, temporary and workspace directories for each run, all under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; the workspace is not a git repository; minimal PATH without git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; a dummy API key; ANTHROPIC_BASE_URL at a loopback mock; a loopback responder on the mandated proxy address that answers only the two startup reachability checks",
+    "relaunch in a profile and workspace prepared by a first launch that completed onboarding (theme Auto, key approved) and trusted the workspace; nothing was submitted before",
+    "API key profile without a claude.ai account; default model and effort; default fullscreen renderer",
+    "only built-in commands and bundled skills: no user, project or plugin skills, commands, agents or MCP servers",
+    "keys are win32-input-mode records"
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "steps": [
+    {
+      "input": {
+        "text": "/"
+      },
+      "rows": {
+        "31": "  ❯ /add-dir                    Add a working directory",
+        "32": "    /auto-mode-setup            Teach auto mode about your environment",
+        "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+        "34": "    /background                 Send this session to the background and free the terminal",
+        "35": "    /branch                     Create a branch of the current conversation at this point",
+        "36": "{ruleFullWidth}",
+        "37": "❯ /",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 3
+      },
+      "note": "the menu opens at once in rows 31-35, directly above the composer's top rule; it covers row 35, where the effort notice may be (see timedEffects). The first entry is selected. The footer has no ' · ← for agents' suffix because the draft is not empty"
+    },
+    {
+      "input": {
+        "keys": [
+          "Up"
+        ]
+      },
+      "selected": "/workflow-authoring",
+      "rows": {
+        "31": "    /statusline                 Set up the status line",
+        "35": "  ❯ /workflow-authoring         {bundledSkillDescription '/workflow-authoring'}"
+      },
+      "note": "Up on the first entry wraps to the last; the window shows the last five rows"
+    },
+    {
+      "input": {
+        "keys": [
+          "Down"
+        ]
+      },
+      "selected": "/add-dir",
+      "note": "Down on the last entry wraps to the first; the window returns to the first five rows"
+    },
+    {
+      "input": {
+        "keys": [
+          "Down"
+        ],
+        "repeat": 79
+      },
+      "result": "each press selects the next entry in menu.entries order; the 79th press returns to /add-dir. No entry is skipped or repeated"
+    },
+    {
+      "input": {
+        "keys": [
+          "Esc"
+        ]
+      },
+      "rows": {
+        "31-34": "blank",
+        "37": "❯ /",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 3
+      },
+      "note": "the menu closes; the draft '/' and the cursor stay. Row 35 follows timedEffects: it shows the effort notice again if the notice has not expired, and is blank otherwise (in these runs Esc came 32 and 44 s after the composer was first seen, and it was blank)"
+    },
+    {
+      "input": {
+        "keys": [
+          "Esc"
+        ],
+        "afterMs": 600
+      },
+      "rows": {
+        "35": "{padTo118}esc again to clear",
+        "37": "❯ /"
+      },
+      "note": "a second Esc arms clearing: 'esc again to clear' ends at cell 117 like the effort notice and disappears when the double-press window ends (800 ms in the bundle); the draft stays. The hint takes row 35 from the effort notice, which returns for a fresh 10 s if it had not expired (timedEffects). See esc-in-filtered-menu.json for the clearing press"
+    },
+    {
+      "input": {
+        "keys": [
+          "Ctrl+C"
+        ]
+      },
+      "rows": {
+        "37": "❯ ",
+        "39": "  Press Ctrl-C again to exit"
+      },
+      "note": "clears the draft and arms exit"
+    },
+    {
+      "input": {
+        "keys": [
+          "Ctrl+C"
+        ]
+      },
+      "exitCode": 0,
+      "buffer": "main",
+      "mainScreen": "empty, with the cursor at row 0, column 0",
+      "files": {
+        "profile": [
+          "modified .claude.json (the workspace's projects entry: lastSessionId, lastStartTime, lastDuration, lastGracefulShutdown and frame-rate statistics)"
+        ],
+        "workspace": [],
+        "home": [],
+        "temp": []
+      },
+      "timedFiles": [
+        "removed sessions/{pid}.json",
+        "removed sessions/{pid}.{hash}.key"
+      ],
+      "note": "opening and moving through the menu writes nothing; no history entry, no session transcript. The boot write and any backup follow timedEffects and are not listed"
+    }
+  ],
+  "menu": {
+    "geometry": "five rows (31-35) between the transcript and the composer's top rule at 120x40. An entry is '  ❯ ' when selected or four spaces, then '/' and the name, padded so that every description starts at column 32",
+    "descriptionColumn": "32 = 4 + the length of the longest name among all available commands ('/fewer-permission-prompts', 25 cells) + 3. It does not depend on the entries shown (see fixtures/terminal/relaunch-trusted-workspace.json)",
+    "highlight": "with NO_COLOR=1 the selected entry is marked only by '❯' in cells 2-3; no inverse, bold or underline attribute is set. Colors are unverified",
+    "wrapping": "a description too long for the row wraps at a word boundary. Continuation rows start at column 32, or at 32 plus the length of a leading '[tag] ' (column 51 for '[dynamic workflow] ', which the menu puts before a workflow's description). Observed rows end at most at cell 118; whether cell 119 can be used was not exercised. In this mode three entries took two rows: /clear, /deep-research and /doctor",
+    "window": "the window keeps the selected entry's first row on the middle row (33) where it can: its top is the selected entry's first row minus 2, clamped to the list. If that top falls inside a two-row entry the window starts after that entry; if the bottom would cut a two-row entry the window moves up so the entry is left out. Entries are never shown in part. This rule matched all 82 checked window positions in each run",
+    "wrapAround": true,
+    "aliasesShown": "never in the unfiltered list; see filter-and-help.json and aliases.json for filtered lists",
+    "order": "two groups. First the built-in commands (58) in ASCII order of their names, then the prompt commands (21): four built-in prompt commands from the register (/init, /insights, /statusline, /team-onboarding) and 17 bundled skills and workflows, also in ASCII order",
+    "entries": [
+      {
+        "name": "/add-dir",
+        "description": "Add a working directory"
+      },
+      {
+        "name": "/auto-mode-setup",
+        "description": "Teach auto mode about your environment"
+      },
+      {
+        "name": "/autocompact",
+        "description": "Set how full the context gets before auto-summarizing"
+      },
+      {
+        "name": "/background",
+        "description": "Send this session to the background and free the terminal"
+      },
+      {
+        "name": "/branch",
+        "description": "Create a branch of the current conversation at this point"
+      },
+      {
+        "name": "/btw",
+        "description": "Ask a side question without interrupting {assistantName}"
+      },
+      {
+        "name": "/bug",
+        "description": "Report a bug or share your session"
+      },
+      {
+        "name": "/cd",
+        "description": "Move this session to a new working directory"
+      },
+      {
+        "name": "/clear",
+        "description": "Start a new session with empty context; loops carry over, and the old one stays in /resume",
+        "observedRows": [
+          "Start a new session with empty context; loops carry over, and the old one stays in",
+          "/resume"
+        ],
+        "continuationColumn": 32
+      },
+      {
+        "name": "/color",
+        "description": "Set the prompt bar color for this session"
+      },
+      {
+        "name": "/compact",
+        "description": "Free up context by summarizing the conversation so far"
+      },
+      {
+        "name": "/config",
+        "description": "Open settings"
+      },
+      {
+        "name": "/context",
+        "description": "Show what fills the context"
+      },
+      {
+        "name": "/copy",
+        "description": "Copy the last response to clipboard (/copy 2 for the one before)"
+      },
+      {
+        "name": "/diff",
+        "description": "Toggle the diff panel showing uncommitted changes"
+      },
+      {
+        "name": "/effort",
+        "description": "Set the model's effort level"
+      },
+      {
+        "name": "/exit",
+        "description": "Exit the CLI"
+      },
+      {
+        "name": "/export",
+        "description": "Export this session to a file or clipboard"
+      },
+      {
+        "name": "/fast",
+        "description": "Toggle fast mode ({activeModelLabel})"
+      },
+      {
+        "name": "/feedback",
+        "description": "Send feedback to Anthropic or report a bug"
+      },
+      {
+        "name": "/focus",
+        "description": "Toggle focus view: just your prompt, summary, and response"
+      },
+      {
+        "name": "/fork",
+        "description": "Copy this conversation into a new background session and keep working here"
+      },
+      {
+        "name": "/goal",
+        "description": "Set a goal {assistantName} checks before stopping"
+      },
+      {
+        "name": "/help",
+        "description": "Show help and available commands"
+      },
+      {
+        "name": "/hooks",
+        "description": "View hook configurations for tool events"
+      },
+      {
+        "name": "/ide",
+        "description": "Manage IDE integrations and show status"
+      },
+      {
+        "name": "/keybindings",
+        "description": "Open your keyboard shortcuts file"
+      },
+      {
+        "name": "/list-agents",
+        "description": "List subagents, teammates, and other {assistantName} sessions you can message"
+      },
+      {
+        "name": "/login",
+        "description": "Switch Anthropic accounts"
+      },
+      {
+        "name": "/logout",
+        "description": "Sign out from your Anthropic account"
+      },
+      {
+        "name": "/mcp",
+        "description": "Manage MCP servers"
+      },
+      {
+        "name": "/memory",
+        "description": "Edit {instructionsFile} files and memory settings"
+      },
+      {
+        "name": "/mobile",
+        "description": "Show QR code to download the Claude mobile app"
+      },
+      {
+        "name": "/model",
+        "description": "Switch model (currently {activeModelLabel})"
+      },
+      {
+        "name": "/output-style",
+        "description": "List output styles or switch to one"
+      },
+      {
+        "name": "/permissions",
+        "description": "Manage allow and deny tool permission rules"
+      },
+      {
+        "name": "/plan",
+        "description": "Turn on plan mode or view the plan"
+      },
+      {
+        "name": "/plugin",
+        "description": "Manage {productName} plugins"
+      },
+      {
+        "name": "/powerup",
+        "description": "Learn {productName} features in short lessons"
+      },
+      {
+        "name": "/radio",
+        "description": "Listen to Claude FM lo-fi radio"
+      },
+      {
+        "name": "/recap",
+        "description": "Generate a one-line session recap now"
+      },
+      {
+        "name": "/release-notes",
+        "description": "View release notes"
+      },
+      {
+        "name": "/reload-plugins",
+        "description": "Activate pending plugin changes in the current session"
+      },
+      {
+        "name": "/reload-skills",
+        "description": "Pick up skills added or changed on disk during this session"
+      },
+      {
+        "name": "/rename",
+        "description": "Rename the current conversation"
+      },
+      {
+        "name": "/resume",
+        "description": "Resume a previous session"
+      },
+      {
+        "name": "/rewind",
+        "description": "Restore earlier code, conversation, or both"
+      },
+      {
+        "name": "/scroll-speed",
+        "description": "Adjust mouse wheel scroll speed"
+      },
+      {
+        "name": "/skills",
+        "description": "List available skills"
+      },
+      {
+        "name": "/status",
+        "description": "Show version, account, model, MCP servers, and setup warnings"
+      },
+      {
+        "name": "/stickers",
+        "description": "Check {productName} sticker availability"
+      },
+      {
+        "name": "/subtask",
+        "description": "Send a subagent off with your full context; its result comes back here"
+      },
+      {
+        "name": "/tasks",
+        "description": "View and manage this session's background work"
+      },
+      {
+        "name": "/terminal-setup",
+        "description": "Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)"
+      },
+      {
+        "name": "/theme",
+        "description": "Change the theme"
+      },
+      {
+        "name": "/tui",
+        "description": "Set the terminal UI renderer (classic | fullscreen)"
+      },
+      {
+        "name": "/usage",
+        "description": "Show session cost, plan usage, and activity stats"
+      },
+      {
+        "name": "/workflows",
+        "description": "Browse running and completed workflows"
+      },
+      {
+        "name": "/batch",
+        "description": "{bundledSkillDescription '/batch'}"
+      },
+      {
+        "name": "/claude-api",
+        "description": "{bundledSkillDescription '/claude-api'}"
+      },
+      {
+        "name": "/code-review",
+        "description": "{bundledSkillDescription '/code-review'}"
+      },
+      {
+        "name": "/dataviz",
+        "description": "{bundledSkillDescription '/dataviz'}"
+      },
+      {
+        "name": "/debug",
+        "description": "{bundledSkillDescription '/debug'}"
+      },
+      {
+        "name": "/deep-research",
+        "description": "[dynamic workflow] {bundledSkillDescription '/deep-research'}",
+        "observedRows": [
+          "[dynamic workflow] {bundledSkillDescription '/deep-research' line 1}",
+          "{bundledSkillDescription '/deep-research' line 2}"
+        ],
+        "continuationColumn": 51
+      },
+      {
+        "name": "/doctor",
+        "description": "{bundledSkillDescription '/doctor'}",
+        "observedRows": [
+          "{bundledSkillDescription '/doctor' line 1}",
+          "{bundledSkillDescription '/doctor' line 2}"
+        ],
+        "continuationColumn": 32
+      },
+      {
+        "name": "/fewer-permission-prompts",
+        "description": "{bundledSkillDescription '/fewer-permission-prompts'}"
+      },
+      {
+        "name": "/init",
+        "description": "Initialize a new {instructionsFile} file with codebase documentation"
+      },
+      {
+        "name": "/insights",
+        "description": "Generate a report analyzing your {productName} sessions"
+      },
+      {
+        "name": "/loop",
+        "description": "{bundledSkillDescription '/loop'}"
+      },
+      {
+        "name": "/plugin-authoring",
+        "description": "{bundledSkillDescription '/plugin-authoring'}"
+      },
+      {
+        "name": "/run",
+        "description": "{bundledSkillDescription '/run'}"
+      },
+      {
+        "name": "/run-skill-generator",
+        "description": "{bundledSkillDescription '/run-skill-generator'}"
+      },
+      {
+        "name": "/security-review",
+        "description": "{bundledSkillDescription '/security-review'}"
+      },
+      {
+        "name": "/simplify",
+        "description": "{bundledSkillDescription '/simplify'}"
+      },
+      {
+        "name": "/statusline",
+        "description": "Set up the status line"
+      },
+      {
+        "name": "/team-onboarding",
+        "description": "Help teammates ramp on {productName} with a guide from your usage"
+      },
+      {
+        "name": "/update-config",
+        "description": "{bundledSkillDescription '/update-config'}"
+      },
+      {
+        "name": "/verify",
+        "description": "{bundledSkillDescription '/verify'}"
+      },
+      {
+        "name": "/workflow-authoring",
+        "description": "{bundledSkillDescription '/workflow-authoring'}"
+      }
+    ],
+    "groups": {
+      "builtIn": [
+        "/add-dir",
+        "/auto-mode-setup",
+        "/autocompact",
+        "/background",
+        "/branch",
+        "/btw",
+        "/bug",
+        "/cd",
+        "/clear",
+        "/color",
+        "/compact",
+        "/config",
+        "/context",
+        "/copy",
+        "/diff",
+        "/effort",
+        "/exit",
+        "/export",
+        "/fast",
+        "/feedback",
+        "/focus",
+        "/fork",
+        "/goal",
+        "/help",
+        "/hooks",
+        "/ide",
+        "/keybindings",
+        "/list-agents",
+        "/login",
+        "/logout",
+        "/mcp",
+        "/memory",
+        "/mobile",
+        "/model",
+        "/output-style",
+        "/permissions",
+        "/plan",
+        "/plugin",
+        "/powerup",
+        "/radio",
+        "/recap",
+        "/release-notes",
+        "/reload-plugins",
+        "/reload-skills",
+        "/rename",
+        "/resume",
+        "/rewind",
+        "/scroll-speed",
+        "/skills",
+        "/status",
+        "/stickers",
+        "/subtask",
+        "/tasks",
+        "/terminal-setup",
+        "/theme",
+        "/tui",
+        "/usage",
+        "/workflows"
+      ],
+      "promptCommands": [
+        "/batch",
+        "/claude-api",
+        "/code-review",
+        "/dataviz",
+        "/debug",
+        "/deep-research",
+        "/doctor",
+        "/fewer-permission-prompts",
+        "/init",
+        "/insights",
+        "/loop",
+        "/plugin-authoring",
+        "/run",
+        "/run-skill-generator",
+        "/security-review",
+        "/simplify",
+        "/statusline",
+        "/team-onboarding",
+        "/update-config",
+        "/verify",
+        "/workflow-authoring"
+      ]
+    }
+  },
+  "registerReconciliation": {
+    "mode": "interactive, fullscreen, API key profile, no account, no extensions, Windows",
+    "registerLiteralNames": 94,
+    "visibleOfRegister": [
+      "branch",
+      "btw",
+      "clear",
+      "copy",
+      "exit",
+      "export",
+      "fork",
+      "rename",
+      "resume",
+      "rewind",
+      "add-dir",
+      "autocompact",
+      "cd",
+      "compact",
+      "context",
+      "diff",
+      "init",
+      "memory",
+      "color",
+      "config",
+      "focus",
+      "help",
+      "keybindings",
+      "output-style",
+      "scroll-speed",
+      "status",
+      "statusline",
+      "terminal-setup",
+      "theme",
+      "tui",
+      "effort",
+      "fast",
+      "login",
+      "logout",
+      "model",
+      "auto-mode-setup",
+      "permissions",
+      "plan",
+      "subtask",
+      "tasks",
+      "hooks",
+      "mcp",
+      "plugin",
+      "reload-plugins",
+      "reload-skills",
+      "skills",
+      "ide",
+      "mobile",
+      "bug",
+      "feedback",
+      "insights",
+      "powerup",
+      "release-notes",
+      "team-onboarding",
+      "usage"
+    ],
+    "notVisibleOfRegister": [
+      "restart",
+      "session",
+      "import",
+      "pause-memory",
+      "version",
+      "voice",
+      "access",
+      "advisor",
+      "privacy-settings",
+      "setup-bedrock",
+      "setup-vertex",
+      "agents",
+      "sandbox",
+      "cloud-plugins",
+      "skill-doctor",
+      "workflow-launch-exec",
+      "artifacts",
+      "autofix-pr",
+      "chrome",
+      "design-consent",
+      "design-login",
+      "design-revoke",
+      "desktop",
+      "install-github-app",
+      "install-slack-app",
+      "remote-env",
+      "teleport",
+      "ultraplan",
+      "ultrareview",
+      "extra-usage",
+      "heapdump",
+      "passes",
+      "pro-trial-expired",
+      "project",
+      "rate-limit-options",
+      "upgrade",
+      "usage-credits",
+      "use-case",
+      "wellbeing"
+    ],
+    "visibleNotInRegister": [
+      "background",
+      "goal",
+      "list-agents",
+      "radio",
+      "recap",
+      "stickers",
+      "workflows",
+      "batch",
+      "claude-api",
+      "code-review",
+      "dataviz",
+      "debug",
+      "deep-research",
+      "doctor",
+      "fewer-permission-prompts",
+      "loop",
+      "plugin-authoring",
+      "run",
+      "run-skill-generator",
+      "security-review",
+      "simplify",
+      "update-config",
+      "verify",
+      "workflow-authoring"
+    ],
+    "notes": [
+      "the register's 94 literal names come from one command bundle. 55 are visible here; the other 39 are hidden or disabled in this mode (for example account-gated, platform-gated, feature-flagged, renamed stubs, or internal)",
+      "visibleNotInRegister: background, goal, list-agents, recap and workflows are literal descriptors in other modules; radio and stickers are made by a helper call; the 17 others are prompt commands (bundled skills and workflows), of which doctor, debug and loop are prompt commands in this build",
+      "the bundle's nonliteral descriptors resolve to low-priority, send-to-project, limit-reset, commit-push-pr, the 'moved to /config' stubs (for example vim) and skill or plugin names computed at load time. None of these is visible in this mode",
+      "a hidden name stays a candidate: whether it can be invoked when typed is a separate measurement (see unavailable-commands.json for /upgrade)"
+    ]
+  },
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/first-run-120x40.json. In descriptions, {productName}, {assistantName} and {activeModelLabel} stand for 'Claude Code', 'Claude' and 'Opus 5.5', and {instructionsFile} for 'CLAUDE.md' (ADR 0001: Ryuzi reads AGENTS.md). Names of hosted services ('Claude FM', 'Claude mobile app', 'Claude API', 'Anthropic') are recorded as shown; whether Ryuzi offers those commands is a scope decision, not part of this measurement.",
+    "{pid}, {hash} and {timestamp} are defined in sessionFiles.placeholders; they vary and are not compared.",
+    "observedRows give the comparator's wrapping of its own text; wrapping of substituted text follows the wrapping rule instead.",
+    "The membership of the prompt-command group comes mostly from bundled skills, which Ryuzi does not copy. Its rows show where such commands sort and how they render, not a list Ryuzi must ship.",
+    "{bundledSkillDescription '/name'} stands for the menu description of a bundled skill or workflow (the prompt commands that are not in plans/compatibility-register.md). Its text is not copied: bundled skills are assets Ryuzi does not ship, and the raw text stays in the evidence. 'line k' marks the k-th row of a description that wraps; leading spaces give the continuation column. 'cut' marks a description cut to end with '…'.",
+    "Row 35, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time. They follow timedEffects and are not compared per step. Row 35 is listed only when a menu row, a 'No commands match' row or 'esc again to clear' holds it; otherwise it holds the effort notice or nothing. Footer rows are listed without the suffix. File lists leave out the boot write, backups and the transient .claude.json.lock and .claude.json.tmp.* files of a write.",
+    "Byte sequences, repaint order and timing are not compared.",
+    "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a step added, modified or removed. They are timed effects, observed but not compared (ADR 0015), and stay out of files; sessionFiles gives their timeline. Each launch also adds, rewrites and removes the file-watch probe claude/fswatch-probe-{hex12}/probe in the temporary directory within the first second after the composer's first frame, before the first step, so no step lists it (sessionFiles.fswatchProbe gives the times observed). It is observed but not compared (ADR 0015)."
+  ],
+  "coverage": "Two runs in fresh directories under a probe root outside the account's home directory (run-slash-1 of this evidence, first input 1.4 s after the composer was first seen, and run-slash-2, first input 12.4 s after, once the timed effects had expired) agreed on every entry, description, description column, window position, wrap-around and Esc result, and on zero requests to the mock and the proxy during the measured launch, after the timed normalizations. The window rule matched the window at each of the 82 menu positions checked in each run (the open menu, Up, Down and the 79 further presses). timedEffects has its own evidence; both of its runs agreed on the observations listed there. Earlier evidence (20de2bfa-5ebb-410f-8613-6286b5bdb921, and the first measurement 90496879-1e72-421d-bc91-cff9b7d2c634) kept the profile, home and temporary directories under the account's home directory, outside the probe discipline; it is superseded, and the account name has been redacted from it. Unverified: colors, Windows Terminal itself, other sizes, the classic renderer, profiles with an account, extensions or project commands, and print mode. sessionFiles has its own evidence: both of its runs agreed on the order of the session-file writes, their fields and the single start-up rewrite, with times within 6 ms of each other.",
+  "timedEffects": {
+    "evidenceId": "09b62de4-c66a-4917-8174-ffe4f648ad99",
+    "conditions": [
+      "the environment of this fixture; after the onboarding launch, six relaunches per run; nothing is sent to the model",
+      "launch 2: no input, a snapshot every 200 ms for 14 s. Launch 3: '/' 1.4 s after the composer was first seen, Esc at 1.8 s to close the menu, Esc again at 7.4 s, then a snapshot every 500 ms for 16 s. Launch 4: '/' at 1.9 s, Esc at 2.3 s, Backspace at 4.7 s, then a snapshot every 500 ms for 12 s. Launch 5: '/usage' and Enter at 1.5 s, which opens the settings panel on its Usage tab, Esc at 2.8 s to close it, then a snapshot every 500 ms for 10 s. Launch 6: the same with '/help' and its help panel. Launch 7: '/nosuchcommand' and Enter at 2.0 s, which opens no panel, then a snapshot every 500 ms for 10 s",
+      "times are measured from the first snapshot that showed the composer, about 0.4 s after launch"
+    ],
+    "effortNotice": "row 35 shows '{padTo118}◐ medium · /effort' from the composer's first frame until about 10 s later, while no menu row, 'No commands match' row or other notice covers the row. Before then, closing the menu (Esc, or deleting the draft) shows it again, and submitting an unknown command does not end it. A command panel ends it early: once /help or /usage had replaced the composer, row 35 stayed blank after the panel closed, even before 10 s. After the notice expires, row 35 stays blank",
+    "preemption": "'esc again to clear' takes row 35 from the effort notice. When the hint ends, the effort notice returns and stays about 10 s more. If the effort notice had already expired, row 35 is blank after the hint",
+    "agentsSuffix": "the footer ends with ' · ← for agents' only while the draft is empty and only until about 10 s after the composer's first frame. Emptying the draft before then brings it back, and so does closing a command panel, which leaves the draft empty; it does not return later",
+    "bootWrite": "about 10 s after the first frame, .claude.json is written to remove this process's entry from fullscreenBootPending. A process that exits sooner removes the entry in its exit write",
+    "backups": "a write to .claude.json adds backups/.claude.json.backup.{timestamp} only when the newest backup is at least 60 s old; at most 5 are kept (static reading). Whether a step adds one therefore depends on the time since the last backup, not on the step",
+    "observed": [
+      "idle, both runs: the effort notice and the suffix were last seen 9.9 s after the composer was first seen and were gone at 10.1 s; the boot write fell in the same 0.2 s",
+      "menu closed, both runs: Esc at 1.8 s (launch 3) and at 2.3 s (launch 4) brought the effort notice back in the next snapshot",
+      "preemption, both runs: 'esc again to clear' showed from 7.4 to 7.9 s; the effort notice was back at 8.4 s, last seen at 18.1 s and gone by 18.6 s. The boot write came at 10.4 s while the notice stayed",
+      "suffix, both runs: Backspace at 4.7 s brought the suffix back; the suffix and the effort notice were last seen at 9.8 s and gone by 10.3 s",
+      "panels, both runs: the effort notice showed until the command was typed at 1.0 s and the menu covered row 35. Enter at 1.5 s opened the panel, and Esc at 2.8 s closed it; by 3.3 s the composer was back with an empty draft, and row 35 was blank in every snapshot up to 9.5 s (12 or 13 per launch) and after. The suffix was back with the composer and gone by 10.0 to 10.5 s",
+      "unknown command, both runs: Enter on '/nosuchcommand' at 2.0 s added '∷ Unknown command: /nosuchcommand' and the effort notice stayed; it and the suffix were last seen at 9.7 s and gone by 10.2 s",
+      "backups, both runs of this evidence and of the eight discovery fixtures, onboarding launches included: 280 of 284 .claude.json writes added a backup exactly when the newest backup was at least 60 s old. For the other 4, the newest backup's age straddled 60 s within the capture's timing, too close to tell. No run kept more than two backups"
+    ],
+    "staticReading": "the bundle posts the effort notice as a notification with a 10000 ms timeout. An immediate notification such as 'esc again to clear' puts the current one back in the queue, and a queued notification gets a fresh timeout when it is shown again. The suffix has its own 10000 ms timer. The boot write comes from a startup check that turns healthy 10000 ms after the first frame. Backups use a 60000 ms minimum age and keep 5. Why a command panel ends the effort notice early was not traced"
+  },
+  "sessionFiles": {
+    "evidenceId": "3790c10e-7fdf-4a25-aa05-f410118b389d",
+    "decision": "ADR 0015: sessions/{pid}.json and sessions/{pid}.{hash}.key are transient files. F03 fixtures list a change to them under timedFiles, apart from files (esc-in-filtered-menu.json lists none, as none of its steps changed them); they are observed but not compared. Times here are counted from the composer's first frame. A range 'a to b ms' below is the smallest and largest value seen in the processes it names, not a bound: other runs can fall outside it. What these entries describe is the order of the events",
+    "conditions": [
+      "the environment of this fixture; two runs, each with fresh profile, home, temporary and workspace directories. Launch 1 completed onboarding and trusted the workspace. Launch 2, the measured relaunch, repeated this fixture's steps ('/', Up, Down, Down ×79, Esc, Esc 600 ms later, Ctrl+C twice). Run 1 typed '/' 1.8 s after the composer was first seen and exited 30.9 s after it; run 2 typed '/' at 12.8 s and exited at 42.1 s. No request reached the mock",
+      "a probe watcher polled the profile's top level, sessions/ and backups/ about once a millisecond and logged every change with its wall-clock time and the file's modification time, and the content of sessions/*.json and .claude.json. The harness posted to the watcher before its first step, which puts harness time on the watcher's clock. The composer's first frame is the end of the first output chunk after which the screen showed the footer 'auto mode on'",
+      "times are modification times relative to that frame, given as run 1 / run 2. The watcher saw each change 1 to 14 ms after its modification time"
+    ],
+    "placeholders": {
+      "{pid}": "the comparator's process ID in decimal. In all 134 launch captures checked (106 in the 17 evidence directories of the 16 F03 fixtures before this wave, and the 28 of this wave), every session file name starts with the PID of the measured process. The exception is launch 2 of classic-renderer-120x40.json, where /tui classic restarts the process and the new pair carries the new PID",
+      "{hash}": "64 lower-case hexadecimal digits: the SHA-256 of the session's messaging pipe path, lower-cased, as stored in messagingSocketPath of sessions/{pid}.json ('\\\\.\\pipe\\LOCAL\\cc-msg-' and 32 hexadecimal digits). This held for every key file in the same captures, the restarted process in classic-renderer-120x40.json included. The bundle builds the name as '<pid>.<hash>.key' and lists only names matching /^(\\d+)\\.[0-9a-f]{64}\\.key$/ (static reading)",
+      "{timestamp}": "in backups/.claude.json.backup.{timestamp}: the time of the backup write in milliseconds since the Unix epoch, 13 digits. All 70 backup names added in those captures have 13 digits and fall within the wall-clock span of their launch. Fixtures that use {timestamp} for another format define it there"
+    },
+    "relaunch": [
+      "sessions/{pid}.{hash}.key: written at -193 / -188 ms, through a temporary sessions/{pid}.{hash}.key.tmp.{hex8} that is renamed to the key file within 5 ms. It holds JSON with peerToken (32 hexadecimal digits), procStart and pidDomain, and is not rewritten",
+      "sessions/{pid}.json: created at -126 / -120 ms with pid, sessionId, cwd, startedAt, procStart, version, peerProtocol, peerFeatures, kind 'interactive', entrypoint 'cli', pidDomain, asksForConvertedSkills, messagingSocketPath, name (derived from the workspace directory's name; 'ws-' and two hexadecimal digits here), nameSource 'derived' and nameSince. It has no status yet",
+      "sessions/{pid}.json: rewritten once at +23 / +28 ms, adding status 'idle', updatedAt and statusUpdatedAt (the same millisecond time). This is the only rewrite in the first second. No other rewrite followed while the menu was opened, moved through and closed",
+      "both removed at exit, about 12 ms after the second Ctrl+C was sent and about 35 ms before the process ended; .claude.json's exit write came after the removal",
+      "for orientation, .claude.json (not a session file; its boot write follows timedEffects.bootWrite) was written at -114 / -109 ms and -104 / -99 ms, the second adding this process to fullscreenBootPending, at +96 / +111 ms, at +9980 / +9978 ms (the boot write, emptying fullscreenBootPending) and at exit"
+    ],
+    "remeasure": {
+      "evidenceId": "5efc55bc-0612-4c5c-bad2-d1797bc287fc",
+      "conditions": [
+        "fresh probe roots as in this fixture's conditions; the cases of mention-list-80x24.json, mention-breadth-120x40.json and mention-submit-120x40.json (outside git and in git), 24 relaunches of '@src' and '@app' (at 80x24 and 120x40), the /tui classic restart with a classic relaunch and /rename (classic-renderer-120x40.json), and onboarding with the MCP server dialog, approved and rejected (mcp-prompts-and-resources-120x40.json); two runs of each case, and the 24 relaunches in one run at each size",
+        "the watcher of the conditions above, extended to the temporary directory's claude/ tree three levels deep, ran in every launch: 64 processes, 16 first launches, 44 fullscreen relaunches (the process that ran /tui classic among them), 2 classic relaunches and the 2 processes that /tui classic started",
+        "the composer's first frame is the arrival of the output chunk that carries the first footer 'auto mode on' (in the classic renderer its words are separated by cursor sequences). Times are the watcher's detection times relative to that frame. In 7 processes the watcher saw sessions/{pid}.json a second time within 10 ms of its creation with the same content and the same last-write time: the first sighting had read a size of 0 from the directory entry, and no second write took place"
+      ],
+      "fullscreen": [
+        "sessions/{pid}.{hash}.key: written before the first screen. In a relaunch it came 127 to 230 ms before the composer's first frame (44 processes; 3790c10e: 193 / 188); in a first launch, 50 to 63 ms before the theme picker's first frame and 4.25 to 6.13 s before the composer's (16)",
+        "sessions/{pid}.json: created without a status before the composer's first frame, 95 to 145 ms before it in a relaunch and 103 to 171 ms before it in a first launch (66 to 146 ms after the Enter that closed the last onboarding dialog: trust, or the MCP server dialog). Rewritten once at start-up with status 'idle', after the frame (19 to 54 ms after it); no other write came between the two"
+      ]
+    },
+    "fswatchProbe": "the settings watcher checks that file watching works with a probe in the temporary directory (static reading): it creates claude/fswatch-probe-{hex12}/ ({hex12}: six random bytes in hexadecimal), creates the file probe holding '0' and watches it, writes a counter into it every 100 ms until the watcher fires (at most for 1.5 s), closes the watcher 200 ms later and removes the directory. In 5efc55bc-0612-4c5c-bad2-d1797bc287fc all 64 watched processes did this, first launches, classic relaunches and the restarted process included: the directory and the file appeared after the composer's first frame (79 to 137 ms after it), the file was seen to change once (2 processes) or twice (62), and both were removed within the first second (393 to 512 ms after the frame, 310 to 375 ms after they appeared). Fixtures list it under timedTemp next to each launch-level timedFiles (23 lists in 12 fixtures), and the 8 fixtures with step lists only, this one among them, state it in a normalization; it is observed but not compared",
+    "laterRewrites": "sessions/{pid}.json is rewritten whenever its status, name or session ID changes, each time with updatedAt (and statusUpdatedAt for a status). Timed by the watcher in 5efc55bc-0612-4c5c-bad2-d1797bc287fc, in 16 submissions (12 prompts with a file mention, 2 /rename and 2 /tui classic): status 'busy' came after the Enter (35 to 65 ms after it), and 'idle' again after 'busy' when the command or turn ended (26 to 196 ms later; 14, as /tui classic restarts the process instead); /rename wrote name, nameSource 'user' and nameSince between 'busy' and 'idle' (42 to 44 ms after its Enter). Other kinds of submission were not timed. Read from the step snapshots of the 134 captures above: status 'waiting' with waitingFor 'dialog open' when a command panel opens (/help, /usage) and 'idle' when it closes, and a new sessionId on /clear. Which step's snapshot shows a rewrite depends on when it is taken: a 'busy' and the 'idle' after it often fall between two snapshots, which then show only the new times",
+    "firstLaunch": "in a launch that starts with onboarding (16 in 5efc55bc-0612-4c5c-bad2-d1797bc287fc: 12 with the theme picker and the trust dialog, 4 also with the MCP server dialog, 2 approving it and 2 rejecting it), the key file was written before the first screen, the theme picker (50 to 63 ms before its first frame). sessions/{pid}.json has the shape of a relaunch: it was created without a status before the composer's first frame (103 to 171 ms before it, 66 to 146 ms after the Enter that closed the last dialog) and rewritten once with status 'idle' after that frame (22 to 54 ms after it). Both are removed at exit. This replaces an earlier reading from step snapshots, which first saw the file after the composer was reached, already holding status 'idle'",
+    "classicRenderer": "in the classic renderer the composer is drawn before sessions/{pid}.json is created. In the 2 classic relaunches of 5efc55bc-0612-4c5c-bad2-d1797bc287fc (classic-renderer-120x40.json, launch 3) the key file was written before the composer's first frame (133 to 137 ms before it), and sessions/{pid}.json was created without a status after that frame (36 to 38 ms after it) and rewritten with status 'idle' after that (60 to 62 ms after the frame). In both runs /tui classic (launch 2) set status 'busy' after its Enter (36 ms) and removed both files (75 to 82 ms after it), and the process it started wrote its own key file before its first frame (308 to 312 ms after the Enter, 113 to 115 ms before that frame), then created sessions/{pid}.json after that frame (37 ms) and rewrote it with 'idle' (61 to 62 ms after it). This replaces an earlier reading from step snapshots, which first saw the file about 1 s after the first frame",
+    "forcedKill": "a forced kill leaves both files behind (fixtures/terminal/forced-kill-mid-frame.json); ADR 0015 leaves to an earlier ticket whether that is compared",
+    "adr0015Wording": "ADR 0015 says sessions/{pid}.json is 'added once a launch reaches the composer, rewritten twice in its first second'. In all 66 watched processes (3790c10e and 5efc55bc-0612-4c5c-bad2-d1797bc287fc), first launches included, it was written twice at start-up: created without a status, before the composer's first frame in the fullscreen renderer (95 to 171 ms before it) and after it in the classic renderer (36 to 38 ms after it), and rewritten once with status 'idle' after the frame (19 to 62 ms after it). The two start-up writes are the creation and that one rewrite. The ADR also gives the probe as appearing 0.1 to 0.3 s after the first frame and kept for about 0.25 s; in 5efc55bc-0612-4c5c-bad2-d1797bc287fc it appeared 79 to 137 ms after the frame and was kept 310 to 375 ms (fswatchProbe). These ranges are observations, not bounds. This wave does not change the ADR"
+  }
+}

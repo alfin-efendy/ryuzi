@@ -1,0 +1,65 @@
+---
+id: f05-turns-and-streaming/14
+type: story
+title: "Queued prompts match their fixtures"
+status: ready-for-agent
+blocked_by: []
+covers: [R20]
+areas: [turn/queued-prompts]
+size: M
+risk: low
+human_gate: review
+runs: isolated
+tracker_key: ""
+tracker_url: ""
+pr: ""
+---
+
+# 14: Queued prompts match their fixtures
+
+## Outcome
+
+A prompt submitted while a Turn runs or waits to retry is queued, joined, moved back with Up and sent at once, as the three fixtures record. Demo path: run the new terminal tests and see each recorded frame pass.
+
+## Why
+
+Three fixtures are compared by no test. Spec: f05-turns-and-streaming R20.
+
+## Interfaces
+
+Consumes (exists at this ticket's base):
+- The code and tests of the executable as they stand (existing).
+Produces (exact):
+- Nothing that another ticket builds on.
+
+## Acceptance criteria
+
+- [ ] AC1 Given the four variants of `tests/fixtures/terminal/queued-prompt-120x40.json`, when `Queued text` is queued under the running prompt `First prompt.`, then (a) Esc commits `● Alpha` and the interruption row and runs the queued prompt at once, in a request that holds the assistant text `Alpha\n` and one user message of `[Request interrupted by user]\n` and `Queued text`; (b) Up moves the queued text into the composer as a draft, removes the queued row, sends nothing, the Turn goes on to its end, and Enter later sends the draft as a new Turn after the assistant text `Alpha\nBravo\nCharlie.`; (c) `ctrl+x ctrl+s` ends the Turn with no interruption row and sends the queued prompt at once, after the assistant text `Alpha\n` and with no interruption marker; (d) when the Turn of `Say hello.` fails (a 500 with `x-should-retry: false`, after the retries the recording shows), the queued prompt runs at once and its user message holds `Say hello.\n` and `Queued text`. Verify: a test at the interactive seam compares the four variants.
+- [ ] AC2 Given the three variants of `tests/fixtures/terminal/queued-input-during-529-wait-120x40.json` (a 529 with `retry-after: 20`), when prompts are sent during the retry wait, then each is queued under the waiting prompt with `⎿  Queued · ctrl+x ctrl+s to send now` under the latest queued prompt only and the placeholder `Press up to edit queued messages`, the first prompt alone is retried when the wait ends, and the queued prompts then go together as one user message with one text block per prompt and an LF added to every block but the last (`Say two.\n`, `Say three.`). A slash command sent during the wait runs at once and is not queued. `ctrl+x ctrl+s` ends the wait at once and sends the waiting prompt and the queued prompt in one user message (`Say hello.\n`, `Say two.`), with no separate retry and no interruption row. Given the two variants of `tests/fixtures/terminal/queued-retry-keys-120x40.json` (a 529 with `retry-after: 10`), when Up is pressed, then the queued text is in the composer and the second request retries `QUEUE_ACTIVE` alone, byte-identical to the first. When Esc is pressed instead, then the wait is interrupted and the second request holds one user message of `QUEUE_ACTIVE\n`, `[Request interrupted by user]\n` and `QUEUE_WAITING`. Verify: a test at the interactive seam compares the five variants.
+- [ ] AC3 The ledger row of R20 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+
+## Test seam
+
+The interactive shell at AS2 of the root spec, on conhost (ADR 0001), observed through the screen frames and compared with the fixtures under `tests/fixtures/terminal/`.
+
+Rows are compared as the fixture's `normalizations` say. Three differences are not compared here: the footer's mode label (the reference starts in auto mode and Ryuzi in `default`, ADR 0025), the spinner verb, tip row, banner and timings (F02), and the product name, which reads `Ryuzi` where the fixture reads `Claude` (ADR 0003).
+
+Requests are compared by model, stream flag, message roles and order, and the functional text: the prompts, the partial reply and `[Request interrupted by user]`. The system prompt, the reminder and the environment text are Ryuzi's own wording (ADR 0025), so a test checks where they stand and not their characters. Title requests are F06's and are not compared.
+
+## Edge cases to pin
+
+- The retry wait of `queued-input-during-529-wait-120x40.json` lasts 20 s to 25 s by the rule `max(header × (1 + 0 to 25 %), backoff)`, so the test compares the wait by that range.
+
+## Scope
+
+Owns: turn/queued-prompts.
+Touches shared: none.
+Out of scope: the key bindings (F02), and the effort setting that the slash command of the second variant changes: the `output_config` field and the trailing system-role message of that variant's last request are F04's and are not compared here.
+
+## Hints (may be stale)
+
+The existing tests are `apps/cli/tests/terminal_waiting.rs::waiting_keys_s_send_now` and the waiting tests in `apps/cli/src/adapters/input/tui/tests.rs`.
+
+## Open questions
+
+None.

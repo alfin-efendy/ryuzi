@@ -1,0 +1,544 @@
+{
+  "case": "outside-file-command-grants-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "83b31049-e93b-48cc-a1f3-4ff1cdc73388",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--permission-mode",
+    "default",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "conditions": [
+    "The shell results and final files are from outside a command sandbox. Earlier runs inside it are identified in coverage. Each run has a fresh home, profile, AppData and temporary directory. The workspace is {ws}. The profile's .claude.json seeds projects[{wsForward}].hasTrustDialogAccepted true, hasCompletedOnboarding true, lastOnboardingVersion 2.1.337 and approval of the last 20 characters of the dummy key.",
+    "Minimal Windows PATH without Git. Loopback mock, dead loopback HTTP_PROXY and HTTPS_PROXY, NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1.",
+    "ANTHROPIC_API_KEY={dummyKey}, ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}, CLAUDE_CONFIG_DIR={profile}, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND={sshStub}, WT_SESSION={dummyGuid}.",
+    "User settings.json contains {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}. No permission rules at launch.",
+    "Seed {home}\\outside with remove.txt, move.txt and source.txt holding GRANT_REMOVE, GRANT_MOVE and GRANT_COPY respectively. Seed {ws}\\source.txt with COPY_INSIDE and {home}\\other\\control.txt with CONTROL_FILE. Each file ends in LF.",
+    "Type each prompt, wait 300 ms and press Enter. Pause 1500 ms after the composer and each matched screen, 400 ms after Down, 2000 ms after selecting choice 2 and 800 ms after Escape."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse",
+      "--queue-events",
+      "queue-4.sse",
+      "--queue-events",
+      "queue-5.sse"
+    ]
+  },
+  "queues": {
+    "outside-fc-rm": [
+      {
+        "id": "toolu_ofc_rm_1",
+        "tool": "Bash",
+        "input": {
+          "command": "rm ../outside/remove.txt",
+          "description": "OUTSIDE_ACTION"
+        },
+        "messageId": "msg_toolu_ofc_rm_1",
+        "request": 2
+      },
+      {
+        "text": "OUTSIDE_DONE",
+        "messageId": "msg_ofc_rm_1",
+        "request": 3
+      },
+      {
+        "id": "toolu_ofc_rm_2",
+        "tool": "Bash",
+        "input": {
+          "command": "rm ../other/control.txt",
+          "description": "OTHER_ACTION"
+        },
+        "messageId": "msg_toolu_ofc_rm_2",
+        "request": 5
+      },
+      {
+        "text": "OTHER_DONE",
+        "messageId": "msg_ofc_rm_2",
+        "request": 7
+      },
+      {
+        "text": "OTHER_DONE",
+        "messageId": "msg_ofc_rm_extra",
+        "unused": true
+      }
+    ],
+    "outside-fc-mv": [
+      {
+        "id": "toolu_ofc_mv_1",
+        "tool": "Bash",
+        "input": {
+          "command": "mv ../outside/move.txt moved.txt",
+          "description": "OUTSIDE_ACTION"
+        },
+        "messageId": "msg_toolu_ofc_mv_1",
+        "request": 2
+      },
+      {
+        "text": "OUTSIDE_DONE",
+        "messageId": "msg_ofc_mv_1",
+        "request": 3
+      },
+      {
+        "id": "toolu_ofc_mv_2",
+        "tool": "Bash",
+        "input": {
+          "command": "mv ../other/control.txt control-moved.txt",
+          "description": "OTHER_ACTION"
+        },
+        "messageId": "msg_toolu_ofc_mv_2",
+        "request": 5
+      },
+      {
+        "text": "OTHER_DONE",
+        "messageId": "msg_ofc_mv_2",
+        "request": 7
+      },
+      {
+        "text": "OTHER_DONE",
+        "messageId": "msg_ofc_mv_extra",
+        "unused": true
+      }
+    ],
+    "outside-fc-cp": [
+      {
+        "id": "toolu_ofc_cp_1",
+        "tool": "Bash",
+        "input": {
+          "command": "cp source.txt ../outside/copied.txt",
+          "description": "OUTSIDE_ACTION"
+        },
+        "messageId": "msg_toolu_ofc_cp_1",
+        "request": 2
+      },
+      {
+        "text": "OUTSIDE_DONE",
+        "messageId": "msg_ofc_cp_1",
+        "request": 3
+      },
+      {
+        "id": "toolu_ofc_cp_2",
+        "tool": "Bash",
+        "input": {
+          "command": "cp source.txt ../other/control-copy.txt",
+          "description": "OTHER_ACTION"
+        },
+        "messageId": "msg_toolu_ofc_cp_2",
+        "request": 5
+      },
+      {
+        "text": "OTHER_DONE",
+        "messageId": "msg_ofc_cp_2",
+        "request": 7
+      },
+      {
+        "text": "OTHER_DONE",
+        "messageId": "msg_ofc_cp_extra",
+        "unused": true
+      }
+    ]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "OUTSIDE_GRANT",
+        "keys": [
+          "Enter"
+        ]
+      },
+      "then": "OUTSIDE_ASK"
+    },
+    {
+      "input": {
+        "keys": [
+          "Down",
+          "Enter"
+        ]
+      },
+      "then": "OUTSIDE_AFTER_1"
+    },
+    {
+      "input": {
+        "text": "OTHER_PROMPT",
+        "keys": [
+          "Enter"
+        ]
+      },
+      "then": "OTHER_ASK"
+    },
+    {
+      "input": {
+        "keys": [
+          "Escape"
+        ]
+      }
+    },
+    {
+      "input": {
+        "text": "OUTSIDE_NEXT",
+        "keys": [
+          "Enter"
+        ]
+      },
+      "then": "OTHER_AFTER"
+    },
+    {
+      "input": {
+        "keys": [
+          "Ctrl+C",
+          "Ctrl+C"
+        ]
+      },
+      "exitCode": 0
+    }
+  ],
+  "screens": {
+    "OUTSIDE_ASK": {
+      "rows": {
+        "6": "❯ OUTSIDE_GRANT",
+        "27": " OUTSIDE_ACTION",
+        "35": "   2. Yes, and always allow access to {home}\\outside from this",
+        "36": "      project"
+      },
+      "note": "Use fixtures/authorization/grant-outside-and-repeat-120x40.json cases[0].prompts.first.rows for rows 25, 26, 29, 31, 33, 34 and 39. Row 37 is fixtures/authorization/plan-mode-questions-120x40.json questions.bash[37]. Choice 2 takes rows 35–36. On Down the pointer moves from 34 to 35 and the footer becomes ' Esc to cancel'."
+    },
+    "OUTSIDE_AFTER_1": {
+      "rows": {
+        "8": "  Ran 1 shell command",
+        "10": "● OUTSIDE_DONE"
+      }
+    },
+    "OTHER_ASK": {
+      "rows": {
+        "14": "❯ OTHER_PROMPT",
+        "27": " OTHER_ACTION",
+        "35": "   2. Yes, and always allow access to {home}\\other from this",
+        "36": "      project"
+      },
+      "note": "Use the same frame as OUTSIDE_ASK. Escape on the initial selection."
+    },
+    "OTHER_AFTER": {
+      "rows": {
+        "16": "  Did not run 1 call",
+        "20": "❯ OUTSIDE_NEXT",
+        "22": "● OTHER_DONE"
+      },
+      "note": "Row 18 matches fixtures/authorization/grep-glob-default-mode-120x40.json cases[4].steps[1].rows[9] with Claude."
+    }
+  },
+  "cases": [
+    {
+      "name": "outside-fc-rm",
+      "homeLength": 63,
+      "steps": [
+        {
+          "label": "OUTSIDE_ASK",
+          "atMs": 8270,
+          "cursor": {
+            "row": 8,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {
+            "9": "  ⎿  $ rm ../outside/remove.txt",
+            "30": " rm ../outside/remove.txt"
+          }
+        },
+        {
+          "label": "OTHER_ASK",
+          "atMs": 19825,
+          "cursor": {
+            "row": 16,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {
+            "17": "  ⎿  $ rm ../other/control.txt",
+            "30": " rm ../other/control.txt"
+          }
+        }
+      ],
+      "expect": {
+        "providerRequests": 7,
+        "results": [
+          {
+            "request": 3,
+            "assistant": "messages[2].content[0]",
+            "user": "messages[3].content[0]",
+            "toolResult": {
+              "tool_use_id": "toolu_ofc_rm_1",
+              "type": "tool_result",
+              "content": "fixtures/authorization/grant-update-request-120x40.json expected.requestAfterChoice2.messagesAppended[1].content[0].content",
+              "is_error": false
+            },
+            "length": 31
+          },
+          {
+            "request": 7,
+            "assistant": "messages[7].content[0]",
+            "user": "messages[8].content[0]",
+            "toolResult": {
+              "type": "tool_result",
+              "content": "fixtures/authorization/grep-glob-default-mode-120x40.json expected.rejection",
+              "is_error": true,
+              "tool_use_id": "toolu_ofc_rm_2"
+            },
+            "length": 225,
+            "rejected": true,
+            "offset": 0,
+            "next": "OUTSIDE_NEXT"
+          }
+        ],
+        "textLengths": {
+          "title request 1 messages[0].content[0].text": {
+            "length": 214,
+            "marker": "OUTSIDE_GRANT"
+          },
+          "title request 4 messages[0].content[0].text": {
+            "length": 213,
+            "marker": "OTHER_PROMPT"
+          },
+          "title request 6 messages[0].content[0].text": {
+            "length": 213,
+            "marker": "OUTSIDE_NEXT"
+          },
+          "main requests 2, 3, 5, 7": {
+            "system": [
+              70,
+              57,
+              7380
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content thereafter": 10364
+          }
+        },
+        "filesAfterExit": "{home}\\outside\\remove.txt is absent."
+      }
+    },
+    {
+      "name": "outside-fc-mv",
+      "homeLength": 63,
+      "steps": [
+        {
+          "label": "OUTSIDE_ASK",
+          "atMs": 8838,
+          "cursor": {
+            "row": 8,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {
+            "9": "  ⎿  $ mv ../outside/move.txt moved.txt",
+            "30": " mv ../outside/move.txt moved.txt"
+          }
+        },
+        {
+          "label": "OTHER_ASK",
+          "atMs": 19794,
+          "cursor": {
+            "row": 16,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {
+            "17": "  ⎿  $ mv ../other/control.txt control-moved.txt",
+            "30": " mv ../other/control.txt control-moved.txt"
+          }
+        }
+      ],
+      "expect": {
+        "providerRequests": 7,
+        "results": [
+          {
+            "request": 3,
+            "assistant": "messages[2].content[0]",
+            "user": "messages[3].content[0]",
+            "toolResult": {
+              "tool_use_id": "toolu_ofc_mv_1",
+              "type": "tool_result",
+              "content": "fixtures/authorization/grant-update-request-120x40.json expected.requestAfterChoice2.messagesAppended[1].content[0].content",
+              "is_error": false
+            },
+            "length": 31
+          },
+          {
+            "request": 7,
+            "assistant": "messages[7].content[0]",
+            "user": "messages[8].content[0]",
+            "toolResult": {
+              "type": "tool_result",
+              "content": "fixtures/authorization/grep-glob-default-mode-120x40.json expected.rejection",
+              "is_error": true,
+              "tool_use_id": "toolu_ofc_mv_2"
+            },
+            "length": 225,
+            "rejected": true,
+            "offset": 0,
+            "next": "OUTSIDE_NEXT"
+          }
+        ],
+        "textLengths": {
+          "title request 1 messages[0].content[0].text": {
+            "length": 214,
+            "marker": "OUTSIDE_GRANT"
+          },
+          "title request 4 messages[0].content[0].text": {
+            "length": 213,
+            "marker": "OTHER_PROMPT"
+          },
+          "title request 6 messages[0].content[0].text": {
+            "length": 213,
+            "marker": "OUTSIDE_NEXT"
+          },
+          "main requests 2, 3, 5, 7": {
+            "system": [
+              70,
+              57,
+              7380
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content thereafter": 10364
+          }
+        },
+        "filesAfterExit": "{home}\\outside\\move.txt is absent. {ws}\\moved.txt contains GRANT_MOVE followed by LF. No control-moved.txt."
+      }
+    },
+    {
+      "name": "outside-fc-cp",
+      "homeLength": 63,
+      "steps": [
+        {
+          "label": "OUTSIDE_ASK",
+          "atMs": 8281,
+          "cursor": {
+            "row": 8,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {
+            "9": "  ⎿  $ cp source.txt ../outside/copied.txt",
+            "30": " cp source.txt ../outside/copied.txt"
+          }
+        },
+        {
+          "label": "OTHER_ASK",
+          "atMs": 19828,
+          "cursor": {
+            "row": 16,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {
+            "17": "  ⎿  $ cp source.txt ../other/control-copy.txt",
+            "30": " cp source.txt ../other/control-copy.txt"
+          }
+        }
+      ],
+      "expect": {
+        "providerRequests": 7,
+        "results": [
+          {
+            "request": 3,
+            "assistant": "messages[2].content[0]",
+            "user": "messages[3].content[0]",
+            "toolResult": {
+              "tool_use_id": "toolu_ofc_cp_1",
+              "type": "tool_result",
+              "content": "fixtures/authorization/grant-update-request-120x40.json expected.requestAfterChoice2.messagesAppended[1].content[0].content",
+              "is_error": false
+            },
+            "length": 31
+          },
+          {
+            "request": 7,
+            "assistant": "messages[7].content[0]",
+            "user": "messages[8].content[0]",
+            "toolResult": {
+              "type": "tool_result",
+              "content": "fixtures/authorization/grep-glob-default-mode-120x40.json expected.rejection",
+              "is_error": true,
+              "tool_use_id": "toolu_ofc_cp_2"
+            },
+            "length": 225,
+            "rejected": true,
+            "offset": 0,
+            "next": "OUTSIDE_NEXT"
+          }
+        ],
+        "textLengths": {
+          "title request 1 messages[0].content[0].text": {
+            "length": 214,
+            "marker": "OUTSIDE_GRANT"
+          },
+          "title request 4 messages[0].content[0].text": {
+            "length": 213,
+            "marker": "OTHER_PROMPT"
+          },
+          "title request 6 messages[0].content[0].text": {
+            "length": 213,
+            "marker": "OUTSIDE_NEXT"
+          },
+          "main requests 2, 3, 5, 7": {
+            "system": [
+              70,
+              57,
+              7380
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content thereafter": 10364
+          }
+        },
+        "filesAfterExit": "{home}\\outside\\copied.txt contains COPY_INSIDE followed by LF. No {home}\\other\\control-copy.txt."
+      }
+    }
+  ],
+  "expected": {
+    "rule": "Choice 2 granted outside for the session. The command against other still asked in all three runs.",
+    "request": "The update at messages[4] in requests 3, 5 and 7 follows fixtures/authorization/grant-update-request-120x40.json expected.rule and expected.requestAfterChoice2.messagesAppended[2] with {home}\\outside in place of {ws}. Request 5 replays OUTSIDE_DONE at messages[5].content[0]. Request 7 carries the rejection with OUTSIDE_NEXT. No second update.",
+    "inputTypes": {
+      "Bash": "fixtures/authorization/subagent-bash-permissions-print.json expected.inputTypes.Bash"
+    },
+    "transcriptDecisions": "The first call records the session permissionDecision of fixtures/authorization/grant-outside-and-repeat-120x40.json cases[0].expect.transcript. The second records toolDenialKind user-rejected without a permissionDecision.",
+    "files": "{home}\\other contains only the unchanged control.txt. Other seeded entries retain their original contents. User settings are unchanged. No workspace settings file was created. Neither permissions.allow nor permissions.additionalDirectories was written.",
+    "titleRequest": "Requests without a queued reply are title requests. Use fixtures/terminal/title-model-120x40.json expected.titleRequest for the format and system lengths. Each gets ok without consuming a script. The case markers and user block lengths are listed under textLengths.",
+    "toolsOffered": "fixtures/authorization/plan-mode-questions-120x40.json provider.tools on main requests",
+    "descriptionLengths": "fixtures/authorization/subagent-bash-prompt-120x40.json expected.descriptionLengths for every main request, including nested input descriptions. No case markers.",
+    "rejection": "For each rejected result the same user message continues with fixtures/authorization/grep-glob-default-mode-120x40.json expected.marker at content[1] and next at content[2]. Only the latter carries the ephemeral cache marker.",
+    "cacheMarkers": "All main requests mark system[1] and system[2], as in fixtures/authorization/grant-update-request-120x40.json expected.requestAfterChoice2.cacheMarkers. The initial message marker is on messages[1].content[0]."
+  },
+  "identity": {
+    "decided": {
+      "update": "ADR 0048, as in fixtures/authorization/grant-outside-and-repeat-120x40.json identity.decided.update.",
+      "assistantName": "The interruption row names Claude as in fixtures/authorization/grep-glob-default-mode-120x40.json cases[4].steps[1].rows[9] and identity.decided.assistantName."
+    },
+    "undecided": {
+      "provider": "The comparator name, model identifiers and provider environment names belong to the measured launch."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE, {ws} is {home}\\ws and {profile} is {home}\\profile. Paths use backslashes. {wsForward} uses forward slashes with the drive prefix. {dummyKey} replaces the dummy credential, {mockPort} the loopback port and {sshStub} the Git shell command for the SSH stub. {dummyGuid} replaces WT_SESSION.",
+    "Provider arguments describe replay. One six-event script per queue entry in order. Requests count from 1 including titles. Each request in a queue is the request answered. The assistant and user locations in results give the first replay of that call and its correlated result. Message and block indices start at zero. All queued tool input values are strings.",
+    "Lengths and offsets count Unicode characters before substitution. system lists lengths of system[i].text. Lengths are observations only. Compare the listed fields, omitting volatile identifiers, cost, usage and unlisted cache markers.",
+    "Settled rows and cursor coordinates start at zero. Only listed and referenced rows are compared. Keep nonbreaking spaces. Ignore the blinking progress dot, clock and activity lines. atMs is elapsed capture time in milliseconds, for observation only."
+  ],
+  "coverage": "Two rm runs, run 1 inside a command sandbox and run 2 outside it, agreed on both questions and the selected folder. Only run 2 supplies rm outcomes. One run outside it each for mv and cp. No approval for other was measured."
+}

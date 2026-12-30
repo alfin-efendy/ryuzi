@@ -1,0 +1,131 @@
+{
+  "case": "mcp-client-faults-print",
+  "family": "F11",
+  "status": "characterized",
+  "evidenceId": "a2299409-1af5-41ab-bfe9-f291291b1668",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of each batch)",
+  "conditions": [
+    "the conditions of protocols/mcp-client-lifecycle-print.json: fresh directories under a probe root on another drive with no guarded file in any ancestor, the scrubbed environment with a dummy key and CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, the refusing logger on 127.0.0.1:19170, a trusted workspace, stdin at end of file, and the peer tools/mcp-peer as stdio server 'peer' in {root}\\mcp\\config.json",
+    "every case passes --allowedTools mcp__peer__echo, so each call reaches the peer",
+    "the mock (tools/mock-provider) is started with one --queue-events script per call, in order: call N is a six-event tool_use turn with id toolu_c11_00000N, name mcp__peer__echo and input {\"text\": \"hello N\"}. The request after the last script gets the default reply 'Mock reply.'",
+    "the peer's faults are given as --fault N=KIND, counted per peer process from 1. Where a case says 'once', the peer also gets --faults-once {root}\\mcp\\faults-once, so a peer process the comparator starts again has no faults"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--queue-events", "queue-1.sse", "..."]
+  },
+  "peer": {
+    "tool": "tools/mcp-peer",
+    "faults": {
+      "malformed": "the line {\"jsonrpc\":\"2.0\",\"id\":<id>,\"result\":{\"content\":[ and LF, then the normal answer",
+      "malformed-only": "only that line",
+      "error": "{\"jsonrpc\":\"2.0\",\"id\":<id>,\"error\":{\"code\":-32603,\"message\":\"mcp-peer fault\"}}",
+      "exit": "no answer; the peer exits with status 3"
+    }
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["-p", "Use the peer.", "--mcp-config", "{root}\\mcp\\config.json", "--output-format", "stream-json", "--verbose", "--allowedTools", "mcp__peer__echo"],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "malformed line, error response, exit mid-call, then a fourth call",
+      "peerArgs": ["--fault", "1=malformed", "--fault", "2=error", "--fault", "3=exit", "--faults-once", "{root}\\mcp\\faults-once"],
+      "calls": 4,
+      "expect": {
+        "records": ["system/init", "assistant", "user", "assistant", "user", "assistant", "user", "assistant", "user", "assistant", "result/success"],
+        "toolResults": [
+          { "call": 1, "fault": "malformed", "tool_result": { "tool_use_id": "toolu_c11_000001", "type": "tool_result", "content": [{ "type": "text", "text": "echo: hello 1" }] }, "tool_use_result": [{ "type": "text", "text": "echo: hello 1" }], "note": "the truncated line is skipped; the answer on the next line completes the call" },
+          { "call": 2, "fault": "error", "tool_result": { "type": "tool_result", "content": "mcp-peer fault", "is_error": true, "tool_use_id": "toolu_c11_000002" }, "tool_use_result": "Error: mcp-peer fault", "note": "the JSON-RPC error message becomes the result text, without its code" },
+          { "call": 3, "fault": "exit", "tool_result": { "type": "tool_result", "content": "Connection closed", "is_error": true, "tool_use_id": "toolu_c11_000003" }, "tool_use_result": "Error: Connection closed" },
+          { "call": 4, "fault": "none (a new peer process)", "tool_result": { "tool_use_id": "toolu_c11_000004", "type": "tool_result", "content": [{ "type": "text", "text": "echo: hello 4" }] } }
+        ],
+        "toolResultMeta": "every user record has tool_result_meta [{\"id\", \"permission_decision\": {\"decision\": \"accept\", \"source\": \"config\", \"reason_type\": \"rule\"}}]",
+        "peerProcesses": [
+          { "process": 1, "received": ["server/discover", "initialize (id 0)", "notifications/initialized", "tools/list (id 1)", "tools/call (id 2, progressToken 2)", "tools/call (id 3, progressToken 3)", "tools/call (id 4, progressToken 4)"], "end": "exit status 3 at the third call" },
+          { "process": 2, "received": ["server/discover", "initialize (id 0)", "notifications/initialized", "tools/call (id 1, progressToken 1, the fourth call)"], "end": "end of file at shutdown", "note": "no tools/list on the new connection; ids start again" }
+        ],
+        "restart": "the second process is started only after the fourth tool_use record: the comparator's log shows 'Cleared connection cache for reconnection' when the first process exits and 'Starting connection' again only when the next call needs the server (see also the no-retry control)",
+        "comparatorDebugLog": ["Calling MCP tool: echo", "error: Ignoring non-JSON line on stdout: JSON Parse error: Unexpected EOF", "Tool 'echo' completed successfully in {n}ms", "Calling MCP tool: echo", "Tool 'echo' failed after 0s: mcp-peer fault", "Calling MCP tool: echo", "UNKNOWN connection closed after 0s (cleanly)", "Cleared connection cache for reconnection", "Tool 'echo' failed after 0s: Connection closed", "Starting connection with timeout of 30000ms", "..."],
+        "result": { "subtype": "success", "is_error": false, "result": "Mock reply.", "num_turns": 5, "permission_denials": [] },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "malformed line only: no answer, tool timeout 3000 ms",
+      "peerArgs": ["--fault", "1=malformed-only"],
+      "configTimeout": "the server entry also has \"timeout\": 3000",
+      "calls": 1,
+      "expect": {
+        "records": ["system/init", "assistant", "user", "assistant", "result/success"],
+        "toolResult": { "type": "tool_result", "content": "MCP server \"peer\" tool \"echo\" timed out after 3s", "is_error": true, "tool_use_id": "toolu_c11_000001" },
+        "tool_use_result": "Error: MCP server \"peer\" tool \"echo\" timed out after 3s",
+        "peerReceivedAfterCall": "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":2,\"reason\":\"SdkError: Request timed out\"}}",
+        "timing": "observed, not compared: the cancellation reached the peer 3024 to 3027 ms after the tools/call, and end of file 40 to 48 ms after the cancellation; whole runs took 3.97 to 4.07 s",
+        "peer": "the same process stays connected until shutdown; it is not restarted",
+        "result": { "subtype": "success", "is_error": false, "result": "Mock reply." },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "exit during the first call, then a second call",
+      "peerArgs": ["--fault", "1=exit", "--faults-once", "{root}\\mcp\\faults-once"],
+      "calls": 2,
+      "expect": {
+        "records": ["system/init", "assistant", "user", "assistant", "user", "assistant", "result/success"],
+        "toolResults": [
+          { "call": 1, "tool_result": { "type": "tool_result", "content": "Connection closed", "is_error": true, "tool_use_id": "toolu_c11_000001" } },
+          { "call": 2, "tool_result": { "tool_use_id": "toolu_c11_000002", "type": "tool_result", "content": [{ "type": "text", "text": "echo: hello 2" }] } }
+        ],
+        "peerProcesses": 2,
+        "secondProcess": "server/discover, initialize, notifications/initialized, then tools/call id 1 with progressToken 1; no tools/list",
+        "result": { "subtype": "success", "is_error": false, "result": "Mock reply.", "num_turns": 3 },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "control: exit during the only call, no later call",
+      "peerArgs": ["--fault", "1=exit", "--faults-once", "{root}\\mcp\\faults-once"],
+      "calls": 1,
+      "expect": {
+        "records": ["system/init", "assistant", "user", "assistant", "result/success"],
+        "toolResult": { "type": "tool_result", "content": "Connection closed", "is_error": true, "tool_use_id": "toolu_c11_000001" },
+        "peerProcesses": 1,
+        "rule": "the server is not started again: a restart happens only when a later call needs it",
+        "comparatorDebugLog": "ends with: UNKNOWN connection closed after 0s (cleanly); Cleared connection cache for reconnection; Tool 'echo' failed after 0s: Connection closed",
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "rule": "A stdio server's faults become error tool_results and never fail the run: a line that is not JSON is skipped (logged only in the comparator's MCP log), a JSON-RPC error's message is the result text, a server that exits mid-call gives 'Connection closed', and a call with no answer ends at the configured timeout with a notifications/cancelled to the server. A server that exited is started again, without tools/list, when the next call needs it.",
+    "providerRequests": "one more than the number of calls; each request offers the same 14 tools as protocols/mcp-client-lifecycle-print.json",
+    "stdout": "no record reports the fault except the user record's tool_result; system/init lists the server as connected in every case",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "entriesAfterExit": "as in protocols/mcp-client-lifecycle-print.json: one MCP log file under local app data per launch, even when the server was started twice",
+    "credentialManager": "no target added or removed",
+    "network": "no connection beyond loopback; none to the proxy logger",
+    "staticReading": "'Ignoring non-JSON line on stdout', the reconnection cache and 'Closing MCP server stdin' are in chunk-bh762e2f.js; the timeout text 'MCP server \"<server>\" tool \"<tool>\" timed out after <n>s' is the comparator's own"
+  },
+  "identity": {
+    "undecided": {
+      "errorTexts": "'Connection closed', the timeout text and the SdkError reason are the comparator's or its MCP library's wording; whether Ryuzi's tool_result texts match them is not decided"
+    }
+  },
+  "normalizations": [
+    "{root}, {dummyKey} and {mockPort} as in protocols/mcp-client-lifecycle-print.json.",
+    "Usage, cost, timing, uuid and session_id fields are not compared; times in the peer and comparator logs are observations only.",
+    "The tool_result objects of the next request carry cache_control on the last one only; it is compared without that member."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout records (volatile fields removed), stderr, exit status, every request's tool_results, every peer log line (times removed) and every directory entry except the transient file-watch probe. Not covered: a fault at initialize or tools/list, a server that exits between calls without a pending call, a server that writes to stderr, the reconnection limit (repeated exits), an isError result from the server (the peer's tool-error fault was not run), a hang without a configured timeout, a malformed line with CR LF, and HTTP or SSE transports."
+}

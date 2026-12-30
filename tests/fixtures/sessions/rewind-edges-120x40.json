@@ -1,0 +1,519 @@
+{
+  "case": "rewind-edges-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "6a9ce262-e148-47fd-b568-a7aaef24209e",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after each batch)",
+  "conditions": [
+    "the conditions of rewind-picker-open-cancel-120x40.json: fresh seeded profile with its settings.json, workspace ws-a holding notes.txt 'line one\\nline two\\nline three\\n', the same environment; one launch with no arguments per case",
+    "cases oneprompt, clear, clearrestore and compact use their own prompts (below). Cases missing, readonly, nobackup and nobackupboth send the three prompts of rewind-picker-open-cancel-120x40.json; then the driver, acting outside the session, deletes notes.txt (missing), sets its read-only attribute (readonly) or deletes every file under {profile}/file-history/{S1}/ (nobackup, nobackupboth), before '/rewind' is typed",
+    "the driver records the workspace files (with the read-only attribute), the backups and the session files' record counts before and after each action"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "Edges of the restore panel: an empty session shows 'Nothing to rewind to yet.'; one prompt gives one entry; after /clear the panel lists the cleared session's prompts and a first row that reopens the session from before the clear; after a compaction the prompts from before it are still offered and can be restored to. A tracked file the user deleted is simply written back. A tracked file that cannot be written, or a backup that is missing, fails the whole file restore with one message and no file changed, and a 'code and conversation' restore that fails this way has still gone back in the conversation.",
+  "launches": [
+    {
+      "n": 1,
+      "label": "one-prompt",
+      "case": "oneprompt",
+      "workingDirectory": "ws-a",
+      "argv": [],
+      "steps": [
+        {
+          "input": { "text": "/rewind", "keys": ["Enter"], "waitFor": "Nothing to rewind" },
+          "rows": {
+            "34": "{topRuleFullWidth}",
+            "35": "  Rewind",
+            "36": "",
+            "37": "  Nothing to rewind to yet.",
+            "38": "",
+            "39": "  Esc to cancel"
+          },
+          "note": "a session without a prompt: the panel takes rows 34 to 39 and has no entry, not even '(current)'. Enter changes no cell; Esc closes the panel",
+          "files": "history.jsonl gets a '/rewind' line"
+        },
+        {
+          "input": { "keys": ["Enter", "Esc"], "then": { "text": "Alpha topic.", "keys": ["Enter"] }, "waitFor": "Alpha reply." },
+          "rows": { "10": "❯ Alpha topic.", "12": "● Alpha reply.", "14": "✻ {verb} for 0s · done {clock}" }
+        },
+        {
+          "input": { "text": "/rewind", "keys": ["Enter"], "waitFor": "(current)" },
+          "rows": {
+            "27": "{topRuleFullWidth}",
+            "28": "  Rewind",
+            "30": "  Restore the code and/or conversation to the point before…",
+            "32": "    Alpha topic.",
+            "33": "    No code changes",
+            "35": "  ❯ (current)",
+            "39": "  ↑/↓ to navigate · Enter to continue · Esc to cancel"
+          },
+          "note": "one prompt: one entry and '(current)'. The panel is as tall as its entries need (rows 27 to 39 here) and always ends on row 39"
+        },
+        {
+          "input": { "keys": ["Up", "Up", "Enter"], "waitFor": "Restore conversation" },
+          "rows": {
+            "25": "{topRuleFullWidth}",
+            "26": "  Rewind",
+            "28": "  Restore to the point before you sent this message:",
+            "30": "  │ Alpha topic.",
+            "31": "  │ ({age})",
+            "33": "  The conversation goes back to before this message.",
+            "34": "  The code will be unchanged.",
+            "36": "  ❯ 1. Restore conversation",
+            "37": "    2. Summarize from here",
+            "38": "    3. Summarize up to here",
+            "39": "    4. Never mind"
+          }
+        },
+        {
+          "input": { "keys": ["Esc", "Esc", "Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0
+        }
+      ]
+    },
+    {
+      "n": 1,
+      "label": "after-clear",
+      "case": "clear",
+      "workingDirectory": "ws-a",
+      "argv": [],
+      "steps": [
+        {
+          "input": "'Alpha topic.' ('Alpha reply.'), 'Edit the notes.' (the Edit, 'Bravo reply.'), '/clear', 'Charlie topic.' ('Charlie reply.')",
+          "rows": { "10": "❯ /clear", "12": "❯ Charlie topic.", "14": "● Charlie reply.", "16": "✻ {verb} for 0s · done {clock}" },
+          "sessionFile": "/clear starts a second session file {S2}; {S1} keeps the two turns. file-history/{S1}/ holds {hashNotes}@v1; {S2} has no backup folder"
+        },
+        {
+          "input": { "text": "/rewind", "keys": ["Enter"], "waitFor": "(current)" },
+          "rows": {
+            "21": "{topRuleFullWidth}",
+            "22": "  Rewind",
+            "24": "  Restore the code and/or conversation to the point before…",
+            "26": "    /resume {S1} (previous session)",
+            "27": "",
+            "28": "",
+            "29": "    /clear",
+            "30": "    No code changes",
+            "32": "    Charlie topic.",
+            "33": "    No code changes",
+            "35": "  ❯ (current)",
+            "39": "  ↑/↓ to navigate · Enter to continue · Esc to cancel"
+          },
+          "note": "the prompts from before /clear are not entries. The first row names the session from before the clear and has no summary row; '/clear' itself is an entry of the new session"
+        },
+        {
+          "input": { "keys": ["Up", "Up", "Enter"], "waitFor": "Restore conversation" },
+          "rows": {
+            "30": "  │ /clear",
+            "31": "  │ ({age})",
+            "33": "  The conversation goes back to before this message.",
+            "34": "  The code will be unchanged.",
+            "36": "  ❯ 1. Restore conversation",
+            "37": "    2. Summarize from here",
+            "38": "    3. Summarize up to here",
+            "39": "    4. Never mind"
+          },
+          "note": "the '/clear' entry has the four-option confirmation: the edit of notes.txt belongs to the earlier session and is not offered for restore here"
+        },
+        {
+          "input": { "keys": ["Esc", "Up", "Up", "Enter"] },
+          "rows": {
+            "10": "❯ Alpha topic.",
+            "12": "● Alpha reply.",
+            "14": "✻ {verb} for 0s · done {clock}",
+            "16": "❯ Edit the notes.",
+            "18": "● Update(notes.txt)",
+            "19": "  ⎿  Added 1 line, removed 1 line",
+            "25": "● Bravo reply.",
+            "27": "✻ {verb} for 0s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "note": "Enter on the '/resume {S1} (previous session)' row asks nothing: the panel closes and the session from before the clear is open again, as '/resume {S1}' would open it. The composer is empty",
+          "files": "the workspace is untouched (notes.txt keeps its edit). {S2}.jsonl gets one cost-state record (30 to 31 records) and {S1}.jsonl a last-prompt and an api-request-route record (39 to 41); no user, assistant or system record in either",
+          "requests": 0
+        },
+        {
+          "input": { "text": "/rewind", "keys": ["Enter"], "waitFor": "(current)" },
+          "rows": {
+            "29": "    Alpha topic.",
+            "30": "    No code changes",
+            "32": "    Edit the notes.",
+            "33": "    notes.txt +1 -1",
+            "35": "  ❯ (current)"
+          },
+          "note": "the reopened session's own prompts are offered again, with their file summaries"
+        },
+        {
+          "input": { "keys": ["Esc", "Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0
+        }
+      ]
+    },
+    {
+      "n": 1,
+      "label": "restore-before-clear",
+      "case": "clearrestore",
+      "workingDirectory": "ws-a",
+      "argv": [],
+      "steps": [
+        {
+          "input": "as case clear up to the confirmation of the '/clear' entry; then Enter on '1. Restore conversation'",
+          "rows": {
+            "1": "{logo} {productName} v{version}",
+            "2": "{logo} {activeModelLabel} · {billingLabel}",
+            "3": "{logo} ~\\ws-a",
+            "5-35": "",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /clear  [name]",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "note": "the transcript is empty (the '❯ /clear' row and the 'Charlie topic.' turn are gone, and so is the auto-mode notice). The composer holds '/clear ' with the cursor after the space, followed by the command's argument hint '[name]'. The turns from before the clear do not come back: this restore stays inside the session /clear started",
+          "files": "none: workspace, backups and both session files unchanged ({S2} 30 records, {S1} 39)",
+          "requests": 0
+        },
+        {
+          "input": { "keys": ["Backspace x 10"], "then": { "text": "/rewind", "keys": ["Enter"] }, "waitFor": "(current)" },
+          "rows": {
+            "27": "{topRuleFullWidth}",
+            "28": "  Rewind",
+            "30": "  Restore the code and/or conversation to the point before…",
+            "32": "    /resume {S1} (previous session)",
+            "35": "  ❯ (current)",
+            "39": "  ↑/↓ to navigate · Enter to continue · Esc to cancel"
+          },
+          "note": "only the row for the session from before the clear and '(current)' are left; Home moves the focus to the first row"
+        },
+        {
+          "input": { "keys": ["Home", "Esc"], "then": { "text": "After restore.", "keys": ["Enter"] }, "waitFor": "Delta reply." },
+          "rows": { "10": "❯ After restore.", "12": "● Delta reply.", "14": "✻ {verb} for 0s · done {clock}" },
+          "requests": [
+            "claude-haiku-5-5 session-title request",
+            "claude-opus-5-5: [user: reminder, the '<local-command-caveat>' text that precedes a local command, 'After restore.'], [system]. Nothing of '/clear' itself, of 'Charlie topic.' or of the session before the clear"
+          ],
+          "sessionFile": "{S2}: the new prompt's user record is a child of the meta user record that holds the local-command caveat (the record before the '/clear' command record), and the last-prompt record with the nil leafUuid follows. 52 records after the turn; {S1} unchanged"
+        },
+        {
+          "input": { "text": "/rewind", "keys": ["Enter"], "waitFor": "(current)" },
+          "rows": {
+            "29": "    /resume {S1} (previous session)",
+            "32": "    After restore.",
+            "33": "    No code changes",
+            "35": "  ❯ (current)"
+          }
+        },
+        {
+          "input": { "keys": ["Esc", "Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0
+        }
+      ]
+    },
+    {
+      "n": 1,
+      "label": "after-compact",
+      "case": "compact",
+      "workingDirectory": "ws-a",
+      "argv": [],
+      "steps": [
+        {
+          "input": "'Alpha topic.' ('Alpha reply.'), 'Edit the notes.' (the Edit, 'Bravo reply.'), '/compact' (the mock answers the summarization request with '<summary>The user asked for an edit of notes.txt, and it was made.</summary>'), 'Charlie topic.' ('Charlie reply.')",
+          "rows": {
+            "26": "❯ /compact",
+            "27": "  ⎿  Compacted (ctrl+o to see full summary)",
+            "28": "  ⎿  Read notes.txt (3 lines)",
+            "30": "❯ Charlie topic.",
+            "32": "● Charlie reply.",
+            "34": "✻ {verb} for 0s · done {clock}"
+          },
+          "requests": "the 'Charlie topic.' request starts with the summary message in place of the two earlier turns",
+          "sessionFile": "78 records in one session file: the compaction writes a system compact_boundary record and the summary into the same file; file-history/{S1}/ holds {hashNotes}@v1 and @v2"
+        },
+        {
+          "input": { "text": "/rewind", "keys": ["Enter"], "waitFor": "(current)" },
+          "rows": {
+            "18": "{topRuleFullWidth}",
+            "19": "  Rewind",
+            "21": "  Restore the code and/or conversation to the point before…",
+            "23": "    Alpha topic.",
+            "24": "    No code changes",
+            "26": "    Edit the notes.",
+            "27": "    notes.txt +1 -1",
+            "29": "    /compact",
+            "30": "    No code changes",
+            "32": "    Charlie topic.",
+            "33": "    No code changes",
+            "35": "  ❯ (current)",
+            "39": "  ↑/↓ to navigate · Enter to continue · Esc to cancel"
+          },
+          "note": "the prompts from before the compaction are still entries, with their file summaries; '/compact' is an entry too"
+        },
+        {
+          "input": { "keys": ["Up", "Up", "Up", "Up", "Enter"], "waitFor": "Restore code and conversation" },
+          "rows": {
+            "25": "  │ Alpha topic.",
+            "28": "  The conversation goes back to before this message.",
+            "29": "  The code will be restored +1 -1 in notes.txt.",
+            "31": "  ❯ 1. Restore code and conversation",
+            "36": "    6. Never mind"
+          },
+          "note": "a prompt from before the compaction has the full six-option confirmation"
+        },
+        {
+          "input": { "keys": ["Esc", "Down", "Enter", "Down", "Enter"] },
+          "rows": {
+            "1": "{logo} {productName} v{version}",
+            "2": "{logo} {activeModelLabel} · {billingLabel}",
+            "3": "{logo} ~\\ws-a",
+            "10": "❯ Alpha topic.",
+            "12": "● Alpha reply.",
+            "14": "✻ {verb} for 0s · done {clock}",
+            "15-35": "",
+            "36": "{ruleFullWidth}",
+            "37": "❯ Edit the notes.",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "note": "'2. Restore conversation' on 'Edit the notes.', the second prompt from before the compaction: the transcript is the first turn as it was before the compaction; the '/compact' rows and everything after are gone",
+          "files": "none: notes.txt keeps its edit, backups and session file (78 records) unchanged",
+          "requests": 0
+        },
+        {
+          "input": { "keys": ["Backspace x 20"], "text": "After restore.", "then": ["Enter"], "waitFor": "Delta reply." },
+          "rows": { "16": "❯ After restore.", "18": "● Delta reply.", "20": "✻ {verb} for 0s · done {clock}" },
+          "requests": [
+            "claude-haiku-5-5 session-title request",
+            "claude-opus-5-5: [user: reminder, 'Alpha topic.'], [system], [assistant: 'Alpha reply.'], [user: 'After restore.']: the original messages of the first turn, not the summary"
+          ],
+          "sessionFile": "87 records after the turn"
+        },
+        {
+          "input": { "text": "/rewind", "keys": ["Enter"], "waitFor": "(current)" },
+          "rows": {
+            "29": "    Alpha topic.",
+            "30": "    notes.txt +1 -1",
+            "32": "    After restore.",
+            "33": "    No code changes",
+            "35": "  ❯ (current)"
+          },
+          "note": "the first entry now carries the edit of the removed turn, as in rewind-conversation-120x40.json"
+        },
+        {
+          "input": { "keys": ["Esc", "Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0
+        }
+      ]
+    },
+    {
+      "n": 1,
+      "label": "delete-notes",
+      "case": "missing",
+      "workingDirectory": "ws-a",
+      "argv": [],
+      "steps": [
+        {
+          "input": "the three prompts; then notes.txt is deleted outside the session",
+          "files": "ws-a holds new.txt only; the backups {hashNotes}@v1 and @v2 are there"
+        },
+        {
+          "input": { "text": "/rewind", "keys": ["Enter"], "waitFor": "(current)" },
+          "rows": {
+            "26": "    Alpha topic.",
+            "27": "    No code changes",
+            "29": "    Edit the notes.",
+            "30": "    notes.txt +1 -1",
+            "32": "    Write a new file.",
+            "33": "    2 files changed +2 -3",
+            "35": "  ❯ (current)"
+          },
+          "note": "the deletion reads as a change of the last turn: new.txt +2 and notes.txt -3"
+        },
+        {
+          "input": { "keys": ["Up", "Up", "Enter", "Down", "Down"] },
+          "rows": {
+            "25": "  │ Edit the notes.",
+            "28": "  The conversation will be unchanged.",
+            "29": "  The code will be restored +3 -2 in notes.txt and new.txt.",
+            "33": "  ❯ 3. Restore code"
+          }
+        },
+        {
+          "input": { "keys": ["Enter"] },
+          "rows": { "32": "● Charlie reply.", "34": "✻ {verb} for 0s · done {clock}", "37": "❯ ", "39": "  ⏵⏵ auto mode on (shift+tab to cycle)" },
+          "note": "no failure: the panel closes as after any file restore",
+          "files": "ws-a/notes.txt is written back as 'line one\\nline two\\nline three\\n'; ws-a/new.txt is deleted. Backups and session file (48 records) unchanged"
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0
+        }
+      ]
+    },
+    {
+      "n": 1,
+      "label": "readonly-notes",
+      "case": "readonly",
+      "workingDirectory": "ws-a",
+      "argv": [],
+      "steps": [
+        {
+          "input": "the three prompts; then notes.txt gets the read-only attribute outside the session",
+          "files": "ws-a: notes.txt (edited, read-only), new.txt"
+        },
+        {
+          "input": { "text": "/rewind", "keys": ["Enter", "Up", "Up", "Enter"], "waitFor": "Restore code and conversation" },
+          "rows": {
+            "25": "  │ Edit the notes.",
+            "28": "  The conversation goes back to before this message.",
+            "29": "  The code will be restored +1 -3 in notes.txt and new.txt.",
+            "31": "  ❯ 1. Restore code and conversation"
+          },
+          "note": "the list and the preview are those of a writable file: nothing warns before the attempt"
+        },
+        {
+          "input": { "keys": ["Down", "Down", "Enter"] },
+          "rows": {
+            "30": "● Charlie reply.",
+            "32": "✻ {verb} for 0s · done {clock}",
+            "33": "{topRuleFullWidth}",
+            "34": "  Rewind",
+            "35": "",
+            "36": "  ✘ Failed to restore the code:",
+            "37": "    No files were restored: 1 file failed (backup missing, or the file could not be updated)",
+            "38": "",
+            "39": "  Esc to cancel"
+          },
+          "note": "'3. Restore code' fails: the panel shrinks to rows 33 to 39 and shows the failure; the transcript above is unchanged",
+          "files": "none: notes.txt keeps its edit and its read-only attribute, and new.txt is not deleted although it could have been. Backups and session file (48 records) unchanged",
+          "requests": 0
+        },
+        {
+          "input": { "keys": ["Esc"] },
+          "rows": { "32": "● Charlie reply.", "34": "✻ {verb} for 0s · done {clock}", "37": "❯ ", "39": "  ⏵⏵ auto mode on (shift+tab to cycle)" },
+          "note": "Esc closes the panel to an empty composer; no row of the failure stays in the transcript"
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0
+        }
+      ]
+    },
+    {
+      "n": 1,
+      "label": "delete-backups",
+      "case": "nobackup",
+      "workingDirectory": "ws-a",
+      "argv": [],
+      "steps": [
+        {
+          "input": "the three prompts; then {hashNotes}@v1 and {hashNotes}@v2 are deleted outside the session (the folder stays)"
+        },
+        {
+          "input": { "text": "/rewind", "keys": ["Enter"], "waitFor": "(current)" },
+          "rows": {
+            "26": "    Alpha topic.",
+            "27": "    No code changes",
+            "29": "    Edit the notes.",
+            "30": "    notes.txt",
+            "32": "    Write a new file.",
+            "33": "    new.txt +2, other files not checked",
+            "35": "  ❯ (current)"
+          },
+          "note": "without the backups the summaries lose their counts: 'notes.txt' alone, and 'new.txt +2, other files not checked'"
+        },
+        {
+          "input": { "keys": ["Up", "Up", "Enter"], "waitFor": "Restore code and conversation" },
+          "rows": {
+            "25": "  │ Edit the notes.",
+            "29": "  The code will be restored -5 in notes.txt and new.txt."
+          },
+          "note": "the preview counts the three lines of notes.txt and the two of new.txt as removed"
+        },
+        {
+          "input": { "keys": ["Down", "Down", "Enter"] },
+          "rows": {
+            "33": "{topRuleFullWidth}",
+            "34": "  Rewind",
+            "36": "  ✘ Failed to restore the code:",
+            "37": "    No files were restored: 1 file failed (backup missing, or the file could not be updated)",
+            "39": "  Esc to cancel"
+          },
+          "files": "none: notes.txt and new.txt as before, session file unchanged (48 records)"
+        },
+        {
+          "input": { "keys": ["Esc", "Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0
+        }
+      ]
+    },
+    {
+      "n": 1,
+      "label": "delete-backups",
+      "case": "nobackupboth",
+      "workingDirectory": "ws-a",
+      "argv": [],
+      "steps": [
+        {
+          "input": "as case nobackup up to the confirmation of 'Edit the notes.'; then Enter on '1. Restore code and conversation'",
+          "rows": {
+            "10": "❯ Alpha topic.",
+            "12": "● Alpha reply.",
+            "14": "✻ {verb} for 0s · done {clock}",
+            "15-32": "",
+            "33": "{topRuleFullWidth}",
+            "34": "  Rewind",
+            "36": "  ✘ Failed to restore the code:",
+            "37": "    No files were restored: 1 file failed (backup missing, or the file could not be updated)",
+            "39": "  Esc to cancel"
+          },
+          "note": "the file restore fails with the same message, but the conversation has gone back: the transcript above the panel ends with the first turn",
+          "files": "none: notes.txt keeps its edit and new.txt stays. Session file unchanged (48 records)",
+          "requests": 0
+        },
+        {
+          "input": { "keys": ["Esc"] },
+          "rows": {
+            "10": "❯ Alpha topic.",
+            "12": "● Alpha reply.",
+            "36": "{ruleFullWidth}",
+            "37": "❯ Edit the notes.",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "note": "the composer holds the chosen prompt as after a conversation restore. The session is now in the state 'conversation restored, files not'"
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "failureText": {
+      "rows": ["  ✘ Failed to restore the code:", "    No files were restored: 1 file failed (backup missing, or the file could not be updated)", "", "  Esc to cancel"],
+      "note": "the same two rows for a read-only file and for a missing backup; the message does not name the file. '✘' is U+2718 at column 2"
+    },
+    "allOrNothing": "when one tracked file cannot be restored no file is changed: the read-only case left new.txt in place, which the restore would have deleted",
+    "missingFile": "a tracked file that is gone from the workspace is not a failure; it is written from its backup"
+  },
+  "negativePath": "a failed file restore changes no file and writes no record; with 'Restore code and conversation' the conversation is nevertheless restored",
+  "staticReading": "Read from the bundle and not measured: the failure message counts the files ('<n> file failed', the noun through a plural helper) and has two sibling forms, 'No files were restored: backups still being copied' and 'No files were restored: a file failed and none changed'; the messages 'The file backups are still being copied. Nothing was changed. Try again in a moment.', 'Couldn't restore <n> file(s): the backup is missing or the file can't be written.' and 'Kept <n> file(s) created since then, because a restore failed.'; the headings 'Failed to restore the conversation:' and 'Failed to restore the conversation and code:'. When each is shown was not measured",
+  "identity": {
+    "substitute": [],
+    "undecided": {
+      "fileHistory": "as rewind-backups-120x40.json",
+      "partialBoth": "whether Ryuzi follows the comparator when the file restore of 'code and conversation' fails (conversation restored, files not) is a decision for an earlier ticket's implementer and the owner; the fixture records what the comparator did"
+    }
+  },
+  "normalizations": [
+    "Placeholders and row conventions as in rewind-picker-open-cancel-120x40.json and rewind-confirmation-120x40.json. {S1} is the first session's ID and {S2} the one /clear starts."
+  ],
+  "coverage": "Two runs of each of the eight cases in separate fresh profiles agreed on every step's rows after the normalizations, the exit status, the requests and their messages, the record sequence, the marks and the files left. Not covered: a file restore to a point before a compaction or across /clear (only the conversation restore was carried out there); an automatic compaction; a restore to the '/compact' entry; a partly failing restore with more than one tracked file to rewrite; a file locked by another process, a file replaced by a folder, a missing parent folder; a read-only file with 'Restore code and conversation'; a missing backup of one file among several; the failure rows with colors on; and what a later prompt, a reopen or a second restore does after the 'conversation restored, files not' state."
+}

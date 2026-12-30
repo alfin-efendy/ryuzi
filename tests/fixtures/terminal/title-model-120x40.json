@@ -1,0 +1,230 @@
+{
+  "case": "title-model-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "0ba03cac-ff98-4f58-906e-dab9d3e0e82c",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "size": {"columns": 120, "rows": 40},
+  "argv": ["--model", "{model}"],
+  "stdinUtf8": null,
+  "conditions": [
+    "The offline harness ran in a command sandbox with a fresh home, profile, workspace, application data and temporary directory per run. The working directory was {ws}. The profile’s .claude.json trusted {ws}. Onboarding was complete and the dummy key was approved.",
+    "HOME and USERPROFILE were {home}, CLAUDE_CONFIG_DIR was {profile}, TEMP and TMP were {home}\\temp. PATH contained only system32, Windows, Wbem and WindowsPowerShell. The harness set GIT_ALLOW_PROTOCOL=file and GIT_TERMINAL_PROMPT=0. GIT_SSH_COMMAND pointed to the harness stub.",
+    "DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1. HTTP_PROXY and HTTPS_PROXY pointed to a dead loopback proxy. NO_PROXY=127.0.0.1,localhost.",
+    "WT_SESSION was set, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1 and CLAUDE_CODE_DISABLE_CLAUDE_MDS=1. ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort} and ANTHROPIC_API_KEY={dummyKey}. ANTHROPIC_AUTH_TOKEN and ANTHROPIC_MODEL were unset. Both helper variables were unset unless listed in the variant’s env.",
+    "{profile}\\settings.json held {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}. No local settings or workspace files were seeded.",
+    "The driver waited for the composer, then 1500 ms before the start snapshot. Each prompt and Enter were separate inputs. Each settled snapshot followed the reply marker by a 1500 ms idle step.",
+    "The loopback mock served the queued SSE replies in order for the target model. The title requests took the fixed ok reply outside that queue. The provider arguments express the captured routing and queue in tools/mock-provider notation."
+  ],
+  "provider": {"tool": "tools/mock-provider", "args": ["--reply", "ok", "--target-model", "{model}", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"]},
+  "scripts": {
+    "queue-1.sse": {"seq": 2, "delayMs": 3000, "content": [{"type": "text", "text": "TITLE_REPLY_FIRST"}], "stop_reason": "end_turn"},
+    "queue-2.sse": {"seq": 4, "content": [{"type": "text", "text": "TITLE_REPLY_SECOND"}], "stop_reason": "end_turn"}
+  },
+  "scriptFormat": "After any initial delay the first SSE event is message_start for the requested model (12 input tokens, zero cache creation and read tokens, 1 output token). Each content block has start, one text_delta or input_json_delta, and stop. Then message_delta carries stop_reason and 5 output tokens, followed by message_stop. messageIds lists the two script IDs per run in queue order. The first file begins with @delay 3000.",
+  "variants": [
+    {
+      "variant": "base",
+      "runs": ["title-model-base-1", "title-model-base-2", "title-model-base-3"],
+      "argv": ["--model", "claude-opus-5-5"],
+      "env": {},
+      "messageIds": [["msg_tm1_1", "msg_tm1_2"], ["msg_tm2_1", "msg_tm2_2"], ["msg_tm3_1", "msg_tm3_2"]],
+      "expected": {
+        "title": {"stream": true, "shape": "For the model, token limit and tool count see fixtures/selection/session-naming-key-form-120x40.json $.cases[0].steps[1].requestsByKeyForm.api03[0]."},
+        "main": {"model": "claude-opus-5-5", "stream": true, "max_tokens": 128000, "tools": 15},
+        "mainHistory": "opus",
+        "mainSystemLengths": [70, 57, 7390],
+        "environmentLength": 10369,
+        "observedMainMinusTitleMs": [[1, 1], [1, 1], [2, 1]]
+      }
+    },
+    {
+      "variant": "small-fast",
+      "runs": ["title-model-small-fast"],
+      "argv": ["--model", "claude-opus-5-5"],
+      "env": {"ANTHROPIC_SMALL_FAST_MODEL": "claude-sonnet-4-6"},
+      "messageIds": [["msg_tmsf_1", "msg_tmsf_2"]],
+      "expected": {
+        "title": {"model": "As in fixtures/selection/session-naming-helper-variables-120x40.json $.interactive.cases[0].sessionNaming.model with this variant's env.ANTHROPIC_SMALL_FAST_MODEL", "stream": true, "max_tokens": 32000, "tools": 0},
+        "main": {"model": "claude-opus-5-5", "stream": true, "max_tokens": 128000, "tools": 15},
+        "mainHistory": "opus",
+        "mainSystemLengths": [70, 57, 7398],
+        "environmentLength": 10373,
+        "observedMainMinusTitleMs": [[0, 5]]
+      }
+    },
+    {
+      "variant": "default-haiku",
+      "runs": ["title-model-default-haiku"],
+      "argv": ["--model", "claude-opus-5-5"],
+      "env": {"ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-sonnet-4-6"},
+      "messageIds": [["msg_tmdh_1", "msg_tmdh_2"]],
+      "expected": {
+        "title": {"model": "As in fixtures/selection/session-naming-helper-variables-120x40.json $.interactive.cases[1].sessionNaming.model with this variant's env.ANTHROPIC_DEFAULT_HAIKU_MODEL", "stream": true, "max_tokens": 32000, "tools": 0},
+        "main": {"model": "claude-opus-5-5", "stream": true, "max_tokens": 128000, "tools": 15},
+        "mainHistory": "opus",
+        "mainSystemLengths": [70, 57, 7404],
+        "environmentLength": 10376,
+        "observedMainMinusTitleMs": [[1, 1]]
+      }
+    },
+    {
+      "variant": "sonnet",
+      "runs": ["title-model-sonnet"],
+      "argv": ["--model", "claude-sonnet-4-6"],
+      "env": {},
+      "messageIds": [["msg_tmson_1", "msg_tmson_2"]],
+      "expected": {
+        "title": {"model": "claude-haiku-5-5", "stream": true, "max_tokens": 128000, "tools": 0},
+        "main": {"model": "claude-sonnet-4-6", "stream": true, "max_tokens": 32000, "tools": 15},
+        "mainHistory": "sonnet",
+        "mainSystemLengths": [70, 57, 28710],
+        "observedMainMinusTitleMs": [[3, 4]]
+      }
+    }
+  ],
+  "steps": [
+    {
+      "after": "start",
+      "rows": {"35": "{effortNotice}", "37": "❯\u00a0"},
+      "note": "For other rows see fixtures/context/tool-search-120x40.json $.cases[0].observed.launches[0].steps[0].rows for Opus and fixtures/selection/task-tools-offer-by-model.json $.cases[3].observed.launches[0].steps[0].rows for Sonnet."
+    },
+    {
+      "input": {"text": "TITLE_MODEL_FIRST", "keys": ["Enter"], "waitFor": "TITLE_REPLY_FIRST"},
+      "after": "first-settled",
+      "rows": {"6": "❯ TITLE_MODEL_FIRST", "8": "● TITLE_REPLY_FIRST", "10": "✻ {pastVerb} for 3s · done {clock}"}
+    },
+    {
+      "input": {"text": "TITLE_MODEL_SECOND", "keys": ["Enter"], "waitFor": "TITLE_REPLY_SECOND"},
+      "after": "second-settled",
+      "rows": {"12": "❯ TITLE_MODEL_SECOND", "14": "● TITLE_REPLY_SECOND", "16": "✻ {pastVerb} for 0s · done {clock}"}
+    },
+    {"after": "after-second-settle", "sleepMs": 3000},
+    {"input": {"keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true}, "exitCode": 0}
+  ],
+  "expected": {
+    "providerRequests": 4,
+    "target": "/v1/messages?beta=true",
+    "path": "/v1/messages",
+    "requests": [
+      {
+        "seq": 1,
+        "msg": 0,
+        "role": "user",
+        "block": 0,
+        "markers": ["<session>", "TITLE_MODEL_FIRST", "</session>"],
+        "length": 218,
+        "kind": "title"
+      },
+      {"seq": 2, "kind": "main"},
+      {
+        "seq": 3,
+        "msg": 0,
+        "role": "user",
+        "block": 0,
+        "markers": ["<session>", "TITLE_MODEL_SECOND", "</session>"],
+        "length": 219,
+        "kind": "title"
+      },
+      {"seq": 4, "kind": "main"}
+    ],
+    "titleRequest": {
+      "stream": true,
+      "messageRoles": ["user"],
+      "systemLengths": [70, 57, 3059],
+      "instruction": {"field": "system", "block": 2, "length": 3059, "marker": "<session>"},
+      "format": "As in fixtures/selection/session-naming-key-form-120x40.json $.cases[0].steps[1].requestsByKeyForm.api03[0].outputConfig.format.",
+      "prompt": "The sole user block has the wrapper of fixtures/sessions/title-reply-json-120x40.json launches[0].steps[0].requests[0]. The lengths include the prompt and the title instructions.",
+      "note": "Both title requests have the variant’s title fields. The session tags and naming instruction identify them independently of the model. Each holds only the current prompt marker."
+    },
+    "mainHistory": {
+      "opus": {
+        "seq": [2, 4],
+        "history": "The first two main histories of fixtures/terminal/three-prompts-120x40.json variants[0].expected.requests[1] and [3], with the markers below. messages[0].content[0] has 580 characters. messages[1] carries environmentLength characters in block 0 of request 2 and as a string in request 4.",
+        "markers": [
+          {"seq": [2, 4], "msg": 0, "role": "user", "block": 1, "text": "TITLE_MODEL_FIRST"},
+          {"seq": [4], "msg": 2, "role": "assistant", "block": 0, "text": "TITLE_REPLY_FIRST"},
+          {"seq": [4], "msg": 3, "role": "user", "block": 0, "text": "TITLE_MODEL_SECOND"}
+        ]
+      },
+      "sonnet": {
+        "seq": [2, 4],
+        "messageRoles": [["user"], ["user", "assistant", "user"]],
+        "reminderLengths": {"messages[0].content[0..7]": [854, 167, 470, 2953, 6325, 86, 64, 582], "request 4 messages[2].content[0]": 87},
+        "markers": [
+          {"seq": [2, 4], "msg": 0, "role": "user", "block": 8, "text": "TITLE_MODEL_FIRST"},
+          {"seq": [4], "msg": 1, "role": "assistant", "block": 0, "text": "TITLE_REPLY_FIRST"},
+          {"seq": [4], "msg": 2, "role": "user", "block": 1, "text": "TITLE_MODEL_SECOND"}
+        ]
+      }
+    },
+    "toolsOffered": "fixtures/context/tool-search-120x40.json cases[0].observed.launches[0].requests[0].tools on requests 2 and 4 for both main models.",
+    "toolDescriptionLengths": {
+      "opus": [
+        [3047, 42, 33, 50, 358, 341, 221],
+        [2083, 41, 247, 104, 228, 130, 131, 207, 122, 50, 108, 74, 50, 77, 122],
+        [2669, 22, 70, 926, 50, 90],
+        [360, 39, 19, 63, 53],
+        [140, 39, 268],
+        [477, 61, 80, 76, 246, 102, 101, 18, 112, 106, 31, 187, 125, 303, 140, 118],
+        [1433, 41, 41, 96],
+        [790, 37, 92, 83, 113, 281],
+        [574, 30, 60, 48, 37, 23, 96, 42, 110, 166, 57, 78],
+        [3396, 98, 136, 355, 154, 307],
+        [1417, 71, 32],
+        [952, 99, 48],
+        [3496, 207, 105, 68, 62, 280, 329, 568],
+        [83],
+        [240, 71, 32]
+      ],
+      "sonnet": [
+        [7075, 42, 33, 50, 358, 341, 221],
+        [1828, 41, 247, 104, 228, 130, 131, 207, 122, 50, 108, 74, 50, 77, 122],
+        [10961, 22, 70, 926, 50, 90],
+        [1094, 39, 19, 63, 53],
+        [386, 39, 268],
+        [881, 61, 80, 76, 246, 102, 101, 18, 112, 106, 31, 187, 125, 303, 140, 118],
+        [1433, 41, 41, 96],
+        [1782, 37, 92, 83, 113, 281],
+        [574, 30, 60, 48, 37, 23, 96, 42, 110, 166, 57, 78],
+        [3396, 98, 136, 355, 154, 307],
+        [1417, 71, 32],
+        [953, 99, 48],
+        [3480, 207, 105, 68, 62, 280, 329, 568],
+        [83],
+        [618, 71, 32]
+      ]
+    },
+    "sessionFile": {
+      "path": "{profile}\\projects\\{projectKey}\\{sessionId}.jsonl",
+      "aiTitleRecords": 0,
+      "note": "No ai-title record followed either ok reply. For a JSON title reply see fixtures/sessions/title-reply-json-120x40.json launches[0].steps[1].sessionFile.titleRecords."
+    },
+    "files": {
+      "profile": "The files in fixtures/terminal/three-prompts-120x40.json expected.files.profile, excluding directory entries.",
+      "workspace": "no files"
+    },
+    "exitCode": 0
+  },
+  "identity": {
+    "undecided": {
+      "comparator": "Claude Code in comparator and the referenced header row 1.",
+      "modelIds": "claude-haiku-5-5, claude-sonnet-4-6 and claude-opus-5-5 in the recorded requests.",
+      "variables": "ANTHROPIC_ and CLAUDE_ variable names, the api03 key form and .claude paths belong to the comparator and its vendor. The two overrides are ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL.",
+      "words": "The completion verbs follow fixtures/terminal/stream-two-chunks-120x40.json identity.undecided.words."
+    }
+  },
+  "normalizations": [
+    "{home} is the per-run home, {ws} is {home}\\ws and {profile} is {home}\\profile. {mockPort} replaces the loopback port and {dummyKey} replaces the api03-form key of fixtures/selection/session-naming-key-form-120x40.json conditions[2].",
+    "{projectKey} and {sessionId} replace the workspace key and session UUID. {epochMs} replaces the backup timestamp. File lists cover the captured profile and workspace files after exit.",
+    "Request seq is one-based in mock arrival order. Message, tool and block indexes are zero-based. Lengths count Unicode characters before path substitution. Tool description lengths follow tools in wire order, one array per tool, starting with description and then each string description in input_schema in document order.",
+    "Rows are zero-based. Only trailing ASCII spaces are ignored. Row 37 retains the no-break space (U+00A0) after ❯. {clock} replaces the local time on each completion row. At start and first-settled, row 35 shows {effortNotice}. For Opus see fixtures/terminal/stream-two-chunks-120x40.json $.timedEffects.effortNotice.text. Sonnet shows {padTo118}● high · /effort. {padTo118} pads the row on the left to 118 cells. For the footer suffix see fixtures/terminal/stream-two-chunks-120x40.json $.timedEffects.agentsSuffix. Only the captured states are in scope.",
+    "Arrival gaps are observations on the mock clock. The order within a title and main request pair can vary as in fixtures/terminal/three-prompts-120x40.json normalizations[4].",
+    "{pastVerb} replaces the varying completion verb. observedMainMinusTitleMs gives the two arrival gaps in Turn order for each run. The zero gap is a tie on the millisecond clock. mainSystemLengths lists system[0..2] on requests 2 and 4.",
+    "The title and main fields under each variant apply to both Turns. seq in scripts is the request answered. Only the first queued reply is replayed in the captured requests.",
+    "The runs arrays use case names. Each case has one completed run (run 1). {model} is the second argument in the variant's argv."
+  ],
+  "coverage": "Six fresh profiles, one run per named case. The three base runs agreed on all four request kinds, models, token limits, tool counts, marker locations, normalized transcript rows and absence of ai-title. The small-fast, default-haiku and sonnet variants ran once each. All six logged title first in both pairs, completed all steps and exited with no leftover processes or observed non-loopback connections. These runs do not establish a fixed arrival order or cover a title request to the main model. The two helper variables were never set together."
+}

@@ -1,0 +1,490 @@
+{
+  "case": "plugin-settings-key-order-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "b0c917cd-d508-495b-a651-26391a0b2b7b",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped, stdin closed at once",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Offline in a command sandbox on 2026-12-15. HOME and USERPROFILE are {home}, APPDATA and LOCALAPPDATA are under AppData, and TEMP and TMP share {home}\\temp. Each variant has a fresh home, profile, workspace, AppData and temporary directory. Launches within a variant share them and start in {ws}. No -p, --model or keystrokes.",
+    "The .claude.json backup contains only projects[{wsFwd}].hasTrustDialogAccepted true. PATH contains system32, Windows, Wbem and WindowsPowerShell. Both proxy variables point at the dead loopback proxy.",
+    "provider.args lists case-supplied options. The mock process command line was not captured. The specified reply applies only to title requests. No requests were recorded.",
+    "Seed JSON uses two-space indentation, LF and no final newline unless given as literal bytes. Case settings and contributions override the defaults. No other settings or plugin records are seeded.",
+    "Add starts without a known marketplace. User install starts with known_marketplaces.json and replaces user settings. Project install starts with both files in contributions.known and adds workspace .claude/settings.json. The ordered seed strings are literal UTF-8 without a final LF."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [],
+    "reply": "ok",
+    "queue": []
+  },
+  "contributions": {
+    "market": "as in fixtures/extensions/plugin-marketplace-project-install-bytes-print.json#/contributions/market",
+    "known": "as in fixtures/extensions/plugin-cache-name-forms-print.json#/contributions/known"
+  },
+  "argv": [
+    "plugin",
+    "marketplace",
+    "add",
+    "./market"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "key-order-add-base",
+      "userSettings": "{\"zProbe\":1,\"theme\":\"dark\",\"permissions\":{\"deny\":[\"Bash\"],\"allow\":[\"Read\"]},\"enabledPlugins\":{},\"aProbe\":2}",
+      "argv": [
+        "plugin",
+        "marketplace",
+        "add",
+        "./market"
+      ],
+      "expect": {
+        "stdoutUtf8": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/0/stdoutUtf8",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "files": {
+          "settings": "{profileDir}\\settings.json",
+          "before": {
+            "root": [
+              "zProbe",
+              "theme",
+              "permissions",
+              "enabledPlugins",
+              "aProbe"
+            ],
+            "permissions": [
+              "deny",
+              "allow"
+            ],
+            "marketplaceSource": "absent"
+          },
+          "after": {
+            "root": [
+              "permissions",
+              "enabledPlugins",
+              "theme",
+              "zProbe",
+              "aProbe",
+              "extraKnownMarketplaces"
+            ],
+            "permissions": [
+              "allow",
+              "deny"
+            ],
+            "marketplaceSource": [
+              "source",
+              "path"
+            ]
+          },
+          "addedRootKeys": [
+            {
+              "key": "extraKnownMarketplaces",
+              "index": 5
+            }
+          ],
+          "enabledPlugins": {}
+        }
+      }
+    },
+    {
+      "name": "key-order-add-model42",
+      "userSettings": "{\"zProbe\":1,\"model\":42,\"theme\":\"dark\",\"permissions\":{\"deny\":[\"Bash\"],\"allow\":[\"Read\"]},\"enabledPlugins\":{},\"aProbe\":2}",
+      "argv": [
+        "plugin",
+        "marketplace",
+        "add",
+        "./market"
+      ],
+      "expect": {
+        "stdoutUtf8": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/0/stdoutUtf8",
+        "warning": {
+          "stream": "stdout",
+          "line": 2,
+          "length": 356,
+          "prefix": "‼ {profileDir}\\settings.json does not load (its \"model\" is not valid)",
+          "member": "model",
+          "offset": [
+            116,
+            121
+          ],
+          "guidance": {
+            "offset": [
+              136,
+              356
+            ],
+            "length": 220,
+            "markers": [
+              "Claude Code"
+            ]
+          }
+        },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "files": {
+          "settings": "{profileDir}\\settings.json",
+          "before": {
+            "root": [
+              "zProbe",
+              "model",
+              "theme",
+              "permissions",
+              "enabledPlugins",
+              "aProbe"
+            ],
+            "permissions": [
+              "deny",
+              "allow"
+            ],
+            "marketplaceSource": "absent"
+          },
+          "after": {
+            "root": [
+              "zProbe",
+              "model",
+              "theme",
+              "permissions",
+              "enabledPlugins",
+              "aProbe",
+              "extraKnownMarketplaces"
+            ],
+            "permissions": [
+              "deny",
+              "allow"
+            ],
+            "marketplaceSource": [
+              "source",
+              "path"
+            ]
+          },
+          "addedRootKeys": [
+            {
+              "key": "extraKnownMarketplaces",
+              "index": 6
+            }
+          ],
+          "enabledPlugins": {}
+        }
+      }
+    },
+    {
+      "name": "key-order-install-base",
+      "userSettings": "{\"zProbe\":1,\"extraKnownMarketplaces\":{\"c10-market\":{\"source\":{\"path\":\"{ws}\\\\market\",\"source\":\"directory\"}}},\"theme\":\"dark\",\"permissions\":{\"deny\":[\"Bash\"],\"allow\":[\"Read\"]},\"enabledPlugins\":{},\"aProbe\":2}",
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/1/stdoutUtf8",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "files": {
+          "settings": "{profileDir}\\settings.json",
+          "before": {
+            "root": [
+              "zProbe",
+              "extraKnownMarketplaces",
+              "theme",
+              "permissions",
+              "enabledPlugins",
+              "aProbe"
+            ],
+            "permissions": [
+              "deny",
+              "allow"
+            ],
+            "marketplaceSource": [
+              "path",
+              "source"
+            ]
+          },
+          "after": {
+            "root": [
+              "permissions",
+              "enabledPlugins",
+              "extraKnownMarketplaces",
+              "theme",
+              "zProbe",
+              "aProbe"
+            ],
+            "permissions": [
+              "allow",
+              "deny"
+            ],
+            "marketplaceSource": [
+              "source",
+              "path"
+            ]
+          },
+          "addedRootKeys": [],
+          "enabledPlugins": {
+            "c10-plugin@c10-market": true
+          }
+        }
+      }
+    },
+    {
+      "name": "key-order-install-model42",
+      "userSettings": "{\"zProbe\":1,\"model\":42,\"extraKnownMarketplaces\":{\"c10-market\":{\"source\":{\"path\":\"{ws}\\\\market\",\"source\":\"directory\"}}},\"theme\":\"dark\",\"permissions\":{\"deny\":[\"Bash\"],\"allow\":[\"Read\"]},\"aProbe\":2}",
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/1/stdoutUtf8",
+        "warning": {
+          "stream": "stdout",
+          "line": 2,
+          "length": 360,
+          "prefix": "‼ {profileDir}\\settings.json does not load (its \"model\" is not valid)",
+          "member": "model",
+          "offset": [
+            120,
+            125
+          ],
+          "guidance": {
+            "offset": [
+              140,
+              360
+            ],
+            "length": 220,
+            "markers": [
+              "Claude Code"
+            ]
+          }
+        },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "files": {
+          "settings": "{profileDir}\\settings.json",
+          "before": {
+            "root": [
+              "zProbe",
+              "model",
+              "extraKnownMarketplaces",
+              "theme",
+              "permissions",
+              "aProbe"
+            ],
+            "permissions": [
+              "deny",
+              "allow"
+            ],
+            "marketplaceSource": [
+              "path",
+              "source"
+            ]
+          },
+          "after": {
+            "root": [
+              "zProbe",
+              "model",
+              "extraKnownMarketplaces",
+              "theme",
+              "permissions",
+              "aProbe",
+              "enabledPlugins"
+            ],
+            "permissions": [
+              "deny",
+              "allow"
+            ],
+            "marketplaceSource": [
+              "path",
+              "source"
+            ]
+          },
+          "addedRootKeys": [
+            {
+              "key": "enabledPlugins",
+              "index": 6
+            }
+          ],
+          "enabledPlugins": {
+            "c10-plugin@c10-market": true
+          }
+        }
+      }
+    },
+    {
+      "name": "key-order-project-base",
+      "projectSettings": "{\"zProbe\":1,\"theme\":\"dark\",\"permissions\":{\"deny\":[\"Bash\"],\"allow\":[\"Read\"]},\"enabledPlugins\":{},\"aProbe\":2}",
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@c10-market",
+        "--scope",
+        "project"
+      ],
+      "expect": {
+        "stdoutUtf8": "as in fixtures/extensions/plugin-marketplace-project-install-bytes-print.json#/cases/0/launches/1/stdoutUtf8",
+        "scopeProject": "as in fixtures/extensions/plugin-marketplace-project-install-bytes-print.json#/cases/0/launches/1/scopeProject",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "files": {
+          "settings": "{ws}\\.claude\\settings.json",
+          "before": {
+            "root": [
+              "zProbe",
+              "theme",
+              "permissions",
+              "enabledPlugins",
+              "aProbe"
+            ],
+            "permissions": [
+              "deny",
+              "allow"
+            ],
+            "marketplaceSource": "absent"
+          },
+          "after": {
+            "root": [
+              "permissions",
+              "enabledPlugins",
+              "theme",
+              "zProbe",
+              "aProbe"
+            ],
+            "permissions": [
+              "allow",
+              "deny"
+            ],
+            "marketplaceSource": "absent"
+          },
+          "addedRootKeys": [],
+          "enabledPlugins": {
+            "c10-plugin@c10-market": true
+          },
+          "userSettings": "unchanged"
+        }
+      }
+    },
+    {
+      "name": "key-order-project-model42",
+      "projectSettings": "{\"zProbe\":1,\"model\":42,\"theme\":\"dark\",\"permissions\":{\"deny\":[\"Bash\"],\"allow\":[\"Read\"]},\"aProbe\":2}",
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@c10-market",
+        "--scope",
+        "project"
+      ],
+      "expect": {
+        "stdoutUtf8": "as in fixtures/extensions/plugin-marketplace-project-install-bytes-print.json#/cases/0/launches/1/stdoutUtf8",
+        "warning": {
+          "stream": "stdout",
+          "line": 2,
+          "length": 363,
+          "prefix": "‼ {ws}\\.claude\\settings.json does not load (its \"model\" is not valid)",
+          "member": "model",
+          "offset": [
+            123,
+            128
+          ],
+          "guidance": {
+            "offset": [
+              143,
+              363
+            ],
+            "length": 220,
+            "markers": [
+              "Claude Code"
+            ]
+          }
+        },
+        "scopeProject": "as in fixtures/extensions/plugin-marketplace-project-install-bytes-print.json#/cases/0/launches/1/scopeProject",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "files": {
+          "settings": "{ws}\\.claude\\settings.json",
+          "before": {
+            "root": [
+              "zProbe",
+              "model",
+              "theme",
+              "permissions",
+              "aProbe"
+            ],
+            "permissions": [
+              "deny",
+              "allow"
+            ],
+            "marketplaceSource": "absent"
+          },
+          "after": {
+            "root": [
+              "zProbe",
+              "model",
+              "theme",
+              "permissions",
+              "aProbe",
+              "enabledPlugins"
+            ],
+            "permissions": [
+              "deny",
+              "allow"
+            ],
+            "marketplaceSource": "absent"
+          },
+          "addedRootKeys": [
+            {
+              "key": "enabledPlugins",
+              "index": 5
+            }
+          ],
+          "enabledPlugins": {
+            "c10-plugin@c10-market": true
+          },
+          "userSettings": "unchanged"
+        }
+      }
+    }
+  ],
+  "expected": {
+    "files": "The settings files written by these launches use two spaces, LF and a final LF. marketplaceSource denotes extraKnownMarketplaces.c10-market.source. Added root key indices start at 0. The project settings contain no extraKnownMarketplaces.",
+    "requests": [],
+    "network": "no non-loopback endpoint observed",
+    "processes": "no leftover process recorded"
+  },
+  "identity": {
+    "substitutions": {
+      "pluginFiles": ".claude-plugin/ becomes .ryuzi-plugin/ in manifest paths (ADR 0046)",
+      "profile": "CLAUDE_CONFIG_DIR, .claude.json and CLAUDE_CODE_DISABLE_CLAUDE_MDS (ADR 0004)",
+      "projectSettingsPath": ".claude/settings.json becomes .ryuzi/settings.json (ADR 0005)"
+    },
+    "undecided": {
+      "settingsWarning": "Claude Code in the warning on stdout line 2"
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {profileDir} its profile subdirectory and {ws} its ws subdirectory, with backslashes. {wsFwd} uses forward slashes. Backslashes in JSON file contents are escaped.",
+    "{dummyKey} replaces the API key, {mockPort} and {proxyPort} the loopback ports and {sshStub} the shell and SSH stub paths in GIT_SSH_COMMAND.",
+    "stdoutUtf8 gives line 1 when further lines are listed separately.",
+    "Line numbers start at 1. Lengths and half-open offsets count characters before path substitution, excluding LF. Each nonempty stream ends in LF. References use zero-based array indices.",
+    "The warning offsets refer to the member inside quotation marks. An earlier occurrence of model belongs to the run path."
+  ],
+  "coverage": "F10. settings-key-order had 6 variants with one run each. No cross-run comparison. The before and after orders apply to these specific key sets. Only the three model variants produced warnings."
+}

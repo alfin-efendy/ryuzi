@@ -1,0 +1,163 @@
+{
+  "case": "mcp-stdio-list-changed-print",
+  "family": "F11",
+  "status": "characterized",
+  "evidenceId": "8cd57ca4-c24e-4da7-82e7-37e5a4ae42f9",
+  "platform": "Windows",
+  "host": "none: piped stdout and stderr",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Inside a command sandbox with a fresh home, profile, workspace, app data and temporary directories per run. The working directory is {ws}. The mock Provider uses loopback. Both proxies point to an unused loopback port. Telemetry is off.",
+    "The profile's .claude.json starts with projects[\"{wsForward}\"].hasTrustDialogAccepted true and no other entry.",
+    "The user settings are in {profile}\\settings.json.",
+    "Each queue file in {root}\\out holds one six-event reply, in queue order, with output_tokens 5. The request field identifies the request answered, counting all requests from 1."
+  ],
+  "settings": { "theme": "auto", "disableAutoMode": "disable" },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"],
+    "argsNote": "Replay arguments for the captured queue. The mock command line was not logged.",
+    "scripts": [
+      {
+        "messageId": "msg_toolu_m2_lc_1",
+        "tool": "mcp__probe__echo",
+        "id": "toolu_m2_lc_1",
+        "input": { "text": "one" },
+        "request": 1
+      },
+      { "messageId": "msg_m2_lc_2", "text": "Done.", "request": 2 }
+    ]
+  },
+  "peer": {
+    "tool": "{root}\\mcp_probe2.py",
+    "clientDescriptionCharacters": {
+      "server/discover params._meta.io.modelcontextprotocol/clientInfo.description": 31,
+      "initialize params.clientInfo.description": 31
+    },
+    "config": {
+      "mcpServers": {
+        "probe": {
+          "command": "{python}",
+          "args": ["-I", "{root}\\mcp_probe2.py", "{root}\\out\\mcp_probe.log"],
+          "env": { "MCP_PROBE_MODE": "list_changed" }
+        }
+      }
+    },
+    "configNote": "{ws}\\mcp-config.json.",
+    "serverInfo": { "name": "probe", "version": "1.0.0" },
+    "capabilities": { "tools": { "listChanged": true }, "prompts": {}, "resources": {} },
+    "instructions": "PROBE_INSTRUCTIONS_KAPPA",
+    "tools": ["echo: required text (string) as in fixtures/protocols/mcp-client-lifecycle-print.json peer.tools[0]", "fail: object with no properties"],
+    "protocolVersion": "2025-11-25",
+    "descriptionCharacters": [19, 19],
+    "descriptionNote": "descriptionCharacters gives the lengths of result.tools[i].description in the first tools/list reply."
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "HOME": "{root}",
+    "USERPROFILE": "{root}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "APPDATA": "{root}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{root}\\AppData\\Local",
+    "TEMP": "{root}\\temp",
+    "TMP": "{root}\\temp",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshGuard}"
+  },
+  "argv": ["-p", "Call echo.", "--mcp-config", "mcp-config.json", "--allowedTools", "mcp__probe__echo", "--model", "claude-opus-5-5", "--output-format", "json"],
+  "stdinUtf8": "",
+  "peerTranscript": {
+    "note": "The initial client messages follow fixtures/protocols/mcp-client-lifecycle-print.json peerTranscript.lines[0,2,4,5]. The peer also declares prompts and resources. Each list is empty.",
+    "received": ["server/discover", "initialize", "notifications/initialized", "tools/list", "prompts/list", "resources/list", "tools/call", "tools/list"],
+    "lines": [
+      { "dir": "in", "line": "{\"method\":\"prompts/list\",\"jsonrpc\":\"2.0\",\"id\":2}" },
+      { "dir": "in", "line": "{\"method\":\"resources/list\",\"jsonrpc\":\"2.0\",\"id\":3}" },
+      {
+        "dir": "in",
+        "line": "{\"method\":\"tools/call\",\"params\":{\"name\":\"echo\",\"arguments\":{\"text\":\"one\"},\"_meta\":{\"claudecode/toolUseId\":\"toolu_m2_lc_1\",\"progressToken\":4}},\"jsonrpc\":\"2.0\",\"id\":4}"
+      },
+      {
+        "dir": "out",
+        "line": "{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"ECHO:one\"}]}}"
+      },
+      { "dir": "out", "line": "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}" },
+      { "dir": "in", "line": "{\"method\":\"tools/list\",\"jsonrpc\":\"2.0\",\"id\":5}" }
+    ],
+    "secondList": {
+      "id": 5,
+      "tools": ["echo", "fail", "late"],
+      "lateInputSchema": { "type": "object", "properties": {} },
+      "descriptionCharacters": [19, 19, 43]
+    }
+  },
+  "expected": {
+    "rule": "In this stdio run the peer sent notifications/tools/list_changed after replying to tools/call. The client requested tools/list again. Request 2 replayed the call at messages[2].content[0] and its result at messages[3].content[0]. It retained the original deferred names in the string at messages[1].content, with no mcp__probe__late or added system message. In fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json $.expected.rule, the announcement followed a notification during an open call (see $.cases[1].expect.peer).",
+    "providerRequests": 2,
+    "mainRequests": {
+      "requests": [1, 2],
+      "toolsOffered": "fixtures/protocols/mcp-client-lifecycle-print.json expected.toolsOffered",
+      "systemCharacters": [74, 62, 7125],
+      "reminder": { "place": "messages[0].content[0]", "characters": 580 },
+      "deferredTools": {
+        "request": 1,
+        "place": "messages[1] (system).content[0].text",
+        "replay": { "requests": [2], "place": "messages[1].content", "type": "string", "note": "The same text, without a block array." },
+        "characters": 9522,
+        "markers": ["mcp__probe__echo", "mcp__probe__fail", "PROBE_INSTRUCTIONS_KAPPA"]
+      },
+      "toolDescriptions": {
+        "descriptionCharacters": [3225, 2741, 360, 140, 477, 1433, 790, 574, 3396, 1417, 952, 3496, 83, 240],
+        "inputSchemaDescriptionCharacters": [
+          [42, 33, 50, 358, 341, 286, 221],
+          [22, 70, 926, 181, 90],
+          [39, 19, 63, 53],
+          [39, 268],
+          [61, 80, 76, 246, 102, 101, 18, 112, 106, 31, 187, 125, 303, 140, 118],
+          [41, 41, 96],
+          [37, 92, 83, 113, 281],
+          [30, 60, 48, 37, 23, 96, 42, 110, 166, 57, 78],
+          [98, 136, 355, 154, 307],
+          [71, 32],
+          [99, 48],
+          [207, 105, 68, 62, 280, 329, 568],
+          [],
+          [71, 32]
+        ],
+        "note": "In tools order, lengths of tools[i].description and of the description strings within tools[i].input_schema in JSON traversal order."
+      }
+    },
+    "secondRequestToolResult": {
+      "tool_use_id": "toolu_m2_lc_1",
+      "type": "tool_result",
+      "content": [
+        { "type": "text", "text": "ECHO:one" }
+      ]
+    },
+    "result": { "subtype": "success", "is_error": false, "result": "Done.", "num_turns": 2, "permission_denials": [] },
+    "stderrUtf8": "",
+    "exitCode": 0
+  },
+  "identity": {
+    "settled": {
+      "clientInfo": "fixtures/protocols/mcp-http-client-lifecycle-print.json identity.settled.clientInfo and serverDiscover",
+      "metaKey": "fixtures/protocols/mcp-http-client-lifecycle-print.json identity.settled.metaKey (claudecode/toolUseId)"
+    },
+    "undecided": { "profile": "The profile name .claude.json and the CLAUDE_CONFIG_DIR variable name the comparator." }
+  },
+  "normalizations": [
+    "{root} is the run directory, {ws} its ws child and {profile} its profile child. Paths use backslashes except {wsForward}, the workspace with forward slashes.",
+    "{python} is the Python executable. {sshGuard} is the command for the git SSH stub. {dummyKey} replaces the API key, {mockPort} the mock port and {proxyPort} the unused proxy port.",
+    "Message and block indexes start at 0. systemCharacters lists the lengths of system[i].text in order. Character counts use Unicode code points before path substitutions. Tool results omit cache_control as in fixtures/protocols/mcp-client-faults-print.json normalizations[2]."
+  ],
+  "coverage": "One run (m2-list-changed). The log does not establish when the client finished processing the refresh relative to request 2. Not covered: the next Turn or listChanged for prompts or resources."
+}

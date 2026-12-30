@@ -1,0 +1,61 @@
+---
+id: f10-extensions-and-hooks/17
+type: story
+title: "Skills and commands run their inline shell commands"
+status: ready-for-agent
+blocked_by: []
+covers: [R38]
+areas: [skills/inline-shell]
+size: M
+risk: medium
+human_gate: review
+runs: isolated
+tracker_key: ""
+tracker_url: ""
+pr: ""
+---
+
+# 17: Skills and commands run their inline shell commands
+
+## Outcome
+
+Inline shell commands in a skill or a custom command run when it is invoked and their output replaces them, unless `disableSkillShellExecution` turns them off for user, project and plugin sources. Demo path: invoke a skill whose body holds one inline command and read the request.
+
+## Why
+
+Nothing records inline shell in a skill or command, and Ryuzi runs none. Spec: f10-extensions-and-hooks R38.
+
+## Interfaces
+
+Consumes (exists at this ticket's base):
+- The code and tests of the executable as they stand (existing).
+- The Skill tool's load of a skill body in print mode, and the shell's `/<name>` for a skill or a custom command (existing). A print run does not run `/<name>` until ticket 20.
+
+Produces (exact, because 18 builds on it):
+- `the inline shell step of a skill or command`: the one place in the code through which every inline command of a skill or custom command passes before it runs. It is given the command text, the name and the source of the skill or command, and whether the user or the Model invoked it. It returns the text that replaces the command, either the command's output or a refusal text, so that a hook can run before the command and stop it.
+
+## Acceptance criteria
+
+- [ ] AC1 Given the pinned reference build 2.1.337 run through the probe harness (see Hints), when a skill and a custom command each hold an inline command, written as `` !`command` `` and as a fenced block that opens with three backticks and `!`, then the request that carries the expanded body is recorded as a fixture beside the existing ones in `tests/fixtures/extensions/`, once with a `Bash` allow rule for the command and once with no rule, and with `disableSkillShellExecution` true. The case runs outside the command sandbox, because the comparator starts a shell, as the harness rules say. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
+- [ ] AC2 Given a skill with an inline command, when the Model invokes it with the Skill tool in a print run, then the next request carries the command's output in the command's place in the skill's body, as recorded, with and without a rule that allows the command. Verify: a test at AS5 compares the fixture. It compares the body text and the `Base directory for this skill:` line verbatim, and any longer guidance sentence that the reference adds around them by the facts it carries, because that prose is Ryuzi's own wording (ADR 0025).
+- [ ] AC3 Given a custom command with an inline command, when the user runs `/<name>` in the shell, then the request carries the command's output in its place, as recorded. Verify: a test at AS2 compares the fixture through the request to the mock Provider.
+- [ ] AC4 Given `disableSkillShellExecution` true in the user settings, then no inline command of a skill from the user's folder, of a skill from the project's folder, of a skill from a plugin or of a custom command runs, and each is replaced by the recorded placeholder, which the reference's source gives as `[shell command execution disabled by policy]` (`chunk-apeq4vjx.js`, the constant `t0r`). Verify: a test per source compares the fixture.
+- [ ] AC5 The ledger row of R38 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+
+## Test seam
+
+AS5 of the root spec: versioned skill and command folders in a temporary profile and workspace, for the print cases. AS2 for the shell case of AC3.
+
+## Scope
+
+Owns: skills/inline-shell.
+Touches shared: none.
+Out of scope: The PreSkillShellCommand hook (18) and the permission rules of the commands (F08). The `shell` front matter key (21) and a print run's `/<name>` (20).
+
+## Hints (may be stale)
+
+The reference's two patterns for an inline command are the constants `ZFr` (the fenced form) and `e0r` (the inline form, after a line start or a space) in `chunk-apeq4vjx.js` of the reference modules, which also holds the placeholders for the other refusals. The harness rules are in `D:\ryuzi-probes\orchestrator\stock\TASK-HEADER.md`.
+
+## Open questions
+
+None.

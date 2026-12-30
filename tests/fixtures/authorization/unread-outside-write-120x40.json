@@ -1,0 +1,132 @@
+{
+  "case": "unread-outside-write-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "abd9cf84-5d33-4946-b1c3-9432bdaf59f4",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "size": {"columns": 120, "rows": 40},
+  "argv": ["--permission-mode", "default", "--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "conditions": [
+    "Fresh home, profile, app data and temporary directories per run. Trusted workspace, dummy key, loopback mock, dead HTTP and HTTPS proxy, telemetry off, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, file-only Git protocol and an SSH stub. All runs were inside a command sandbox.",
+    "Onboarding completed, WT_SESSION set and automatic marketplace installation disabled. Wait for the composer before typing. Exit with Ctrl+C twice.",
+    "The profile settings.json contains {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}.",
+    "Seed {home}\\outside\\unread.txt with OUTSIDE_OLD\\n. No preceding Read. Send Enter after UNREAD_DECISION even if the composer is back. No permission rules.",
+    "The mock arguments reproduce the recorded queue. The mock command line was not captured. Title requests get ok without consuming a script, as in settings/webfetch-read-ask-prompt-120x40.json titleRequest.rule.",
+    "uow-question has a home path of 62 characters."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse"
+    ],
+    "scripts": [
+      {
+        "tool": "Write",
+        "id": "toolu_uowq_1",
+        "input": {"file_path": "{home}\\outside\\unread.txt", "content": "OUTSIDE_TRY\n"},
+        "request": 2,
+        "replayedIn": {"request": 3, "message": 2}
+      },
+      {"text": "OUTSIDE_DONE", "request": 3},
+      {"text": "OUTSIDE_DONE_2", "unused": true}
+    ]
+  },
+  "steps": [
+    {
+      "label": "UNREAD_DECISION",
+      "input": {"text": "OUTSIDE_OVERWRITE", "keys": ["Enter"]},
+      "rows": {
+        "6": "❯ OUTSIDE_OVERWRITE",
+        "8": "● Write(~\\outside\\unread.txt)",
+        "9": "  ⎿  Couldn't write file",
+        "11": "● OUTSIDE_DONE",
+        "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+      },
+      "cursor": {"row": 39, "col": 119, "visible": false},
+      "drawnCursor": {"row": 37, "column": 2},
+      "note": "No permission question. The next Enter goes to the empty composer."
+    },
+    {
+      "label": "UNREAD_YES",
+      "input": {"keys": ["Enter"]},
+      "rows": {"39": "  ⏸ manual mode on · ? for shortcuts"},
+      "cursor": {"row": 39, "col": 119, "visible": false},
+      "drawnCursor": {"row": 37, "column": 2}
+    },
+    {
+      "label": "UNREAD_END",
+      "input": null,
+      "cursor": {"row": 39, "col": 119, "visible": false},
+      "drawnCursor": {"row": 37, "column": 2},
+      "note": "No change to the recorded rows."
+    }
+  ],
+  "expected": {
+    "rule": "The composer has returned at UNREAD_DECISION. No question or choice appears. Enter submits no further prompt. Neither toolDenialBeforeRun nor permissionDecision appears in the transcript.",
+    "toolsOffered": "authorization/plan-mode-questions-120x40.json provider.tools",
+    "title": "✳ Claude Code",
+    "requests": 3,
+    "titleRequests": [{"request": 1, "characters": 218, "markers": ["OUTSIDE_OVERWRITE"]}],
+    "prose": {"system": [70, 57, 7378], "environment": 10363},
+    "toolResults": [
+      {
+        "request": 3,
+        "message": 3,
+        "role": "user",
+        "block": 0,
+        "type": "tool_result",
+        "content": "{readFirst}",
+        "is_error": true,
+        "tool_use_id": "toolu_uowq_1",
+        "cache_control": {"type": "ephemeral"},
+        "characters": 96,
+        "hasToolUseErrorWrapper": true,
+        "fileStateNote": false
+      }
+    ],
+    "transcript": [
+      {"line": 1, "type": "permission-mode", "permissionMode": "default"},
+      {"line": 5, "type": "user", "permissionMode": "default"},
+      {
+        "line": 24,
+        "type": "user",
+        "tool_use_id": "toolu_uowq_1",
+        "toolResultFileRefusal": {"reason": "not_read"},
+        "toolUseResult": "Error: File has not been read yet. Read it first before writing to it."
+      },
+      {"line": 30, "type": "permission-mode", "permissionMode": "default"}
+    ],
+    "filesAfterExit": {"{home}\\outside\\unread.txt": "OUTSIDE_OLD\n"},
+    "exitCode": 0,
+    "texts": {"readFirst": "authorization/notebook-edit-print.json cases[0].expect.toolResults[6].content"}
+  },
+  "identity": {
+    "substitutions": [],
+    "undecided": {"title": "Claude Code in the window title."},
+    "prose": {
+      "main": "For each main request, prose.system counts characters of system[].text in order. messages[0].content[0].text is a 580-character attribution reminder. prose.environment counts messages[1].content[0].text on the first main request and messages[1].content as a string thereafter. No case markers in these texts or tool descriptions.",
+      "toolDescriptionCharacters": [3047, 2083, 2669, 360, 140, 477, 1433, 790, 574, 3396, 1417, 952, 3496, 83, 240],
+      "title": "titleRequests gives lengths and markers of messages[0].content[0].text. Title requests offer no tools. Their system blocks hold no case markers.",
+      "titleSystemCharacters": [70, 57, 3059]
+    }
+  },
+  "normalizations": [
+    "{home} is the absolute run directory (HOME and USERPROFILE). {ws} is {home}\\ws. Files without a directory are in {ws}. File strings give the exact UTF-8 contents.",
+    "Selected settled rows and cursors are zero-based. Nonbreaking spaces are spaces. The inverse cell is drawnCursor. Omit unchanged rows, the header and timed completion lines. Full-width rules and the agents suffix follow authorization/bash-prompt-amend-120x40.json normalizations. Rewrap folder labels for the actual path length.",
+    "Count requests from 1, including titles. Each script names the request it answers. The next main request replays that reply, if there is a next request. Message, block and transcript line indices start at 0. toolResults and followingBlocks give the first appearance. Omitted is_error and cache_control members are absent on that block.",
+    "Lengths count Unicode code points before path replacement. Braced result and text references use expected.texts. Fixture paths are relative to fixtures/. Tool description lengths follow the order of expected.toolsOffered."
+  ],
+  "coverage": "One run of uow-question. No permission answer was exercised because the question never appeared."
+}

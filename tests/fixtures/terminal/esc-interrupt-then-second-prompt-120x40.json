@@ -1,0 +1,180 @@
+{
+  "case": "esc-interrupt-then-second-prompt-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "49c40550-cbd2-4c97-a0d6-2d23050ea865",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the environment, first launch and relaunch of fixtures/terminal/stream-two-chunks-120x40.json",
+    "a fixed dummy key in ANTHROPIC_API_KEY that starts with 'sk-ant-api03-' (read from the capture's driver), with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset; the session-title request is a helper request. With a base URL other than Anthropic's, the comparator sends helper requests to claude-haiku-5-5 only while ANTHROPIC_AUTH_TOKEN is unset and the key (not a /login managed key) starts with 'sk-ant-' and has 'api' as its 8th-10th characters; with any other key form, or with ANTHROPIC_AUTH_TOKEN set, they go to the main model, claude-opus-5-5, and take that model's --respond plans in turn. ANTHROPIC_SMALL_FAST_MODEL, or else ANTHROPIC_DEFAULT_HAIKU_MODEL, names the helper model instead (static reading, chunk-48dbct1s.js and chunk-gx03qqms.js). Every run here had such a key and none of those variables, and every claude-haiku-5-5 request it logged was the session-naming request, one per submitted prompt, sent with the main request (wave-4 key-form sweep, read from each run's driver and request log)",
+    "the mock holds the first main-model stream. The reply 'Alpha\\nBravo\\nCharlie.' is split after each run of whitespace into three text deltas ('Alpha\\n', 'Bravo\\n', 'Charlie.'), so its stream has eight events: message_start, content_block_start, the three deltas, content_block_stop, message_delta and message_stop. Ticks release message_start, content_block_start and the first delta 'Alpha\\n'. Esc is pressed 0.5-3.5 s after the delta",
+    "2-3 s after Esc one more tick is posted for the interrupted stream (the late delta)",
+    "two timings, each run twice. Early: the first prompt is submitted 0.5 s after the composer's first frame, the delta is released at 1.7 s and Esc pressed at 2.2 s, all before the timed rows expire; the second prompt follows at 13 s. Late: the first prompt is submitted 12.4 s after the first frame and Esc pressed at about 21.6 s",
+    "the second main-model request is answered with the held reply 'Second answer.' (pieces 'Second ' and 'answer.'), one event per tick. The unused late tick stays pending in the mock, so the second stream's message_start is released as soon as that request arrives"
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--manual-ticks", "--target-model", "claude-opus-5-5", "--respond", "reply:Alpha\nBravo\nCharlie.", "--respond", "reply:Second answer."]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "First prompt.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "6": "❯ First prompt.",
+        "34": "{spinner} {verb}…",
+        "37": "❯\u00a0",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+      },
+      "timedRows": "row 35 and the footer suffix follow timedEffects",
+      "note": "as in stream-two-chunks-120x40 up to the first text delta"
+    },
+    {
+      "after": "first text delta 'Alpha\\n'",
+      "rows": {
+        "6": "❯ First prompt.",
+        "34": "{spinner} {verb}… ({seconds}s · ↓ 2 tokens)",
+        "37": "❯\u00a0",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+      },
+      "timedRows": "row 35 and the footer suffix follow timedEffects; the delta does not end them",
+      "replyRows": "none"
+    },
+    {
+      "input": {
+        "keys": ["Esc"]
+      },
+      "rows": {
+        "6": "❯ First prompt.",
+        "8": "● Alpha",
+        "10": "∷ Interrupted · What should Claude do instead?",
+        "34": "",
+        "37": "❯\u00a0",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "timedRows": "row 35 and the footer suffix follow timedEffects; Esc does not end them (early runs)",
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "title": "✳ {productName}",
+      "focus": "the composer, with the empty draft it had during the Turn; the next typed text goes into it",
+      "provider": "the client closes the main request's connection; the mock had written 3 of 8 events and the response never completed",
+      "note": "the partial reply received so far is committed as a normal reply row, and the interruption row replaces the spinner. The glyph before 'Interrupted' is U+2237"
+    },
+    {
+      "after": "late tick for the interrupted stream",
+      "rows": "unchanged",
+      "provider": "nothing is written: the connection is already closed, so no late delta reaches the client"
+    },
+    {
+      "input": {
+        "text": "Second prompt.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "6": "❯ First prompt.",
+        "8": "● Alpha",
+        "10": "∷ Interrupted · What should Claude do instead?",
+        "12": "❯ Second prompt.",
+        "33": "{spinner} {verb}…",
+        "34": "  ⎿ \u00a0Tip: Start small, ask Claude for a plan, and check its edits",
+        "37": "❯\u00a0",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+      },
+      "title": "{titleSpinner} {productName}",
+      "note": "a tip row appears under the spinner, which moves up one row; it did not appear during the first Turn, which started before the timed rows expired (early runs) or after (late runs). The second prompt was always submitted after the timed rows had expired"
+    },
+    {
+      "after": "first text delta 'Second '",
+      "rows": {
+        "33": "{spinner} {verb}… ({seconds}s · ↓ 2 tokens)"
+      },
+      "replyRows": "none"
+    },
+    {
+      "after": "content_block_stop",
+      "rows": {
+        "14": "● Second answer.",
+        "33": "{spinner} {verb}… ({seconds}s · ↓ 4 tokens)"
+      }
+    },
+    {
+      "after": "message_stop",
+      "rows": {
+        "6": "❯ First prompt.",
+        "8": "● Alpha",
+        "10": "∷ Interrupted · What should Claude do instead?",
+        "12": "❯ Second prompt.",
+        "14": "● Second answer.",
+        "16": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "33": "",
+        "34": "",
+        "37": "❯\u00a0",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "title": "✳ {productName}"
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C", "Ctrl+C"]
+      },
+      "gap": "the second Ctrl+C was written 0.38-0.39 s after the first in every run (harness input log); the exit depends on this gap, as in stream-two-chunks-120x40.json",
+      "exitCode": 0,
+      "buffer": "main",
+      "mainScreen": {
+        "1": "Resume this session with:",
+        "2": "{command} --resume {sessionId}"
+      }
+    }
+  ],
+  "expected": {
+    "lateDelta": "not rendered and not received: Esc closes the stream's connection, so nothing sent afterwards on it reaches the client",
+    "secondRequest": {
+      "messageRoles": ["user", "system", "assistant", "user"],
+      "messages": [
+        "user: the per-session reminder block, then 'First prompt.'",
+        "system: the environment block (identity-specific text, not compared)",
+        "assistant: one text block with exactly the partial text received before Esc, 'Alpha\\n', including its line break",
+        "user: '[Request interrupted by user]\\n', then 'Second prompt.' as a second text block"
+      ],
+      "note": "the partial reply and an interruption marker are part of the history sent with the next prompt. The first request had the same first two messages, except that its environment block was a list with one cached text block and here it is a plain string; in the second request the cache marker is on 'Second prompt.'"
+    },
+    "providerRequests": "per submitted prompt, one session-title request (claude-haiku-5-5, answered at once) and one main request: four in all",
+    "proxyConnections": "none during the relaunch",
+    "files": {
+      "workspace": "no entries",
+      "home": "no entries outside the probe directories",
+      "temp": "as in stream-two-chunks-120x40.json"
+    }
+  },
+  "timedEffects": {
+    "evidenceId": "49c40550-cbd2-4c97-a0d6-2d23050ea865",
+    "rule": "as in stream-two-chunks-120x40.json timedEffects: the effort notice on row 35 and the footer suffix ' · ← for agents' run from the composer's first frame until about 10 s after it, whatever the Turn does. Esc, the interruption row and the late tick neither end them nor bring them back",
+    "observed": "early runs: the frames after Enter, after the first delta, after Esc and after the late tick showed the effort notice and the suffix ('  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← for agents' during the Turn, '  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents' after Esc). Both were last seen 9.87-9.90 s and gone by 10.12-10.16 s after the first frame, with no input or Provider event in between. Late runs: neither was shown after the 12 s wait"
+  },
+  "identity": {
+    "undecided": {
+      "interruptionText": "'What should Claude do instead?' names the comparator's assistant; Ryuzi substitutes {assistantName} as in first-run-120x40.json",
+      "marker": "'[Request interrupted by user]' is the history marker the comparator sends to its provider; whether Ryuzi sends the same text to other providers is undecided",
+      "tip": "the tip text names the comparator's assistant and comes from its own tip list; which tip is shown was the same in all four runs, but the selection rule was not examined",
+      "titleRequest": "as in stream-two-chunks-120x40.json"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in stream-two-chunks-120x40.json.",
+    "Rows not listed are blank or unchanged from the previous step. Trailing ASCII spaces are ignored. The composer row 37 starts with ❯ and a no-break space (U+00A0), and the tip row is '  ⎿ ' followed by a no-break space and the tip text; both are written \\u00a0 here. Prompt echoes in the transcript (rows 6 and 12) use an ordinary space.",
+    "Row 35 and the footer suffix ' · ← for agents' follow timedEffects and are not compared per step; row 39 is listed without the suffix.",
+    "Frames are compared after the screen settled; byte sequences, repaint order and timing within a step are not compared."
+  ],
+  "coverage": "Four runs in separate fresh profiles under a probe root outside the account's home directory, two with each timing, agreed on every listed row, title, drawn cursor, exit status, file effect, the connection outcome (3 of 8 events written, response never completed) and the second request's messages; rows 35 and 39 followed timedEffects. Not covered: a second prompt before the timed rows expire, a second Ctrl+C later than 0.39 s after the first, Esc with a draft in the composer, Esc before the first delta or during a tool call, a partial reply that does not end a line, a second Esc, and the classic renderer."
+}

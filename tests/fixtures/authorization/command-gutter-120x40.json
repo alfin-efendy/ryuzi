@@ -1,0 +1,728 @@
+{
+  "case": "command-gutter-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "4e89bab0-3c60-4b76-852e-b67690fd6cd7",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["--permission-mode", "default", "--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "conditions": [
+    "Fresh home, onboarded profile, trusted workspace and temporary directory per launch. Offline inside a command sandbox. The initial profile settings.json holds {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"} with no permission rules.",
+    "The environment, loopback mock and dead proxy follow authorization/batch-no-escape-120x40.json conditions[1..3]. Wait for the composer, then idle 1500 ms. Exit with Ctrl+C twice.",
+    "Wait 1000 ms after the prompt wait and 1500 ms after Escape.",
+    "Main request tools, title handling, reminder and description lengths as in authorization/batch-no-escape-120x40.json expected.providerRequests. The next main request replays the preceding reply. Queued scripts beyond the main request count are unused."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse", "--queue-events", "queue-3.sse"]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "GUTTER_PROBE",
+        "keys": ["Enter"]
+      },
+      "label": "GUTTER_ASK",
+      "rows": {
+        "6": "❯ GUTTER_PROBE"
+      },
+      "note": "The description follows the Bash command heading. The question and choices follow authorization/plan-mode-questions-120x40.json questions.bash rows 34–39 except for the shifted question and wrapped choice in cg-nl."
+    },
+    {
+      "input": {
+        "keys": ["Escape"]
+      },
+      "label": "GUTTER_AFTER",
+      "rows": {
+        "10": "  ⎿ \u00a0Interrupted · What should Claude do instead?",
+        "37": "❯\u00a0"
+      },
+      "note": "Row 8 follows authorization/bash-prompt-deny-120x40.json steps[3].rows[\"8\"]. The interruption row moves to 11 when the command spans two transcript rows. The footer follows authorization/bash-prompt-deny-120x40.json steps[3].rows[39] with the listed suffix state."
+    },
+    {
+      "input": {
+        "text": "GUTTER_NEXT",
+        "keys": ["Enter"]
+      },
+      "label": "gutter-next"
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C", "Ctrl+C"]
+      },
+      "exitCode": 0
+    }
+  ],
+  "cases": [
+    {
+      "name": "cg-short",
+      "provider": {
+        "scripts": [
+          {
+            "messageId": "msg_toolu_cg_short_1",
+            "tool": "Bash",
+            "id": "toolu_cg_short_1",
+            "input": {
+              "command": "mkdir marker",
+              "description": "GUTTER_COMMAND"
+            }
+          },
+          {
+            "messageId": "msg_cg_short_2",
+            "text": "GUTTER_DONE"
+          },
+          {
+            "messageId": "msg_cg_short_3",
+            "text": "GUTTER_EXTRA"
+          }
+        ]
+      },
+      "lengths": {
+        "characters": 12,
+        "lineCells": [12],
+        "lines": 1
+      },
+      "rows": {
+        "GUTTER_ASK": {
+          "28": " GUTTER_COMMAND",
+          "29": "",
+          "30": "{dashedRuleFullWidth}",
+          "31": " mkdir marker",
+          "32": "{dashedRuleFullWidth}",
+          "33": ""
+        },
+        "GUTTER_AFTER": {
+          "9": "  ⎿ \u00a0$ mkdir marker"
+        }
+      },
+      "cells": {
+        "28": 15,
+        "29": 0,
+        "30": 120,
+        "31": 13,
+        "32": 120,
+        "33": 0
+      },
+      "gutter": [],
+      "questionRow": 34,
+      "interruptionRow": 10,
+      "agentsSuffix": false,
+      "expect": {
+        "requests": 2,
+        "order": "title, main, title, main",
+        "characters": {
+          "system[2].text": 7370,
+          "messages[1]": 10359,
+          "titles": [
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 213,
+              "markers": ["GUTTER_PROBE"]
+            },
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 212,
+              "markers": ["GUTTER_NEXT"]
+            }
+          ]
+        },
+        "results": [
+          {
+            "request": 2,
+            "message": 3,
+            "block": 0,
+            "tool_use_id": "toolu_cg_short_1",
+            "type": "tool_result",
+            "content": "authorization/grep-glob-default-mode-120x40.json expected.rejection",
+            "characters": 225,
+            "is_error": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "cg-a44",
+      "provider": {
+        "scripts": [
+          {
+            "messageId": "msg_toolu_cg_a44_1",
+            "tool": "Bash",
+            "id": "toolu_cg_a44_1",
+            "input": {
+              "command": "mkdir xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "description": "GUTTER_COMMAND"
+            }
+          },
+          {
+            "messageId": "msg_cg_a44_2",
+            "text": "GUTTER_DONE"
+          },
+          {
+            "messageId": "msg_cg_a44_3",
+            "text": "GUTTER_EXTRA"
+          }
+        ]
+      },
+      "lengths": {
+        "characters": 50,
+        "lineCells": [50],
+        "lines": 1
+      },
+      "rows": {
+        "GUTTER_ASK": {
+          "28": " GUTTER_COMMAND",
+          "29": "",
+          "30": "{dashedRuleFullWidth}",
+          "31": " mkdir xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "32": "{dashedRuleFullWidth}",
+          "33": ""
+        },
+        "GUTTER_AFTER": {
+          "9": "  ⎿ \u00a0$ mkdir xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+      },
+      "cells": {
+        "28": 15,
+        "29": 0,
+        "30": 120,
+        "31": 51,
+        "32": 120,
+        "33": 0
+      },
+      "gutter": [],
+      "questionRow": 34,
+      "interruptionRow": 10,
+      "agentsSuffix": true,
+      "expect": {
+        "requests": 2,
+        "order": "title, main, title, main",
+        "characters": {
+          "system[2].text": 7366,
+          "messages[1]": 10357,
+          "titles": [
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 213,
+              "markers": ["GUTTER_PROBE"]
+            },
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 212,
+              "markers": ["GUTTER_NEXT"]
+            }
+          ]
+        },
+        "results": [
+          {
+            "request": 2,
+            "message": 3,
+            "block": 0,
+            "tool_use_id": "toolu_cg_a44_1",
+            "type": "tool_result",
+            "content": "authorization/grep-glob-default-mode-120x40.json expected.rejection",
+            "characters": 225,
+            "is_error": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "cg-a83",
+      "provider": {
+        "scripts": [
+          {
+            "messageId": "msg_toolu_cg_a83_1",
+            "tool": "Bash",
+            "id": "toolu_cg_a83_1",
+            "input": {
+              "command": "mkdir xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "description": "GUTTER_COMMAND"
+            }
+          },
+          {
+            "messageId": "msg_cg_a83_2",
+            "text": "GUTTER_DONE"
+          },
+          {
+            "messageId": "msg_cg_a83_3",
+            "text": "GUTTER_EXTRA"
+          }
+        ]
+      },
+      "lengths": {
+        "characters": 89,
+        "lineCells": [89],
+        "lines": 1
+      },
+      "rows": {
+        "GUTTER_ASK": {
+          "28": " GUTTER_COMMAND",
+          "29": "",
+          "30": "{dashedRuleFullWidth}",
+          "31": " │ mkdir xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "32": "{dashedRuleFullWidth}",
+          "33": ""
+        },
+        "GUTTER_AFTER": {
+          "9": "  ⎿ \u00a0$ mkdir xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+      },
+      "cells": {
+        "28": 15,
+        "29": 0,
+        "30": 120,
+        "31": 92,
+        "32": 120,
+        "33": 0
+      },
+      "gutter": [
+        {
+          "row": 31,
+          "column": 1
+        }
+      ],
+      "questionRow": 34,
+      "interruptionRow": 10,
+      "agentsSuffix": true,
+      "expect": {
+        "requests": 2,
+        "order": "title, main, title, main",
+        "characters": {
+          "system[2].text": 7366,
+          "messages[1]": 10357,
+          "titles": [
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 213,
+              "markers": ["GUTTER_PROBE"]
+            },
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 212,
+              "markers": ["GUTTER_NEXT"]
+            }
+          ]
+        },
+        "results": [
+          {
+            "request": 2,
+            "message": 3,
+            "block": 0,
+            "tool_use_id": "toolu_cg_a83_1",
+            "type": "tool_result",
+            "content": "authorization/grep-glob-default-mode-120x40.json expected.rejection",
+            "characters": 225,
+            "is_error": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "cg-a90",
+      "provider": {
+        "scripts": [
+          {
+            "messageId": "msg_toolu_cg_a90_1",
+            "tool": "Bash",
+            "id": "toolu_cg_a90_1",
+            "input": {
+              "command": "mkdir xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "description": "GUTTER_COMMAND"
+            }
+          },
+          {
+            "messageId": "msg_cg_a90_2",
+            "text": "GUTTER_DONE"
+          },
+          {
+            "messageId": "msg_cg_a90_3",
+            "text": "GUTTER_EXTRA"
+          }
+        ]
+      },
+      "lengths": {
+        "characters": 96,
+        "lineCells": [96],
+        "lines": 1
+      },
+      "rows": {
+        "GUTTER_ASK": {
+          "28": " GUTTER_COMMAND",
+          "29": "",
+          "30": "{dashedRuleFullWidth}",
+          "31": " │ mkdir xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "32": "{dashedRuleFullWidth}",
+          "33": ""
+        },
+        "GUTTER_AFTER": {
+          "9": "  ⎿ \u00a0$ mkdir xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+      },
+      "cells": {
+        "28": 15,
+        "29": 0,
+        "30": 120,
+        "31": 99,
+        "32": 120,
+        "33": 0
+      },
+      "gutter": [
+        {
+          "row": 31,
+          "column": 1
+        }
+      ],
+      "questionRow": 34,
+      "interruptionRow": 10,
+      "agentsSuffix": false,
+      "expect": {
+        "requests": 2,
+        "order": "title, main, title, main",
+        "characters": {
+          "system[2].text": 7366,
+          "messages[1]": 10357,
+          "titles": [
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 213,
+              "markers": ["GUTTER_PROBE"]
+            },
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 212,
+              "markers": ["GUTTER_NEXT"]
+            }
+          ]
+        },
+        "results": [
+          {
+            "request": 2,
+            "message": 3,
+            "block": 0,
+            "tool_use_id": "toolu_cg_a90_1",
+            "type": "tool_result",
+            "content": "authorization/grep-glob-default-mode-120x40.json expected.rejection",
+            "characters": 225,
+            "is_error": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "cg-a125",
+      "provider": {
+        "scripts": [
+          {
+            "messageId": "msg_toolu_cg_a125_1",
+            "tool": "Bash",
+            "id": "toolu_cg_a125_1",
+            "input": {
+              "command": "mkdir xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "description": "GUTTER_COMMAND"
+            }
+          },
+          {
+            "messageId": "msg_cg_a125_2",
+            "text": "GUTTER_DONE"
+          },
+          {
+            "messageId": "msg_cg_a125_3",
+            "text": "GUTTER_EXTRA"
+          }
+        ]
+      },
+      "lengths": {
+        "characters": 131,
+        "lineCells": [131],
+        "lines": 1
+      },
+      "rows": {
+        "GUTTER_ASK": {
+          "27": " GUTTER_COMMAND",
+          "28": "",
+          "29": "{dashedRuleFullWidth}",
+          "30": " │ mkdir xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "31": " │ xxxxxxxxxxxxxxx",
+          "32": "{dashedRuleFullWidth}",
+          "33": ""
+        },
+        "GUTTER_AFTER": {
+          "9": "  ⎿ \u00a0$ mkdir xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "10": "     xxxxxxxxxxxxxxxxxx",
+          "11": "  ⎿ \u00a0Interrupted · What should Claude do instead?"
+        }
+      },
+      "cells": {
+        "27": 15,
+        "28": 0,
+        "29": 120,
+        "30": 119,
+        "31": 18,
+        "32": 120,
+        "33": 0
+      },
+      "gutter": [
+        {
+          "row": 30,
+          "column": 1
+        },
+        {
+          "row": 31,
+          "column": 1
+        }
+      ],
+      "questionRow": 34,
+      "interruptionRow": 11,
+      "agentsSuffix": false,
+      "expect": {
+        "requests": 2,
+        "order": "title, main, title, main",
+        "characters": {
+          "system[2].text": 7368,
+          "messages[1]": 10358,
+          "titles": [
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 213,
+              "markers": ["GUTTER_PROBE"]
+            },
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 212,
+              "markers": ["GUTTER_NEXT"]
+            }
+          ]
+        },
+        "results": [
+          {
+            "request": 2,
+            "message": 3,
+            "block": 0,
+            "tool_use_id": "toolu_cg_a125_1",
+            "type": "tool_result",
+            "content": "authorization/grep-glob-default-mode-120x40.json expected.rejection",
+            "characters": 225,
+            "is_error": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "cg-cjk44",
+      "provider": {
+        "scripts": [
+          {
+            "messageId": "msg_toolu_cg_cjk44_1",
+            "tool": "Bash",
+            "id": "toolu_cg_cjk44_1",
+            "input": {
+              "command": "mkdir 界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界",
+              "description": "GUTTER_COMMAND"
+            }
+          },
+          {
+            "messageId": "msg_cg_cjk44_2",
+            "text": "GUTTER_DONE"
+          },
+          {
+            "messageId": "msg_cg_cjk44_3",
+            "text": "GUTTER_EXTRA"
+          }
+        ]
+      },
+      "lengths": {
+        "characters": 50,
+        "lineCells": [94],
+        "lines": 1
+      },
+      "rows": {
+        "GUTTER_ASK": {
+          "28": " GUTTER_COMMAND",
+          "29": "",
+          "30": "{dashedRuleFullWidth}",
+          "31": " │ mkdir 界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界",
+          "32": "{dashedRuleFullWidth}",
+          "33": ""
+        },
+        "GUTTER_AFTER": {
+          "9": "  ⎿ \u00a0$ mkdir 界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界"
+        }
+      },
+      "cells": {
+        "28": 15,
+        "29": 0,
+        "30": 120,
+        "31": 97,
+        "32": 120,
+        "33": 0
+      },
+      "gutter": [
+        {
+          "row": 31,
+          "column": 1
+        }
+      ],
+      "questionRow": 34,
+      "interruptionRow": 10,
+      "agentsSuffix": true,
+      "expect": {
+        "requests": 2,
+        "order": "title, main, title, main",
+        "characters": {
+          "system[2].text": 7370,
+          "messages[1]": 10359,
+          "titles": [
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 213,
+              "markers": ["GUTTER_PROBE"]
+            },
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 212,
+              "markers": ["GUTTER_NEXT"]
+            }
+          ]
+        },
+        "results": [
+          {
+            "request": 2,
+            "message": 3,
+            "block": 0,
+            "tool_use_id": "toolu_cg_cjk44_1",
+            "type": "tool_result",
+            "content": "authorization/grep-glob-default-mode-120x40.json expected.rejection",
+            "characters": 225,
+            "is_error": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "cg-nl",
+      "provider": {
+        "scripts": [
+          {
+            "messageId": "msg_toolu_cg_nl_1",
+            "tool": "Bash",
+            "id": "toolu_cg_nl_1",
+            "input": {
+              "command": "mkdir marker\nmkdir other",
+              "description": "GUTTER_COMMAND"
+            }
+          },
+          {
+            "messageId": "msg_cg_nl_2",
+            "text": "GUTTER_DONE"
+          },
+          {
+            "messageId": "msg_cg_nl_3",
+            "text": "GUTTER_EXTRA"
+          }
+        ]
+      },
+      "lengths": {
+        "characters": 24,
+        "lineCells": [12, 11],
+        "lines": 2
+      },
+      "rows": {
+        "GUTTER_ASK": {
+          "26": " GUTTER_COMMAND",
+          "27": "",
+          "28": "{dashedRuleFullWidth}",
+          "29": " │ mkdir marker",
+          "30": " │ mkdir other",
+          "31": "{dashedRuleFullWidth}",
+          "32": "",
+          "33": " Do you want to proceed?",
+          "34": " ❯ 1. Yes",
+          "35": "   2. Yes, and don't ask again for mkdir marker * and mkdir other * commands in",
+          "36": "      {ws}"
+        },
+        "GUTTER_AFTER": {
+          "9": "  ⎿ \u00a0$ mkdir marker",
+          "10": "     mkdir other",
+          "11": "  ⎿ \u00a0Interrupted · What should Claude do instead?"
+        }
+      },
+      "cells": {
+        "26": 15,
+        "27": 0,
+        "28": 120,
+        "29": 15,
+        "30": 14,
+        "31": 120,
+        "32": 0
+      },
+      "gutter": [
+        {
+          "row": 29,
+          "column": 1
+        },
+        {
+          "row": 30,
+          "column": 1
+        }
+      ],
+      "questionRow": 33,
+      "interruptionRow": 11,
+      "agentsSuffix": false,
+      "expect": {
+        "requests": 2,
+        "order": "title, main, title, main",
+        "characters": {
+          "system[2].text": 7364,
+          "messages[1]": 10356,
+          "titles": [
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 213,
+              "markers": ["GUTTER_PROBE"]
+            },
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 212,
+              "markers": ["GUTTER_NEXT"]
+            }
+          ]
+        },
+        "results": [
+          {
+            "request": 2,
+            "message": 3,
+            "block": 0,
+            "tool_use_id": "toolu_cg_nl_1",
+            "type": "tool_result",
+            "content": "authorization/grep-glob-default-mode-120x40.json expected.rejection",
+            "characters": 225,
+            "is_error": true
+          }
+        ]
+      }
+    }
+  ],
+  "expected": {
+    "rule": "At 50 characters the 50-cell ASCII command has a single leading space and the 94-cell command has a gutter. The 12-cell command has no gutter. The 89- and 96-cell commands have one. Both a wrapped command and two short lines have a gutter on each displayed row. For the spacing before the question, see authorization/prompt-choice-wrap-120x40-80x24.json cases[9].expect at 120 columns.",
+    "providerRequests": "Main request 2 replays the Bash call at messages[2].content[0], then the rejection, authorization/grep-glob-default-mode-120x40.json expected.marker and GUTTER_NEXT in messages[3].content[0..2].",
+    "workspaceAfterExit": []
+  },
+  "identity": {
+    "decided": {
+      "assistantName": "Claude in GUTTER_AFTER at interruptionRow follows authorization/grep-glob-default-mode-120x40.json identity.decided.assistantName."
+    }
+  },
+  "normalizations": [
+    "The workspace {ws} is {home}\\ws and {profile} is {home}\\profile. {home} replaces the run directory in Windows paths. {dummyKey}, {mockPort}, {proxyPort} and {wtSession} replace the credential, loopback ports and WT_SESSION value.",
+    "Rows, columns, messages and blocks count from zero. Only selected settled rows are listed. Keep U+00A0. Main requests count from one, excluding titles. Character counts precede path substitution. Ignore cache_control.",
+    "{dashedRuleFullWidth} is 120 copies of U+254C. cells gives displayed widths at GUTTER_ASK including indentation. Each 界 occupies two cells. A gutter is U+0020 U+2502 U+0020. Command characters include any LF. lineCells excludes it.",
+    "The case rows override the shared rows. agentsSuffix says whether the timed suffix is present. The cg-nl workspace path was 58 characters."
+  ],
+  "coverage": "One run each of cg-short, cg-a44, cg-a83, cg-a90, cg-a125, cg-cjk44 and cg-nl. No exact single-line width threshold, effect of another terminal size or command execution measured."
+}

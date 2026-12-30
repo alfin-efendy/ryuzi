@@ -1,0 +1,3520 @@
+{
+  "case": "compact-detail-thinking-120x40",
+  "family": "F07",
+  "status": "characterized",
+  "evidenceId": "132e5013-a392-5a16-b9ad-3acaef6bcde4",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost); not Windows Terminal itself. WT_SESSION is set by the harness.",
+  "comparator": "the reference build 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "placeholders": "Those of compact-detail-120x40.json. A reply is the list of its blocks.",
+  "recording": "driver/cases_thinking.py and, for the paced launches, driver/cases_paced.py of the comparator harness's case folder tip-t-f07-38, one run per case with pwsh -NoProfile -File stock-run.ps1 -Dir <case folder> -File driver/<file> -Case <name>; smoke check pin 22c67de30d21ccd5; built by driver/build_thinking.py. The workspace's local settings deny Bash(echo denied) and allow Edit and Write. The lines are sent before the first snapshot, /compact between the snapshots two and compact. detail is Ctrl+O, up1 PageUp; a snapshot has the rows above the composer or the footer. Ctrl+O again gave the rows of before in every launch. reopenedAsLive: a second launch with --continue showed the same rows, short, in the detailed transcript and closed again; the builder compares them.",
+  "coverage": "Recorded once each. Not recorded: thinking without words, /focus, --ax-screen-reader, other sizes and Windows Terminal itself.",
+  "launches": [
+    {
+      "name": "fullscreen-rounds",
+      "renderer": "fullscreen",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "fullscreen",
+        "autoCompactWindow": 200000
+      },
+      "replies": [
+        [
+          "Reply one."
+        ],
+        [
+          "thinking: THOUGHT-1 is here.",
+          "Read notes1.txt"
+        ],
+        [
+          "thinking: THOUGHT-2 is here.",
+          "Read notes2.txt",
+          "(its usage reports 190000 input tokens)"
+        ],
+        [
+          "<summary>SUMMARY-ONE</summary>"
+        ],
+        [
+          "thinking: THOUGHT-3 is here.",
+          "Read notes3.txt"
+        ],
+        [
+          "Reply two."
+        ]
+      ],
+      "lines": [
+        "First prompt.",
+        "Second prompt."
+      ],
+      "reopenedAsLive": true,
+      "snapshots": [
+        {
+          "label": "two",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "● Reply one.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Second prompt.",
+            "14": "  Thought for 1s, read 3 files",
+            "15": "  ⎿  Read notes1.txt (1 line)",
+            "17": "● Reply two.",
+            "19": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "detail",
+          "rows": {
+            "1": "● Read({workspacePath}\\notes1.txt)",
+            "2": "  ⎿  Read 1 line",
+            "4": "● Compact summary",
+            "5": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "6": "     earlier portion of the conversation.",
+            "8": "     Summary:",
+            "9": "     SUMMARY-ONE",
+            "11": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "12": "     generated), read the full transcript at:",
+            "13": "     {transcriptPath}",
+            "14": "     {transcriptPathRest}",
+            "15": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "16": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "17": "     Pick up the last task as if the break never happened.",
+            "19": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "20": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "22": "∴ THOUGHT-2 is here.",
+            "24": "● Read({workspacePath}\\notes2.txt)",
+            "25": "  ⎿  Read 1 line",
+            "26": "  ⎿  Read notes1.txt (1 line)",
+            "28": "∴ THOUGHT-3 is here.",
+            "30": "● Read({workspacePath}\\notes3.txt)",
+            "31": "  ⎿  Read 1 line",
+            "33": "                                                                                               {clock} claude-opus-5-5",
+            "34": "● Reply two.",
+            "36": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "up1",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "                                                                                               {clock} claude-opus-5-5",
+            "9": "● Reply one.",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "❯ Second prompt.",
+            "15": "∴ THOUGHT-1 is here.",
+            "17": "● Read({workspacePath}\\notes1.txt)",
+            "18": "  ⎿  Read 1 line",
+            "20": "● Compact summary",
+            "21": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "22": "     earlier portion of the conversation.",
+            "24": "     Summary:",
+            "25": "     SUMMARY-ONE",
+            "27": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "28": "     generated), read the full transcript at:",
+            "29": "     {transcriptPath}",
+            "30": "     {transcriptPathRest}",
+            "31": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "32": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "33": "     Pick up the last task as if the break never happened.",
+            "35": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "36": "     written without seeing them, so something it says has not happened yet may already have happened in them."
+          }
+        }
+      ]
+    },
+    {
+      "name": "fullscreen-first",
+      "renderer": "fullscreen",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "fullscreen",
+        "autoCompactWindow": 200000
+      },
+      "replies": [
+        [
+          "Reply one."
+        ],
+        [
+          "thinking: THOUGHT-1 is here.",
+          "Read notes1.txt",
+          "(its usage reports 190000 input tokens)"
+        ],
+        [
+          "<summary>SUMMARY-ONE</summary>"
+        ],
+        [
+          "Read notes2.txt"
+        ],
+        [
+          "Reply two."
+        ]
+      ],
+      "lines": [
+        "First prompt.",
+        "Second prompt."
+      ],
+      "reopenedAsLive": true,
+      "snapshots": [
+        {
+          "label": "two",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "● Reply one.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Second prompt.",
+            "14": "  Read 2 files",
+            "16": "● Reply two.",
+            "18": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "detail",
+          "rows": {
+            "0": "                                                                                               {clock} claude-opus-5-5",
+            "1": "● Reply one.",
+            "3": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "5": "❯ Second prompt.",
+            "7": "● Compact summary",
+            "8": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "9": "     earlier portion of the conversation.",
+            "11": "     Summary:",
+            "12": "     SUMMARY-ONE",
+            "14": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "15": "     generated), read the full transcript at:",
+            "16": "     {transcriptPath}",
+            "17": "     {transcriptPathRest}",
+            "18": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "19": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "20": "     Pick up the last task as if the break never happened.",
+            "22": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "23": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "25": "∴ THOUGHT-1 is here.",
+            "27": "● Read({workspacePath}\\notes1.txt)",
+            "28": "  ⎿  Read 1 line",
+            "30": "● Read({workspacePath}\\notes2.txt)",
+            "31": "  ⎿  Read 1 line",
+            "33": "                                                                                               {clock} claude-opus-5-5",
+            "34": "● Reply two.",
+            "36": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "up1",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "                                                                                               {clock} claude-opus-5-5",
+            "9": "● Reply one.",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "❯ Second prompt.",
+            "15": "● Compact summary",
+            "16": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "17": "     earlier portion of the conversation.",
+            "19": "     Summary:",
+            "20": "     SUMMARY-ONE",
+            "22": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "23": "     generated), read the full transcript at:",
+            "24": "     {transcriptPath}",
+            "25": "     {transcriptPathRest}",
+            "26": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "27": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "28": "     Pick up the last task as if the break never happened.",
+            "30": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "31": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "33": "∴ THOUGHT-1 is here.",
+            "35": "● Read({workspacePath}\\notes1.txt)",
+            "36": "  ⎿  Read 1 line"
+          }
+        }
+      ]
+    },
+    {
+      "name": "fullscreen-bare",
+      "renderer": "fullscreen",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "fullscreen",
+        "autoCompactWindow": 200000
+      },
+      "replies": [
+        [
+          "Reply one."
+        ],
+        [
+          "thinking: THOUGHT-1 is here.",
+          "Read notes1.txt"
+        ],
+        [
+          "Read notes2.txt",
+          "(its usage reports 190000 input tokens)"
+        ],
+        [
+          "<summary>SUMMARY-ONE</summary>"
+        ],
+        [
+          "Read notes3.txt"
+        ],
+        [
+          "Reply two."
+        ]
+      ],
+      "lines": [
+        "First prompt.",
+        "Second prompt."
+      ],
+      "reopenedAsLive": true,
+      "snapshots": [
+        {
+          "label": "two",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "● Reply one.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Second prompt.",
+            "14": "  Thought for 1s, read 3 files",
+            "15": "  ⎿  Read notes1.txt (1 line)",
+            "17": "● Reply two.",
+            "19": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "detail",
+          "rows": {
+            "1": "❯ Second prompt.",
+            "3": "∴ THOUGHT-1 is here.",
+            "5": "● Read({workspacePath}\\notes1.txt)",
+            "6": "  ⎿  Read 1 line",
+            "8": "● Compact summary",
+            "9": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "10": "     earlier portion of the conversation.",
+            "12": "     Summary:",
+            "13": "     SUMMARY-ONE",
+            "15": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "16": "     generated), read the full transcript at:",
+            "17": "     {transcriptPath}",
+            "18": "     {transcriptPathRest}",
+            "19": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "20": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "21": "     Pick up the last task as if the break never happened.",
+            "23": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "24": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "26": "● Read({workspacePath}\\notes2.txt)",
+            "27": "  ⎿  Read 1 line",
+            "28": "  ⎿  Read notes1.txt (1 line)",
+            "30": "● Read({workspacePath}\\notes3.txt)",
+            "31": "  ⎿  Read 1 line",
+            "33": "                                                                                               {clock} claude-opus-5-5",
+            "34": "● Reply two.",
+            "36": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "up1",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "                                                                                               {clock} claude-opus-5-5",
+            "9": "● Reply one.",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "❯ Second prompt.",
+            "15": "∴ THOUGHT-1 is here.",
+            "17": "● Read({workspacePath}\\notes1.txt)",
+            "18": "  ⎿  Read 1 line",
+            "20": "● Compact summary",
+            "21": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "22": "     earlier portion of the conversation.",
+            "24": "     Summary:",
+            "25": "     SUMMARY-ONE",
+            "27": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "28": "     generated), read the full transcript at:",
+            "29": "     {transcriptPath}",
+            "30": "     {transcriptPathRest}",
+            "31": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "32": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "33": "     Pick up the last task as if the break never happened.",
+            "35": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "36": "     written without seeing them, so something it says has not happened yet may already have happened in them."
+          }
+        }
+      ]
+    },
+    {
+      "name": "fullscreen-parallel",
+      "renderer": "fullscreen",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "fullscreen",
+        "autoCompactWindow": 200000
+      },
+      "replies": [
+        [
+          "Reply one."
+        ],
+        [
+          "thinking: THOUGHT-1 is here.",
+          "Read notes1.txt"
+        ],
+        [
+          "thinking: THOUGHT-2 is here.",
+          "Read notes2.txt",
+          "Read notes3.txt",
+          "(its usage reports 190000 input tokens)"
+        ],
+        [
+          "<summary>SUMMARY-ONE</summary>"
+        ],
+        [
+          "Reply two."
+        ]
+      ],
+      "lines": [
+        "First prompt.",
+        "Second prompt."
+      ],
+      "reopenedAsLive": true,
+      "snapshots": [
+        {
+          "label": "two",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "● Reply one.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Second prompt.",
+            "14": "  Thought for 1s, read 3 files",
+            "15": "  ⎿  Read notes1.txt (1 line)",
+            "17": "● Reply two.",
+            "19": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "detail",
+          "rows": {
+            "1": "∴ THOUGHT-1 is here.",
+            "3": "● Read({workspacePath}\\notes1.txt)",
+            "4": "  ⎿  Read 1 line",
+            "6": "● Compact summary",
+            "7": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "8": "     earlier portion of the conversation.",
+            "10": "     Summary:",
+            "11": "     SUMMARY-ONE",
+            "13": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "14": "     generated), read the full transcript at:",
+            "15": "     {transcriptPath}",
+            "16": "     {transcriptPathRest}",
+            "17": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "18": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "19": "     Pick up the last task as if the break never happened.",
+            "21": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "22": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "24": "∴ THOUGHT-2 is here.",
+            "26": "● Read({workspacePath}\\notes2.txt)",
+            "27": "  ⎿  Read 1 line",
+            "29": "● Read({workspacePath}\\notes3.txt)",
+            "30": "  ⎿  Read 1 line",
+            "31": "  ⎿  Read notes1.txt (1 line)",
+            "33": "                                                                                               {clock} claude-opus-5-5",
+            "34": "● Reply two.",
+            "36": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "up1",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "                                                                                               {clock} claude-opus-5-5",
+            "9": "● Reply one.",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "❯ Second prompt.",
+            "15": "∴ THOUGHT-1 is here.",
+            "17": "● Read({workspacePath}\\notes1.txt)",
+            "18": "  ⎿  Read 1 line",
+            "20": "● Compact summary",
+            "21": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "22": "     earlier portion of the conversation.",
+            "24": "     Summary:",
+            "25": "     SUMMARY-ONE",
+            "27": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "28": "     generated), read the full transcript at:",
+            "29": "     {transcriptPath}",
+            "30": "     {transcriptPathRest}",
+            "31": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "32": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "33": "     Pick up the last task as if the break never happened.",
+            "35": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "36": "     written without seeing them, so something it says has not happened yet may already have happened in them."
+          }
+        }
+      ]
+    },
+    {
+      "name": "fullscreen-between",
+      "renderer": "fullscreen",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "fullscreen",
+        "autoCompactWindow": 200000
+      },
+      "replies": [
+        [
+          "Reply one."
+        ],
+        [
+          "Read notes1.txt"
+        ],
+        [
+          "Read notes2.txt",
+          "thinking: THOUGHT-2 is here.",
+          "Read notes3.txt",
+          "(its usage reports 190000 input tokens)"
+        ],
+        [
+          "<summary>SUMMARY-ONE</summary>"
+        ],
+        [
+          "Reply two."
+        ]
+      ],
+      "lines": [
+        "First prompt.",
+        "Second prompt."
+      ],
+      "reopenedAsLive": true,
+      "snapshots": [
+        {
+          "label": "two",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "● Reply one.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Second prompt.",
+            "14": "  Read 3 files",
+            "15": "  ⎿  Read notes1.txt (1 line)",
+            "17": "● Reply two.",
+            "19": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "detail",
+          "rows": {
+            "1": "❯ Second prompt.",
+            "3": "● Read({workspacePath}\\notes1.txt)",
+            "4": "  ⎿  Read 1 line",
+            "6": "● Compact summary",
+            "7": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "8": "     earlier portion of the conversation.",
+            "10": "     Summary:",
+            "11": "     SUMMARY-ONE",
+            "13": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "14": "     generated), read the full transcript at:",
+            "15": "     {transcriptPath}",
+            "16": "     {transcriptPathRest}",
+            "17": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "18": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "19": "     Pick up the last task as if the break never happened.",
+            "21": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "22": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "24": "● Read({workspacePath}\\notes2.txt)",
+            "25": "  ⎿  Read 1 line",
+            "27": "∴ THOUGHT-2 is here.",
+            "29": "● Read({workspacePath}\\notes3.txt)",
+            "30": "  ⎿  Read 1 line",
+            "31": "  ⎿  Read notes1.txt (1 line)",
+            "33": "                                                                                               {clock} claude-opus-5-5",
+            "34": "● Reply two.",
+            "36": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "up1",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "                                                                                               {clock} claude-opus-5-5",
+            "9": "● Reply one.",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "❯ Second prompt.",
+            "15": "● Read({workspacePath}\\notes1.txt)",
+            "16": "  ⎿  Read 1 line",
+            "18": "● Compact summary",
+            "19": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "20": "     earlier portion of the conversation.",
+            "22": "     Summary:",
+            "23": "     SUMMARY-ONE",
+            "25": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "26": "     generated), read the full transcript at:",
+            "27": "     {transcriptPath}",
+            "28": "     {transcriptPathRest}",
+            "29": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "30": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "31": "     Pick up the last task as if the break never happened.",
+            "33": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "34": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "36": "● Read({workspacePath}\\notes2.txt)"
+          }
+        }
+      ]
+    },
+    {
+      "name": "fullscreen-worded",
+      "renderer": "fullscreen",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "fullscreen",
+        "autoCompactWindow": 200000
+      },
+      "replies": [
+        [
+          "Reply one."
+        ],
+        [
+          "thinking: THOUGHT-1 is here.",
+          "Read notes1.txt"
+        ],
+        [
+          "thinking: THOUGHT-2 is here.",
+          "I read on.",
+          "Read notes2.txt",
+          "(its usage reports 190000 input tokens)"
+        ],
+        [
+          "<summary>SUMMARY-ONE</summary>"
+        ],
+        [
+          "Reply two."
+        ]
+      ],
+      "lines": [
+        "First prompt.",
+        "Second prompt."
+      ],
+      "reopenedAsLive": true,
+      "snapshots": [
+        {
+          "label": "two",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "● Reply one.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Second prompt.",
+            "14": "  Thought for 1s, read 1 file",
+            "16": "● I read on.",
+            "18": "  Read 1 file",
+            "19": "  ⎿  Read notes1.txt (1 line)",
+            "21": "● Reply two.",
+            "23": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "detail",
+          "rows": {
+            "1": "∴ THOUGHT-1 is here.",
+            "3": "● Read({workspacePath}\\notes1.txt)",
+            "4": "  ⎿  Read 1 line",
+            "6": "● Compact summary",
+            "7": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "8": "     earlier portion of the conversation.",
+            "10": "     Summary:",
+            "11": "     SUMMARY-ONE",
+            "13": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "14": "     generated), read the full transcript at:",
+            "15": "     {transcriptPath}",
+            "16": "     {transcriptPathRest}",
+            "17": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "18": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "19": "     Pick up the last task as if the break never happened.",
+            "21": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "22": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "24": "∴ THOUGHT-2 is here.",
+            "26": "                                                                                               {clock} claude-opus-5-5",
+            "27": "● I read on.",
+            "29": "● Read({workspacePath}\\notes2.txt)",
+            "30": "  ⎿  Read 1 line",
+            "31": "  ⎿  Read notes1.txt (1 line)",
+            "33": "                                                                                               {clock} claude-opus-5-5",
+            "34": "● Reply two.",
+            "36": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "up1",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "                                                                                               {clock} claude-opus-5-5",
+            "9": "● Reply one.",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "❯ Second prompt.",
+            "15": "∴ THOUGHT-1 is here.",
+            "17": "● Read({workspacePath}\\notes1.txt)",
+            "18": "  ⎿  Read 1 line",
+            "20": "● Compact summary",
+            "21": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "22": "     earlier portion of the conversation.",
+            "24": "     Summary:",
+            "25": "     SUMMARY-ONE",
+            "27": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "28": "     generated), read the full transcript at:",
+            "29": "     {transcriptPath}",
+            "30": "     {transcriptPathRest}",
+            "31": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "32": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "33": "     Pick up the last task as if the break never happened.",
+            "35": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "36": "     written without seeing them, so something it says has not happened yet may already have happened in them."
+          }
+        }
+      ]
+    },
+    {
+      "name": "fullscreen-refused",
+      "renderer": "fullscreen",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "fullscreen",
+        "autoCompactWindow": 200000
+      },
+      "replies": [
+        [
+          "Reply one."
+        ],
+        [
+          "thinking: THOUGHT-1 is here.",
+          "Bash echo denied (a rule of the local settings denies it)",
+          "(its usage reports 190000 input tokens)"
+        ],
+        [
+          "<summary>SUMMARY-ONE</summary>"
+        ],
+        [
+          "Reply two."
+        ]
+      ],
+      "lines": [
+        "First prompt.",
+        "Second prompt."
+      ],
+      "reopenedAsLive": true,
+      "snapshots": [
+        {
+          "label": "two",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "● Reply one.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Second prompt.",
+            "14": "  Did not run 1 call",
+            "15": "  ⎿  $ echo denied",
+            "16": "  ⎿  Not run · permission denied · rule from project local settings",
+            "17": "     │ Reason: Permission to use Bash with command echo denied has been denied.",
+            "19": "● Reply two.",
+            "21": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "detail",
+          "rows": {
+            "1": "❯ First prompt.",
+            "3": "                                                                                               {clock} claude-opus-5-5",
+            "4": "● Reply one.",
+            "6": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "8": "❯ Second prompt.",
+            "10": "● Compact summary",
+            "11": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "12": "     earlier portion of the conversation.",
+            "14": "     Summary:",
+            "15": "     SUMMARY-ONE",
+            "17": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "18": "     generated), read the full transcript at:",
+            "19": "     {transcriptPath}",
+            "20": "     {transcriptPathRest}",
+            "21": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "22": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "23": "     Pick up the last task as if the break never happened.",
+            "25": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "26": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "28": "∴ THOUGHT-1 is here.",
+            "30": "● Bash(echo denied)",
+            "31": "  ⎿  Error: Permission to use Bash with command echo denied has been denied.",
+            "33": "                                                                                               {clock} claude-opus-5-5",
+            "34": "● Reply two.",
+            "36": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "up1",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "                                                                                               {clock} claude-opus-5-5",
+            "9": "● Reply one.",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "❯ Second prompt.",
+            "15": "● Compact summary",
+            "16": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "17": "     earlier portion of the conversation.",
+            "19": "     Summary:",
+            "20": "     SUMMARY-ONE",
+            "22": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "23": "     generated), read the full transcript at:",
+            "24": "     {transcriptPath}",
+            "25": "     {transcriptPathRest}",
+            "26": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "27": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "28": "     Pick up the last task as if the break never happened.",
+            "30": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "31": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "33": "∴ THOUGHT-1 is here.",
+            "35": "● Bash(echo denied)",
+            "36": "  ⎿  Error: Permission to use Bash with command echo denied has been denied."
+          }
+        }
+      ]
+    },
+    {
+      "name": "fullscreen-refused-later",
+      "renderer": "fullscreen",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "fullscreen",
+        "autoCompactWindow": 200000
+      },
+      "replies": [
+        [
+          "Reply one."
+        ],
+        [
+          "Read notes1.txt"
+        ],
+        [
+          "thinking: THOUGHT-1 is here.",
+          "Bash echo denied (a rule of the local settings denies it)",
+          "(its usage reports 190000 input tokens)"
+        ],
+        [
+          "<summary>SUMMARY-ONE</summary>"
+        ],
+        [
+          "Reply two."
+        ]
+      ],
+      "lines": [
+        "First prompt.",
+        "Second prompt."
+      ],
+      "reopenedAsLive": true,
+      "snapshots": [
+        {
+          "label": "two",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "● Reply one.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Second prompt.",
+            "14": "  Read 1 file, did not run 1 other call",
+            "15": "  ⎿  $ echo denied",
+            "16": "  ⎿  1 action not run · permission denied · rule from project local settings",
+            "17": "     │ Reason: Permission to use Bash with command echo denied has been denied.",
+            "18": "  ⎿  Read notes1.txt (1 line)",
+            "20": "● Reply two.",
+            "22": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "detail",
+          "rows": {
+            "2": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "4": "❯ Second prompt.",
+            "6": "● Read({workspacePath}\\notes1.txt)",
+            "7": "  ⎿  Read 1 line",
+            "9": "● Compact summary",
+            "10": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "11": "     earlier portion of the conversation.",
+            "13": "     Summary:",
+            "14": "     SUMMARY-ONE",
+            "16": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "17": "     generated), read the full transcript at:",
+            "18": "     {transcriptPath}",
+            "19": "     {transcriptPathRest}",
+            "20": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "21": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "22": "     Pick up the last task as if the break never happened.",
+            "24": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "25": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "27": "∴ THOUGHT-1 is here.",
+            "29": "● Bash(echo denied)",
+            "30": "  ⎿  Error: Permission to use Bash with command echo denied has been denied.",
+            "31": "  ⎿  Read notes1.txt (1 line)",
+            "33": "                                                                                               {clock} claude-opus-5-5",
+            "34": "● Reply two.",
+            "36": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "up1",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "                                                                                               {clock} claude-opus-5-5",
+            "9": "● Reply one.",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "❯ Second prompt.",
+            "15": "● Read({workspacePath}\\notes1.txt)",
+            "16": "  ⎿  Read 1 line",
+            "18": "● Compact summary",
+            "19": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "20": "     earlier portion of the conversation.",
+            "22": "     Summary:",
+            "23": "     SUMMARY-ONE",
+            "25": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "26": "     generated), read the full transcript at:",
+            "27": "     {transcriptPath}",
+            "28": "     {transcriptPathRest}",
+            "29": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "30": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "31": "     Pick up the last task as if the break never happened.",
+            "33": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "34": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "36": "∴ THOUGHT-1 is here."
+          }
+        }
+      ]
+    },
+    {
+      "name": "fullscreen-loaded",
+      "renderer": "fullscreen",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "fullscreen",
+        "autoCompactWindow": 200000
+      },
+      "replies": [
+        [
+          "Reply one."
+        ],
+        [
+          "Read notes1.txt"
+        ],
+        [
+          "thinking: THOUGHT-1 is here.",
+          "Read child\\notes4.txt (child holds a CLAUDE.md)",
+          "(its usage reports 190000 input tokens)"
+        ],
+        [
+          "<summary>SUMMARY-ONE</summary>"
+        ],
+        [
+          "Reply two."
+        ]
+      ],
+      "lines": [
+        "First prompt.",
+        "Second prompt."
+      ],
+      "reopenedAsLive": true,
+      "snapshots": [
+        {
+          "label": "two",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "● Reply one.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Second prompt.",
+            "14": "  Read 2 files",
+            "15": "  ⎿  Loaded child\\CLAUDE.md",
+            "16": "  ⎿  Read child\\CLAUDE.md (1 line)",
+            "17": "  ⎿  Read notes1.txt (1 line)",
+            "19": "● Reply two.",
+            "21": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "detail",
+          "rows": {
+            "2": "❯ Second prompt.",
+            "4": "● Read({workspacePath}\\notes1.txt)",
+            "5": "  ⎿  Read 1 line",
+            "7": "● Compact summary",
+            "8": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "9": "     earlier portion of the conversation.",
+            "11": "     Summary:",
+            "12": "     SUMMARY-ONE",
+            "14": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "15": "     generated), read the full transcript at:",
+            "16": "     {transcriptPath}",
+            "17": "     {transcriptPathRest}",
+            "18": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "19": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "20": "     Pick up the last task as if the break never happened.",
+            "22": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "23": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "25": "∴ THOUGHT-1 is here.",
+            "27": "● Read({workspacePath}\\child\\notes4.txt)",
+            "28": "  ⎿  Read 1 line",
+            "29": "  ⎿  Loaded child\\CLAUDE.md",
+            "30": "  ⎿  Read child\\CLAUDE.md (1 line)",
+            "31": "  ⎿  Read notes1.txt (1 line)",
+            "33": "                                                                                               {clock} claude-opus-5-5",
+            "34": "● Reply two.",
+            "36": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "up1",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "                                                                                               {clock} claude-opus-5-5",
+            "9": "● Reply one.",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "❯ Second prompt.",
+            "15": "● Read({workspacePath}\\notes1.txt)",
+            "16": "  ⎿  Read 1 line",
+            "18": "● Compact summary",
+            "19": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "20": "     earlier portion of the conversation.",
+            "22": "     Summary:",
+            "23": "     SUMMARY-ONE",
+            "25": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "26": "     generated), read the full transcript at:",
+            "27": "     {transcriptPath}",
+            "28": "     {transcriptPathRest}",
+            "29": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "30": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "31": "     Pick up the last task as if the break never happened.",
+            "33": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "34": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "36": "∴ THOUGHT-1 is here."
+          }
+        }
+      ]
+    },
+    {
+      "name": "fullscreen-write",
+      "renderer": "fullscreen",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "fullscreen",
+        "autoCompactWindow": 200000
+      },
+      "replies": [
+        [
+          "Reply one."
+        ],
+        [
+          "thinking: THOUGHT-1 is here.",
+          "Read notes1.txt"
+        ],
+        [
+          "thinking: THOUGHT-2 is here.",
+          "Write w1.txt",
+          "(its usage reports 190000 input tokens)"
+        ],
+        [
+          "<summary>SUMMARY-ONE</summary>"
+        ],
+        [
+          "Reply two."
+        ]
+      ],
+      "lines": [
+        "First prompt.",
+        "Second prompt."
+      ],
+      "reopenedAsLive": true,
+      "snapshots": [
+        {
+          "label": "two",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "● Reply one.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Second prompt.",
+            "14": "  Thought for 1s, read 1 file",
+            "16": "● Write(w1.txt)",
+            "17": "  ⎿  Wrote 1 line to w1.txt",
+            "18": "      1 new",
+            "19": "  ⎿  Read w1.txt (1 line)",
+            "20": "  ⎿  Read notes1.txt (1 line)",
+            "22": "● Reply two.",
+            "24": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "detail",
+          "rows": {
+            "2": "∴ THOUGHT-1 is here.",
+            "4": "● Read({workspacePath}\\notes1.txt)",
+            "5": "  ⎿  Read 1 line",
+            "7": "● Compact summary",
+            "8": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "9": "     earlier portion of the conversation.",
+            "11": "     Summary:",
+            "12": "     SUMMARY-ONE",
+            "14": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "15": "     generated), read the full transcript at:",
+            "16": "     {transcriptPath}",
+            "17": "     {transcriptPathRest}",
+            "18": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "19": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "20": "     Pick up the last task as if the break never happened.",
+            "22": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "23": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "25": "∴ THOUGHT-2 is here.",
+            "27": "● Write({workspacePath}\\w1.txt)",
+            "28": "  ⎿  Wrote 1 line to {workspacePath}\\w1.txt",
+            "29": "      1 new",
+            "30": "  ⎿  Read w1.txt (1 line)",
+            "31": "  ⎿  Read notes1.txt (1 line)",
+            "33": "                                                                                               {clock} claude-opus-5-5",
+            "34": "● Reply two.",
+            "36": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "up1",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "                                                                                               {clock} claude-opus-5-5",
+            "9": "● Reply one.",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "❯ Second prompt.",
+            "15": "∴ THOUGHT-1 is here.",
+            "17": "● Read({workspacePath}\\notes1.txt)",
+            "18": "  ⎿  Read 1 line",
+            "20": "● Compact summary",
+            "21": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "22": "     earlier portion of the conversation.",
+            "24": "     Summary:",
+            "25": "     SUMMARY-ONE",
+            "27": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "28": "     generated), read the full transcript at:",
+            "29": "     {transcriptPath}",
+            "30": "     {transcriptPathRest}",
+            "31": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "32": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "33": "     Pick up the last task as if the break never happened.",
+            "35": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "36": "     written without seeing them, so something it says has not happened yet may already have happened in them."
+          }
+        }
+      ]
+    },
+    {
+      "name": "fullscreen-writes",
+      "renderer": "fullscreen",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "fullscreen",
+        "autoCompactWindow": 200000
+      },
+      "replies": [
+        [
+          "Reply one."
+        ],
+        [
+          "thinking: THOUGHT-1 is here.",
+          "Read notes1.txt"
+        ],
+        [
+          "thinking: THOUGHT-2 is here.",
+          "Write w1.txt",
+          "Write w2.txt",
+          "(its usage reports 190000 input tokens)"
+        ],
+        [
+          "<summary>SUMMARY-ONE</summary>"
+        ],
+        [
+          "Reply two."
+        ]
+      ],
+      "lines": [
+        "First prompt.",
+        "Second prompt."
+      ],
+      "reopenedAsLive": true,
+      "snapshots": [
+        {
+          "label": "two",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "● Reply one.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Second prompt.",
+            "14": "  Thought for 1s, read 1 file",
+            "16": "● Write(w1.txt)",
+            "17": "  ⎿  Wrote 1 line to w1.txt",
+            "18": "      1 new",
+            "20": "● Write(w2.txt)",
+            "21": "  ⎿  Wrote 1 line to w2.txt",
+            "22": "      1 new",
+            "23": "  ⎿  Read w2.txt (1 line)",
+            "24": "  ⎿  Read w1.txt (1 line)",
+            "25": "  ⎿  Read notes1.txt (1 line)",
+            "27": "● Reply two.",
+            "29": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "detail",
+          "rows": {
+            "2": "● Compact summary",
+            "3": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "4": "     earlier portion of the conversation.",
+            "6": "     Summary:",
+            "7": "     SUMMARY-ONE",
+            "9": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "10": "     generated), read the full transcript at:",
+            "11": "     {transcriptPath}",
+            "12": "     {transcriptPathRest}",
+            "13": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "14": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "15": "     Pick up the last task as if the break never happened.",
+            "17": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "18": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "20": "∴ THOUGHT-2 is here.",
+            "22": "● Write({workspacePath}\\w1.txt)",
+            "23": "  ⎿  Wrote 1 line to {workspacePath}\\w1.txt",
+            "24": "      1 new",
+            "26": "● Write({workspacePath}\\w2.txt)",
+            "27": "  ⎿  Wrote 1 line to {workspacePath}\\w2.txt",
+            "28": "      1 new",
+            "29": "  ⎿  Read w2.txt (1 line)",
+            "30": "  ⎿  Read w1.txt (1 line)",
+            "31": "  ⎿  Read notes1.txt (1 line)",
+            "33": "                                                                                               {clock} claude-opus-5-5",
+            "34": "● Reply two.",
+            "36": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "up1",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "                                                                                               {clock} claude-opus-5-5",
+            "9": "● Reply one.",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "❯ Second prompt.",
+            "15": "∴ THOUGHT-1 is here.",
+            "17": "● Read({workspacePath}\\notes1.txt)",
+            "18": "  ⎿  Read 1 line",
+            "20": "● Compact summary",
+            "21": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "22": "     earlier portion of the conversation.",
+            "24": "     Summary:",
+            "25": "     SUMMARY-ONE",
+            "27": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "28": "     generated), read the full transcript at:",
+            "29": "     {transcriptPath}",
+            "30": "     {transcriptPathRest}",
+            "31": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "32": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "33": "     Pick up the last task as if the break never happened.",
+            "35": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "36": "     written without seeing them, so something it says has not happened yet may already have happened in them."
+          }
+        }
+      ]
+    },
+    {
+      "name": "fullscreen-read-write",
+      "renderer": "fullscreen",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "fullscreen",
+        "autoCompactWindow": 200000
+      },
+      "replies": [
+        [
+          "Reply one."
+        ],
+        [
+          "thinking: THOUGHT-1 is here.",
+          "Read notes1.txt"
+        ],
+        [
+          "thinking: THOUGHT-2 is here.",
+          "Read notes2.txt",
+          "Write w1.txt",
+          "(its usage reports 190000 input tokens)"
+        ],
+        [
+          "<summary>SUMMARY-ONE</summary>"
+        ],
+        [
+          "Reply two."
+        ]
+      ],
+      "lines": [
+        "First prompt.",
+        "Second prompt."
+      ],
+      "reopenedAsLive": true,
+      "snapshots": [
+        {
+          "label": "two",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "● Reply one.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Second prompt.",
+            "14": "  Thought for 1s, read 2 files",
+            "16": "● Write(w1.txt)",
+            "17": "  ⎿  Wrote 1 line to w1.txt",
+            "18": "      1 new",
+            "19": "  ⎿  Read w1.txt (1 line)",
+            "20": "  ⎿  Read notes1.txt (1 line)",
+            "22": "● Reply two.",
+            "24": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "detail",
+          "rows": {
+            "1": "● Read({workspacePath}\\notes1.txt)",
+            "2": "  ⎿  Read 1 line",
+            "4": "● Compact summary",
+            "5": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "6": "     earlier portion of the conversation.",
+            "8": "     Summary:",
+            "9": "     SUMMARY-ONE",
+            "11": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "12": "     generated), read the full transcript at:",
+            "13": "     {transcriptPath}",
+            "14": "     {transcriptPathRest}",
+            "15": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "16": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "17": "     Pick up the last task as if the break never happened.",
+            "19": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "20": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "22": "∴ THOUGHT-2 is here.",
+            "24": "● Read({workspacePath}\\notes2.txt)",
+            "25": "  ⎿  Read 1 line",
+            "27": "● Write({workspacePath}\\w1.txt)",
+            "28": "  ⎿  Wrote 1 line to {workspacePath}\\w1.txt",
+            "29": "      1 new",
+            "30": "  ⎿  Read w1.txt (1 line)",
+            "31": "  ⎿  Read notes1.txt (1 line)",
+            "33": "                                                                                               {clock} claude-opus-5-5",
+            "34": "● Reply two.",
+            "36": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "up1",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "                                                                                               {clock} claude-opus-5-5",
+            "9": "● Reply one.",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "❯ Second prompt.",
+            "15": "∴ THOUGHT-1 is here.",
+            "17": "● Read({workspacePath}\\notes1.txt)",
+            "18": "  ⎿  Read 1 line",
+            "20": "● Compact summary",
+            "21": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "22": "     earlier portion of the conversation.",
+            "24": "     Summary:",
+            "25": "     SUMMARY-ONE",
+            "27": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "28": "     generated), read the full transcript at:",
+            "29": "     {transcriptPath}",
+            "30": "     {transcriptPathRest}",
+            "31": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "32": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "33": "     Pick up the last task as if the break never happened.",
+            "35": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "36": "     written without seeing them, so something it says has not happened yet may already have happened in them."
+          }
+        }
+      ]
+    },
+    {
+      "name": "fullscreen-turn",
+      "renderer": "fullscreen",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "fullscreen",
+        "autoCompactWindow": 200000
+      },
+      "replies": [
+        [
+          "Reply one."
+        ],
+        [
+          "thinking: THOUGHT-1 is here.",
+          "Read notes1.txt"
+        ],
+        [
+          "thinking: THOUGHT-2 is here.",
+          "Reply two."
+        ],
+        [
+          "<summary>SUMMARY-ONE</summary>"
+        ]
+      ],
+      "lines": [
+        "First prompt.",
+        "Second prompt.",
+        "/compact"
+      ],
+      "reopenedAsLive": true,
+      "snapshots": [
+        {
+          "label": "two",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "● Reply one.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Second prompt.",
+            "14": "  Thought for 1s, read 1 file",
+            "16": "● Reply two.",
+            "18": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "compact",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "● Reply one.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Second prompt.",
+            "14": "  Thought for 1s, read 1 file",
+            "16": "● Reply two.",
+            "18": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "20": "❯ /compact",
+            "21": "  ⎿  Compacted (ctrl+o to see full summary)",
+            "22": "  ⎿  Read notes1.txt (1 line)"
+          }
+        },
+        {
+          "label": "detail",
+          "rows": {
+            "2": "❯ Second prompt.",
+            "4": "∴ THOUGHT-1 is here.",
+            "6": "● Read({workspacePath}\\notes1.txt)",
+            "7": "  ⎿  Read 1 line",
+            "9": "● Compact summary",
+            "10": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "11": "     earlier portion of the conversation.",
+            "13": "     Summary:",
+            "14": "     SUMMARY-ONE",
+            "16": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "17": "     generated), read the full transcript at:",
+            "18": "     {transcriptPath}",
+            "19": "     {transcriptPathRest}",
+            "20": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "21": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "22": "     Pick up the last task as if the break never happened.",
+            "24": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "25": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "27": "∴ THOUGHT-2 is here.",
+            "29": "                                                                                               {clock} claude-opus-5-5",
+            "30": "● Reply two.",
+            "32": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "34": "❯ /compact",
+            "35": "  ⎿  Compacted (ctrl+o to see full summary)",
+            "36": "  ⎿  Read notes1.txt (1 line)"
+          }
+        },
+        {
+          "label": "up1",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "                                                                                               {clock} claude-opus-5-5",
+            "9": "● Reply one.",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "❯ Second prompt.",
+            "15": "∴ THOUGHT-1 is here.",
+            "17": "● Read({workspacePath}\\notes1.txt)",
+            "18": "  ⎿  Read 1 line",
+            "20": "● Compact summary",
+            "21": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "22": "     earlier portion of the conversation.",
+            "24": "     Summary:",
+            "25": "     SUMMARY-ONE",
+            "27": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "28": "     generated), read the full transcript at:",
+            "29": "     {transcriptPath}",
+            "30": "     {transcriptPathRest}",
+            "31": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "32": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "33": "     Pick up the last task as if the break never happened.",
+            "35": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "36": "     written without seeing them, so something it says has not happened yet may already have happened in them."
+          }
+        }
+      ]
+    },
+    {
+      "name": "fullscreen-turn-alone",
+      "renderer": "fullscreen",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "fullscreen",
+        "autoCompactWindow": 200000
+      },
+      "replies": [
+        [
+          "Reply one."
+        ],
+        [
+          "thinking: THOUGHT-1 is here.",
+          "Reply two."
+        ],
+        [
+          "<summary>SUMMARY-ONE</summary>"
+        ]
+      ],
+      "lines": [
+        "First prompt.",
+        "Second prompt.",
+        "/compact"
+      ],
+      "reopenedAsLive": true,
+      "snapshots": [
+        {
+          "label": "two",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "● Reply one.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Second prompt.",
+            "14": "  Thought for 1s",
+            "16": "● Reply two.",
+            "18": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "compact",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "● Reply one.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Second prompt.",
+            "14": "  Thought for 1s",
+            "16": "● Reply two.",
+            "18": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "20": "❯ /compact",
+            "21": "  ⎿  Compacted (ctrl+o to see full summary)"
+          }
+        },
+        {
+          "label": "detail",
+          "rows": {
+            "1": "❯ First prompt.",
+            "3": "                                                                                               {clock} claude-opus-5-5",
+            "4": "● Reply one.",
+            "6": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "8": "❯ Second prompt.",
+            "10": "● Compact summary",
+            "11": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "12": "     earlier portion of the conversation.",
+            "14": "     Summary:",
+            "15": "     SUMMARY-ONE",
+            "17": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "18": "     generated), read the full transcript at:",
+            "19": "     {transcriptPath}",
+            "20": "     {transcriptPathRest}",
+            "21": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "22": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "23": "     Pick up the last task as if the break never happened.",
+            "25": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "26": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "28": "∴ THOUGHT-1 is here.",
+            "30": "                                                                                               {clock} claude-opus-5-5",
+            "31": "● Reply two.",
+            "33": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "35": "❯ /compact",
+            "36": "  ⎿  Compacted (ctrl+o to see full summary)"
+          }
+        },
+        {
+          "label": "up1",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "                                                                                               {clock} claude-opus-5-5",
+            "9": "● Reply one.",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "❯ Second prompt.",
+            "15": "● Compact summary",
+            "16": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "17": "     earlier portion of the conversation.",
+            "19": "     Summary:",
+            "20": "     SUMMARY-ONE",
+            "22": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "23": "     generated), read the full transcript at:",
+            "24": "     {transcriptPath}",
+            "25": "     {transcriptPathRest}",
+            "26": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "27": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "28": "     Pick up the last task as if the break never happened.",
+            "30": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "31": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "33": "∴ THOUGHT-1 is here.",
+            "35": "                                                                                               {clock} claude-opus-5-5",
+            "36": "● Reply two."
+          }
+        }
+      ]
+    },
+    {
+      "name": "fullscreen-rounds-paced",
+      "renderer": "fullscreen",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "fullscreen",
+        "autoCompactWindow": 200000
+      },
+      "replies": [
+        [
+          "Reply one."
+        ],
+        [
+          "thinking: THOUGHT-1 is here. (2 seconds)",
+          "Read notes1.txt"
+        ],
+        [
+          "thinking: THOUGHT-2 is here. (4 seconds)",
+          "Read notes2.txt",
+          "(its usage reports 190000 input tokens)"
+        ],
+        [
+          "<summary>SUMMARY-ONE</summary>"
+        ],
+        [
+          "thinking: THOUGHT-3 is here. (8 seconds)",
+          "Read notes3.txt"
+        ],
+        [
+          "Reply two."
+        ]
+      ],
+      "lines": [
+        "First prompt.",
+        "Second prompt."
+      ],
+      "reopenedAsLive": true,
+      "snapshots": [
+        {
+          "label": "two",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "● Reply one.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Second prompt.",
+            "14": "  Thought for 10s, read 3 files",
+            "15": "  ⎿  Read notes1.txt (1 line)",
+            "17": "● Reply two.",
+            "19": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "detail",
+          "rows": {
+            "1": "● Read({workspacePath}\\notes1.txt)",
+            "2": "  ⎿  Read 1 line",
+            "4": "● Compact summary",
+            "5": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "6": "     earlier portion of the conversation.",
+            "8": "     Summary:",
+            "9": "     SUMMARY-ONE",
+            "11": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "12": "     generated), read the full transcript at:",
+            "13": "     {transcriptPath}",
+            "14": "     {transcriptPathRest}",
+            "15": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "16": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "17": "     Pick up the last task as if the break never happened.",
+            "19": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "20": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "22": "∴ THOUGHT-2 is here.",
+            "24": "● Read({workspacePath}\\notes2.txt)",
+            "25": "  ⎿  Read 1 line",
+            "26": "  ⎿  Read notes1.txt (1 line)",
+            "28": "∴ THOUGHT-3 is here.",
+            "30": "● Read({workspacePath}\\notes3.txt)",
+            "31": "  ⎿  Read 1 line",
+            "33": "                                                                                               {clock} claude-opus-5-5",
+            "34": "● Reply two.",
+            "36": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "up1",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "                                                                                               {clock} claude-opus-5-5",
+            "9": "● Reply one.",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "❯ Second prompt.",
+            "15": "∴ THOUGHT-1 is here.",
+            "17": "● Read({workspacePath}\\notes1.txt)",
+            "18": "  ⎿  Read 1 line",
+            "20": "● Compact summary",
+            "21": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "22": "     earlier portion of the conversation.",
+            "24": "     Summary:",
+            "25": "     SUMMARY-ONE",
+            "27": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "28": "     generated), read the full transcript at:",
+            "29": "     {transcriptPath}",
+            "30": "     {transcriptPathRest}",
+            "31": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "32": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "33": "     Pick up the last task as if the break never happened.",
+            "35": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "36": "     written without seeing them, so something it says has not happened yet may already have happened in them."
+          }
+        }
+      ]
+    },
+    {
+      "name": "fullscreen-first-paced",
+      "renderer": "fullscreen",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "fullscreen",
+        "autoCompactWindow": 200000
+      },
+      "replies": [
+        [
+          "Reply one."
+        ],
+        [
+          "thinking: THOUGHT-1 is here. (2 seconds)",
+          "Read notes1.txt",
+          "(its usage reports 190000 input tokens)"
+        ],
+        [
+          "<summary>SUMMARY-ONE</summary>"
+        ],
+        [
+          "Read notes2.txt"
+        ],
+        [
+          "Reply two."
+        ]
+      ],
+      "lines": [
+        "First prompt.",
+        "Second prompt."
+      ],
+      "reopenedAsLive": true,
+      "snapshots": [
+        {
+          "label": "two",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "● Reply one.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Second prompt.",
+            "14": "  Read 2 files",
+            "16": "● Reply two.",
+            "18": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "detail",
+          "rows": {
+            "0": "                                                                                               {clock} claude-opus-5-5",
+            "1": "● Reply one.",
+            "3": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "5": "❯ Second prompt.",
+            "7": "● Compact summary",
+            "8": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "9": "     earlier portion of the conversation.",
+            "11": "     Summary:",
+            "12": "     SUMMARY-ONE",
+            "14": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "15": "     generated), read the full transcript at:",
+            "16": "     {transcriptPath}",
+            "17": "     {transcriptPathRest}",
+            "18": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "19": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "20": "     Pick up the last task as if the break never happened.",
+            "22": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "23": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "25": "∴ THOUGHT-1 is here.",
+            "27": "● Read({workspacePath}\\notes1.txt)",
+            "28": "  ⎿  Read 1 line",
+            "30": "● Read({workspacePath}\\notes2.txt)",
+            "31": "  ⎿  Read 1 line",
+            "33": "                                                                                               {clock} claude-opus-5-5",
+            "34": "● Reply two.",
+            "36": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "up1",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "                                                                                               {clock} claude-opus-5-5",
+            "9": "● Reply one.",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "❯ Second prompt.",
+            "15": "● Compact summary",
+            "16": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "17": "     earlier portion of the conversation.",
+            "19": "     Summary:",
+            "20": "     SUMMARY-ONE",
+            "22": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "23": "     generated), read the full transcript at:",
+            "24": "     {transcriptPath}",
+            "25": "     {transcriptPathRest}",
+            "26": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "27": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "28": "     Pick up the last task as if the break never happened.",
+            "30": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "31": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "33": "∴ THOUGHT-1 is here.",
+            "35": "● Read({workspacePath}\\notes1.txt)",
+            "36": "  ⎿  Read 1 line"
+          }
+        }
+      ]
+    },
+    {
+      "name": "fullscreen-between-paced",
+      "renderer": "fullscreen",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "fullscreen",
+        "autoCompactWindow": 200000
+      },
+      "replies": [
+        [
+          "Reply one."
+        ],
+        [
+          "Read notes1.txt"
+        ],
+        [
+          "Read notes2.txt",
+          "thinking: THOUGHT-2 is here. (4 seconds)",
+          "Read notes3.txt",
+          "(its usage reports 190000 input tokens)"
+        ],
+        [
+          "<summary>SUMMARY-ONE</summary>"
+        ],
+        [
+          "Reply two."
+        ]
+      ],
+      "lines": [
+        "First prompt.",
+        "Second prompt."
+      ],
+      "reopenedAsLive": true,
+      "snapshots": [
+        {
+          "label": "two",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "● Reply one.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Second prompt.",
+            "14": "  Thought for 4s, read 3 files",
+            "15": "  ⎿  Read notes1.txt (1 line)",
+            "17": "● Reply two.",
+            "19": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "detail",
+          "rows": {
+            "1": "❯ Second prompt.",
+            "3": "● Read({workspacePath}\\notes1.txt)",
+            "4": "  ⎿  Read 1 line",
+            "6": "● Compact summary",
+            "7": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "8": "     earlier portion of the conversation.",
+            "10": "     Summary:",
+            "11": "     SUMMARY-ONE",
+            "13": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "14": "     generated), read the full transcript at:",
+            "15": "     {transcriptPath}",
+            "16": "     {transcriptPathRest}",
+            "17": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "18": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "19": "     Pick up the last task as if the break never happened.",
+            "21": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "22": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "24": "● Read({workspacePath}\\notes2.txt)",
+            "25": "  ⎿  Read 1 line",
+            "27": "∴ THOUGHT-2 is here.",
+            "29": "● Read({workspacePath}\\notes3.txt)",
+            "30": "  ⎿  Read 1 line",
+            "31": "  ⎿  Read notes1.txt (1 line)",
+            "33": "                                                                                               {clock} claude-opus-5-5",
+            "34": "● Reply two.",
+            "36": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "up1",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "                                                                                               {clock} claude-opus-5-5",
+            "9": "● Reply one.",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "❯ Second prompt.",
+            "15": "● Read({workspacePath}\\notes1.txt)",
+            "16": "  ⎿  Read 1 line",
+            "18": "● Compact summary",
+            "19": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "20": "     earlier portion of the conversation.",
+            "22": "     Summary:",
+            "23": "     SUMMARY-ONE",
+            "25": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "26": "     generated), read the full transcript at:",
+            "27": "     {transcriptPath}",
+            "28": "     {transcriptPathRest}",
+            "29": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "30": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "31": "     Pick up the last task as if the break never happened.",
+            "33": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "34": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "36": "● Read({workspacePath}\\notes2.txt)"
+          }
+        }
+      ]
+    },
+    {
+      "name": "fullscreen-turn-paced",
+      "renderer": "fullscreen",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "fullscreen",
+        "autoCompactWindow": 200000
+      },
+      "replies": [
+        [
+          "Reply one."
+        ],
+        [
+          "thinking: THOUGHT-1 is here. (2 seconds)",
+          "Read notes1.txt"
+        ],
+        [
+          "thinking: THOUGHT-2 is here. (4 seconds)",
+          "Reply two."
+        ],
+        [
+          "<summary>SUMMARY-ONE</summary>"
+        ]
+      ],
+      "lines": [
+        "First prompt.",
+        "Second prompt.",
+        "/compact"
+      ],
+      "reopenedAsLive": true,
+      "snapshots": [
+        {
+          "label": "two",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "● Reply one.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Second prompt.",
+            "14": "  Thought for 6s, read 1 file",
+            "16": "● Reply two.",
+            "18": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "compact",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "● Reply one.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Second prompt.",
+            "14": "  Thought for 2s, read 1 file",
+            "16": "● Reply two.",
+            "18": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "20": "❯ /compact",
+            "21": "  ⎿  Compacted (ctrl+o to see full summary)",
+            "22": "  ⎿  Read notes1.txt (1 line)"
+          }
+        },
+        {
+          "label": "detail",
+          "rows": {
+            "2": "❯ Second prompt.",
+            "4": "∴ THOUGHT-1 is here.",
+            "6": "● Read({workspacePath}\\notes1.txt)",
+            "7": "  ⎿  Read 1 line",
+            "9": "● Compact summary",
+            "10": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "11": "     earlier portion of the conversation.",
+            "13": "     Summary:",
+            "14": "     SUMMARY-ONE",
+            "16": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "17": "     generated), read the full transcript at:",
+            "18": "     {transcriptPath}",
+            "19": "     {transcriptPathRest}",
+            "20": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "21": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "22": "     Pick up the last task as if the break never happened.",
+            "24": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "25": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "27": "∴ THOUGHT-2 is here.",
+            "29": "                                                                                               {clock} claude-opus-5-5",
+            "30": "● Reply two.",
+            "32": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "34": "❯ /compact",
+            "35": "  ⎿  Compacted (ctrl+o to see full summary)",
+            "36": "  ⎿  Read notes1.txt (1 line)"
+          }
+        },
+        {
+          "label": "up1",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "                                                                                               {clock} claude-opus-5-5",
+            "9": "● Reply one.",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "❯ Second prompt.",
+            "15": "∴ THOUGHT-1 is here.",
+            "17": "● Read({workspacePath}\\notes1.txt)",
+            "18": "  ⎿  Read 1 line",
+            "20": "● Compact summary",
+            "21": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "22": "     earlier portion of the conversation.",
+            "24": "     Summary:",
+            "25": "     SUMMARY-ONE",
+            "27": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "28": "     generated), read the full transcript at:",
+            "29": "     {transcriptPath}",
+            "30": "     {transcriptPathRest}",
+            "31": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "32": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "33": "     Pick up the last task as if the break never happened.",
+            "35": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "36": "     written without seeing them, so something it says has not happened yet may already have happened in them."
+          }
+        }
+      ]
+    },
+    {
+      "name": "fullscreen-turn-alone-paced",
+      "renderer": "fullscreen",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "fullscreen",
+        "autoCompactWindow": 200000
+      },
+      "replies": [
+        [
+          "Reply one."
+        ],
+        [
+          "thinking: THOUGHT-1 is here. (2 seconds)",
+          "Reply two."
+        ],
+        [
+          "<summary>SUMMARY-ONE</summary>"
+        ]
+      ],
+      "lines": [
+        "First prompt.",
+        "Second prompt.",
+        "/compact"
+      ],
+      "reopenedAsLive": true,
+      "snapshots": [
+        {
+          "label": "two",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "● Reply one.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Second prompt.",
+            "14": "  Thought for 2s",
+            "16": "● Reply two.",
+            "18": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "compact",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "● Reply one.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Second prompt.",
+            "14": "  Thought for 1s",
+            "16": "● Reply two.",
+            "18": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "20": "❯ /compact",
+            "21": "  ⎿  Compacted (ctrl+o to see full summary)"
+          }
+        },
+        {
+          "label": "detail",
+          "rows": {
+            "1": "❯ First prompt.",
+            "3": "                                                                                               {clock} claude-opus-5-5",
+            "4": "● Reply one.",
+            "6": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "8": "❯ Second prompt.",
+            "10": "● Compact summary",
+            "11": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "12": "     earlier portion of the conversation.",
+            "14": "     Summary:",
+            "15": "     SUMMARY-ONE",
+            "17": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "18": "     generated), read the full transcript at: {transcriptPath}",
+            "19": "     {transcriptPathRest}",
+            "20": "     {transcriptPathRest}",
+            "21": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "22": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "23": "     Pick up the last task as if the break never happened.",
+            "25": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "26": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "28": "∴ THOUGHT-1 is here.",
+            "30": "                                                                                               {clock} claude-opus-5-5",
+            "31": "● Reply two.",
+            "33": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "35": "❯ /compact",
+            "36": "  ⎿  Compacted (ctrl+o to see full summary)"
+          }
+        },
+        {
+          "label": "up1",
+          "rows": {
+            "1": " ▐▛███▛█   {productName} v{version}",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ First prompt.",
+            "8": "                                                                                               {clock} claude-opus-5-5",
+            "9": "● Reply one.",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "❯ Second prompt.",
+            "15": "● Compact summary",
+            "16": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "17": "     earlier portion of the conversation.",
+            "19": "     Summary:",
+            "20": "     SUMMARY-ONE",
+            "22": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "23": "     generated), read the full transcript at: {transcriptPath}",
+            "24": "     {transcriptPathRest}",
+            "25": "     {transcriptPathRest}",
+            "26": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "27": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "28": "     Pick up the last task as if the break never happened.",
+            "30": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "31": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "33": "∴ THOUGHT-1 is here.",
+            "35": "                                                                                               {clock} claude-opus-5-5",
+            "36": "● Reply two."
+          }
+        }
+      ]
+    },
+    {
+      "name": "classic-rounds",
+      "renderer": "classic",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "default",
+        "autoCompactWindow": 200000
+      },
+      "replies": [
+        [
+          "Reply one."
+        ],
+        [
+          "thinking: THOUGHT-1 is here.",
+          "Read notes1.txt"
+        ],
+        [
+          "thinking: THOUGHT-2 is here.",
+          "Read notes2.txt",
+          "(its usage reports 190000 input tokens)"
+        ],
+        [
+          "<summary>SUMMARY-ONE</summary>"
+        ],
+        [
+          "thinking: THOUGHT-3 is here.",
+          "Read notes3.txt"
+        ],
+        [
+          "Reply two."
+        ]
+      ],
+      "lines": [
+        "First prompt.",
+        "Second prompt."
+      ],
+      "reopenedAsLive": true,
+      "snapshots": [
+        {
+          "label": "two",
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "  Thought for 1s, read 2 files (ctrl+o to expand)",
+            "11": "  ⎿  Read notes1.txt (1 line)",
+            "13": "● Reply two.",
+            "15": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "detail",
+          "rows": {
+            "0": "  {transcriptPathRest}",
+            "3": "● Compact summary",
+            "4": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "5": "     earlier portion of the conversation.",
+            "7": "     Summary:",
+            "8": "     SUMMARY-ONE",
+            "10": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "11": "     generated), read the full transcript at:",
+            "12": "     {transcriptPath}",
+            "13": "     {transcriptPathRest}",
+            "14": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "15": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "16": "     Pick up the last task as if the break never happened.",
+            "18": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "19": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "21": "∴ THOUGHT-2 is here.",
+            "23": "● Read({workspacePath}\\notes2.txt)",
+            "24": "  ⎿  Read 1 line",
+            "26": "∴ THOUGHT-3 is here.",
+            "28": "● Read({workspacePath}\\notes3.txt)",
+            "29": "  ⎿  Read 1 line",
+            "30": "  ⎿  Read notes1.txt (1 line)",
+            "32": "                                                                                               {clock} claude-opus-5-5",
+            "33": "● Reply two.",
+            "35": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "classic-first",
+      "renderer": "classic",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "default",
+        "autoCompactWindow": 200000
+      },
+      "replies": [
+        [
+          "Reply one."
+        ],
+        [
+          "thinking: THOUGHT-1 is here.",
+          "Read notes1.txt",
+          "(its usage reports 190000 input tokens)"
+        ],
+        [
+          "<summary>SUMMARY-ONE</summary>"
+        ],
+        [
+          "Read notes2.txt"
+        ],
+        [
+          "Reply two."
+        ]
+      ],
+      "lines": [
+        "First prompt.",
+        "Second prompt."
+      ],
+      "reopenedAsLive": true,
+      "snapshots": [
+        {
+          "label": "two",
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "  Read 2 files (ctrl+o to expand)",
+            "12": "● Reply two.",
+            "14": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "detail",
+          "rows": {
+            "1": "∷ Conversation compacted (ctrl+o for the summary)",
+            "2": "  Earlier messages are saved in {transcriptPath}",
+            "3": "  {transcriptPathRest}",
+            "6": "● Compact summary",
+            "7": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "8": "     earlier portion of the conversation.",
+            "10": "     Summary:",
+            "11": "     SUMMARY-ONE",
+            "13": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "14": "     generated), read the full transcript at:",
+            "15": "     {transcriptPath}",
+            "16": "     {transcriptPathRest}",
+            "17": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "18": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "19": "     Pick up the last task as if the break never happened.",
+            "21": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "22": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "24": "∴ THOUGHT-1 is here.",
+            "26": "● Read({workspacePath}\\notes1.txt)",
+            "27": "  ⎿  Read 1 line",
+            "29": "● Read({workspacePath}\\notes2.txt)",
+            "30": "  ⎿  Read 1 line",
+            "32": "                                                                                               {clock} claude-opus-5-5",
+            "33": "● Reply two.",
+            "35": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "classic-bare",
+      "renderer": "classic",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "default",
+        "autoCompactWindow": 200000
+      },
+      "replies": [
+        [
+          "Reply one."
+        ],
+        [
+          "thinking: THOUGHT-1 is here.",
+          "Read notes1.txt"
+        ],
+        [
+          "Read notes2.txt",
+          "(its usage reports 190000 input tokens)"
+        ],
+        [
+          "<summary>SUMMARY-ONE</summary>"
+        ],
+        [
+          "Read notes3.txt"
+        ],
+        [
+          "Reply two."
+        ]
+      ],
+      "lines": [
+        "First prompt.",
+        "Second prompt."
+      ],
+      "reopenedAsLive": true,
+      "snapshots": [
+        {
+          "label": "two",
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "  Read 2 files (ctrl+o to expand)",
+            "11": "  ⎿  Read notes1.txt (1 line)",
+            "13": "● Reply two.",
+            "15": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "detail",
+          "rows": {
+            "2": "∷ Conversation compacted (ctrl+o for the summary)",
+            "3": "  Earlier messages are saved in {transcriptPath}",
+            "4": "  {transcriptPathRest}",
+            "7": "● Compact summary",
+            "8": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "9": "     earlier portion of the conversation.",
+            "11": "     Summary:",
+            "12": "     SUMMARY-ONE",
+            "14": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "15": "     generated), read the full transcript at:",
+            "16": "     {transcriptPath}",
+            "17": "     {transcriptPathRest}",
+            "18": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "19": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "20": "     Pick up the last task as if the break never happened.",
+            "22": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "23": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "25": "● Read({workspacePath}\\notes2.txt)",
+            "26": "  ⎿  Read 1 line",
+            "28": "● Read({workspacePath}\\notes3.txt)",
+            "29": "  ⎿  Read 1 line",
+            "30": "  ⎿  Read notes1.txt (1 line)",
+            "32": "                                                                                               {clock} claude-opus-5-5",
+            "33": "● Reply two.",
+            "35": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "classic-parallel",
+      "renderer": "classic",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "default",
+        "autoCompactWindow": 200000
+      },
+      "replies": [
+        [
+          "Reply one."
+        ],
+        [
+          "thinking: THOUGHT-1 is here.",
+          "Read notes1.txt"
+        ],
+        [
+          "thinking: THOUGHT-2 is here.",
+          "Read notes2.txt",
+          "Read notes3.txt",
+          "(its usage reports 190000 input tokens)"
+        ],
+        [
+          "<summary>SUMMARY-ONE</summary>"
+        ],
+        [
+          "Reply two."
+        ]
+      ],
+      "lines": [
+        "First prompt.",
+        "Second prompt."
+      ],
+      "reopenedAsLive": true,
+      "snapshots": [
+        {
+          "label": "two",
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "  Read 2 files (ctrl+o to expand)",
+            "11": "  ⎿  Read notes1.txt (1 line)",
+            "13": "● Reply two.",
+            "15": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "detail",
+          "rows": {
+            "0": "∷ Conversation compacted (ctrl+o for the summary)",
+            "1": "  Earlier messages are saved in {transcriptPath}",
+            "2": "  {transcriptPathRest}",
+            "5": "● Compact summary",
+            "6": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "7": "     earlier portion of the conversation.",
+            "9": "     Summary:",
+            "10": "     SUMMARY-ONE",
+            "12": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "13": "     generated), read the full transcript at:",
+            "14": "     {transcriptPath}",
+            "15": "     {transcriptPathRest}",
+            "16": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "17": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "18": "     Pick up the last task as if the break never happened.",
+            "20": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "21": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "23": "∴ THOUGHT-2 is here.",
+            "25": "● Read({workspacePath}\\notes2.txt)",
+            "26": "  ⎿  Read 1 line",
+            "28": "● Read({workspacePath}\\notes3.txt)",
+            "29": "  ⎿  Read 1 line",
+            "30": "  ⎿  Read notes1.txt (1 line)",
+            "32": "                                                                                               {clock} claude-opus-5-5",
+            "33": "● Reply two.",
+            "35": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "classic-between",
+      "renderer": "classic",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "default",
+        "autoCompactWindow": 200000
+      },
+      "replies": [
+        [
+          "Reply one."
+        ],
+        [
+          "Read notes1.txt"
+        ],
+        [
+          "Read notes2.txt",
+          "thinking: THOUGHT-2 is here.",
+          "Read notes3.txt",
+          "(its usage reports 190000 input tokens)"
+        ],
+        [
+          "<summary>SUMMARY-ONE</summary>"
+        ],
+        [
+          "Reply two."
+        ]
+      ],
+      "lines": [
+        "First prompt.",
+        "Second prompt."
+      ],
+      "reopenedAsLive": true,
+      "snapshots": [
+        {
+          "label": "two",
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "  Read 2 files (ctrl+o to expand)",
+            "11": "  ⎿  Read notes1.txt (1 line)",
+            "13": "● Reply two.",
+            "15": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "detail",
+          "rows": {
+            "0": "∷ Conversation compacted (ctrl+o for the summary)",
+            "1": "  Earlier messages are saved in {transcriptPath}",
+            "2": "  {transcriptPathRest}",
+            "5": "● Compact summary",
+            "6": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "7": "     earlier portion of the conversation.",
+            "9": "     Summary:",
+            "10": "     SUMMARY-ONE",
+            "12": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "13": "     generated), read the full transcript at:",
+            "14": "     {transcriptPath}",
+            "15": "     {transcriptPathRest}",
+            "16": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "17": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "18": "     Pick up the last task as if the break never happened.",
+            "20": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "21": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "23": "● Read({workspacePath}\\notes2.txt)",
+            "24": "  ⎿  Read 1 line",
+            "26": "∴ THOUGHT-2 is here.",
+            "28": "● Read({workspacePath}\\notes3.txt)",
+            "29": "  ⎿  Read 1 line",
+            "30": "  ⎿  Read notes1.txt (1 line)",
+            "32": "                                                                                               {clock} claude-opus-5-5",
+            "33": "● Reply two.",
+            "35": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "classic-worded",
+      "renderer": "classic",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "default",
+        "autoCompactWindow": 200000
+      },
+      "replies": [
+        [
+          "Reply one."
+        ],
+        [
+          "thinking: THOUGHT-1 is here.",
+          "Read notes1.txt"
+        ],
+        [
+          "thinking: THOUGHT-2 is here.",
+          "I read on.",
+          "Read notes2.txt",
+          "(its usage reports 190000 input tokens)"
+        ],
+        [
+          "<summary>SUMMARY-ONE</summary>"
+        ],
+        [
+          "Reply two."
+        ]
+      ],
+      "lines": [
+        "First prompt.",
+        "Second prompt."
+      ],
+      "reopenedAsLive": true,
+      "snapshots": [
+        {
+          "label": "two",
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "  Thought for 1s (ctrl+o to expand)",
+            "12": "● I read on.",
+            "14": "  Read 1 file (ctrl+o to expand)",
+            "15": "  ⎿  Read notes1.txt (1 line)",
+            "17": "● Reply two.",
+            "19": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "detail",
+          "rows": {
+            "0": "∷ Conversation compacted (ctrl+o for the summary)",
+            "1": "  Earlier messages are saved in {transcriptPath}",
+            "2": "  {transcriptPathRest}",
+            "5": "● Compact summary",
+            "6": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "7": "     earlier portion of the conversation.",
+            "9": "     Summary:",
+            "10": "     SUMMARY-ONE",
+            "12": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "13": "     generated), read the full transcript at:",
+            "14": "     {transcriptPath}",
+            "15": "     {transcriptPathRest}",
+            "16": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "17": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "18": "     Pick up the last task as if the break never happened.",
+            "20": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "21": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "23": "∴ THOUGHT-2 is here.",
+            "25": "                                                                                               {clock} claude-opus-5-5",
+            "26": "● I read on.",
+            "28": "● Read({workspacePath}\\notes2.txt)",
+            "29": "  ⎿  Read 1 line",
+            "30": "  ⎿  Read notes1.txt (1 line)",
+            "32": "                                                                                               {clock} claude-opus-5-5",
+            "33": "● Reply two.",
+            "35": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "classic-refused",
+      "renderer": "classic",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "default",
+        "autoCompactWindow": 200000
+      },
+      "replies": [
+        [
+          "Reply one."
+        ],
+        [
+          "thinking: THOUGHT-1 is here.",
+          "Bash echo denied (a rule of the local settings denies it)",
+          "(its usage reports 190000 input tokens)"
+        ],
+        [
+          "<summary>SUMMARY-ONE</summary>"
+        ],
+        [
+          "Reply two."
+        ]
+      ],
+      "lines": [
+        "First prompt.",
+        "Second prompt."
+      ],
+      "reopenedAsLive": true,
+      "snapshots": [
+        {
+          "label": "two",
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "  Thought for 1s (ctrl+o to expand)",
+            "12": "● Bash(echo denied)",
+            "13": "  ⎿  Error: Permission to use Bash with command echo denied has been denied.",
+            "15": "● Reply two.",
+            "17": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "detail",
+          "rows": {
+            "0": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "1": " ▝▝   ▝▝   ~\\ws",
+            "4": "∷ Conversation compacted (ctrl+o for the summary)",
+            "5": "  Earlier messages are saved in {transcriptPath}",
+            "6": "  {transcriptPathRest}",
+            "9": "● Compact summary",
+            "10": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "11": "     earlier portion of the conversation.",
+            "13": "     Summary:",
+            "14": "     SUMMARY-ONE",
+            "16": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "17": "     generated), read the full transcript at:",
+            "18": "     {transcriptPath}",
+            "19": "     {transcriptPathRest}",
+            "20": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "21": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "22": "     Pick up the last task as if the break never happened.",
+            "24": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "25": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "27": "∴ THOUGHT-1 is here.",
+            "29": "● Bash(echo denied)",
+            "30": "  ⎿  Error: Permission to use Bash with command echo denied has been denied.",
+            "32": "                                                                                               {clock} claude-opus-5-5",
+            "33": "● Reply two.",
+            "35": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "classic-refused-later",
+      "renderer": "classic",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "default",
+        "autoCompactWindow": 200000
+      },
+      "replies": [
+        [
+          "Reply one."
+        ],
+        [
+          "Read notes1.txt"
+        ],
+        [
+          "thinking: THOUGHT-1 is here.",
+          "Bash echo denied (a rule of the local settings denies it)",
+          "(its usage reports 190000 input tokens)"
+        ],
+        [
+          "<summary>SUMMARY-ONE</summary>"
+        ],
+        [
+          "Reply two."
+        ]
+      ],
+      "lines": [
+        "First prompt.",
+        "Second prompt."
+      ],
+      "reopenedAsLive": true,
+      "snapshots": [
+        {
+          "label": "two",
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "  Thought for 1s (ctrl+o to expand)",
+            "12": "● Bash(echo denied)",
+            "13": "  ⎿  Error: Permission to use Bash with command echo denied has been denied.",
+            "14": "  ⎿  Read notes1.txt (1 line)",
+            "16": "● Reply two.",
+            "18": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "detail",
+          "rows": {
+            "0": " ▝▝   ▝▝   ~\\ws",
+            "3": "∷ Conversation compacted (ctrl+o for the summary)",
+            "4": "  Earlier messages are saved in {transcriptPath}",
+            "5": "  {transcriptPathRest}",
+            "8": "● Compact summary",
+            "9": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "10": "     earlier portion of the conversation.",
+            "12": "     Summary:",
+            "13": "     SUMMARY-ONE",
+            "15": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "16": "     generated), read the full transcript at:",
+            "17": "     {transcriptPath}",
+            "18": "     {transcriptPathRest}",
+            "19": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "20": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "21": "     Pick up the last task as if the break never happened.",
+            "23": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "24": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "26": "∴ THOUGHT-1 is here.",
+            "28": "● Bash(echo denied)",
+            "29": "  ⎿  Error: Permission to use Bash with command echo denied has been denied.",
+            "30": "  ⎿  Read notes1.txt (1 line)",
+            "32": "                                                                                               {clock} claude-opus-5-5",
+            "33": "● Reply two.",
+            "35": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "classic-writes",
+      "renderer": "classic",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "default",
+        "autoCompactWindow": 200000
+      },
+      "replies": [
+        [
+          "Reply one."
+        ],
+        [
+          "thinking: THOUGHT-1 is here.",
+          "Read notes1.txt"
+        ],
+        [
+          "thinking: THOUGHT-2 is here.",
+          "Write w1.txt",
+          "Write w2.txt",
+          "(its usage reports 190000 input tokens)"
+        ],
+        [
+          "<summary>SUMMARY-ONE</summary>"
+        ],
+        [
+          "Reply two."
+        ]
+      ],
+      "lines": [
+        "First prompt.",
+        "Second prompt."
+      ],
+      "reopenedAsLive": true,
+      "snapshots": [
+        {
+          "label": "two",
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "  Thought for 1s (ctrl+o to expand)",
+            "12": "● Write(w1.txt)",
+            "13": "  ⎿  Wrote 1 line to w1.txt",
+            "14": "      1 new",
+            "16": "● Write(w2.txt)",
+            "17": "  ⎿  Wrote 1 line to w2.txt",
+            "18": "      1 new",
+            "19": "  ⎿  Read w2.txt (1 line)",
+            "20": "  ⎿  Read w1.txt (1 line)",
+            "21": "  ⎿  Read notes1.txt (1 line)",
+            "23": "● Reply two.",
+            "25": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "detail",
+          "rows": {
+            "1": "● Compact summary",
+            "2": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "3": "     earlier portion of the conversation.",
+            "5": "     Summary:",
+            "6": "     SUMMARY-ONE",
+            "8": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "9": "     generated), read the full transcript at:",
+            "10": "     {transcriptPath}",
+            "11": "     {transcriptPathRest}",
+            "12": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "13": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "14": "     Pick up the last task as if the break never happened.",
+            "16": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "17": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "19": "∴ THOUGHT-2 is here.",
+            "21": "● Write({workspacePath}\\w1.txt)",
+            "22": "  ⎿  Wrote 1 line to {workspacePath}\\w1.txt",
+            "23": "      1 new",
+            "25": "● Write({workspacePath}\\w2.txt)",
+            "26": "  ⎿  Wrote 1 line to {workspacePath}\\w2.txt",
+            "27": "      1 new",
+            "28": "  ⎿  Read w2.txt (1 line)",
+            "29": "  ⎿  Read w1.txt (1 line)",
+            "30": "  ⎿  Read notes1.txt (1 line)",
+            "32": "                                                                                               {clock} claude-opus-5-5",
+            "33": "● Reply two.",
+            "35": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "classic-read-write",
+      "renderer": "classic",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "default",
+        "autoCompactWindow": 200000
+      },
+      "replies": [
+        [
+          "Reply one."
+        ],
+        [
+          "thinking: THOUGHT-1 is here.",
+          "Read notes1.txt"
+        ],
+        [
+          "thinking: THOUGHT-2 is here.",
+          "Read notes2.txt",
+          "Write w1.txt",
+          "(its usage reports 190000 input tokens)"
+        ],
+        [
+          "<summary>SUMMARY-ONE</summary>"
+        ],
+        [
+          "Reply two."
+        ]
+      ],
+      "lines": [
+        "First prompt.",
+        "Second prompt."
+      ],
+      "reopenedAsLive": true,
+      "snapshots": [
+        {
+          "label": "two",
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "  Read 1 file (ctrl+o to expand)",
+            "12": "● Write(w1.txt)",
+            "13": "  ⎿  Wrote 1 line to w1.txt",
+            "14": "      1 new",
+            "15": "  ⎿  Read w1.txt (1 line)",
+            "16": "  ⎿  Read notes1.txt (1 line)",
+            "18": "● Reply two.",
+            "20": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "detail",
+          "rows": {
+            "0": "  {transcriptPathRest}",
+            "3": "● Compact summary",
+            "4": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "5": "     earlier portion of the conversation.",
+            "7": "     Summary:",
+            "8": "     SUMMARY-ONE",
+            "10": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "11": "     generated), read the full transcript at:",
+            "12": "     {transcriptPath}",
+            "13": "     {transcriptPathRest}",
+            "14": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "15": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "16": "     Pick up the last task as if the break never happened.",
+            "18": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "19": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "21": "∴ THOUGHT-2 is here.",
+            "23": "● Read({workspacePath}\\notes2.txt)",
+            "24": "  ⎿  Read 1 line",
+            "26": "● Write({workspacePath}\\w1.txt)",
+            "27": "  ⎿  Wrote 1 line to {workspacePath}\\w1.txt",
+            "28": "      1 new",
+            "29": "  ⎿  Read w1.txt (1 line)",
+            "30": "  ⎿  Read notes1.txt (1 line)",
+            "32": "                                                                                               {clock} claude-opus-5-5",
+            "33": "● Reply two.",
+            "35": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "classic-rounds-paced",
+      "renderer": "classic",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "default",
+        "autoCompactWindow": 200000
+      },
+      "replies": [
+        [
+          "Reply one."
+        ],
+        [
+          "thinking: THOUGHT-1 is here. (2 seconds)",
+          "Read notes1.txt"
+        ],
+        [
+          "thinking: THOUGHT-2 is here. (4 seconds)",
+          "Read notes2.txt",
+          "(its usage reports 190000 input tokens)"
+        ],
+        [
+          "<summary>SUMMARY-ONE</summary>"
+        ],
+        [
+          "thinking: THOUGHT-3 is here. (8 seconds)",
+          "Read notes3.txt"
+        ],
+        [
+          "Reply two."
+        ]
+      ],
+      "lines": [
+        "First prompt.",
+        "Second prompt."
+      ],
+      "reopenedAsLive": true,
+      "snapshots": [
+        {
+          "label": "two",
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "  Thought for 8s, read 2 files (ctrl+o to expand)",
+            "11": "  ⎿  Read notes1.txt (1 line)",
+            "13": "● Reply two.",
+            "15": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "detail",
+          "rows": {
+            "0": "  {transcriptPathRest}",
+            "3": "● Compact summary",
+            "4": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "5": "     earlier portion of the conversation.",
+            "7": "     Summary:",
+            "8": "     SUMMARY-ONE",
+            "10": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "11": "     generated), read the full transcript at:",
+            "12": "     {transcriptPath}",
+            "13": "     {transcriptPathRest}",
+            "14": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "15": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "16": "     Pick up the last task as if the break never happened.",
+            "18": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "19": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "21": "∴ THOUGHT-2 is here.",
+            "23": "● Read({workspacePath}\\notes2.txt)",
+            "24": "  ⎿  Read 1 line",
+            "26": "∴ THOUGHT-3 is here.",
+            "28": "● Read({workspacePath}\\notes3.txt)",
+            "29": "  ⎿  Read 1 line",
+            "30": "  ⎿  Read notes1.txt (1 line)",
+            "32": "                                                                                               {clock} claude-opus-5-5",
+            "33": "● Reply two.",
+            "35": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "classic-first-paced",
+      "renderer": "classic",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "default",
+        "autoCompactWindow": 200000
+      },
+      "replies": [
+        [
+          "Reply one."
+        ],
+        [
+          "thinking: THOUGHT-1 is here. (2 seconds)",
+          "Read notes1.txt",
+          "(its usage reports 190000 input tokens)"
+        ],
+        [
+          "<summary>SUMMARY-ONE</summary>"
+        ],
+        [
+          "Read notes2.txt"
+        ],
+        [
+          "Reply two."
+        ]
+      ],
+      "lines": [
+        "First prompt.",
+        "Second prompt."
+      ],
+      "reopenedAsLive": true,
+      "snapshots": [
+        {
+          "label": "two",
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "  Read 2 files (ctrl+o to expand)",
+            "12": "● Reply two.",
+            "14": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "detail",
+          "rows": {
+            "1": "∷ Conversation compacted (ctrl+o for the summary)",
+            "2": "  Earlier messages are saved in {transcriptPath}",
+            "3": "  {transcriptPathRest}",
+            "6": "● Compact summary",
+            "7": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "8": "     earlier portion of the conversation.",
+            "10": "     Summary:",
+            "11": "     SUMMARY-ONE",
+            "13": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "14": "     generated), read the full transcript at:",
+            "15": "     {transcriptPath}",
+            "16": "     {transcriptPathRest}",
+            "17": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "18": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "19": "     Pick up the last task as if the break never happened.",
+            "21": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "22": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "24": "∴ THOUGHT-1 is here.",
+            "26": "● Read({workspacePath}\\notes1.txt)",
+            "27": "  ⎿  Read 1 line",
+            "29": "● Read({workspacePath}\\notes2.txt)",
+            "30": "  ⎿  Read 1 line",
+            "32": "                                                                                               {clock} claude-opus-5-5",
+            "33": "● Reply two.",
+            "35": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "classic-worded-paced",
+      "renderer": "classic",
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "tui": "default",
+        "autoCompactWindow": 200000
+      },
+      "replies": [
+        [
+          "Reply one."
+        ],
+        [
+          "thinking: THOUGHT-1 is here. (2 seconds)",
+          "Read notes1.txt"
+        ],
+        [
+          "thinking: THOUGHT-2 is here. (4 seconds)",
+          "I read on.",
+          "Read notes2.txt",
+          "(its usage reports 190000 input tokens)"
+        ],
+        [
+          "<summary>SUMMARY-ONE</summary>"
+        ],
+        [
+          "Reply two."
+        ]
+      ],
+      "lines": [
+        "First prompt.",
+        "Second prompt."
+      ],
+      "reopenedAsLive": true,
+      "snapshots": [
+        {
+          "label": "two",
+          "rows": {
+            "0": " ▐▛███▛█   {productName} v{version}",
+            "1": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "2": " ▝▝   ▝▝   ~\\ws",
+            "5": "∷ Conversation compacted (ctrl+o for the summary)",
+            "6": "  Earlier messages are saved in {transcriptPath}",
+            "7": "  {transcriptPathRest}",
+            "10": "  Thought for 1s (ctrl+o to expand)",
+            "12": "● I read on.",
+            "14": "  Read 1 file (ctrl+o to expand)",
+            "15": "  ⎿  Read notes1.txt (1 line)",
+            "17": "● Reply two.",
+            "19": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "label": "detail",
+          "rows": {
+            "0": "∷ Conversation compacted (ctrl+o for the summary)",
+            "1": "  Earlier messages are saved in {transcriptPath}",
+            "2": "  {transcriptPathRest}",
+            "5": "● Compact summary",
+            "6": "  ⎿  This session is being continued from a previous conversation that ran out of context. The summary below covers the",
+            "7": "     earlier portion of the conversation.",
+            "9": "     Summary:",
+            "10": "     SUMMARY-ONE",
+            "12": "     If you need specific details from before compaction (like exact code snippets, error messages, or content you",
+            "13": "     generated), read the full transcript at:",
+            "14": "     {transcriptPath}",
+            "15": "     {transcriptPathRest}",
+            "16": "     Continue the conversation from where it left off without asking the user any further questions. Resume directly —",
+            "17": "     do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar.",
+            "18": "     Pick up the last task as if the break never happened.",
+            "20": "     The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was",
+            "21": "     written without seeing them, so something it says has not happened yet may already have happened in them.",
+            "23": "∴ THOUGHT-2 is here.",
+            "25": "                                                                                               {clock} claude-opus-5-5",
+            "26": "● I read on.",
+            "28": "● Read({workspacePath}\\notes2.txt)",
+            "29": "  ⎿  Read 1 line",
+            "30": "  ⎿  Read notes1.txt (1 line)",
+            "32": "                                                                                               {clock} claude-opus-5-5",
+            "33": "● Reply two.",
+            "35": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        }
+      ]
+    }
+  ],
+  "findings": [
+    "The summary stands above the first row of the Model's last message, all of whose rows are kept: above its thinking, also where that is all that stands before its call, where words follow it, where its call did not run and after the reads of an earlier round, with which it keeps one group. It stands above the first of several calls, also where these are file changes. So it is after /compact, where that message is thinking and words. The classic renderer keeps the same rows under its summary.",
+    "The thinking that starts what is kept loses its time, since that is counted from the summary on: of 2, 4 and 8 seconds in three rounds, the second kept, the group says 'Thought for 10s', and /compact turns 'Thought for 6s, read 1 file' into 'Thought for 2s, read 1 file'. A row that counts calls does not name such thinking ('Read 2 files'), nor does that of a call that did not run ('Did not run 1 call'); by itself it is 'Thought for 1s'. Thinking after a call of the kept message keeps its time.",
+    "Without pacing, thinking between two calls of one reply took no measured time and is not named either (fullscreen-between, against fullscreen-between-paced).",
+    "The rows '  ⎿  Read notes1.txt (1 line)' are the files that the request after the compaction carries again.",
+    "A call that did not run after a read joins its row: 'Read 1 file, did not run 1 other call' (fullscreen-refused-later)."
+  ]
+}

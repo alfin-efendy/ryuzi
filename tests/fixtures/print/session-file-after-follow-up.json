@@ -1,0 +1,811 @@
+{
+  "case": "print-session-file-after-follow-up",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "8154651c-421f-41c1-9bf1-021eafc58799",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under the probe root of its own, on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor (checked before each run); the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on (CLAUDE_CODE_DISABLE_CLAUDE_MDS is not set)",
+    "the environment is built from scratch: SystemRoot, SystemDrive, windir, ComSpec, PATHEXT, OS, PROCESSOR_ARCHITECTURE, NUMBER_OF_PROCESSORS, a minimal PATH (system32, Windows, Wbem, WindowsPowerShell; no git), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05w9AA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_MODEL, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19100 (the node's assigned port) and NO_COLOR=1; ProgramFiles is not set",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND at a probe stub that logs its arguments and exits 255 are set in every run; the stub logged nothing",
+    "127.0.0.1:19100 is owned by the probe for the whole session; it logs and refuses every connection, and it logged none during any print run",
+    "the comparator runs in its own hidden console with Ctrl+C processing enabled, inside a job object that ends it if the driver stops; stdout and stderr are piped separately; stdin is piped and closed at once, empty when the prompt is the argument 'Say hello.' (argv), and carrying 'Say hello.' and LF when argv has no prompt",
+    "the loopback mock is tools/mock-provider as on this branch (main's plans plus --no-request-id and --header), built outside the repository; it applies its --respond plans and --queue-events scripts, in order, to requests for claude-opus-5-5 only. Its default stream is message_start, content_block_start, one text_delta per word of the --reply text, content_block_stop, message_delta (end_turn, output 5) and message_stop, with ids msg_mock_{seq} and request-id req_mock_{seq}",
+    "the runs are those of print/max-tokens-follow-up-lf.json; the session file is the profile's projects/{projectKey}/{sessionId}.jsonl as left after exit"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}"
+  },
+  "argv": "see variants",
+  "stdinUtf8": "see variants",
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": "the variant's providerArgs",
+    "scriptPlaceholder": "{script:NAME} is the path of a file holding the script NAME from this fixture's scripts; {{model}} inside a script is replaced by the requested model"
+  },
+  "scripts": {
+    "noblock": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_c05w9_empty\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"{{model}}\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":12,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":1}}}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":5}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n",
+    "noblock-max": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_c05w9_empty\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"{{model}}\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":12,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":1}}}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"max_tokens\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":5}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n"
+  },
+  "scriptFormat": "each script is the exact body the mock streams: SSE events separated by a blank line, each 'event: NAME' then 'data: JSON' on one line",
+  "expected": {
+    "summary": "After a follow-up (ADR 0039's nudge or the max_tokens reminder) the session file holds, in order: two queue-operation records, the prompt's user record (parentUuid null, promptId and turnPromptId), the Turn's attachments chained one to the next (environment, model, deferred_tools_delta, agent_listing_delta, skill_listing, session_context, date, remote_session_change, prompt_snapshot), the first request's api-request-shape, api-request-blob and api-request records, then the follow-up user record, the follow-up request's api-request-blob and api-request, the reply's assistant record, and the bookkeeping records of print/no-content-block-follow-up.json. Nothing is stored for the empty reply.",
+    "followUpUserRecord": "type user; message content the bare follow-up text (no system-reminder wrapper); isMeta, turnCompanion and ownNote true; promptId the prompt record's promptId; no turnPromptId; its parentUuid is the last attachment before it. The assistant record's parentUuid is the follow-up user record.",
+    "difference": "The two follow-ups place one more prompt_snapshot attachment differently. With the end_turn nudge a second prompt_snapshot attachment is written after the first request's api-request record and before the nudge, and the nudge's parentUuid is that second snapshot; with the max_tokens reminder the reminder's parentUuid is the first prompt_snapshot and the second prompt_snapshot follows the reply's assistant record, with the assistant record as its parent.",
+    "requestBlob": "The follow-up request's api-request-blob stores the merged user message as sent: the attribution reminder, the prompt block with the added LF (print/max-tokens-follow-up-lf.json) and the <system-reminder> block.",
+    "interactive": "terminal/session-file-after-follow-up-120x40.json"
+  },
+  "variants": [
+    {
+      "variant": "end-turn-follow-up-text",
+      "argv": [
+        "-p",
+        "Say hello."
+      ],
+      "stdinUtf8": "",
+      "runs": [
+        "nb1-arg-text-1",
+        "nb1-arg-text-2"
+      ],
+      "providerArgs": [
+        "--reply",
+        "Follow-up reply.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:noblock}"
+      ],
+      "expected": {
+        "records": [
+          {
+            "record": "queue-operation:enqueue"
+          },
+          {
+            "record": "queue-operation:dequeue"
+          },
+          {
+            "record": "user",
+            "uuid": "{uuid1}",
+            "parentUuid": null,
+            "content": "Say hello.",
+            "promptId": "{uuid2}",
+            "turnPromptId": "{uuid2}"
+          },
+          {
+            "record": "attachment:environment",
+            "uuid": "{uuid3}",
+            "parentUuid": "{uuid1}"
+          },
+          {
+            "record": "attachment:model",
+            "uuid": "{uuid4}",
+            "parentUuid": "{uuid3}"
+          },
+          {
+            "record": "attachment:deferred_tools_delta",
+            "uuid": "{uuid5}",
+            "parentUuid": "{uuid4}"
+          },
+          {
+            "record": "attachment:agent_listing_delta",
+            "uuid": "{uuid6}",
+            "parentUuid": "{uuid5}"
+          },
+          {
+            "record": "attachment:skill_listing",
+            "uuid": "{uuid7}",
+            "parentUuid": "{uuid6}"
+          },
+          {
+            "record": "attachment:session_context",
+            "uuid": "{uuid8}",
+            "parentUuid": "{uuid7}"
+          },
+          {
+            "record": "attachment:date",
+            "uuid": "{uuid9}",
+            "parentUuid": "{uuid8}"
+          },
+          {
+            "record": "attachment:remote_session_change",
+            "uuid": "{uuid10}",
+            "parentUuid": "{uuid9}"
+          },
+          {
+            "record": "attachment:prompt_snapshot",
+            "uuid": "{uuid11}",
+            "parentUuid": "{uuid10}"
+          },
+          {
+            "record": "api-request-shape"
+          },
+          {
+            "record": "api-request-blob",
+            "role": "user",
+            "blocks": [
+              "{attributionReminder}",
+              "Say hello."
+            ]
+          },
+          {
+            "record": "api-request-blob",
+            "role": "system",
+            "blocks": [
+              "{environment}"
+            ]
+          },
+          {
+            "record": "api-request"
+          },
+          {
+            "record": "attachment:prompt_snapshot",
+            "uuid": "{uuid12}",
+            "parentUuid": "{uuid11}"
+          },
+          {
+            "record": "user",
+            "uuid": "{uuid13}",
+            "parentUuid": "{uuid12}",
+            "content": "[Your previous response had no visible output. Please continue and produce a user-visible response.]",
+            "promptId": "{uuid2}",
+            "isMeta": true,
+            "turnCompanion": true,
+            "ownNote": true
+          },
+          {
+            "record": "api-request-blob",
+            "role": "user",
+            "blocks": [
+              "{attributionReminder}",
+              "Say hello.\n",
+              "<system-reminder>\n[Your previous response had no visible output. Please continue and produce a user-visible response.]\n</system-reminder>"
+            ]
+          },
+          {
+            "record": "api-request"
+          },
+          {
+            "record": "assistant",
+            "uuid": "{uuid14}",
+            "parentUuid": "{uuid13}",
+            "content": [
+              {
+                "type": "text",
+                "text": "Follow-up reply."
+              }
+            ],
+            "stop_reason": "end_turn",
+            "requestId": "req_mock_000002",
+            "apiBlockIndex": 0
+          }
+        ]
+      }
+    },
+    {
+      "variant": "end-turn-follow-up-sj",
+      "argv": [
+        "-p",
+        "Say hello.",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "stdinUtf8": "",
+      "runs": [
+        "nb1-arg-sj-1",
+        "nb1-arg-sj-2"
+      ],
+      "providerArgs": [
+        "--reply",
+        "Follow-up reply.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:noblock}"
+      ],
+      "expected": {
+        "records": [
+          {
+            "record": "queue-operation:enqueue"
+          },
+          {
+            "record": "queue-operation:dequeue"
+          },
+          {
+            "record": "user",
+            "uuid": "{uuid1}",
+            "parentUuid": null,
+            "content": "Say hello.",
+            "promptId": "{uuid2}",
+            "turnPromptId": "{uuid2}"
+          },
+          {
+            "record": "attachment:environment",
+            "uuid": "{uuid3}",
+            "parentUuid": "{uuid1}"
+          },
+          {
+            "record": "attachment:model",
+            "uuid": "{uuid4}",
+            "parentUuid": "{uuid3}"
+          },
+          {
+            "record": "attachment:deferred_tools_delta",
+            "uuid": "{uuid5}",
+            "parentUuid": "{uuid4}"
+          },
+          {
+            "record": "attachment:agent_listing_delta",
+            "uuid": "{uuid6}",
+            "parentUuid": "{uuid5}"
+          },
+          {
+            "record": "attachment:skill_listing",
+            "uuid": "{uuid7}",
+            "parentUuid": "{uuid6}"
+          },
+          {
+            "record": "attachment:session_context",
+            "uuid": "{uuid8}",
+            "parentUuid": "{uuid7}"
+          },
+          {
+            "record": "attachment:date",
+            "uuid": "{uuid9}",
+            "parentUuid": "{uuid8}"
+          },
+          {
+            "record": "attachment:remote_session_change",
+            "uuid": "{uuid10}",
+            "parentUuid": "{uuid9}"
+          },
+          {
+            "record": "attachment:prompt_snapshot",
+            "uuid": "{uuid11}",
+            "parentUuid": "{uuid10}"
+          },
+          {
+            "record": "api-request-shape"
+          },
+          {
+            "record": "api-request-blob",
+            "role": "user",
+            "blocks": [
+              "{attributionReminder}",
+              "Say hello."
+            ]
+          },
+          {
+            "record": "api-request-blob",
+            "role": "system",
+            "blocks": [
+              "{environment}"
+            ]
+          },
+          {
+            "record": "api-request"
+          },
+          {
+            "record": "attachment:prompt_snapshot",
+            "uuid": "{uuid12}",
+            "parentUuid": "{uuid11}"
+          },
+          {
+            "record": "user",
+            "uuid": "{uuid13}",
+            "parentUuid": "{uuid12}",
+            "content": "[Your previous response had no visible output. Please continue and produce a user-visible response.]",
+            "promptId": "{uuid2}",
+            "isMeta": true,
+            "turnCompanion": true,
+            "ownNote": true
+          },
+          {
+            "record": "api-request-blob",
+            "role": "user",
+            "blocks": [
+              "{attributionReminder}",
+              "Say hello.\n",
+              "<system-reminder>\n[Your previous response had no visible output. Please continue and produce a user-visible response.]\n</system-reminder>"
+            ]
+          },
+          {
+            "record": "api-request"
+          },
+          {
+            "record": "assistant",
+            "uuid": "{uuid14}",
+            "parentUuid": "{uuid13}",
+            "content": [
+              {
+                "type": "text",
+                "text": "Follow-up reply."
+              }
+            ],
+            "stop_reason": "end_turn",
+            "requestId": "req_mock_000002",
+            "apiBlockIndex": 0
+          }
+        ]
+      }
+    },
+    {
+      "variant": "max-tokens-follow-up-text",
+      "argv": [
+        "-p",
+        "Say hello."
+      ],
+      "stdinUtf8": "",
+      "runs": [
+        "nbmax-arg-text-1",
+        "nbmax-arg-text-2"
+      ],
+      "providerArgs": [
+        "--reply",
+        "Follow-up reply.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:noblock-max}"
+      ],
+      "expected": {
+        "records": [
+          {
+            "record": "queue-operation:enqueue"
+          },
+          {
+            "record": "queue-operation:dequeue"
+          },
+          {
+            "record": "user",
+            "uuid": "{uuid1}",
+            "parentUuid": null,
+            "content": "Say hello.",
+            "promptId": "{uuid2}",
+            "turnPromptId": "{uuid2}"
+          },
+          {
+            "record": "attachment:environment",
+            "uuid": "{uuid3}",
+            "parentUuid": "{uuid1}"
+          },
+          {
+            "record": "attachment:model",
+            "uuid": "{uuid4}",
+            "parentUuid": "{uuid3}"
+          },
+          {
+            "record": "attachment:deferred_tools_delta",
+            "uuid": "{uuid5}",
+            "parentUuid": "{uuid4}"
+          },
+          {
+            "record": "attachment:agent_listing_delta",
+            "uuid": "{uuid6}",
+            "parentUuid": "{uuid5}"
+          },
+          {
+            "record": "attachment:skill_listing",
+            "uuid": "{uuid7}",
+            "parentUuid": "{uuid6}"
+          },
+          {
+            "record": "attachment:session_context",
+            "uuid": "{uuid8}",
+            "parentUuid": "{uuid7}"
+          },
+          {
+            "record": "attachment:date",
+            "uuid": "{uuid9}",
+            "parentUuid": "{uuid8}"
+          },
+          {
+            "record": "attachment:remote_session_change",
+            "uuid": "{uuid10}",
+            "parentUuid": "{uuid9}"
+          },
+          {
+            "record": "attachment:prompt_snapshot",
+            "uuid": "{uuid11}",
+            "parentUuid": "{uuid10}"
+          },
+          {
+            "record": "api-request-shape"
+          },
+          {
+            "record": "api-request-blob",
+            "role": "user",
+            "blocks": [
+              "{attributionReminder}",
+              "Say hello."
+            ]
+          },
+          {
+            "record": "api-request-blob",
+            "role": "system",
+            "blocks": [
+              "{environment}"
+            ]
+          },
+          {
+            "record": "api-request"
+          },
+          {
+            "record": "user",
+            "uuid": "{uuid12}",
+            "parentUuid": "{uuid11}",
+            "content": "Output token limit hit. Resume directly — no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.",
+            "promptId": "{uuid2}",
+            "isMeta": true,
+            "turnCompanion": true,
+            "ownNote": true
+          },
+          {
+            "record": "api-request-blob",
+            "role": "user",
+            "blocks": [
+              "{attributionReminder}",
+              "Say hello.\n",
+              "<system-reminder>\nOutput token limit hit. Resume directly — no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.\n</system-reminder>"
+            ]
+          },
+          {
+            "record": "api-request"
+          },
+          {
+            "record": "assistant",
+            "uuid": "{uuid13}",
+            "parentUuid": "{uuid12}",
+            "content": [
+              {
+                "type": "text",
+                "text": "Follow-up reply."
+              }
+            ],
+            "stop_reason": "end_turn",
+            "requestId": "req_mock_000002",
+            "apiBlockIndex": 0
+          },
+          {
+            "record": "attachment:prompt_snapshot",
+            "uuid": "{uuid14}",
+            "parentUuid": "{uuid13}"
+          }
+        ]
+      }
+    },
+    {
+      "variant": "max-tokens-follow-up-sj",
+      "argv": [
+        "-p",
+        "Say hello.",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "stdinUtf8": "",
+      "runs": [
+        "nbmax-arg-sj-1",
+        "nbmax-arg-sj-2"
+      ],
+      "providerArgs": [
+        "--reply",
+        "Follow-up reply.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:noblock-max}"
+      ],
+      "expected": {
+        "records": [
+          {
+            "record": "queue-operation:enqueue"
+          },
+          {
+            "record": "queue-operation:dequeue"
+          },
+          {
+            "record": "user",
+            "uuid": "{uuid1}",
+            "parentUuid": null,
+            "content": "Say hello.",
+            "promptId": "{uuid2}",
+            "turnPromptId": "{uuid2}"
+          },
+          {
+            "record": "attachment:environment",
+            "uuid": "{uuid3}",
+            "parentUuid": "{uuid1}"
+          },
+          {
+            "record": "attachment:model",
+            "uuid": "{uuid4}",
+            "parentUuid": "{uuid3}"
+          },
+          {
+            "record": "attachment:deferred_tools_delta",
+            "uuid": "{uuid5}",
+            "parentUuid": "{uuid4}"
+          },
+          {
+            "record": "attachment:agent_listing_delta",
+            "uuid": "{uuid6}",
+            "parentUuid": "{uuid5}"
+          },
+          {
+            "record": "attachment:skill_listing",
+            "uuid": "{uuid7}",
+            "parentUuid": "{uuid6}"
+          },
+          {
+            "record": "attachment:session_context",
+            "uuid": "{uuid8}",
+            "parentUuid": "{uuid7}"
+          },
+          {
+            "record": "attachment:date",
+            "uuid": "{uuid9}",
+            "parentUuid": "{uuid8}"
+          },
+          {
+            "record": "attachment:remote_session_change",
+            "uuid": "{uuid10}",
+            "parentUuid": "{uuid9}"
+          },
+          {
+            "record": "attachment:prompt_snapshot",
+            "uuid": "{uuid11}",
+            "parentUuid": "{uuid10}"
+          },
+          {
+            "record": "api-request-shape"
+          },
+          {
+            "record": "api-request-blob",
+            "role": "user",
+            "blocks": [
+              "{attributionReminder}",
+              "Say hello."
+            ]
+          },
+          {
+            "record": "api-request-blob",
+            "role": "system",
+            "blocks": [
+              "{environment}"
+            ]
+          },
+          {
+            "record": "api-request"
+          },
+          {
+            "record": "user",
+            "uuid": "{uuid12}",
+            "parentUuid": "{uuid11}",
+            "content": "Output token limit hit. Resume directly — no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.",
+            "promptId": "{uuid2}",
+            "isMeta": true,
+            "turnCompanion": true,
+            "ownNote": true
+          },
+          {
+            "record": "api-request-blob",
+            "role": "user",
+            "blocks": [
+              "{attributionReminder}",
+              "Say hello.\n",
+              "<system-reminder>\nOutput token limit hit. Resume directly — no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.\n</system-reminder>"
+            ]
+          },
+          {
+            "record": "api-request"
+          },
+          {
+            "record": "assistant",
+            "uuid": "{uuid13}",
+            "parentUuid": "{uuid12}",
+            "content": [
+              {
+                "type": "text",
+                "text": "Follow-up reply."
+              }
+            ],
+            "stop_reason": "end_turn",
+            "requestId": "req_mock_000002",
+            "apiBlockIndex": 0
+          },
+          {
+            "record": "attachment:prompt_snapshot",
+            "uuid": "{uuid14}",
+            "parentUuid": "{uuid13}"
+          }
+        ]
+      }
+    },
+    {
+      "variant": "max-tokens-follow-up-stdin-text",
+      "argv": [
+        "-p"
+      ],
+      "stdinUtf8": "Say hello.\n",
+      "runs": [
+        "nbmax-stdin-text-1",
+        "nbmax-stdin-text-2"
+      ],
+      "providerArgs": [
+        "--reply",
+        "Follow-up reply.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:noblock-max}"
+      ],
+      "expected": {
+        "records": [
+          {
+            "record": "queue-operation:enqueue"
+          },
+          {
+            "record": "queue-operation:dequeue"
+          },
+          {
+            "record": "user",
+            "uuid": "{uuid1}",
+            "parentUuid": null,
+            "content": "Say hello.\n",
+            "promptId": "{uuid2}",
+            "turnPromptId": "{uuid2}"
+          },
+          {
+            "record": "attachment:environment",
+            "uuid": "{uuid3}",
+            "parentUuid": "{uuid1}"
+          },
+          {
+            "record": "attachment:model",
+            "uuid": "{uuid4}",
+            "parentUuid": "{uuid3}"
+          },
+          {
+            "record": "attachment:deferred_tools_delta",
+            "uuid": "{uuid5}",
+            "parentUuid": "{uuid4}"
+          },
+          {
+            "record": "attachment:agent_listing_delta",
+            "uuid": "{uuid6}",
+            "parentUuid": "{uuid5}"
+          },
+          {
+            "record": "attachment:skill_listing",
+            "uuid": "{uuid7}",
+            "parentUuid": "{uuid6}"
+          },
+          {
+            "record": "attachment:session_context",
+            "uuid": "{uuid8}",
+            "parentUuid": "{uuid7}"
+          },
+          {
+            "record": "attachment:date",
+            "uuid": "{uuid9}",
+            "parentUuid": "{uuid8}"
+          },
+          {
+            "record": "attachment:remote_session_change",
+            "uuid": "{uuid10}",
+            "parentUuid": "{uuid9}"
+          },
+          {
+            "record": "attachment:prompt_snapshot",
+            "uuid": "{uuid11}",
+            "parentUuid": "{uuid10}"
+          },
+          {
+            "record": "api-request-shape"
+          },
+          {
+            "record": "api-request-blob",
+            "role": "user",
+            "blocks": [
+              "{attributionReminder}",
+              "Say hello.\n"
+            ]
+          },
+          {
+            "record": "api-request-blob",
+            "role": "system",
+            "blocks": [
+              "{environment}"
+            ]
+          },
+          {
+            "record": "api-request"
+          },
+          {
+            "record": "user",
+            "uuid": "{uuid12}",
+            "parentUuid": "{uuid11}",
+            "content": "Output token limit hit. Resume directly — no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.",
+            "promptId": "{uuid2}",
+            "isMeta": true,
+            "turnCompanion": true,
+            "ownNote": true
+          },
+          {
+            "record": "api-request-blob",
+            "role": "user",
+            "blocks": [
+              "{attributionReminder}",
+              "Say hello.\n\n",
+              "<system-reminder>\nOutput token limit hit. Resume directly — no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.\n</system-reminder>"
+            ]
+          },
+          {
+            "record": "api-request"
+          },
+          {
+            "record": "assistant",
+            "uuid": "{uuid13}",
+            "parentUuid": "{uuid12}",
+            "content": [
+              {
+                "type": "text",
+                "text": "Follow-up reply."
+              }
+            ],
+            "stop_reason": "end_turn",
+            "requestId": "req_mock_000002",
+            "apiBlockIndex": 0
+          },
+          {
+            "record": "attachment:prompt_snapshot",
+            "uuid": "{uuid14}",
+            "parentUuid": "{uuid13}"
+          }
+        ]
+      }
+    }
+  ],
+  "files": {
+    "app data (Roaming and Local)": "no entries",
+    "credentialManager": "no target added or removed",
+    "home": "no entries outside the probe directories",
+    "profile": [
+      ".claude.json",
+      "backups/",
+      "backups/.claude.json.backup.{epochMs}",
+      "plugins/",
+      "plugins/store/",
+      "plugins/store/cc-plugin-agents-md_builtin-{hash}.json",
+      "projects/",
+      "projects/{projectKey}/",
+      "projects/{projectKey}/memory/",
+      "projects/{projectKey}/{uuid}.jsonl",
+      "sessions/"
+    ],
+    "temporary directory": [
+      "claude/"
+    ],
+    "temporary directory, only in some runs (timing-dependent, not compared)": [
+      "claude/fswatch-probe-{hex12}/",
+      "claude/fswatch-probe-{hex12}/probe"
+    ],
+    "workspace": "no entries"
+  },
+  "normalizations": [
+    "{sessionId} is the run's session id. {uuid1}, {uuid2}, ... stand for the UUIDs of a run, numbered by first appearance across stdout and then the session file, so equal labels are equal values within a run.",
+    "{isoTime} is an ISO-8601 UTC time with milliseconds; \"{ms}\" is a duration in milliseconds; {epochMs} is a Unix time in milliseconds; {hash} is a hex digest that depends on the request.",
+    "{mockPort} is the mock's loopback port, chosen per run. {workspace} and {home} are the run's workspace and home directories; {projectKey} is the profile's project folder name for the workspace.",
+    "{packageVersion} is the comparator's version, 2.1.337.",
+    "msg_mock_{seq} and req_mock_{seq} are the mock's own ids; {seq} counts the mock's requests from 1, zero-padded to six digits.",
+    "In request histories, {attributionReminder} is the first user message's leading system-reminder block (commit and pull-request attribution) and {environmentMessage} is the role-system message that follows the first user message (environment, model, deferred tools, agents and skills); both are the same in every request of a run. Every other block is given exactly.",
+    "Session-file conversation records are given without their envelope fields (userType, entrypoint, cwd, sessionId, version, gitBranch, timestamp, isSidechain, permissionMode, promptSource, sentAtMs, rowSource, turnOrigin, turnPosition, slug), which are as in any print run of the same session. sessionFile.recordTypes leaves out the bookkeeping records listed in sessionFile.metadataTypes (last-prompt, atis-latch, api-request-route, cost-state), whose number and position vary with timing.",
+    "Every observed* value is per run, in the order of the variant's runs; observed values are not compared.",
+    "records lists every session record in file order except last-prompt, atis-latch, api-request-route and cost-state (their number and place vary with timing): its kind (type, attachment:TYPE or queue-operation:OPERATION); for records with a uuid, uuid and parentUuid as labels {uuidN} numbered by first appearance in the session file (so they differ from the labels of stdout records); for user records the content and flags; for assistant records the content, stop_reason, requestId and apiBlockIndex; for api-request-blob records the message's role and text blocks, with {attributionReminder} and {environment} for the attribution reminder and the environment text. Attachment contents (environment details and the prompt snapshot's system prompt) are not given."
+  ],
+  "coverage": "Each variant ran twice in separate fresh profiles (the runs of print/max-tokens-follow-up-lf.json) and both runs gave the same record sequence, labels, contents and flags. Not covered: a follow-up whose reply is empty too (print/no-content-block-follow-up.json, repeated variants), --resume of such a session and a follow-up after tool use."
+}

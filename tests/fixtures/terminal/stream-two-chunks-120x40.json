@@ -1,0 +1,232 @@
+{
+  "case": "stream-two-chunks-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "dcca5600-aff7-4a79-95a1-01d78ef1c195",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the environment of fixtures/terminal/first-run-120x40.json, with two differences. The home directory is the workspace's parent, so the header shows the workspace as '~\\workspace'. Project instruction-file discovery is disabled with CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, as in the first measurement. The probe root lies outside the account's home directory, and no directory between it and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git",
+    "relaunch in a profile and workspace prepared by a first launch in the same run: theme, key approval, security notes and workspace trust accepted, then Ctrl+C twice. During the first launch the proxy address answers the two startup reachability checks under a probe CA. During the relaunch it is a loopback logger that resets every connection; it logged none. Only the relaunch is described here",
+    "the loopback mock answers requests for other models (the session-title request) at once with a streamed 'ok'. It holds the stream of the main-model request and releases one SSE event per tick. The harness posts each tick with its 'post' step",
+    "two timings, each run twice for each variant. Early: the prompt is submitted 0.5 s after the composer's first frame, the first tick follows at 1.3-1.4 s and the others 0.15-0.56 s apart, so message_stop is released 3.5 s after that frame, before the timed rows expire. Late: the prompt is submitted 12.4 s after the first frame, the first tick follows the submit by 3.5-3.8 s and the others 0.9-2.6 s apart",
+    "keys are win32-input-mode records; terminal queries are left unanswered",
+    "a fixed dummy key in ANTHROPIC_API_KEY that starts with 'sk-ant-api03-' (read from the capture's driver), with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset; the session-title request is a helper request. With a base URL other than Anthropic's, the comparator sends helper requests to claude-haiku-5-5 only while ANTHROPIC_AUTH_TOKEN is unset and the key (not a /login managed key) starts with 'sk-ant-' and has 'api' as its 8th-10th characters; with any other key form, or with ANTHROPIC_AUTH_TOKEN set, they go to the main model, claude-opus-5-5, and take that model's --respond plans in turn. ANTHROPIC_SMALL_FAST_MODEL, or else ANTHROPIC_DEFAULT_HAIKU_MODEL, names the helper model instead (static reading, chunk-48dbct1s.js and chunk-gx03qqms.js). Every run here had such a key and none of those variables, and every claude-haiku-5-5 request it logged was the session-naming request, one per submitted prompt, sent with the main request (wave-4 key-form sweep, read from each run's driver and request log)",
+    "color disabled (NO_COLOR=1)"
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--manual-ticks", "--target-model", "claude-opus-5-5", "--respond", "reply:{reply}"],
+    "events": [
+      "message_start",
+      "content_block_start (text)",
+      "content_block_delta: first piece",
+      "content_block_delta: second piece",
+      "content_block_stop",
+      "message_delta: stop_reason end_turn",
+      "message_stop"
+    ]
+  },
+  "variants": [
+    {
+      "reply": "Hello world.",
+      "pieces": ["Hello ", "world."],
+      "replyRows": {
+        "8": "● Hello world."
+      },
+      "completionRow": 10
+    },
+    {
+      "reply": "Hello\nworld.",
+      "pieces": ["Hello\n", "world."],
+      "replyRows": {
+        "8": "● Hello",
+        "9": "  world."
+      },
+      "completionRow": 11,
+      "note": "the first piece ends a complete line, and that line is still not drawn before the block stops"
+    }
+  ],
+  "steps": [
+    {
+      "at": "idle composer",
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} ~\\workspace",
+        "36": "{ruleFullWidth}",
+        "37": "❯\u00a0",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "timedRows": "row 35 and the footer suffix ' · ← for agents' follow timedEffects",
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "title": "✳ {productName}"
+    },
+    {
+      "input": {
+        "text": "Say hello."
+      },
+      "rows": {
+        "37": "❯\u00a0Say hello.",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "note": "the footer has no ' · ← for agents' suffix while the draft is not empty, whatever the time",
+      "drawnCursor": {
+        "row": 37,
+        "column": 12
+      }
+    },
+    {
+      "input": {
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "6": "❯ Say hello.",
+        "34": "{spinner} {verb}…",
+        "37": "❯\u00a0",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+      },
+      "timedRows": "row 35 and the footer suffix follow timedEffects; while they run, row 39 ends '· esc to interrupt · ← for agents'",
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "title": "{titleSpinner} {productName}",
+      "focus": "the composer stays focused with an empty draft while the Turn runs",
+      "provider": "two requests arrive before the first tick: the session-title request (claude-haiku-5-5, answered at once, nothing on screen) and the main request (claude-opus-5-5, held)"
+    },
+    {
+      "after": "message_start",
+      "rows": "unchanged"
+    },
+    {
+      "after": "content_block_start",
+      "rows": "unchanged",
+      "note": "block start changes nothing on screen. The effort notice and ' · ← for agents' do not end here: in the early runs both stayed after block start and after message_stop, and ended about 10 s after the composer's first frame (timedEffects)"
+    },
+    {
+      "after": "first text delta",
+      "rows": {
+        "34": "{spinner} {verb}… ({seconds}s · ↓ 2 tokens)"
+      },
+      "replyRows": "none"
+    },
+    {
+      "after": "second text delta",
+      "rows": {
+        "34": "{spinner} {verb}… ({seconds}s · ↓ 3 tokens)"
+      },
+      "replyRows": "none",
+      "countLag": "row 34 may still show '↓ 2 tokens' for a short time after the delta. 0.45 s after it three of the four early runs still did, and showed 3 in the first frame after content_block_stop; in the other runs the frame 0.2-0.5 s after the delta already showed 3. Compare this row once the count has caught up, and accept '↓ 2 tokens' before the next Provider event"
+    },
+    {
+      "after": "content_block_stop",
+      "rows": {
+        "6": "❯ Say hello.",
+        "34": "{spinner} {verb}… ({seconds}s · ↓ 3 tokens)"
+      },
+      "replyRows": "the variant's replyRows, starting at row 8"
+    },
+    {
+      "after": "message_delta",
+      "rows": "unchanged apart from {seconds}"
+    },
+    {
+      "after": "message_stop",
+      "rows": {
+        "6": "❯ Say hello.",
+        "{completionRow}": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "34": "",
+        "37": "❯\u00a0",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "timedRows": "row 35 and the footer suffix follow timedEffects: in the early runs, whose Turn ended about 3.6 s after the composer's first frame, this frame still showed the effort notice and ' · ← for agents'",
+      "replyRows": "the variant's replyRows",
+      "title": "✳ {productName}",
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      }
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C"]
+      },
+      "rows": {
+        "39": "  Press Ctrl-C again to exit"
+      }
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C"]
+      },
+      "gap": "written 0.38-0.39 s after the first Ctrl+C in every run (harness input log). The exit depends on this gap: a second press exits only within the double-press window that the first press opens. Static reading gives 800 ms (chunk-9s2a9ah9.js); then the hint is cleared, and a later press arms the window again instead of exiting. Only this gap was run here. F02 measures the window in fixtures/terminal/exit-paths.json timedEffects.ctrlCHint, in the version integrated on main; this branch's base predates it",
+      "exitCode": 0,
+      "buffer": "main",
+      "cursorVisible": true,
+      "mainScreen": {
+        "1": "Resume this session with:",
+        "2": "{command} --resume {sessionId}"
+      },
+      "cursor": {
+        "row": 3,
+        "column": 0
+      }
+    }
+  ],
+  "expected": {
+    "firstChunkVisibleBeforeFinal": false,
+    "streamingIndicator": "While the Turn runs, row 34 shows the spinner and verb. From the first text delta on, it adds the elapsed seconds and '↓ N tokens', where N is the received text length divided by 4 and rounded (6 characters: 2, 12 characters: 3). It is the only row that changes as deltas arrive.",
+    "committedReply": "The reply is drawn once, when its content block stops: '● ' before the first line, two spaces before later lines, starting two rows below the prompt echo. A blank row separates the reply from the completion row that replaces the spinner when the message stops.",
+    "providerRequests": "two per submitted prompt: the title request and the main request; the main request's stream was read to its terminating chunk",
+    "proxyConnections": "none during the relaunch",
+    "files": {
+      "workspace": "no entries",
+      "home": "no entries outside the probe directories",
+      "temp": "after exit only an empty directory claude/. In the early runs a directory claude/fswatch-probe-{hex12} holding a file probe was seen 0.3 s after the composer's first frame and was gone 0.2 s later"
+    }
+  },
+  "timedEffects": {
+    "evidenceId": "dcca5600-aff7-4a79-95a1-01d78ef1c195",
+    "conditions": [
+      "the early runs of this fixture (four) and one pilot run of the first variant in the same conditions, submitted at 0.9 s, whose ticks came 0.3-1.8 s apart, so that block start fell at 4.1 s, message_delta at 9.5 s and message_stop at 11.2 s after the composer's first frame",
+      "a frame after every step; in the early runs also every 0.27 s from message_stop until about 12.8 s after the first frame",
+      "times are measured from the first frame that showed the composer, 0.38-0.45 s after the process started"
+    ],
+    "effortNotice": {
+      "row": 35,
+      "text": "{padTo118}◐ medium · /effort",
+      "rule": "shown from the composer's first frame until about 10 s after it, then blank for the rest of the launch. Submitting the prompt and the Turn's events (message_start, content_block_start, the deltas, content_block_stop, message_delta, message_stop) neither end it nor bring it back",
+      "observed": "last seen 9.87-9.90 s and gone by 10.12-10.15 s after the first frame (10.27-10.35 s and 10.52-10.59 s after the process started) in all five runs: after the Turn had ended (early runs) and while it was still streaming (pilot, between message_delta and message_stop). In the late runs it was gone by the first frame after the 12 s wait and never shown during the Turn"
+    },
+    "agentsSuffix": {
+      "row": 39,
+      "rule": "the footer ends with ' · ← for agents' while the draft is empty, during the Turn after ' · esc to interrupt', until about 10 s after the composer's first frame. It is not shown while the draft holds text, and not again in this launch after it ends",
+      "observed": "ended in the same frame as the effort notice in all five runs; never shown in the late runs"
+    },
+    "tolerance": "expiry between 9.5 and 10.5 s after the first frame"
+  },
+  "identity": {
+    "undecided": {
+      "titleRequest": "the session-title request goes to the comparator's built-in small model (claude-haiku-5-5); which model Ryuzi uses for titles, if any, is a provider decision",
+      "words": "the spinner verbs, completion verbs and 'Press Ctrl-C again to exit' come from the comparator's own word lists and strings"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in first-run-120x40.json. {spinner} is one animation frame of · ✢ ✳ ✶ ✻ ✽ *; {titleSpinner} is ◐ or ◑; {verb} is a random present-participle verb (for example 'Moonwalking'), {pastVerb} a random past-tense verb (for example 'Brewed'); {seconds} is the elapsed whole seconds; {clock} is the local time as h:mm AM/PM; {sessionId} is the session UUID.",
+    "{completionRow} is the variant's completionRow. Rows not listed are blank or unchanged from the previous step. The composer row 37 starts with ❯ and a no-break space (U+00A0), written \\u00a0 here; the prompt echo in the transcript (row 6) uses an ordinary space. Trailing ASCII spaces are ignored.",
+    "Row 35 and the footer suffix ' · ← for agents' depend on elapsed time since launch. They follow timedEffects and are not compared per step: row 35 is listed only where it must be blank whatever the time, and row 39 is listed without the suffix.",
+    "Frames are compared after the screen settled following each tick; byte sequences, repaint order and timing within a step are not compared."
+  ],
+  "coverage": "Eight runs in separate fresh profiles under a probe root outside the account's home directory: each variant twice with the early timing and twice with the late timing. All eight agreed on every listed row, title, drawn cursor, exit status, request and file effect, except that 0.45 s after the second delta three early runs still showed 2 tokens (see that step's countLag). The early runs showed the effort notice and ' · ← for agents' through block start and message_stop, and the late runs never showed them; both follow timedEffects. The frames show no reply text before its block stops. Static reading agrees: the bundle shows the streaming-text preview only when reduced motion is off and a build flag is off, and in this build the function that supplies the flag always returns true, so the preview never shows. Only the default reduced-motion setting was run. Ctrl+C was pressed only after the timed rows had expired, twice, 0.38-0.39 s apart. Not covered: a second Ctrl+C later than that, thinking blocks, tool use, a reply longer than the screen, the classic renderer, 80x24, and Windows Terminal itself."
+}

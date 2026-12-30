@@ -1,0 +1,96 @@
+{
+  "case": "mcp-cli-stdio-add-list-get-remove",
+  "family": "F11",
+  "status": "characterized",
+  "evidenceId": "b92a9a24-31e4-4e70-95ff-f4fc3a4a7b0d",
+  "platform": "Windows",
+  "host": "none: noninteractive process with captured stdout and stderr",
+  "comparator": "Claude Code 2.1.337, pinned binary (SHA-256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Measured in the Antigravity CLI command sandbox with the offline harness. Each run has its own home, profile, app data, temporary directory and trusted workspace. The working directory is {ws}. HOME and USERPROFILE are {root}, CLAUDE_CONFIG_DIR is {profile}, APPDATA and LOCALAPPDATA are {root}\\AppData\\Roaming and {root}\\AppData\\Local, and TEMP and TMP are {root}\\temp.",
+    "System PATH with Windows, System32, Wbem and Windows PowerShell. Git uses an SSH stub, GIT_ALLOW_PROTOCOL=file and GIT_TERMINAL_PROMPT=0. DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1. HTTP_PROXY and HTTPS_PROXY point to the dead proxy http://127.0.0.1:{proxyPort} with NO_PROXY=127.0.0.1,localhost. ANTHROPIC_API_KEY={dummyKey}, ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort} and CLAUDE_CODE_DISABLE_CLAUDE_MDS=1.",
+    "The earliest .claude.json backup in the profile contains only projects with hasTrustDialogAccepted true for this workspace. The user file {profile}\\settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "{root}\\mcp_probe.py is the measurement's Python stdio server. It logs received and sent JSON-RPC messages to {root}\\out\\mcp_probe.log.",
+    "mc-cli runs all five steps as separate invocations in one workspace and profile without -p. mc-cli-after-add uses a fresh run directory and stops after the first two steps. Both workspaces start empty.",
+    "The server named probe offers the tools, prompt, resource and instructions in protocols/mcp-stdio-tools-prompts-and-resources-print.json (peerTranscript)."
+  ],
+  "steps": [
+    {
+      "step": "list-empty",
+      "argv": ["mcp", "list"],
+      "sameAs": "fixtures/protocols/mcp-cli-add-list-get-remove.json $.steps[22]"
+    },
+    {
+      "step": "add-stdio-local",
+      "argv": ["mcp", "add", "probe2", "--", "{python}", "-I", "..\\mcp_probe.py", "..\\out\\mcp_probe.log"],
+      "stdoutUtf8": "Added stdio MCP server probe2 with command: {python} -I ..\\mcp_probe.py ..\\out\\mcp_probe.log to local config\nFile modified: {profile}\\.claude.json [project: {wsForward}]\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "profileClaudeJsonAfter": {
+        "sameAs": "fixtures/protocols/mcp-cli-add-list-get-remove.json $.steps[0].profileClaudeJsonAfter with the local entry below in place of peer-http.",
+        "probe2": {
+          "type": "stdio",
+          "command": "{python}",
+          "args": ["-I", "..\\mcp_probe.py", "..\\out\\mcp_probe.log"],
+          "env": {}
+        }
+      },
+      "workspaceMcpJsonAfter": null,
+      "note": "File contents from mc-cli-after-add, which ends here."
+    },
+    {
+      "step": "get-stdio",
+      "argv": ["mcp", "get", "probe2"],
+      "stdoutUtf8": "probe2:\n  Scope: Local config (private to you in this project)\n  Status: √ Connected\n  Type: stdio\n  Command: {python}\n  Args: -I ..\\mcp_probe.py ..\\out\\mcp_probe.log\n  Environment:\n\nTo remove this server, run: claude mcp remove probe2 -s local\n",
+      "stderrUtf8": "",
+      "exitCode": 0
+    },
+    {
+      "step": "list",
+      "argv": ["mcp", "list"],
+      "stdoutUtf8": "Checking MCP server health…\n\nprobe2: {python} -I ..\\mcp_probe.py ..\\out\\mcp_probe.log - √ Connected\n",
+      "stderrUtf8": "",
+      "exitCode": 0
+    },
+    {
+      "step": "remove-stdio",
+      "argv": ["mcp", "remove", "probe2"],
+      "sameAs": "fixtures/protocols/mcp-cli-add-list-get-remove.json $.expected.remove for probe2 in local scope. The modified file line matches $.steps[1].stdoutUtf8.",
+      "stderrUtf8": "",
+      "workspaceMcpJsonAfter": null
+    }
+  ],
+  "expected": {
+    "providerRequests": 0,
+    "peerRequests": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list",
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list"
+    ],
+    "healthCheck": "The mc-cli log contains two exchanges, each ending at tools/list. The separate mc-cli-after-add run has no probe log.",
+    "workspaceAfterExit": []
+  },
+  "identity": {
+    "settled": {
+      "userAndLocalScopes": "CLAUDE_CONFIG_DIR and the comparator's .claude.json identify its profile (ADRs 0004 and 0037).",
+      "environment": "CLAUDE_CODE_* names refer to the comparator. ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL name the Provider (ADR 0004).",
+      "clientInfo": "The name, title, version, description and websiteUrl in server/discover and initialize identify Claude Code and Anthropic (ADR 0037).",
+      "serverDiscover": "ADR 0037 covers the server/discover probe."
+    },
+    "undecided": {
+      "commandTexts": "The empty list names claude mcp add. The removal hint in get names claude mcp remove."
+    }
+  },
+  "normalizations": [
+    "{root} is the run directory, {ws} its ws subdirectory and {profile} its profile subdirectory, with backslashes. {python} is the absolute path of the Python executable.",
+    "{dummyKey} replaces the API key. {mockPort} and {proxyPort} replace the mock and dead proxy ports.",
+    "{wsForward} is {ws} with forward slashes in stdout and the projects key. The file path uses backslashes. Relative script and log arguments retain their captured spelling.",
+    "profileClaudeJsonAfter selects the MCP keys in {profile}\\.claude.json. peerRequests lists the received methods across the full sequence, without assigning log entries to individual processes."
+  ],
+  "coverage": "One run of mc-cli and one shorter run of mc-cli-after-add. The common list and add steps agreed on argv, stdout after path substitution, empty stderr, exit 0 and no Provider requests. Only the shorter run preserves the added entry at exit. This is the stdio counterpart of mcp-cli-add-list-get-remove.json. Not covered here: HTTP or SSE servers and sign-in, server requests for sampling, elicitation or roots, list-changed notifications, reconnecting, timeouts, result size limits or images, --strict-mcp-config, other mcp add scopes, variables in .mcp.json, permission choice 2 or project approval choice 2."
+}

@@ -1,0 +1,69 @@
+{
+  "case": "emoji-sequences-draft-transcript-header-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "97906d6f-ee55-4f0f-abbf-e732fd5c80fc",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself. The harness records the pseudo console's output, not the bytes the comparator writes, and its terminal emulator decides the cells shown below",
+  "conditions": [
+    "the probe directories, environment and seeded onboarding of fixtures/terminal/editor-ide-name-hint-120x40.json: trusted workspace, default fullscreen renderer, no arguments, the loopback logger as proxy (it logged no connection), the git egress variables set with a stub that logged nothing. In zwj-draft ANTHROPIC_BASE_URL points at a loopback mock provider whose reply is the four paragraphs 'a WT b', 'c JP d', 'e TH f' and WT followed by 130 'z'; in the header cases it points at the logger and no request is sent",
+    "WT is U+1F469 U+200D U+1F4BB (woman technologist, a ZWJ sequence), JP is U+1F1EF U+1F1F5 (the flag of Japan, two regional indicators), TH is U+1F44D U+1F3FD (thumbs up, medium skin tone)",
+    "zwj-draft, two runs in fresh profiles (r01 and r02 of evidenceId): the composer idles 2.5 s after its first frame. Five single-line pastes, each followed by 0.4 s, a snapshot, Ctrl+C and 1.2 s: 130 'x' after nothing, WT, JP, TH and WT WT ('wrap-…'). Then the paste 'a WT b' / 'aa WT b' / 'WT WT b' ('paste1'), Ctrl+J, the paste 'c JP d' / 'e TH f' / 'g JP TH h' ('paste2'), 'x' typed, Left five times and End (0.3 s and a snapshot after each), Ctrl+J, the paste WT followed by 130 'y' ('paste3'), Enter, 3 s and a snapshot ('reply'), Ctrl+C twice. Each paste has at most two line breaks, so none becomes a placeholder",
+    "five header cases, two runs each in fresh profiles: the workspace is '{probeDir}\\{case}\\{run}\\ws-', plus 'a' where needed to put the first sequence on an even or odd cell, followed by: hdr-mix-evencell and hdr-mix-oddcell 'WT x WT WT y JP z TH w end' without the spaces between sequence and letter (the first WT at cell 58 and 57); hdr-wt-long-oddcell 35 × WT (first at cell 61); hdr-flag-long-evencell 40 × JP and hdr-thumb-long-evencell 40 × TH (first at cell 64). Snapshots at the composer's first frame and 2.5 s later, then Ctrl+C twice"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "expected": {
+    "cellsOnScreen": "in every place measured here, where text or another sequence follows each one, the pseudo console shows WT as U+1F469 alone in 2 cells, JP as U+1F1EF alone in 1 cell and TH as U+1F44D alone in 2 cells; the joiner, the laptop, the second regional indicator and the skin-tone modifier are absent from its output. Text after a sequence follows these cells directly",
+    "comparatorWidths": "the comparator counts WT, JP and TH as 2 cells each wherever it breaks or cuts a line: in the draft, the transcript and the header path. Where it counts JP as 2 and the screen shows 1, the text after a flag ends one cell further left than the comparator's count, and in the draft rows written after it can start one cell further left per flag",
+    "draftWrap": {
+      "rule": "the draft breaks a line after 116 cells of text (cells 2-117) by the comparator's count",
+      "rows": [
+        { "case": "plain", "36": "❯ {116 × x}", "37": "  {14 × x}", "cursor": "row 37, cell 16" },
+        { "case": "WT", "36": "❯ 👩{114 × x}", "cells36": "👩 at 2-3, x at 4-117", "37": "  {16 × x}", "cursor": "row 37, cell 18" },
+        { "case": "JP", "36": "❯ 🇯{114 × x}", "cells36": "🇯 at 2, x at 3-116", "37": " {16 × x}", "cells37": "x at 1-16", "cursor": "row 37, cell 17" },
+        { "case": "TH", "36": "❯ 👍{114 × x}", "cells36": "👍 at 2-3, x at 4-117", "37": "  {16 × x}", "cursor": "row 37, cell 18" },
+        { "case": "WT WT", "36": "❯ 👩👩{112 × x}", "cells36": "👩 at 2-3 and 4-5, x at 6-117", "37": "  {18 × x}", "cursor": "row 37, cell 20" }
+      ]
+    },
+    "draftRows": {
+      "paste1": { "35": "❯ a 👩 b", "36": "  aa 👩 b", "37": "  👩👩 b", "cells": "👩 at 4-5 (row 35), 5-6 (row 36), 2-3 and 4-5 (row 37); 'b' right after at 7, 8 and 7", "cursor": "row 37, cell 8" },
+      "paste2": {
+        "32": "❯ a 👩 b", "33": "  aa 👩 b", "34": "  👩👩 b", "35": "  c 🇯 d", "36": " e 👍 f", "37": " g 🇯👍 h",
+        "cells": "row 35: 🇯 at 4, 'd' at 6. Rows 36 and 37, written after the flag row, start one cell left: 'e' at 1, 👍 at 3-4, 'f' at 6; 'g' at 1, 🇯 at 3, 👍 at 4-5, 'h' at 7",
+        "cursor": "row 37, cell 8"
+      },
+      "afterX": { "37": "  g 🇯👍 hx", "cells": "the row is redrawn from its start: 'g' at 2, 🇯 at 4, 👍 at 5-6, 'h' at 8, 'x' at 9", "cursor": "row 37, cell 10" },
+      "leftSteps": "each Left moves the drawn cursor by one grapheme: cell 9 ('x'), 8 ('h'), 7 (space), 5-6 (👍, both cells inverse), 4 (🇯); End returns it to cell 10. Row 36 stays ' e 👍 f'",
+      "paste3": {
+        "30": "❯ a 👩 b", "31": "  aa 👩 b", "32": "  👩👩 b", "33": "  c 🇯 d", "34": " e 👍 f", "35": " g 🇯👍 hx", "36": "👩{114 × y}", "37": "  {16 × y}",
+        "cells": "after the draft scrolls up two rows, the rows after the first flag row start one cell left and the row after the second flag row two cells left: row 36 has 👩 at 0-1 and 'y' at 2-115. Row 37 starts at cell 2",
+        "cursor": "row 37, cell 18; a second inverse cell stays at row 37, cell 0"
+      }
+    },
+    "transcript": {
+      "rule": "after Enter the transcript echo and the reply are drawn in a full frame, every row starting at its own column: the shifts of the draft do not appear there",
+      "rows": {
+        "10": "❯ a 👩 b", "11": "  aa 👩 b", "12": "  👩👩 b", "13": "  c 🇯 d", "14": "  e 👍 f", "15": "  g 🇯👍 hx", "16": "  👩{115 × y}", "17": "  {15 × y}",
+        "19": "● a 👩 b", "21": "  c 🇯 d", "23": "  e 👍 f", "25": "  👩{116 × z}", "26": "  {14 × z}"
+      },
+      "widths": "the echo breaks after 117 cells of text (cells 2-118) and the reply after 118 (cells 2-119), both counting WT as 2 cells: 'y' at 4-118, 'z' at 4-119",
+      "cells": "as in the draft: 👩 2 cells, 🇯 1 cell with the next character right after it, 👍 2 cells"
+    },
+    "header": {
+      "rule": "the header's third row is '{logo3}' followed by the path, cut by the comparator's cell count to max(columns − 15, 20) = 105 cells, with '…' as the last cell, as in fixtures/terminal/header-emoji-and-combining-paths-120x40.json",
+      "hdr-mix-evencell": { "text": "{logo3}{probeDir}\\{case}\\{run}\\ws-a👩x👩👩y🇯z👍w end", "cells": "👩 at 58, 61 and 63 (2 cells each), x 60, y 65, 🇯 66 (1 cell), z 67, 👍 68 (2 cells), w 70, space 71, 'end' 72-74" },
+      "hdr-mix-oddcell": { "text": "{logo3}{probeDir}\\{case}\\{run}\\ws-a👩x👩👩y🇯z👍w end", "cells": "👩 at 57, 60 and 62, x 59, y 64, 🇯 65, z 66, 👍 67, w 69, space 70, 'end' 71-73" },
+      "hdr-wt-long-oddcell": { "text": "{logo3}{probeDir}\\{case}\\{run}\\ws-a{27 × 👩}…", "cells": "27 × 👩 at 61, 63, … 113, '…' at 115: 50 + 27 × 2 + 1 = 105 cells" },
+      "hdr-flag-long-evencell": { "text": "{logo3}{probeDir}\\{case}\\{run}\\ws-a{25 × 🇯}…", "cells": "25 × 🇯 at 64-88, one cell each, '…' at 89. By the comparator's count 53 + 25 × 2 + 1 = 104 cells; a 26th flag would need 106, so the cut counts each flag as 2 cells, and the row ends 25 cells before the comparator's count" },
+      "hdr-thumb-long-evencell": { "text": "{logo3}{probeDir}\\{case}\\{run}\\ws-{25 × 👍}…", "cells": "25 × 👍 at 64, 66, … 112, '…' at 114: 53 + 25 × 2 + 1 = 104 cells" }
+    },
+    "negativePath": "plain text wraps at the same widths with no shift (wrap-plain, the transcript's plain rows); WT and TH cost the cells the comparator counts, so rows holding only those show no shift; only a flag shifts what follows it"
+  },
+  "staticReading": "a cell-width function in the comparator's bundle segments text into graphemes and gives an emoji grapheme that holds a ZWJ or a skin-tone modifier 2 cells (fixtures/terminal/header-emoji-and-combining-paths-120x40.json); the flag's 2 cells are measured here. How the fullscreen renderer moves the cursor between rows was not traced: the left shift of the rows written after a flag row in the same frame update, and its absence in full frames, fit relative cursor moves computed from the comparator's count",
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/header-emoji-and-combining-paths-120x40.json: {logo3} is the third logo row with its gap (11 cells), {probeDir} the probe's label directory (21 characters; the cell positions above assume that length), {case} and {run} the probe's own directory names. {N × c} is N copies of c. The prompt ❯ is followed by U+00A0, compared as a space; trailing spaces are ignored; cells are 0-based columns as the harness's emulator places them. The spinner verb of the row after the reply varies and is not compared; the logo cells of a header case's first frame were blank in one run (the start-up animation) and are compared only at 2.5 s."
+  ],
+  "coverage": "Two runs per case agreed on every snapshot, apart from the reply's spinner verb and one header case's first-frame logo cells. Not covered: Windows Terminal, where the pseudo console may forward these sequences whole; the classic renderer; a flag in the transcript echo's wrapped rows; keycaps, variation selectors and tag sequences; combining marks outside the header (fixtures/terminal/header-emoji-and-combining-paths-120x40.json covers them in the path). That fixture saw the skin-tone modifier as its own wide character where TH ended the path; no case here ends a row with TH."
+}

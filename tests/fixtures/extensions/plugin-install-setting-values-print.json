@@ -1,0 +1,312 @@
+{
+  "case": "plugin-install-setting-values-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "b0c917cd-d508-495b-a651-26391a0b2b7b",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped, stdin closed at once",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Offline in a command sandbox on 2026-12-15. HOME and USERPROFILE are {home}, APPDATA and LOCALAPPDATA are under AppData, and TEMP and TMP share {home}\\temp. Each variant has a fresh home, profile, workspace, AppData and temporary directory. Launches within a variant share them and start in {ws}. No -p, --model or keystrokes.",
+    "The .claude.json backup contains only projects[{wsFwd}].hasTrustDialogAccepted true. PATH contains system32, Windows, Wbem and WindowsPowerShell. Both proxy variables point at the dead loopback proxy.",
+    "provider.args lists case-supplied options. The mock process command line was not captured. The specified reply applies only to title requests. No requests were recorded.",
+    "Seed JSON uses two-space indentation, LF and no final newline unless given as literal bytes. Case settings and contributions override the defaults. No other settings or plugin records are seeded.",
+    "The first five cases give the enabledPlugins member appended to the known marketplace settings. The emoji version changes only the plugin manifest."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [],
+    "reply": "ok",
+    "queue": []
+  },
+  "contributions": {
+    "market": "as in fixtures/extensions/plugin-marketplace-project-install-bytes-print.json#/contributions/market",
+    "known": "as in fixtures/extensions/plugin-cache-name-forms-print.json#/contributions/known"
+  },
+  "argv": [
+    "plugin",
+    "install",
+    "c10-plugin@c10-market",
+    "--scope",
+    "user"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "setting-val-str-abc",
+      "userSettings": {
+        "enabledPlugins": "abc"
+      },
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/1/stdoutUtf8",
+        "warning": {
+          "stream": "stdout",
+          "line": 2,
+          "length": 385,
+          "prefix": "‼ {profileDir}\\settings.json does not load (its \"enabledPlugins.0\" and 2 other values are not valid)",
+          "member": "enabledPlugins.0",
+          "offset": [
+            114,
+            130
+          ],
+          "guidance": {
+            "offset": [
+              165,
+              385
+            ],
+            "length": 220,
+            "markers": [
+              "Claude Code"
+            ]
+          }
+        },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "files": {
+          "enabledPlugins": {
+            "0": "a",
+            "1": "b",
+            "2": "c",
+            "c10-plugin@c10-market": true
+          },
+          "installed": {
+            "key": "c10-plugin@c10-market",
+            "version": "1.0.0",
+            "cache": "c10-market/c10-plugin/1.0.0"
+          }
+        }
+      }
+    },
+    {
+      "name": "setting-val-array",
+      "userSettings": {
+        "enabledPlugins": []
+      },
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/1/stdoutUtf8",
+        "warning": {
+          "stream": "stdout",
+          "line": 2,
+          "length": 361,
+          "prefix": "‼ {profileDir}\\settings.json does not load (its \"enabledPlugins\" is not valid)",
+          "member": "enabledPlugins",
+          "offset": [
+            112,
+            126
+          ],
+          "guidance": {
+            "offset": [
+              141,
+              361
+            ],
+            "length": 220,
+            "markers": [
+              "Claude Code"
+            ]
+          }
+        },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "files": {
+          "enabledPlugins": [],
+          "installed": {
+            "key": "c10-plugin@c10-market",
+            "version": "1.0.0",
+            "cache": "c10-market/c10-plugin/1.0.0"
+          }
+        }
+      }
+    },
+    {
+      "name": "setting-val-num-42",
+      "userSettings": {
+        "enabledPlugins": 42
+      },
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/1/stdoutUtf8",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "files": {
+          "enabledPlugins": {
+            "c10-plugin@c10-market": true
+          },
+          "installed": {
+            "key": "c10-plugin@c10-market",
+            "version": "1.0.0",
+            "cache": "c10-market/c10-plugin/1.0.0"
+          }
+        }
+      }
+    },
+    {
+      "name": "setting-val-null",
+      "userSettings": {
+        "enabledPlugins": null
+      },
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/1/stdoutUtf8",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "files": {
+          "enabledPlugins": {
+            "c10-plugin@c10-market": true
+          },
+          "installed": {
+            "key": "c10-plugin@c10-market",
+            "version": "1.0.0",
+            "cache": "c10-market/c10-plugin/1.0.0"
+          }
+        }
+      }
+    },
+    {
+      "name": "setting-val-mixed-obj",
+      "userSettings": {
+        "enabledPlugins": {
+          "other@c10-market": 42,
+          "broken@c10-market": null
+        }
+      },
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/1/stdoutUtf8",
+        "warning": {
+          "stream": "stdout",
+          "line": 2,
+          "length": 401,
+          "prefix": "‼ {profileDir}\\settings.json does not load (its \"enabledPlugins.other@c10-market\" and 1 other value are not valid)",
+          "member": "enabledPlugins.other@c10-market",
+          "offset": [
+            116,
+            147
+          ],
+          "guidance": {
+            "offset": [
+              181,
+              401
+            ],
+            "length": 220,
+            "markers": [
+              "Claude Code"
+            ]
+          }
+        },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "files": {
+          "enabledPlugins": {
+            "other@c10-market": 42,
+            "broken@c10-market": null,
+            "c10-plugin@c10-market": true
+          },
+          "installed": {
+            "key": "c10-plugin@c10-market",
+            "version": "1.0.0",
+            "cache": "c10-market/c10-plugin/1.0.0"
+          }
+        }
+      }
+    },
+    {
+      "name": "setting-val-emoji-ver",
+      "contributions": {
+        "version": "1.0😀"
+      },
+      "userSettings": "known, enabledPlugins absent",
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/1/stdoutUtf8",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "files": {
+          "enabledPlugins": {
+            "c10-plugin@c10-market": true
+          },
+          "installed": {
+            "key": "c10-plugin@c10-market",
+            "version": "1.0😀",
+            "cache": "c10-market/c10-plugin/1.0--"
+          }
+        }
+      }
+    }
+  ],
+  "expected": {
+    "files": "One user record per install, as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/afterPrep/profile/1 with the recorded version and cache directory relative to plugins/cache/. Each cache contains .claude-plugin/plugin.json. Only the three cases with warnings have a second stdout line.",
+    "requests": [],
+    "network": "no non-loopback endpoint observed",
+    "processes": "no leftover process recorded"
+  },
+  "identity": {
+    "substitutions": {
+      "pluginFiles": ".claude-plugin/ becomes .ryuzi-plugin/ in manifest paths (ADR 0046)",
+      "profile": "CLAUDE_CONFIG_DIR, .claude.json and CLAUDE_CODE_DISABLE_CLAUDE_MDS (ADR 0004)"
+    },
+    "undecided": {
+      "settingsWarning": "Claude Code in the warning on stdout line 2"
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {profileDir} its profile subdirectory and {ws} its ws subdirectory, with backslashes. {wsFwd} uses forward slashes. Backslashes in JSON file contents are escaped.",
+    "{dummyKey} replaces the API key, {mockPort} and {proxyPort} the loopback ports and {sshStub} the shell and SSH stub paths in GIT_SSH_COMMAND.",
+    "stdoutUtf8 gives line 1 when further lines are listed separately.",
+    "Line numbers start at 1. Lengths and half-open offsets count characters before path substitution, excluding LF. Each nonempty stream ends in LF. References use zero-based array indices."
+  ],
+  "coverage": "F10. install-setting-values had 6 variants with one run each. No cross-run comparison. Only the listed settings values and one non-BMP version were measured. No later load of the written settings was recorded."
+}

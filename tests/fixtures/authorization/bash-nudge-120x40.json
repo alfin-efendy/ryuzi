@@ -1,0 +1,302 @@
+{
+  "case": "bash-nudge-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "efd8254a-b215-4818-b81d-731f6279ed83",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--permission-mode",
+    "default",
+    "--model",
+    "claude-opus-5-5",
+    "--allowedTools",
+    "Bash"
+  ],
+  "stdinUtf8": null,
+  "conditions": [
+    "Run 1 was inside a command sandbox. Run 2 used the same offline harness outside it. Each launch has a fresh home, profile, AppData, temporary directory and trusted workspace.",
+    "{profile}\\.claude.json sets hasCompletedOnboarding true, lastOnboardingVersion 2.1.337 and customApiKeyResponses.approved for the dummy key suffix. The workspace entry sets hasTrustDialogAccepted true. {profile}\\settings.json contains {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "PATH contains Windows system directories, Wbem and Windows PowerShell. The mock and dead HTTP_PROXY and HTTPS_PROXY are on loopback. NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1.",
+    "ANTHROPIC_API_KEY={dummyKey}, ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}, CLAUDE_CONFIG_DIR={profile}, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND={sshStub} and WT_SESSION={dummyGuid}.",
+    "Wait up to 90000 ms for the composer and pause 1500 ms. All waitFor steps matched. The start snapshot matches fixtures/terminal/composer-shell-mode-120x40.json $.expected.before for rows 35 to 38 and fixtures/terminal/model-origin-display.json $.cases[0].composer.rows[39] for the footer."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse",
+      "--queue-events",
+      "queue-4.sse",
+      "--queue-events",
+      "queue-5.sse",
+      "--queue-events",
+      "queue-6.sse",
+      "--queue-events",
+      "queue-7.sse"
+    ]
+  },
+  "queues": {
+    "nudge-screen": [
+      {
+        "id": "toolu_nudge_1",
+        "tool": "Bash",
+        "input": {
+          "command": "echo NUDGE_1",
+          "description": "NUDGE_1"
+        },
+        "messageId": "msg_toolu_nudge_1",
+        "request": 1
+      },
+      {
+        "id": "toolu_nudge_2",
+        "tool": "Bash",
+        "input": {
+          "command": "echo NUDGE_2",
+          "description": "NUDGE_2"
+        },
+        "messageId": "msg_toolu_nudge_2",
+        "request": 2
+      },
+      {
+        "id": "toolu_nudge_3",
+        "tool": "Bash",
+        "input": {
+          "command": "echo NUDGE_3",
+          "description": "NUDGE_3"
+        },
+        "messageId": "msg_toolu_nudge_3",
+        "request": 3
+      },
+      {
+        "id": "toolu_nudge_4",
+        "tool": "Bash",
+        "input": {
+          "command": "echo NUDGE_4",
+          "description": "NUDGE_4"
+        },
+        "messageId": "msg_toolu_nudge_4",
+        "request": 4
+      },
+      {
+        "id": "toolu_nudge_5",
+        "tool": "Bash",
+        "input": {
+          "command": "echo NUDGE_5",
+          "description": "NUDGE_5"
+        },
+        "messageId": "msg_toolu_nudge_5",
+        "request": 5
+      },
+      {
+        "id": "toolu_nudge_6",
+        "tool": "Bash",
+        "input": {
+          "command": "echo NUDGE_6",
+          "description": "NUDGE_6"
+        },
+        "messageId": "msg_toolu_nudge_6",
+        "request": 6
+      },
+      {
+        "text": "NUDGE_DONE",
+        "messageId": "msg_nudge_done",
+        "request": 7
+      }
+    ]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "SHOW_NUDGE",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "NUDGE_DONE",
+        "timeoutMs": 45000,
+        "sleepMs": 1500
+      },
+      "rows": {
+        "6": "❯ SHOW_NUDGE",
+        "8": "  Ran 6 shell commands",
+        "10": "● NUDGE_DONE",
+        "12": "✻ {pastVerb} for 1s · done {clock}"
+      },
+      "note": "NUDGE_END. Rows 35 to 39 still match start, including the effort notice and agents hint."
+    },
+    {
+      "input": {
+        "keys": [
+          "Ctrl+C",
+          "Ctrl+C"
+        ]
+      },
+      "exitCode": 0
+    }
+  ],
+  "expected": {
+    "rule": "Only request 6 adds the progress reminder, after the fifth result. It takes the cache marker. Request 7 retains it as a string and marks the sixth result. The six successful calls share one summary row.",
+    "providerRequests": 7,
+    "titleRequest": "Before main request 1, one title as in fixtures/selection/session-naming-key-form-120x40.json $.cases[0].steps[1].requestsByKeyForm.api03[0] for model, tools, roles and outputConfig. It gets ok without consuming a queued reply.",
+    "requestElapsedMs": [
+      0,
+      550,
+      650,
+      748,
+      862,
+      963,
+      1060
+    ],
+    "textLengths": {
+      "title": {
+        "system": [
+          70,
+          57,
+          3059
+        ],
+        "messages[0].content[0].text": 211,
+        "marker": "SHOW_NUDGE"
+      },
+      "allMainRequests": {
+        "system": [
+          70,
+          57,
+          7378
+        ],
+        "messages[0].content[0].text": 580,
+        "messages[1].content[0].text in request 1, messages[1].content thereafter": 10363
+      }
+    },
+    "toolResults": [
+      {
+        "tool_use_id": "toolu_nudge_1",
+        "type": "tool_result",
+        "content": "NUDGE_1",
+        "is_error": false
+      },
+      {
+        "tool_use_id": "toolu_nudge_2",
+        "type": "tool_result",
+        "content": "NUDGE_2",
+        "is_error": false
+      },
+      {
+        "tool_use_id": "toolu_nudge_3",
+        "type": "tool_result",
+        "content": "NUDGE_3",
+        "is_error": false
+      },
+      {
+        "tool_use_id": "toolu_nudge_4",
+        "type": "tool_result",
+        "content": "NUDGE_4",
+        "is_error": false
+      },
+      {
+        "tool_use_id": "toolu_nudge_5",
+        "type": "tool_result",
+        "content": "NUDGE_5",
+        "is_error": false
+      },
+      {
+        "tool_use_id": "toolu_nudge_6",
+        "type": "tool_result",
+        "content": "NUDGE_6",
+        "is_error": false
+      }
+    ],
+    "toolResultPositions": [
+      {
+        "request": 2,
+        "message": 3,
+        "characters": 7,
+        "cache_control": {
+          "type": "ephemeral"
+        }
+      },
+      {
+        "request": 3,
+        "message": 5,
+        "characters": 7,
+        "cache_control": {
+          "type": "ephemeral"
+        }
+      },
+      {
+        "request": 4,
+        "message": 7,
+        "characters": 7,
+        "cache_control": {
+          "type": "ephemeral"
+        }
+      },
+      {
+        "request": 5,
+        "message": 9,
+        "characters": 7,
+        "cache_control": {
+          "type": "ephemeral"
+        }
+      },
+      {
+        "request": 6,
+        "message": 11,
+        "characters": 7
+      },
+      {
+        "request": 7,
+        "message": 14,
+        "characters": 7,
+        "cache_control": {
+          "type": "ephemeral"
+        }
+      }
+    ],
+    "nudges": [
+      {
+        "request": 6,
+        "message": 12,
+        "block": 0,
+        "characters": 139,
+        "reference": "fixtures/context/tool-search-select-print.json $.cases[0].observed.launches[0].requests[5].newMessages[3]",
+        "after": "toolu_nudge_5",
+        "laterRequests": "Same message as string content without cache_control through request 7."
+      }
+    ],
+    "processesLeft": [],
+    "files": {
+      "workspace": []
+    },
+    "request": "Main request 1 has the prompt at messages[0].content[1]. For each toolResultPositions entry the user tool_result is block 0. The preceding assistant message replays the previous reply at block 0. Positions and toolResults correspond in order. An omitted cache_control means no marker on that result.",
+    "toolsOffered": "fixtures/authorization/plan-mode-questions-120x40.json $.provider.tools",
+    "inputTypes": "fixtures/terminal/composer-shell-mode-120x40.json $.expected.tools in offered order.",
+    "descriptionLengths": "fixtures/authorization/subagent-bash-prompt-120x40.json $.expected.descriptionLengths for tools[i].description and the descriptions under tools[i].input_schema.properties in all main requests.",
+    "providerRequestsNote": "providerRequests counts main requests only."
+  },
+  "identity": {
+    "undecided": {
+      "provider": "Claude Code, the model identifiers, .claude.json and the provider environment names identify the measured launch."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE. {ws} and {profile} are its ws and profile directories. {dummyKey} is the disposable credential, {mockPort} the loopback mock port and {sshStub} the Git shell command for the local SSH stub. {dummyGuid} stands for WT_SESSION.",
+    "Provider arguments describe replay. Each queue starts at queue-1.sse. Request numbers start at 1 and count only main requests. A queue entry names the request it answers. Message, block and character offsets start at 0. A marker offset of -1 means absent. Lengths count Unicode characters before substitutions. The system arrays give system[i].text lengths.",
+    "requestElapsedMs measures arrivals from the first main request. Elapsed times and text lengths are observations only. Compare only listed fields.",
+    "Rows are zero-based and settled. Only listed and referenced rows are compared. Retain U+00A0 inside rows and ignore trailing spaces. {pastVerb} is the activity verb and {clock} the displayed time. Elapsed counters are observed values.",
+    "Referenced full-width rules use 120 copies of ─ or ╌. The effort notice starts after 100 spaces."
+  ],
+  "coverage": "Two runs. Run 1 inside a command sandbox and run 2 outside it agreed on arguments, first prompt, queued replies and exit code. Only run 2 supplies shell outcomes. Both runs showed the same reminder at message 12 of request 6. The trigger is not established."
+}

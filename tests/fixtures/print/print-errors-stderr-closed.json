@@ -1,0 +1,121 @@
+{
+  "case": "print-errors-stderr-closed",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "09cd3b47-32db-4a5e-a5d8-610419c8153e",
+  "platform": "Windows",
+  "host": "none: stderr is an anonymous pipe whose read end is closed before the start, or whose reader closes after one short read, or (control) read to its end; stdin piped and written as stated, then closed; stdout piped and read to its end",
+  "conditions": [
+    "fresh profile, workspace, home and temporary directories per run under a probe root on another drive than the account's home; the home directory is the workspace's parent and also holds the profile, app data and temporary directories. No directory from the probe root up to the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git",
+    "project instruction-file discovery disabled so no directory above the probe root can contribute",
+    "the loopback recording mock (tools/mock-provider) runs in every case; ANTHROPIC_API_KEY holds a dummy key, ANTHROPIC_BASE_URL names the mock and ANTHROPIC_MODEL=claude-opus-5-5, the conditions of fixtures/print/input-and-value-errors.json",
+    "environment built from scratch: system variables and a minimal PATH; TEMP and TMP name the same per-run directory; telemetry, nonessential traffic and updates disabled",
+    "HTTPS_PROXY and HTTP_PROXY at a refusing logger on the node's assigned loopback port; NO_PROXY=127.0.0.1,localhost. The logger recorded no connection in any run",
+    "color disabled",
+    "stdin is written and closed before stderr is read",
+    "the process shares the harness's console: no creation flag gives it a console of its own",
+    "the process starts suspended inside a job object, so every process that joins its job is counted"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "ANTHROPIC_MODEL": "claude-opus-5-5",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "readers": {
+    "closedBefore": "the read end of the stderr pipe is closed before the process is created, so its first write to stderr has no reader",
+    "firstRead": "the stderr reader makes one read of at most 64 bytes, then closes its end of the pipe at once",
+    "readToEnd": "control: stderr read to its end"
+  },
+  "cases": [
+    {
+      "argv": ["-p", ""],
+      "stdinUtf8": "",
+      "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+      "stderrUtf8Source": "fixtures/print/input-and-value-errors.json",
+      "firstRead": { "stderrDeliveredUtf8": "Error: Input must be provided either through stdin or as a promp" },
+      "entries": "initialized"
+    },
+    {
+      "argv": ["-p", " \t ", "--output-format", "json"],
+      "stdinUtf8": "",
+      "stderrUtf8": "Error: Input contained only whitespace. Provide a prompt with text through stdin or as a prompt argument when using --print\n",
+      "stderrUtf8Source": "fixtures/print/input-and-value-errors.json",
+      "firstRead": { "stderrDeliveredUtf8": "Error: Input contained only whitespace. Provide a prompt with te" },
+      "entries": "initialized",
+      "note": "no JSON result on stdout in any mode"
+    },
+    {
+      "argv": ["-p"],
+      "stdinUtf8": " \t \r\n\t\r\n  \r\n",
+      "stderrUtf8": "Error: Input contained only whitespace. Provide a prompt with text through stdin or as a prompt argument when using --print\n",
+      "stderrUtf8Source": "fixtures/print/whitespace-only-input.json",
+      "firstRead": { "stderrDeliveredUtf8": "Error: Input contained only whitespace. Provide a prompt with te" },
+      "entries": "initialized"
+    },
+    {
+      "argv": ["-p", "--output-format", "stream-json"],
+      "stdinUtf8": "Reply with one line.\n",
+      "stderrUtf8": "Error: When using --print, --output-format=stream-json requires --verbose\n",
+      "stderrUtf8Source": "fixtures/print/input-and-value-errors.json",
+      "firstRead": { "stderrDeliveredUtf8": "Error: When using --print, --output-format=stream-json requires " },
+      "entries": "initialized"
+    },
+    {
+      "argv": ["-p", "--input-format", "stream-json"],
+      "stdinUtf8": "Reply with one line.\n",
+      "stderrUtf8": "Error: --input-format=stream-json requires output-format=stream-json.\n",
+      "stderrUtf8Source": "fixtures/print/input-and-value-errors.json",
+      "firstRead": { "stderrDeliveredUtf8": "Error: --input-format=stream-json requires output-format=stream-" },
+      "entries": "configWritten"
+    },
+    {
+      "argv": ["-p", "--input-format", "nope"],
+      "stdinUtf8": "",
+      "stderrUtf8": "error: option '--input-format <format>' argument 'nope' is invalid. Allowed choices are text, stream-json.\n",
+      "stderrUtf8Source": "fixtures/print/invalid-input-format.json",
+      "firstRead": { "stderrDeliveredUtf8": "error: option '--input-format <format>' argument 'nope' is inval" },
+      "entries": "none"
+    }
+  ],
+  "expected": {
+    "closedBefore": {
+      "stdoutUtf8": "",
+      "stderrDeliveredUtf8": "",
+      "exitCode": 1,
+      "diagnostic": "none: the failed write to stderr is ignored; no crash text, no other stream, and the same status and entries as with a reader"
+    },
+    "firstRead": {
+      "stdoutUtf8": "",
+      "stderrDeliveredUtf8": "the first 64 bytes of the case's stderrUtf8, listed per case; every message here is longer (70 to 124 bytes)",
+      "exitCode": 1,
+      "lifetime": "In every run the process was still running when the read returned and the reader closed; it then exited with status 1. The rest of the message stays in the pipe."
+    },
+    "readToEnd": {
+      "stdoutUtf8": "",
+      "stderrUtf8": "the case's stderrUtf8, byte for byte as in its source fixture",
+      "exitCode": 1
+    },
+    "providerRequests": 0,
+    "processes": { "created": 1, "runningAfterExit": 0 },
+    "entriesNone": "none in the workspace, home, profile, local app data, roaming app data or temporary directory",
+    "entriesConfigWritten": {
+      "configuration": [".claude.json", "backups/", "backups/.claude.json.backup.{ms}"],
+      "others": "none: no sessions/ in the profile and nothing in the temporary directory"
+    },
+    "entriesInitialized": {
+      "configuration": [".claude.json", "backups/", "backups/.claude.json.backup.{ms}", "sessions/"],
+      "temporary directory": ["claude/"],
+      "others": "none: the workspace, home, local app data and roaming app data stay empty (fixtures/print/no-input.json)"
+    },
+    "entriesByReader": "the same in all three reader modes for each case: the profile's .claude.json has the same keys in the same order (7 for configWritten, 9 for initialized), and the temporary claude/ is empty after exit"
+  },
+  "staticReading": "Each of these errors is written to stderr in one write, after which the process exits with status 1; nothing waits for the write or checks it, so a stderr without a reader changes neither the status, nor stdout, nor what the run leaves in the profile and temporary directory. The order of checks is that of fixtures/print/input-and-value-errors.json.",
+  "normalizations": [
+    "{mockPort} and {dummyKey} are per-run; {ms} in a backup file name is a millisecond timestamp.",
+    "Profile entries are the comparator's own layout under its configuration directory; they are recorded, not prescribed. The temporary directory's claude/ is compared as Ryuzi's empty ryuzi/ (ADR 0019).",
+    "Times are not compared; lifetime states only the order observed.",
+    "processes.created counts every process in the job; with a console of the process's own the console host also joins (fixtures/cli/help-reader-closes-early.json)."
+  ],
+  "coverage": "Six print-mode errors, each with stderr closed before the start, with a reader that closes after one read of at most 64 bytes, and read to its end, twice each in fresh profiles. With fixtures/print/input-and-value-errors.json (-p with empty stdin, stderr closed before the start) and fixtures/cli/parser-error-stderr-closed.json (-p --output-format nope) this covers print mode's input errors, the two stream-json requirement errors and both invalid formats. Not covered: the no-key and connection-error results, which go to stdout; ADR 0020's no-model line, which is Ryuzi's own; a reader that closes during a later write; and stdout and stderr both closed."
+}

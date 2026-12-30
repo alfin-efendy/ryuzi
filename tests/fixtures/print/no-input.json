@@ -1,0 +1,47 @@
+{
+  "case": "print-no-input",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "19b6b496-bc15-4466-85fc-548fcb23e053",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "fresh profile, workspace, home and temporary directories under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git from the probe root up to the drive root; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
+    "project instruction-file discovery disabled so no directory above the probe root can contribute",
+    "dummy API key; provider base URL at the loopback recording mock (tools/mock-provider) answering every Messages request with a streamed one-line reply",
+    "telemetry, nonessential traffic and updates disabled; other outbound traffic sent to a dead loopback proxy",
+    "color disabled",
+    "piped stdin, stdout and stderr"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "reply": "Mock reply.",
+    "usage": {
+      "input_tokens": 12,
+      "output_tokens": 5
+    }
+  },
+  "argv": ["-p"],
+  "stdinUtf8": "",
+  "expected": {
+    "stdoutUtf8": "",
+    "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+    "exitCode": 1,
+    "providerRequests": 0,
+    "entriesAfterExit": {
+      "profile": [".claude.json", "backups/", "backups/.claude.json.backup.{epochMs}", "sessions/"],
+      "temporary directory": ["claude/"]
+    },
+    "stillEmptyAfterExit": ["workspace", "home (excluding the probe directories inside it)", "local app data", "roaming app data"]
+  },
+  "normalizations": [
+    "Profile entries are the comparator's own layout under its configuration directory. ADR 0001 gives Ryuzi its own data directory without naming it, so compare the workspace, home and temporary-directory effects; profile file names and formats are recorded, not prescribed.",
+    "{epochMs} is the backup time in milliseconds."
+  ],
+  "coverage": "Rejected after profile initialization: the comparator writes its global configuration and a backup before reporting the missing input. Whitespace-only input and resumed sessions take other messages (static reading, not measured)."
+}

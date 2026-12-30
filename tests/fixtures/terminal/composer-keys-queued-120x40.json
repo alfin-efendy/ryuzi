@@ -1,0 +1,62 @@
+{
+  "case": "composer-keys-queued-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "08447610-07ac-4665-9cc8-438d24119783",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the probe directories, environment and seeded onboarding of fixtures/terminal/lone-esc-hold-120x40.json: trusted workspace, default fullscreen renderer, no arguments. ANTHROPIC_BASE_URL points at a loopback mock provider replying 'ok', which no step here reaches; HTTPS_PROXY and HTTP_PROXY point at a loopback logger that resets every connection and logged none",
+    "two cases, two runs each in fresh profiles, holding the serial probe lock: keys-edit and keys-first-row (r01 and r02 of evidenceId). The composer idles 2.5 s after its first frame. Keys are win32-input-mode records unless named otherwise; each key is followed by 0.3 s and a snapshot",
+    "keys-edit: 'hello world foo' typed in one write, 0.4 s; then Home, Right three times, Delete, Backspace, Alt+F twice, Right, Alt+F twice, Right, Delete, End, Right, Delete; Home, then Delete as the plain sequence CSI 3~ twice; Ctrl+C (1.2 s); Backspace and Delete on the empty draft (0.4 s each); Ctrl+C twice to exit",
+    "keys-first-row: one history entry made by typing 'earlier entry' and Esc twice (0.3 s apart; the clear saves the draft to history); then 'line one', Ctrl+J, 'line two', Ctrl+J, 'line three', 0.4 s; then Up four times, Down four times, Ctrl+Home, Ctrl+End, Home, Ctrl+Home; Ctrl+C (1.2 s); Ctrl+C twice to exit"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "expected": {
+    "keysEdit": {
+      "steps": [
+        { "after": "typing", "draft": "❯ hello world foo", "drawnCursor": 17 },
+        { "after": "Home", "draft": "❯ hello world foo", "drawnCursor": 2 },
+        { "after": "Right x3", "draft": "❯ hello world foo", "drawnCursor": 5, "note": "one cell per press: 3, 4, 5" },
+        { "after": "Delete", "draft": "❯ helo world foo", "drawnCursor": 5, "note": "deletes the character under the cursor; the cursor stays" },
+        { "after": "Backspace", "draft": "❯ heo world foo", "drawnCursor": 4, "note": "deletes the character before the cursor" },
+        { "after": "Alt+F", "draft": "❯ heo world foo", "drawnCursor": 5, "note": "meta-f moves to the end of the current word ('heo')" },
+        { "after": "Alt+F", "draft": "❯ heo world foo", "drawnCursor": 11, "note": "to the end of the next word ('world')" },
+        { "after": "Right", "drawnCursor": 12 },
+        { "after": "Alt+F", "drawnCursor": 15, "note": "the end of 'foo', the draft's end" },
+        { "after": "Alt+F, Right, Delete, End, Right, Delete at the draft's end", "draft": "❯ heo world foo", "drawnCursor": 15, "note": "nothing changes and nothing moves" },
+        { "after": "Home", "drawnCursor": 2 },
+        { "after": "CSI 3~", "draft": "❯ eo world foo", "drawnCursor": 2, "note": "the plain VT Delete sequence deletes like the Delete key record" },
+        { "after": "CSI 3~", "draft": "❯ o world foo", "drawnCursor": 2 },
+        { "after": "Ctrl+C", "draft": "❯ ", "drawnCursor": 2 },
+        { "after": "Backspace, then Delete, on the empty draft", "draft": "❯ ", "drawnCursor": 2, "note": "nothing changes on the screen" }
+      ],
+      "rows": "the draft is row 37; the indicator row 35 shows the effort notice until it expires (fixtures/terminal/first-run-120x40.json timedEffects), then nothing; the footer row 39 shows '  ⏵⏵ auto mode on (shift+tab to cycle)' while the draft has text"
+    },
+    "keysFirstRow": {
+      "draft": { "rows": { "33": "{padTo93}ctrl+g to edit in Notepad", "35": "❯ line one", "36": "  line two", "37": "  line three" }, "drawnCursor": [37, 12] },
+      "steps": [
+        { "after": "Up", "drawnCursor": [36, 10], "note": "the column is kept where the line allows: 'line two' ends at column 10" },
+        { "after": "Up", "drawnCursor": [35, 10], "note": "the draft's first row" },
+        { "after": "Up on the first row", "rows": { "35": "{padTo100}◐ medium · /effort", "36": "─── History 1/1 {ruleRest}", "37": "❯ earlier entry", "38": "{ruleFullWidth}", "39": "  ⏵⏵ auto mode on (shift+tab to cycle)" }, "note": "Up on the draft's first row recalls the newest history entry: the composer shows it with 'History 1/1' in the upper rule, and the three-line draft is no longer drawn" },
+        { "after": "Up again", "note": "nothing changes: there is no older entry" },
+        { "after": "Down", "draft": "the three-line draft again", "drawnCursor": [35, 2], "note": "Down leaves history and restores the draft with the cursor at the start of its first row" },
+        { "after": "Down, Down", "drawnCursor": [37, 2], "note": "one row per press, at column 2" },
+        { "after": "Down on the last row", "drawnCursor": [37, 2], "note": "nothing changes" },
+        { "after": "Ctrl+Home", "drawnCursor": [37, 2], "note": "nothing changes in the draft or its cursor; the comparator wrote no output at all for the key" },
+        { "after": "Ctrl+End", "drawnCursor": [37, 2], "note": "nothing changes" },
+        { "after": "Home at the start of the last row", "drawnCursor": [36, 2], "note": "Home at a line's start moves to the start of the line above" },
+        { "after": "Ctrl+Home", "drawnCursor": [36, 2], "note": "nothing changes" }
+      ]
+    },
+    "observed": "every key that changed the screen was drawn within 2-15 ms of its write (Home, Delete, Backspace, Alt+F, CSI 3~, Up, Down; Up into history 12-15 ms); Ctrl+Home wrote nothing within 0.3 s (2 of 2 runs; _ana/p03-lat.json)",
+    "negativePath": "the draft keys of fixtures/terminal/composer-editing-120x40.json; the Esc pairs of fixtures/terminal/esc-key-pairs-120x40.json (meta-f also reached as Esc then f)"
+  },
+  "staticReading": "the composer's cursor-key set includes Left, Right, Up, Down, Home, End, Delete, Page Up and Page Down, Ctrl with a, b, d, e, f, h, k, n, p, u, w or y, and meta with b, d, f or y. A key filter in the input module refuses Home and End with Ctrl, and cursor keys with Shift, Meta or Super; where those keys go instead (in fullscreen probably the transcript's scroll) and the handler that moves Home to the line above were not traced",
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/composer-editing-120x40.json, except that here {padToN} pads with spaces so that the text after it starts at cell N (counted from 0); {ruleRest} is the rest of the full-width rule; the prompt ❯ is followed by U+00A0, compared as a space; trailing spaces are ignored. drawnCursor is the column (or [row, column]) of the one inverse cell; the terminal cursor stays hidden. The snapshot compared is the one 0.3 s after each key."
+  ],
+  "coverage": "Two runs per case agreed on every snapshot's draft rows, drawn cursor, indicator and footer rows, except the footer of keys-first-row's snapshot 1.2 s after its last Ctrl+C (11.6 s after start), which showed the agents suffix in r02 only: a timed row near its expiry, not compared. Not covered: these keys in the classic renderer, Ctrl+Home and Up in a draft taller than the screen, Alt+B and Alt+D as win32 records (fixtures/terminal/esc-key-pairs-120x40.json reaches them as Esc pairs), Page Up and Page Down, history with more than one entry."
+}

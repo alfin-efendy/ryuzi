@@ -1,0 +1,94 @@
+{
+  "case": "auth-token-and-key-helper",
+  "family": "F04",
+  "status": "characterized",
+  "evidenceId": "03ede2a6-4259-424a-8b70-f12c675b8ee3",
+  "platform": "Windows",
+  "conditions": [
+    "piped, stdin at EOF, hidden console; fresh empty profile, home, app data, temporary and workspace directories per run under a probe root outside the account's home directory; no base URL",
+    "environment as in auth-logout-no-credential.json, with the refusing proxy guard at 127.0.0.1:19140 (it answers CONNECT with 403)",
+    "case 'token': ANTHROPIC_AUTH_TOKEN is a fresh random dummy ('c04w7-dummy-token-{hex48}'); no key, no settings file",
+    "case 'helper': user settings {\"apiKeyHelper\": \"<home>\\\\helper\\\\helper.cmd\"} (two-space indentation, CRLF, no final newline); the helper is a batch file outside the workspace that appends a line to a log beside it and prints a fresh dummy key, so every run of it is counted; no key, no token",
+    "case 'key and helper': the helper setting of case 'helper' and a dummy ANTHROPIC_API_KEY (sk-ant-api03-…)",
+    "Windows Credential Manager target names (names only) were listed before and after each run"
+  ],
+  "commands": [
+    {
+      "argv": ["auth", "status"],
+      "cases": {
+        "token": {
+          "stdoutJson": { "loggedIn": true, "authMethod": "oauth_token", "apiProvider": "firstParty", "analyticsDisabled": true, "projectsDirectory": "{profile}\\projects", "configDirectory": "{profile}", "loginExpiresAt": null, "consoleProfileSignInOffered": true },
+          "exitCode": 0,
+          "proxyRequests": 0
+        },
+        "helper": {
+          "stdoutJson": { "loggedIn": true, "authMethod": "api_key_helper", "apiProvider": "firstParty", "analyticsDisabled": true, "projectsDirectory": "{profile}\\projects", "configDirectory": "{profile}", "loginExpiresAt": null, "consoleProfileSignInOffered": true, "apiKeySource": "apiKeyHelper" },
+          "exitCode": 0,
+          "proxyRequests": 0,
+          "helperRuns": 0
+        },
+        "key and helper": {
+          "stdoutJson": { "loggedIn": true, "authMethod": "api_key_helper", "apiProvider": "firstParty", "analyticsDisabled": true, "projectsDirectory": "{profile}\\projects", "configDirectory": "{profile}", "loginExpiresAt": null, "consoleProfileSignInOffered": true, "apiKeySource": "ANTHROPIC_API_KEY" },
+          "exitCode": 0,
+          "proxyRequests": ["CONNECT api.anthropic.com:443", "CONNECT api.anthropic.com:443"],
+          "helperRuns": 0,
+          "note": "authMethod names the helper while apiKeySource names the environment key; the two CONNECT attempts are the remote settings and policy fetches of auth-status-connect-purpose.json, refused here"
+        }
+      },
+      "format": "two-space-indented JSON and LF on stdout, keys in the order shown; empty stderr"
+    },
+    {
+      "argv": ["auth", "status", "--text"],
+      "cases": {
+        "token": { "stdout": "Auth token: ANTHROPIC_AUTH_TOKEN\nProxy: http://127.0.0.1:19140\n", "exitCode": 0, "proxyRequests": 0 },
+        "helper": { "stdout": "Auth token: apiKeyHelper\nProxy: http://127.0.0.1:19140\n", "exitCode": 0, "proxyRequests": 0, "helperRuns": 0 },
+        "key and helper": {
+          "stdout": "Auth token: apiKeyHelper\nAPI key: ANTHROPIC_API_KEY\nProxy: http://127.0.0.1:19140\n",
+          "exitCode": 0,
+          "proxyRequests": {
+            "count": "2 or 3 request lines, each 'CONNECT api.anthropic.com:443', each answered 403",
+            "rule": "two at start, as with JSON status; then a third may follow just before the process exits, at the point where logout sends its second pair. Whether the third is sent, and whether its request line reaches the proxy before the exit closes the connection, races the exit",
+            "observed": "3 in 6 and 2 in 4 of the 10 runs of evidence 6338283a-826e-4835-a9d4-417030facf0b with a guard that reads each request head at once: each third line came 61–69 ms after the first two, and the pipes closed 74–90 ms after the first line in every run. 3 in each of the 4 runs of evidence 1e8cc4fe-26fb-4ff6-8504-f39e89990183, 61–65 ms after the first two. With the guard of evidenceId, which looked up the client process before reading the head, every run logged 2, and the third connection appeared only as a reset before its request line was read (1 of 2 runs of evidenceId, 7 of 16 runs of 6338283a). Times not compared"
+          },
+          "helperRuns": 0,
+          "correction": "the first version gave a fixed proxyRequests of 2; the independent verifier (evidence 1e8cc4fe-26fb-4ff6-8504-f39e89990183) logged 3 in all four of its runs, and the re-measurement (evidence 6338283a-826e-4835-a9d4-417030facf0b) logged 2 or 3"
+        }
+      },
+      "format": "empty stderr"
+    },
+    {
+      "argv": ["auth", "logout"],
+      "cases": {
+        "token": { "stdout": "Successfully logged out from your Anthropic account.\n", "exitCode": 0, "proxyRequests": 0 },
+        "helper": { "stdout": "Successfully logged out from your Anthropic account.\n", "exitCode": 0, "proxyRequests": 0, "helperRuns": 0 },
+        "key and helper": { "stdout": "Successfully logged out from your Anthropic account.\n", "exitCode": 0, "proxyRequests": 4, "helperRuns": 0, "note": "four CONNECT api.anthropic.com:443 attempts, each refused, as with an environment key alone (auth-logout-no-credential.json)" }
+      },
+      "format": "empty stderr"
+    }
+  ],
+  "effects": {
+    "profile": "every run adds .claude.json (firstStartTime, firstStartVersion, machineID, opusProMigrationComplete, seenNotifications, hasResetAutoModeOptInForDefaultOffer, migrationVersion) and one backup; nothing else",
+    "settings": "the helper setting is left byte for byte, also by logout; no settings file is created in case 'token'",
+    "helper": "never run: its log stayed absent in every command and case",
+    "credentialStore": "no target added or removed; the number of target names was the same before and after each run",
+    "secrets": "no part of the token, the environment key or the helper's key appears on stdout or stderr, in .claude.json or in settings.json",
+    "nonLoopbackConnections": 0
+  },
+  "timing": "process run time 0.23–0.32 s across all eighteen runs of evidenceId and 0.24–0.43 s across the 36 key-and-helper runs of evidence 6338283a-826e-4835-a9d4-417030facf0b, not compared",
+  "negativePath": "Without any credential, auth status reports loggedIn false and exits 1 (auth-status-no-key.json); logout reports success with nothing stored (auth-logout-no-credential.json).",
+  "staticOnly": "The bundle runs apiKeyHelper through the shell (cmd.exe here) when a key is needed for a request, with a 600000 ms timeout, and requires the workspace to be trusted unless the session is headless or the helper is named outside the folder. Status and logout only report its presence. Which key a request would carry with both an environment key and a helper was not measured.",
+  "multiProvider": "ADR 0002 binds credentials to the user, per Provider. The comparator reports a single authMethod and source for its one provider and says nothing per Provider; its logout leaves an environment token, an environment key and the helper setting in place. What Ryuzi reports and removes per Provider is not decided here.",
+  "identity": {
+    "undecided": {
+      "jsonKeys": "authMethod values (oauth_token, api_key_helper), apiKeySource values and the other keys are the comparator's",
+      "settingsKey": "apiKeyHelper is the comparator's settings key (ADR 0004 for Ryuzi's layout)",
+      "message": "'Successfully logged out from your Anthropic account.' names the comparator's account"
+    }
+  },
+  "normalizations": [
+    "{profile} is the run's configuration directory; per-run paths differ only in the run number.",
+    "Proxy counts are request lines from the comparator's process tree; each CONNECT was answered 403. A count stated as a range is compared as a range; its times are observed, not compared.",
+    "Credential headers and values are never recorded."
+  ],
+  "coverage": "Each of the nine command and case pairs ran twice in its own fresh directories; the runs agreed on stdout after path normalization, stderr, exit status, helper runs, proxy request count, profile listing, settings bytes and credential targets. For `auth status --text` with the key and helper, the agreed count (2 in both runs) did not hold in later runs: it races the exit (2 or 3, see that case). Evidence 6338283a-826e-4835-a9d4-417030facf0b re-ran the key-and-helper case only: `auth status --text` 26 times, `auth status` and `auth logout` 5 times each, each in its own fresh directories. JSON status gave 2 request lines and logout 4 in every run (the lines of logout's second pair 61–85 ms after the first line, not compared), as in the 3 status runs and 2 logout runs of evidence 1e8cc4fe-26fb-4ff6-8504-f39e89990183; stdout, stderr, exit status, helper runs, settings bytes and credential targets were as stated in all 36 runs. No run connected beyond loopback."
+}

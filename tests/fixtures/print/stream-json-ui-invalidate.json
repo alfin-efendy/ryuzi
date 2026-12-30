@@ -1,0 +1,586 @@
+{
+  "case": "print-stream-json-ui-invalidate",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "74f53ca5-e1bc-4c4d-a25d-6bbbf1e82b8b",
+  "platform": "Windows",
+  "host": "none: print mode with stdin piped, stdout and stderr captured separately; no plugin UI host",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "The offline harness of the comparator: each run has its own home, trusted workspace, profile, app data and temporary directory, a dummy key, no sign-in, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, the loopback mock Provider and no user settings file. The harness reports no non-loopback endpoint and no leftover process in any run.",
+    "Every case also sets ANTHROPIC_MODEL=claude-opus-5-5 and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, as fixtures/print/stream-json-plugin-install.json does, so that nothing is fetched. The profile is fresh: no plugins folder, no installed plugin, no known or configured marketplace. env lists the variables a case adds.",
+    "With the prompt as the argument, stdin is piped and closed at once. With --input-format stream-json, the records of stdin are written at once, each ended by LF, and stdin is closed; the harness cannot hold the second record until the first result is written. Each process was read through EOF."
+  ],
+  "argv": [
+    "-p",
+    "{prompt}",
+    "{caseArguments}"
+  ],
+  "expected": {
+    "cases": [
+      {
+        "name": "simple",
+        "title": "CLAUDE_CODE_SIMPLE=1",
+        "argv": [
+          "-p",
+          "Reply with one line.",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {
+          "CLAUDE_CODE_SIMPLE": "1"
+        },
+        "mock": "the reply 'Mock reply.'",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/ui_invalidate",
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "records": [
+            {
+              "type": "system",
+              "subtype": "ui_invalidate",
+              "event": "ui.render",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            }
+          ],
+          "results": [
+            {
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "result": "Mock reply."
+            }
+          ]
+        }
+      },
+      {
+        "name": "sync-simple",
+        "title": "CLAUDE_CODE_SIMPLE=1 with CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1",
+        "argv": [
+          "-p",
+          "Reply with one line.",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {
+          "CLAUDE_CODE_SIMPLE": "1",
+          "CLAUDE_CODE_SYNC_PLUGIN_INSTALL": "1"
+        },
+        "mock": "the reply 'Mock reply.'",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/ui_invalidate",
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "records": [
+            {
+              "type": "system",
+              "subtype": "ui_invalidate",
+              "event": "ui.render",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            }
+          ],
+          "results": [
+            {
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "result": "Mock reply."
+            }
+          ]
+        }
+      },
+      {
+        "name": "simple-true",
+        "title": "CLAUDE_CODE_SIMPLE=true",
+        "argv": [
+          "-p",
+          "Reply with one line.",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {
+          "CLAUDE_CODE_SIMPLE": "true"
+        },
+        "mock": "the reply 'Mock reply.'",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/ui_invalidate",
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "records": [
+            {
+              "type": "system",
+              "subtype": "ui_invalidate",
+              "event": "ui.render",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            }
+          ],
+          "results": [
+            {
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "result": "Mock reply."
+            }
+          ]
+        }
+      },
+      {
+        "name": "simple-yes",
+        "title": "CLAUDE_CODE_SIMPLE=yes",
+        "argv": [
+          "-p",
+          "Reply with one line.",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {
+          "CLAUDE_CODE_SIMPLE": "yes"
+        },
+        "mock": "the reply 'Mock reply.'",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/ui_invalidate",
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "records": [
+            {
+              "type": "system",
+              "subtype": "ui_invalidate",
+              "event": "ui.render",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            }
+          ],
+          "results": [
+            {
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "result": "Mock reply."
+            }
+          ]
+        }
+      },
+      {
+        "name": "simple-on",
+        "title": "CLAUDE_CODE_SIMPLE=on",
+        "argv": [
+          "-p",
+          "Reply with one line.",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {
+          "CLAUDE_CODE_SIMPLE": "on"
+        },
+        "mock": "the reply 'Mock reply.'",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/ui_invalidate",
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "records": [
+            {
+              "type": "system",
+              "subtype": "ui_invalidate",
+              "event": "ui.render",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            }
+          ],
+          "results": [
+            {
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "result": "Mock reply."
+            }
+          ]
+        }
+      },
+      {
+        "name": "simple-unset",
+        "title": "the control: CLAUDE_CODE_SIMPLE unset",
+        "argv": [
+          "-p",
+          "Reply with one line.",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {},
+        "mock": "the reply 'Mock reply.'",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "records": [],
+          "results": [
+            {
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "result": "Mock reply."
+            }
+          ]
+        }
+      },
+      {
+        "name": "simple-zero",
+        "title": "the control: CLAUDE_CODE_SIMPLE=0",
+        "argv": [
+          "-p",
+          "Reply with one line.",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {
+          "CLAUDE_CODE_SIMPLE": "0"
+        },
+        "mock": "the reply 'Mock reply.'",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "records": [],
+          "results": [
+            {
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "result": "Mock reply."
+            }
+          ]
+        }
+      },
+      {
+        "name": "simple-json",
+        "title": "CLAUDE_CODE_SIMPLE=1 with --output-format json",
+        "argv": [
+          "-p",
+          "Reply with one line.",
+          "--output-format",
+          "json"
+        ],
+        "env": {
+          "CLAUDE_CODE_SIMPLE": "1"
+        },
+        "mock": "the reply 'Mock reply.'",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "result/success"
+          ],
+          "result": {
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1
+          }
+        }
+      },
+      {
+        "name": "simple-text",
+        "title": "CLAUDE_CODE_SIMPLE=1 with --output-format text",
+        "argv": [
+          "-p",
+          "Reply with one line.",
+          "--output-format",
+          "text"
+        ],
+        "env": {
+          "CLAUDE_CODE_SIMPLE": "1"
+        },
+        "mock": "the reply 'Mock reply.'",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutUtf8": "Mock reply.\n"
+        }
+      },
+      {
+        "name": "simple-stream-in",
+        "title": "CLAUDE_CODE_SIMPLE=1 with --input-format stream-json, both user records on stdin before the first reply",
+        "argv": [
+          "-p",
+          "--input-format",
+          "stream-json",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {
+          "CLAUDE_CODE_SIMPLE": "1"
+        },
+        "stdin": [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "Reply with one line."
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "Reply with another line."
+            }
+          }
+        ],
+        "mock": "the replies 'Mock reply.' and 'Second reply.', in order",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/ui_invalidate",
+            "system/init",
+            "assistant",
+            "result/success",
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "records": [
+            {
+              "type": "system",
+              "subtype": "ui_invalidate",
+              "event": "ui.render",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            }
+          ],
+          "results": [
+            {
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "result": "Mock reply."
+            },
+            {
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "result": "Second reply."
+            }
+          ]
+        }
+      },
+      {
+        "name": "stream-in",
+        "title": "CLAUDE_CODE_SIMPLE unset with --input-format stream-json, both user records on stdin before the first reply",
+        "argv": [
+          "-p",
+          "--input-format",
+          "stream-json",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {},
+        "stdin": [
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "Reply with one line."
+            }
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "Reply with another line."
+            }
+          }
+        ],
+        "mock": "the replies 'Mock reply.' and 'Second reply.', in order",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/init",
+            "assistant",
+            "result/success",
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "records": [],
+          "results": [
+            {
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "result": "Mock reply."
+            },
+            {
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "result": "Second reply."
+            }
+          ]
+        }
+      },
+      {
+        "name": "simple-name-emit",
+        "title": "CLAUDE_CODE_SIMPLE=1 with a Session name and the state switch",
+        "argv": [
+          "-p",
+          "Reply with one line.",
+          "--name",
+          "Probe title",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {
+          "CLAUDE_CODE_SIMPLE": "1",
+          "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS": "1"
+        },
+        "mock": "the reply 'Mock reply.'",
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/session_title_changed",
+            "system/session_state_changed",
+            "system/ui_invalidate",
+            "system/init",
+            "assistant",
+            "result/success",
+            "system/session_state_changed"
+          ],
+          "records": [
+            {
+              "type": "system",
+              "subtype": "session_title_changed",
+              "title": "Probe title",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            },
+            {
+              "type": "system",
+              "subtype": "session_state_changed",
+              "state": "running",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            },
+            {
+              "type": "system",
+              "subtype": "ui_invalidate",
+              "event": "ui.render",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            },
+            {
+              "type": "system",
+              "subtype": "session_state_changed",
+              "state": "idle",
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            }
+          ],
+          "results": [
+            {
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "result": "Mock reply."
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "subtypes": {
+    "ui_invalidate": {
+      "stdout": "written",
+      "cases": [
+        "simple",
+        "sync-simple",
+        "simple-true",
+        "simple-yes",
+        "simple-on",
+        "simple-stream-in",
+        "simple-name-emit"
+      ],
+      "note": "Exactly one record, written just before the first system/init: the first record of stdout, or after the Session's title and running state when those are written (simple-name-emit). It has the keys type, subtype, event (ui.render), uuid, session_id and written_at, in that order. Simple mode is a truthy CLAUDE_CODE_SIMPLE: 1, true, yes or on. With streamed input it is not written again before the second Turn. Not written outside simple mode (unset or 0), nor in json or text output, nor by streamed input alone."
+    },
+    "session_title_changed": {
+      "stdout": "written",
+      "cases": [
+        "simple-name-emit"
+      ],
+      "note": "Owned by fixtures/print/stream-json-session-state-records.json; listed here for its order beside ui_invalidate."
+    },
+    "session_state_changed": {
+      "stdout": "written",
+      "cases": [
+        "simple-name-emit"
+      ],
+      "note": "As session_title_changed."
+    },
+    "plugin_install": {
+      "stdout": "not written",
+      "cases": [],
+      "note": "Owned by fixtures/print/stream-json-plugin-install.json; listed so that sync-simple shows no plugin_install beside ui_invalidate."
+    }
+  },
+  "normalizations": [
+    "{uuid} is a fresh UUID v4 of the run, {sessionId} the run's session id (system/init's, the same in every record of a launch) and {isoTime} the time a record was written (YYYY-MM-DDTHH:MM:SS.mmmZ, UTC).",
+    "records lists, in stdout order, only the records of the subtypes this fixture lists under subtypes, with every key in order; stdoutKinds gives every record's type and subtype from process start through EOF. results keeps each result's subtype, is_error, num_turns and result. The json case keeps the kind, subtype, is_error and num_turns of its one object. The text case keeps stdout whole."
+  ],
+  "coverage": "Each of the 12 cases ran twice in fresh profiles except simple-name-emit, which ran four times. All runs of each case agreed on exit status, stderr, stdout kinds through EOF, the listed records (keys in order, types, values and omissions) and results after normalization. In stream-json output with CLAUDE_CODE_SIMPLE set to 1, true, yes or on, system/ui_invalidate came just before the first system/init, including with CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1. It came first on stdout unless the title and running state preceded it. It was absent with the variable unset or 0 and in json and text output. In both streamed input cases the harness put both user records on stdin before the first reply and closed stdin. Across the two Turns of each run, simple-stream-in wrote one system/ui_invalidate and stream-in wrote none. The harness did not send a second user record after the first result. Other cases outside this recording include --bare (f10-extensions-and-hooks R75), a plugin or plugin UI host (R39, D36) and the optional members prompts_screened, unhooked and instances."
+}

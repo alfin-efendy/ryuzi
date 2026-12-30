@@ -1,0 +1,54 @@
+{
+  "case": "fallback-model-shell",
+  "family": "F05",
+  "status": "characterized",
+  "comparator": "SHA-256 prefix 22c67de30d21ccd5",
+  "recording": "the comparator harness's case file engine_47_options.py, label engine-47, case fallback-model, one run; the run printed the pin above before it ran",
+  "platform": "Windows",
+  "host": "ConPTY 120x40",
+  "conditions": [
+    "The interactive baseline conditions of system-prompt-options-shell.json; dummy API key and loopback mock.",
+    "The first three requests of the main Model receive HTTP 529, JSON error type overloaded_error, message Overloaded. The mock streams 'ok' to other Models and streams 'R18-SECOND-DONE' to the next main Model request."
+  ],
+  "cases": [
+    {
+      "name": "--fallback-model after three 529s and the next Turn",
+      "argv": ["--model", "claude-opus-5-5", "--permission-mode", "default", "--fallback-model", "claude-sonnet-4-6"],
+      "turns": [
+        {
+          "prompt": "Reply with one line.",
+          "requests": [
+            { "seq": 1, "model": "claude-haiku-5-5", "status": 200, "kind": "auxiliary" },
+            { "seq": 2, "model": "claude-opus-5-5", "status": 529 },
+            { "seq": 3, "model": "claude-opus-5-5", "status": 529 },
+            { "seq": 4, "model": "claude-opus-5-5", "status": 529 },
+            { "seq": 5, "model": "claude-sonnet-4-6", "status": 200 }
+          ],
+          "screen": [
+            "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "∷ Switched to Sonnet 4.6 due to high demand for Opus 5.5 · context window 1M → 200K tokens",
+            "● ok"
+          ]
+        },
+        {
+          "prompt": "Reply again with one line.",
+          "requests": [
+            { "seq": 6, "model": "claude-haiku-5-5", "status": 200, "kind": "auxiliary" },
+            { "seq": 7, "model": "claude-opus-5-5", "status": 200 }
+          ],
+          "screen": [
+            "∷ Switched to Sonnet 4.6 due to high demand for Opus 5.5 · context window 1M → 200K tokens",
+            "● ok",
+            "❯ Reply again with one line.",
+            "● R18-SECOND-DONE"
+          ]
+        }
+      ],
+      "providerRequests": 7,
+      "requestPath": "/v1/messages?beta=true",
+      "exitCode": 0,
+      "note": "Honoured; the third 529 triggers the fallback and the next Turn starts from the main Model again. The warning appears in the transcript and remains visible on the second Turn; the banner continues to name the main Model. The named auxiliary requests precede the main request of each Turn."
+    }
+  ],
+  "coverage": "One fresh interactive run. Screen snapshots taken after the switch and streamed reply, then after the second reply; no intermediate retry text is asserted. Natural exit, no harness step failures, no leftover processes or non-loopback connections."
+}

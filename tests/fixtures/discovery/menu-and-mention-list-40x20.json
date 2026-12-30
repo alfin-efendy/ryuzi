@@ -1,0 +1,1016 @@
+{
+ "case": "menu-and-mention-list-40x20",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "886615d9-242a-4738-98b3-9cc071c25ed0",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "fresh profile, home, app data, temporary and workspace directories for each run, all in one run directory under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH (System32, Windows, Wbem, WindowsPowerShell), plus Git for Windows' cmd directory where a case says git is on PATH; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; NO_PROXY=127.0.0.1,localhost; HTTPS_PROXY and HTTP_PROXY at a refusing loopback logger on the node's assigned proxy port (measured: 127.0.0.1:19110), which answers every connection with 403; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok')",
+  "seeded onboarding: before launch 1 the probe wrote the profile's .claude.json (hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters in customApiKeyResponses.approved, and hasTrustDialogAccepted true for the workspace, keyed by the path with forward slashes) and settings.json ({\"theme\": \"auto\"}). No onboarding screen or trust dialog was shown",
+  "launch 1 of every run is the seeded profile's first start: the composer, 8 s idle, then Ctrl+C twice. In it the comparator tried the official plugin marketplace through the proxy (CONNECT downloads.claude.ai:443), which the logger refused; git is not on PATH, so it recorded the attempt in .claude.json with fail reason git_unavailable and a next retry 7,200,000 ms after it. The measured launches are relaunches into that profile within that time; none opened a proxy connection (fixtures/discovery/warmup-marketplace-record-120x40.json gives the precondition)",
+  "API key profile without a claude.ai account; default model and effort; ANTHROPIC_API_KEY held a dummy key beginning 'sk-ant-api03-', sent as x-api-key with no Authorization header; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset",
+  "keys are win32-input-mode records; typed text is sent in one write",
+  "a probe watcher polled the profile's top level, sessions/ and backups/ and the temporary directory's claude/ tree about once a millisecond in every launch (as in evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc)",
+  "the workspace is not a git repository and holds README.md, notes.txt, alpha.txt, alpine/one.txt and docs/guide.md; the probe contributed no commands, skills, agents, plugins or MCP servers",
+  "the terminal is 40x20 from launch 1 on"
+ ],
+ "size": {
+  "columns": 40,
+  "rows": 20
+ },
+ "argv": [],
+ "stdinUtf8": null,
+ "summary": "the slash command menu and the @ list at 40x20: description column, cuts and row counts",
+ "contributions": {},
+ "layout": "the menu or list window is rows 11-15 (five rows) above the composer's top rule on row 16, the composer on row 17 and the footer on row 19. Menu descriptions start at column 20; a name too long for the name column is cut from the left with '…' to 14 cells (…am-onboarding for /team-onboarding, …curity-review for /security-review, …eload-plugins for /reload-plugins, …erminal-setup for /terminal-setup, …gin-authoring for /plugin-authoring, …ill-generator for /run-skill-generator, …low-authoring for /workflow-authoring, …ssion-prompts for /fewer-permission-prompts, …to-mode-setup for /auto-mode-setup); the exception is …ep-research (/deep-research), a dynamic workflow whose description starts with '[dynamic workflow]': its name is cut to 12 cells and its description starts at column 18. A description that does not fit wraps at a word boundary onto a second row at the same column; one that needs more than two rows is cut to end at cell 37 with '…'. The @ list's file rows keep the 120x40 form; agent rows follow the agentRow rule (normalizations). The header rows above the window are not described",
+ "launches": [
+  {
+   "name": "menu and @ list: launch 2",
+   "steps": [
+    {
+     "input": {
+      "text": "/"
+     },
+     "rows": {
+      "rowRange": [
+       11,
+       19
+      ],
+      "12": "  ❯ /add-dir        Add a working",
+      "13": "                    directory",
+      "14": "    …to-mode-setup  Teach auto mode",
+      "15": "                    about your enviro…",
+      "16": "{ruleFullWidth}",
+      "17": "❯ /",
+      "18": "{ruleFullWidth}",
+      "19": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 17,
+      "column": 3
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Up"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       11,
+       19
+      ],
+      "12": "    /verify         {bundledSkillDescription '/verify' line 1}",
+      "13": "                    {bundledSkillDescription '/verify' line 2 cut}",
+      "14": "  ❯ …low-authoring  {bundledSkillDescription '/workflow-authoring' line 1}",
+      "15": "                    {bundledSkillDescription '/workflow-authoring' line 2 cut}",
+      "16": "{ruleFullWidth}",
+      "17": "❯ /",
+      "18": "{ruleFullWidth}",
+      "19": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 17,
+      "column": 3
+     },
+     "note": "Up on the first entry wraps to the last"
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       11,
+       19
+      ],
+      "12": "  ❯ /add-dir        Add a working",
+      "13": "                    directory",
+      "14": "    …to-mode-setup  Teach auto mode",
+      "15": "                    about your enviro…",
+      "16": "{ruleFullWidth}",
+      "17": "❯ /",
+      "18": "{ruleFullWidth}",
+      "19": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 17,
+      "column": 3
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "repeat": 79
+     },
+     "windowAfterEachPress": [
+      {
+       "12": "    /add-dir        Add a working",
+       "13": "                    directory",
+       "14": "  ❯ …to-mode-setup  Teach auto mode",
+       "15": "                    about your enviro…"
+      },
+      {
+       "12": "    …to-mode-setup  Teach auto mode",
+       "13": "                    about your enviro…",
+       "14": "  ❯ /autocompact    Set how full the",
+       "15": "                    context gets befo…"
+      },
+      {
+       "12": "    /autocompact    Set how full the",
+       "13": "                    context gets befo…",
+       "14": "  ❯ /background     Send this session",
+       "15": "                    to the background…"
+      },
+      {
+       "12": "    /background     Send this session",
+       "13": "                    to the background…",
+       "14": "  ❯ /branch         Create a branch of",
+       "15": "                    the current conve…"
+      },
+      {
+       "12": "    /branch         Create a branch of",
+       "13": "                    the current conve…",
+       "14": "  ❯ /btw            Ask a side",
+       "15": "                    question without …"
+      },
+      {
+       "12": "    /btw            Ask a side",
+       "13": "                    question without …",
+       "14": "  ❯ /bug            Report a bug or",
+       "15": "                    share your session"
+      },
+      {
+       "12": "    /bug            Report a bug or",
+       "13": "                    share your session",
+       "14": "  ❯ /cd             Move this session",
+       "15": "                    to a new working …"
+      },
+      {
+       "12": "    /cd             Move this session",
+       "13": "                    to a new working …",
+       "14": "  ❯ /clear          Start a new",
+       "15": "                    session with empt…"
+      },
+      {
+       "12": "    /clear          Start a new",
+       "13": "                    session with empt…",
+       "14": "  ❯ /color          Set the prompt bar",
+       "15": "                    color for this se…"
+      },
+      {
+       "11": "    /color          Set the prompt bar",
+       "12": "                    color for this se…",
+       "13": "  ❯ /compact        Free up context by",
+       "14": "                    summarizing the c…",
+       "15": "    /config         Open settings"
+      },
+      {
+       "11": "    /compact        Free up context by",
+       "12": "                    summarizing the c…",
+       "13": "  ❯ /config         Open settings",
+       "14": "    /context        Show what fills",
+       "15": "                    the context"
+      },
+      {
+       "11": "    /config         Open settings",
+       "12": "  ❯ /context        Show what fills",
+       "13": "                    the context",
+       "14": "    /copy           Copy the last",
+       "15": "                    response to clipb…"
+      },
+      {
+       "11": "    /config         Open settings",
+       "12": "    /context        Show what fills",
+       "13": "                    the context",
+       "14": "  ❯ /copy           Copy the last",
+       "15": "                    response to clipb…"
+      },
+      {
+       "12": "    /copy           Copy the last",
+       "13": "                    response to clipb…",
+       "14": "  ❯ /diff           Toggle the diff",
+       "15": "                    panel showing unc…"
+      },
+      {
+       "11": "    /diff           Toggle the diff",
+       "12": "                    panel showing unc…",
+       "13": "  ❯ /effort         Set the model's",
+       "14": "                    effort level",
+       "15": "    /exit           Exit the CLI"
+      },
+      {
+       "11": "    /effort         Set the model's",
+       "12": "                    effort level",
+       "13": "  ❯ /exit           Exit the CLI",
+       "14": "    /export         Export this",
+       "15": "                    session to a file…"
+      },
+      {
+       "11": "    /exit           Exit the CLI",
+       "12": "  ❯ /export         Export this",
+       "13": "                    session to a file…",
+       "14": "    /fast           Toggle fast mode",
+       "15": "                    ({activeModelLabel})"
+      },
+      {
+       "11": "    /exit           Exit the CLI",
+       "12": "    /export         Export this",
+       "13": "                    session to a file…",
+       "14": "  ❯ /fast           Toggle fast mode",
+       "15": "                    ({activeModelLabel})"
+      },
+      {
+       "12": "    /fast           Toggle fast mode",
+       "13": "                    ({activeModelLabel})",
+       "14": "  ❯ /feedback       Send feedback to",
+       "15": "                    Anthropic or repo…"
+      },
+      {
+       "12": "    /feedback       Send feedback to",
+       "13": "                    Anthropic or repo…",
+       "14": "  ❯ /focus          Toggle focus view:",
+       "15": "                    just your prompt,…"
+      },
+      {
+       "12": "    /focus          Toggle focus view:",
+       "13": "                    just your prompt,…",
+       "14": "  ❯ /fork           Copy this",
+       "15": "                    conversation into…"
+      },
+      {
+       "12": "    /fork           Copy this",
+       "13": "                    conversation into…",
+       "14": "  ❯ /goal           Set a goal {assistantName}",
+       "15": "                    checks before sto…"
+      },
+      {
+       "12": "    /goal           Set a goal {assistantName}",
+       "13": "                    checks before sto…",
+       "14": "  ❯ /help           Show help and",
+       "15": "                    available commands"
+      },
+      {
+       "12": "    /help           Show help and",
+       "13": "                    available commands",
+       "14": "  ❯ /hooks          View hook",
+       "15": "                    configurations fo…"
+      },
+      {
+       "12": "    /hooks          View hook",
+       "13": "                    configurations fo…",
+       "14": "  ❯ /ide            Manage IDE",
+       "15": "                    integrations and …"
+      },
+      {
+       "12": "    /ide            Manage IDE",
+       "13": "                    integrations and …",
+       "14": "  ❯ /keybindings    Open your keyboard",
+       "15": "                    shortcuts file"
+      },
+      {
+       "12": "    /keybindings    Open your keyboard",
+       "13": "                    shortcuts file",
+       "14": "  ❯ /list-agents    List subagents,",
+       "15": "                    teammates, and ot…"
+      },
+      {
+       "12": "    /list-agents    List subagents,",
+       "13": "                    teammates, and ot…",
+       "14": "  ❯ /login          Switch Anthropic",
+       "15": "                    accounts"
+      },
+      {
+       "11": "    /login          Switch Anthropic",
+       "12": "                    accounts",
+       "13": "  ❯ /logout         Sign out from your",
+       "14": "                    Anthropic account",
+       "15": "    /mcp            Manage MCP servers"
+      },
+      {
+       "11": "    /logout         Sign out from your",
+       "12": "                    Anthropic account",
+       "13": "  ❯ /mcp            Manage MCP servers",
+       "14": "    /memory         Edit {instructionsFile}",
+       "15": "                    files and memory …"
+      },
+      {
+       "11": "    /mcp            Manage MCP servers",
+       "12": "  ❯ /memory         Edit {instructionsFile}",
+       "13": "                    files and memory …",
+       "14": "    /mobile         Show QR code to",
+       "15": "                    download the Clau…"
+      },
+      {
+       "11": "    /mcp            Manage MCP servers",
+       "12": "    /memory         Edit {instructionsFile}",
+       "13": "                    files and memory …",
+       "14": "  ❯ /mobile         Show QR code to",
+       "15": "                    download the Clau…"
+      },
+      {
+       "12": "    /mobile         Show QR code to",
+       "13": "                    download the Clau…",
+       "14": "  ❯ /model          Switch model",
+       "15": "                    (currently Opus 5…"
+      },
+      {
+       "12": "    /model          Switch model",
+       "13": "                    (currently Opus 5…",
+       "14": "  ❯ /output-style   List output styles",
+       "15": "                    or switch to one"
+      },
+      {
+       "12": "    /output-style   List output styles",
+       "13": "                    or switch to one",
+       "14": "  ❯ /permissions    Manage allow and",
+       "15": "                    deny tool permiss…"
+      },
+      {
+       "12": "    /permissions    Manage allow and",
+       "13": "                    deny tool permiss…",
+       "14": "  ❯ /plan           Turn on plan mode",
+       "15": "                    or view the plan"
+      },
+      {
+       "12": "    /plan           Turn on plan mode",
+       "13": "                    or view the plan",
+       "14": "  ❯ /plugin         Manage {productName}",
+       "15": "                    plugins"
+      },
+      {
+       "12": "    /plugin         Manage {productName}",
+       "13": "                    plugins",
+       "14": "  ❯ /powerup        Learn {productName}",
+       "15": "                    features in short…"
+      },
+      {
+       "12": "    /powerup        Learn {productName}",
+       "13": "                    features in short…",
+       "14": "  ❯ /radio          Listen to {assistantName}",
+       "15": "                    FM lo-fi radio"
+      },
+      {
+       "11": "    /radio          Listen to {assistantName}",
+       "12": "                    FM lo-fi radio",
+       "13": "  ❯ /recap          Generate a",
+       "14": "                    one-line session …",
+       "15": "    /release-notes  View release notes"
+      },
+      {
+       "11": "    /recap          Generate a",
+       "12": "                    one-line session …",
+       "13": "  ❯ /release-notes  View release notes",
+       "14": "    …eload-plugins  Activate pending",
+       "15": "                    plugin changes in…"
+      },
+      {
+       "11": "    /release-notes  View release notes",
+       "12": "  ❯ …eload-plugins  Activate pending",
+       "13": "                    plugin changes in…",
+       "14": "    /reload-skills  Pick up skills",
+       "15": "                    added or changed …"
+      },
+      {
+       "11": "    /release-notes  View release notes",
+       "12": "    …eload-plugins  Activate pending",
+       "13": "                    plugin changes in…",
+       "14": "  ❯ /reload-skills  Pick up skills",
+       "15": "                    added or changed …"
+      },
+      {
+       "12": "    /reload-skills  Pick up skills",
+       "13": "                    added or changed …",
+       "14": "  ❯ /rename         Rename the current",
+       "15": "                    conversation"
+      },
+      {
+       "12": "    /rename         Rename the current",
+       "13": "                    conversation",
+       "14": "  ❯ /resume         Resume a previous",
+       "15": "                    session"
+      },
+      {
+       "12": "    /resume         Resume a previous",
+       "13": "                    session",
+       "14": "  ❯ /rewind         Restore earlier",
+       "15": "                    code, conversatio…"
+      },
+      {
+       "12": "    /rewind         Restore earlier",
+       "13": "                    code, conversatio…",
+       "14": "  ❯ /scroll-speed   Adjust mouse wheel",
+       "15": "                    scroll speed"
+      },
+      {
+       "12": "    /scroll-speed   Adjust mouse wheel",
+       "13": "                    scroll speed",
+       "14": "  ❯ /skills         List available",
+       "15": "                    skills"
+      },
+      {
+       "12": "    /skills         List available",
+       "13": "                    skills",
+       "14": "  ❯ /status         Show version,",
+       "15": "                    account, model, M…"
+      },
+      {
+       "12": "    /status         Show version,",
+       "13": "                    account, model, M…",
+       "14": "  ❯ /stickers       Check {productName}",
+       "15": "                    sticker availabil…"
+      },
+      {
+       "12": "    /stickers       Check {productName}",
+       "13": "                    sticker availabil…",
+       "14": "  ❯ /subtask        Send a subagent",
+       "15": "                    off with your ful…"
+      },
+      {
+       "12": "    /subtask        Send a subagent",
+       "13": "                    off with your ful…",
+       "14": "  ❯ /tasks          View and manage",
+       "15": "                    this session's ba…"
+      },
+      {
+       "11": "    /tasks          View and manage",
+       "12": "                    this session's ba…",
+       "13": "  ❯ …erminal-setup  Check terminal",
+       "14": "                    setup (Shift+Ente…",
+       "15": "    /theme          Change the theme"
+      },
+      {
+       "11": "    …erminal-setup  Check terminal",
+       "12": "                    setup (Shift+Ente…",
+       "13": "  ❯ /theme          Change the theme",
+       "14": "    /tui            Set the terminal",
+       "15": "                    UI renderer (clas…"
+      },
+      {
+       "11": "    /theme          Change the theme",
+       "12": "  ❯ /tui            Set the terminal",
+       "13": "                    UI renderer (clas…",
+       "14": "    /usage          Show session cost,",
+       "15": "                    plan usage, and a…"
+      },
+      {
+       "11": "    /theme          Change the theme",
+       "12": "    /tui            Set the terminal",
+       "13": "                    UI renderer (clas…",
+       "14": "  ❯ /usage          Show session cost,",
+       "15": "                    plan usage, and a…"
+      },
+      {
+       "12": "    /usage          Show session cost,",
+       "13": "                    plan usage, and a…",
+       "14": "  ❯ /workflows      Browse running and",
+       "15": "                    completed workflo…"
+      },
+      {
+       "12": "    /workflows      Browse running and",
+       "13": "                    completed workflo…",
+       "14": "  ❯ /batch          {bundledSkillDescription '/batch' line 1}",
+       "15": "                    {bundledSkillDescription '/batch' line 2 cut}"
+      },
+      {
+       "12": "    /batch          {bundledSkillDescription '/batch' line 1}",
+       "13": "                    {bundledSkillDescription '/batch' line 2 cut}",
+       "14": "  ❯ /claude-api     {bundledSkillDescription '/claude-api' line 1}",
+       "15": "                    {bundledSkillDescription '/claude-api' line 2 cut}"
+      },
+      {
+       "12": "    /claude-api     {bundledSkillDescription '/claude-api' line 1}",
+       "13": "                    {bundledSkillDescription '/claude-api' line 2 cut}",
+       "14": "  ❯ /code-review    {bundledSkillDescription '/code-review' line 1}",
+       "15": "                    {bundledSkillDescription '/code-review' line 2 cut}"
+      },
+      {
+       "12": "    /code-review    {bundledSkillDescription '/code-review' line 1}",
+       "13": "                    {bundledSkillDescription '/code-review' line 2 cut}",
+       "14": "  ❯ /dataviz        {bundledSkillDescription '/dataviz' line 1}",
+       "15": "                    {bundledSkillDescription '/dataviz' line 2 cut}"
+      },
+      {
+       "12": "    /dataviz        {bundledSkillDescription '/dataviz' line 1}",
+       "13": "                    {bundledSkillDescription '/dataviz' line 2 cut}",
+       "14": "  ❯ /debug          {bundledSkillDescription '/debug' line 1}",
+       "15": "                    {bundledSkillDescription '/debug' line 2 cut}"
+      },
+      {
+       "12": "    /debug          {bundledSkillDescription '/debug' line 1}",
+       "13": "                    {bundledSkillDescription '/debug' line 2 cut}",
+       "14": "  ❯ …ep-research  [dynamic workflow] {bundledSkillDescription '/deep-research' line 1}",
+       "15": "                                     …"
+      },
+      {
+       "12": "    …ep-research  [dynamic workflow] {bundledSkillDescription '/deep-research' line 1}",
+       "13": "                                     …",
+       "14": "  ❯ /doctor         {bundledSkillDescription '/doctor' line 1}",
+       "15": "                    {bundledSkillDescription '/doctor' line 2 cut}"
+      },
+      {
+       "12": "    /doctor         {bundledSkillDescription '/doctor' line 1}",
+       "13": "                    {bundledSkillDescription '/doctor' line 2 cut}",
+       "14": "  ❯ …ssion-prompts  {bundledSkillDescription '/fewer-permission-prompts' line 1}",
+       "15": "                    {bundledSkillDescription '/fewer-permission-prompts' line 2 cut}"
+      },
+      {
+       "12": "    …ssion-prompts  {bundledSkillDescription '/fewer-permission-prompts' line 1}",
+       "13": "                    {bundledSkillDescription '/fewer-permission-prompts' line 2 cut}",
+       "14": "  ❯ /init           Initialize a new",
+       "15": "                    {instructionsFile} file wi…"
+      },
+      {
+       "12": "    /init           Initialize a new",
+       "13": "                    {instructionsFile} file wi…",
+       "14": "  ❯ /insights       Generate a report",
+       "15": "                    analyzing your {productName cut}"
+      },
+      {
+       "12": "    /insights       Generate a report",
+       "13": "                    analyzing your {productName cut}",
+       "14": "  ❯ /loop           {bundledSkillDescription '/loop' line 1}",
+       "15": "                    {bundledSkillDescription '/loop' line 2 cut}"
+      },
+      {
+       "12": "    /loop           {bundledSkillDescription '/loop' line 1}",
+       "13": "                    {bundledSkillDescription '/loop' line 2 cut}",
+       "14": "  ❯ …gin-authoring  {bundledSkillDescription '/plugin-authoring' line 1}",
+       "15": "                    {bundledSkillDescription '/plugin-authoring' line 2 cut}"
+      },
+      {
+       "12": "    …gin-authoring  {bundledSkillDescription '/plugin-authoring' line 1}",
+       "13": "                    {bundledSkillDescription '/plugin-authoring' line 2 cut}",
+       "14": "  ❯ /run            {bundledSkillDescription '/run' line 1}",
+       "15": "                    {bundledSkillDescription '/run' line 2 cut}"
+      },
+      {
+       "12": "    /run            {bundledSkillDescription '/run' line 1}",
+       "13": "                    {bundledSkillDescription '/run' line 2 cut}",
+       "14": "  ❯ …ill-generator  {bundledSkillDescription '/run-skill-generator' line 1}",
+       "15": "                    {bundledSkillDescription '/run-skill-generator' line 2 cut}"
+      },
+      {
+       "12": "    …ill-generator  {bundledSkillDescription '/run-skill-generator' line 1}",
+       "13": "                    {bundledSkillDescription '/run-skill-generator' line 2 cut}",
+       "14": "  ❯ …curity-review  {bundledSkillDescription '/security-review' line 1}",
+       "15": "                    {bundledSkillDescription '/security-review' line 2 cut}"
+      },
+      {
+       "12": "    …curity-review  {bundledSkillDescription '/security-review' line 1}",
+       "13": "                    {bundledSkillDescription '/security-review' line 2 cut}",
+       "14": "  ❯ /simplify       {bundledSkillDescription '/simplify' line 1}",
+       "15": "                    {bundledSkillDescription '/simplify' line 2 cut}"
+      },
+      {
+       "12": "    /simplify       {bundledSkillDescription '/simplify' line 1}",
+       "13": "                    {bundledSkillDescription '/simplify' line 2 cut}",
+       "14": "  ❯ /statusline     Set up the status",
+       "15": "                    line"
+      },
+      {
+       "12": "    /statusline     Set up the status",
+       "13": "                    line",
+       "14": "  ❯ …am-onboarding  Help teammates",
+       "15": "                    ramp on {assistantName} Co…"
+      },
+      {
+       "12": "    …am-onboarding  Help teammates",
+       "13": "                    ramp on {assistantName} Co…",
+       "14": "  ❯ /update-config  {bundledSkillDescription '/update-config' line 1}",
+       "15": "                    {bundledSkillDescription '/update-config' line 2 cut}"
+      },
+      {
+       "12": "    /update-config  {bundledSkillDescription '/update-config' line 1}",
+       "13": "                    {bundledSkillDescription '/update-config' line 2 cut}",
+       "14": "  ❯ /verify         {bundledSkillDescription '/verify' line 1}",
+       "15": "                    {bundledSkillDescription '/verify' line 2 cut}"
+      },
+      {
+       "12": "    /verify         {bundledSkillDescription '/verify' line 1}",
+       "13": "                    {bundledSkillDescription '/verify' line 2 cut}",
+       "14": "  ❯ …low-authoring  {bundledSkillDescription '/workflow-authoring' line 1}",
+       "15": "                    {bundledSkillDescription '/workflow-authoring' line 2 cut}"
+      },
+      {
+       "12": "  ❯ /add-dir        Add a working",
+       "13": "                    directory",
+       "14": "    …to-mode-setup  Teach auto mode",
+       "15": "                    about your enviro…"
+      }
+     ],
+     "note": "the window (rows 11-15) after each press, from the second entry to the 79th and back to the first"
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       11,
+       19
+      ],
+      "16": "{ruleFullWidth}",
+      "17": "❯ /",
+      "18": "{ruleFullWidth}",
+      "19": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 17,
+      "column": 3
+     },
+     "escAgainToClearDrawn": false
+    },
+    {
+     "input": {
+      "text": "/he",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       11,
+       19
+      ],
+      "11": "  ❯ /help           Show help and",
+      "12": "                    available commands",
+      "13": "    /theme          Change the theme",
+      "14": "    /doctor         {bundledSkillDescription '/doctor' line 1}",
+      "15": "                    {bundledSkillDescription '/doctor' line 2 cut}",
+      "16": "{ruleFullWidth}",
+      "17": "❯ /he",
+      "18": "{ruleFullWidth}",
+      "19": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 17,
+      "column": 5
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "repeat": 10
+     },
+     "windowAfterEachPress": [
+      {
+       "11": "    /help           Show help and",
+       "12": "                    available commands",
+       "13": "  ❯ /theme          Change the theme",
+       "14": "    /doctor         {bundledSkillDescription '/doctor' line 1}",
+       "15": "                    {bundledSkillDescription '/doctor' line 2 cut}"
+      },
+      {
+       "11": "    /theme          Change the theme",
+       "12": "  ❯ /doctor         {bundledSkillDescription '/doctor' line 1}",
+       "13": "                    {bundledSkillDescription '/doctor' line 2 cut}",
+       "14": "    /rewind         Restore earlier",
+       "15": "                    code, conversatio…"
+      },
+      {
+       "11": "    /theme          Change the theme",
+       "12": "    /doctor         {bundledSkillDescription '/doctor' line 1}",
+       "13": "                    {bundledSkillDescription '/doctor' line 2 cut}",
+       "14": "  ❯ /rewind         Restore earlier",
+       "15": "                    code, conversatio…"
+      },
+      {
+       "12": "    /rewind         Restore earlier",
+       "13": "                    code, conversatio…",
+       "14": "  ❯ /tasks          View and manage",
+       "15": "                    this session's ba…"
+      },
+      {
+       "12": "    /tasks          View and manage",
+       "13": "                    this session's ba…",
+       "14": "  ❯ /dataviz        {bundledSkillDescription '/dataviz' line 1}",
+       "15": "                    {bundledSkillDescription '/dataviz' line 2 cut}"
+      },
+      {
+       "12": "    /dataviz        {bundledSkillDescription '/dataviz' line 1}",
+       "13": "                    {bundledSkillDescription '/dataviz' line 2 cut}",
+       "14": "  ❯ /debug          {bundledSkillDescription '/debug' line 1}",
+       "15": "                    {bundledSkillDescription '/debug' line 2 cut}"
+      },
+      {
+       "12": "    /debug          {bundledSkillDescription '/debug' line 1}",
+       "13": "                    {bundledSkillDescription '/debug' line 2 cut}",
+       "14": "  ❯ /fork           Copy this",
+       "15": "                    conversation into…"
+      },
+      {
+       "12": "    /fork           Copy this",
+       "13": "                    conversation into…",
+       "14": "  ❯ /subtask        Send a subagent",
+       "15": "                    off with your ful…"
+      },
+      {
+       "12": "    /subtask        Send a subagent",
+       "13": "                    off with your ful…",
+       "14": "  ❯ …am-onboarding  Help teammates",
+       "15": "                    ramp on {assistantName} Co…"
+      },
+      {
+       "11": "  ❯ /help           Show help and",
+       "12": "                    available commands",
+       "13": "    /theme          Change the theme",
+       "14": "    /doctor         {bundledSkillDescription '/doctor' line 1}",
+       "15": "                    {bundledSkillDescription '/doctor' line 2 cut}"
+      }
+     ]
+    },
+    {
+     "input": {
+      "keys": [
+       "Tab"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       11,
+       19
+      ],
+      "16": "{ruleFullWidth}",
+      "17": "❯ /help  [command]",
+      "18": "{ruleFullWidth}",
+      "19": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 17,
+      "column": 8
+     },
+     "note": "Tab completes '/help ' and shows the hint '[command]'"
+    },
+    {
+     "input": {
+      "text": "@",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       11,
+       19
+      ],
+      "11": "    + alpha.txt",
+      "12": "    + alpine\\",
+      "13": "    + docs\\",
+      "14": "    + notes.txt",
+      "15": "    + README.md",
+      "16": "{ruleFullWidth}",
+      "17": "❯ @",
+      "18": "{ruleFullWidth}",
+      "19": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 17,
+      "column": 3
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "repeat": 12
+     },
+     "windowAfterEachPress": [
+      {
+       "11": "  ❯ + alpha.txt",
+       "12": "    + alpine\\",
+       "13": "    + docs\\",
+       "14": "    + notes.txt",
+       "15": "    + README.md"
+      },
+      {
+       "11": "    + alpha.txt",
+       "12": "  ❯ + alpine\\",
+       "13": "    + docs\\",
+       "14": "    + notes.txt",
+       "15": "    + README.md"
+      },
+      {
+       "11": "    + alpha.txt",
+       "12": "    + alpine\\",
+       "13": "  ❯ + docs\\",
+       "14": "    + notes.txt",
+       "15": "    + README.md"
+      },
+      {
+       "11": "    + alpine\\",
+       "12": "    + docs\\",
+       "13": "  ❯ + notes.txt",
+       "14": "    + README.md",
+       "15": "{agentRow 'claude'}"
+      },
+      {
+       "11": "    + docs\\",
+       "12": "    + notes.txt",
+       "13": "  ❯ + README.md",
+       "14": "{agentRow 'claude'}",
+       "15": "{agentRow 'claude-code-guide'}"
+      },
+      {
+       "11": "    + notes.txt",
+       "12": "    + README.md",
+       "13": "{agentRow 'claude' selected}",
+       "14": "{agentRow 'claude-code-guide'}",
+       "15": "{agentRow 'Explore'}"
+      },
+      {
+       "11": "    + README.md",
+       "12": "{agentRow 'claude'}",
+       "13": "{agentRow 'claude-code-guide' selected}",
+       "14": "{agentRow 'Explore'}",
+       "15": "{agentRow 'general-purpose'}"
+      },
+      {
+       "11": "{agentRow 'claude'}",
+       "12": "{agentRow 'claude-code-guide'}",
+       "13": "{agentRow 'Explore' selected}",
+       "14": "{agentRow 'general-purpose'}",
+       "15": "{agentRow 'Plan'}"
+      },
+      {
+       "11": "{agentRow 'claude-code-guide'}",
+       "12": "{agentRow 'Explore'}",
+       "13": "{agentRow 'general-purpose' selected}",
+       "14": "{agentRow 'Plan'}",
+       "15": "{agentRow 'statusline-setup'}"
+      },
+      {
+       "11": "{agentRow 'claude-code-guide'}",
+       "12": "{agentRow 'Explore'}",
+       "13": "{agentRow 'general-purpose'}",
+       "14": "{agentRow 'Plan' selected}",
+       "15": "{agentRow 'statusline-setup'}"
+      },
+      {
+       "11": "{agentRow 'claude-code-guide'}",
+       "12": "{agentRow 'Explore'}",
+       "13": "{agentRow 'general-purpose'}",
+       "14": "{agentRow 'Plan'}",
+       "15": "{agentRow 'statusline-setup' selected}"
+      },
+      {
+       "11": "  ❯ + alpha.txt",
+       "12": "    + alpine\\",
+       "13": "    + docs\\",
+       "14": "    + notes.txt",
+       "15": "    + README.md"
+      }
+     ]
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       11,
+       19
+      ],
+      "16": "{ruleFullWidth}",
+      "17": "❯ @",
+      "18": "{ruleFullWidth}",
+      "19": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 17,
+      "column": 3
+     },
+     "escAgainToClearDrawn": false
+    },
+    {
+     "input": {
+      "text": "@alp",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       11,
+       19
+      ],
+      "13": "    + alpine\\",
+      "14": "    + alpha.txt",
+      "15": "    + alpine\\one.txt",
+      "16": "{ruleFullWidth}",
+      "17": "❯ @alp",
+      "18": "{ruleFullWidth}",
+      "19": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 17,
+      "column": 6
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "repeat": 5
+     },
+     "windowAfterEachPress": [
+      {
+       "13": "  ❯ + alpine\\",
+       "14": "    + alpha.txt",
+       "15": "    + alpine\\one.txt"
+      },
+      {
+       "13": "    + alpine\\",
+       "14": "  ❯ + alpha.txt",
+       "15": "    + alpine\\one.txt"
+      },
+      {
+       "13": "    + alpine\\",
+       "14": "    + alpha.txt",
+       "15": "  ❯ + alpine\\one.txt"
+      },
+      {
+       "13": "  ❯ + alpine\\",
+       "14": "    + alpha.txt",
+       "15": "    + alpine\\one.txt"
+      },
+      {
+       "13": "    + alpine\\",
+       "14": "  ❯ + alpha.txt",
+       "15": "    + alpine\\one.txt"
+      }
+     ]
+    },
+    {
+     "input": {
+      "keys": [
+       "Tab"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       11,
+       19
+      ],
+      "16": "{ruleFullWidth}",
+      "17": "❯ @alpha.txt",
+      "18": "{ruleFullWidth}",
+      "19": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 17,
+      "column": 13
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Ctrl+C",
+       "Ctrl+C"
+      ]
+     },
+     "exitCode": 0,
+     "mainScreenAfterExit": {},
+     "note": "the main screen is blank after exit: nothing was submitted, and the comparator printed no resume line"
+    }
+   ],
+   "files": {},
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}"
+   ],
+   "mockRequests": [],
+   "proxyEvents": []
+  }
+ ],
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/slash-menu-80x24.json: {productName}, {assistantName}, {activeModelLabel} and {instructionsFile} in built-in descriptions, {ruleFullWidth}, and {bundledSkillDescription '/name'} for a bundled skill's description, which is not copied ('line k' for the k-th row of a wrapping one, 'cut' for a row cut with '…'). A name cut from the left keeps its cut form; the placeholder names the full command.",
+  "{agentRow 'name'} (or {agentRow 'name' selected}) stands for a built-in agent's row, whose description is not copied: four spaces (or '  ❯ '), '* ', the name and ' (agent)', then spaces to column 25, or three spaces when the name reaches past column 22, then the description cut to end at cell 37 with '…'. All 60 agent rows drawn in the two runs follow this rule.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), as in fixtures/terminal/composer-editing-120x40.json; prompt echoes in the transcript use an ordinary space. drawnCursor is the single inverse cell the comparator draws as its cursor.",
+  "Step inputs: text is typed in one write at the cursor. afterDraft \"\" means the driver first deleted the draft that the previous step left with Backspace presses (two more than its length) and typed the text into the empty composer. A text step without afterDraft is typed into the draft the previous step left, which is empty at the start of a launch. keys are sent in order. repeat n sends the keys n times, one press at a time once the screen has settled; 'selected' lists the selection after each press. Rows are read about 500 ms after the output that followed the input settled (400 ms of quiet), unless waitMs says otherwise. windowAfterEachPress gives the window rows after each press of a repeat.",
+  "escAgainToClearDrawn says whether the output between the Esc and the reading drew 'esc again to clear'.",
+  "The footer suffix ' · ← for agents', the effort notice, the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json; the effort notice's row is listed only when a menu row holds it.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch added, modified or removed, read from the step snapshots and the watcher (the key file's temporary sessions/{pid}.{hash}.key.tmp.{hex8} is left out, as in the earlier fixtures); timedTemp lists the file-watch probe claude/fswatch-probe-{hex12}/ and its file probe, read from the watcher. Both are timed effects, observed but not compared (ADR 0015); sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid}, {hash} and {hex12} and gives the order of the writes.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
+  "proxyEvents lists the connections the refusing logger received during the launch; empty means none. They depend on launch 1 having recorded the marketplace attempt (conditions)."
+ ],
+ "coverage": "Two runs, each in its own fresh run directory (n40-1 and n40-2 of this evidence; first input 1.8 to 1.8 s after the composer's first frame), agreed on every listed row, window, drawn cursor, hint, exit status, file change, mock request and proxy event after the normalizations. The header above the window, which at 40 columns shows the workspace path cut, is not described. Unverified: contributed commands at these widths, widths between the measured ones, and heights other than 20"
+}

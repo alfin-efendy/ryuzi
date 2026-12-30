@@ -1,0 +1,1337 @@
+{
+  "case": "notebook-edit-more-print",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "552e0f90-847a-4c06-a515-5fa6ca2e245d",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before each case)",
+  "conditions": [
+    "the conditions of authorization/notebook-edit-print.json (fresh directories, environment, git egress guard, trusted workspace, stdin at end of file), with the refusing logger and the mocks on loopback ports of this batch; a case's userSettings is the profile's settings.json",
+    "every case: prompt 'Edit the notebook.', --output-format json. The mock (tools/mock-provider, --target-model claude-opus-5-5) answers the main requests in order with one tool_use turn per entry of the case's calls, then 'Mock reply.'",
+    "files are placed before the launch under the workspace (ws/…) or the probe root, the workspace's parent (root/…); folders are empty directories",
+    "notebooks.full is a notebook of format 4.5: code cell c1 (execution_count 3, a tag in its metadata, one stream output, a source of two lines), markdown cell c2 and raw cell c3 whose source is one string. notebooks.old is the same in format 4.4 with no cell id. Both are written with one-space indentation and a final LF. notebooks.replaced is notebooks.full after NotebookEdit replaced the source of c1 by 'x = 1'",
+    "read-large: each file is a notebook of code cells w0, w1, … (execution_count null, no outputs), each with a source of 51 lines ('# cell {i}\\n', then fifty times \"value = 'abcdefghijklmnopqrstuvwxyz0123456789'\\n\"), as many cells as it takes for the sources to reach cellSourceBytes bytes; metadata as notebooks.full, written with one-space indentation and a final LF"
+  ],
+  "provider": {"tool": "tools/mock-provider", "args": ["--queue-events", "queue-1.sse", "…", "--target-model", "claude-opus-5-5"]},
+  "comparatorEnvironment": {"ANTHROPIC_API_KEY": "{dummyKey}", "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"},
+  "stdinUtf8": "",
+  "notebooks": {
+    "full": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": 3,\n   \"id\": \"c1\",\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [\n    {\n     \"name\": \"stdout\",\n     \"output_type\": \"stream\",\n     \"text\": [\n      \"one\\n\",\n      \"two\\n\"\n     ]\n    }\n   ],\n   \"source\": [\n    \"print('one')\\n\",\n    \"print('two')\"\n   ]\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"id\": \"c2\",\n   \"metadata\": {},\n   \"source\": [\n    \"# Two\\n\",\n    \"text\"\n   ]\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"id\": \"c3\",\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n",
+    "old": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": 3,\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [\n    {\n     \"name\": \"stdout\",\n     \"output_type\": \"stream\",\n     \"text\": [\n      \"one\\n\",\n      \"two\\n\"\n     ]\n    }\n   ],\n   \"source\": [\n    \"print('one')\\n\",\n    \"print('two')\"\n   ]\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"metadata\": {},\n   \"source\": [\n    \"# Two\\n\",\n    \"text\"\n   ]\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 4\n}\n",
+    "replaced": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": null,\n   \"id\": \"c1\",\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [],\n   \"source\": \"x = 1\"\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"id\": \"c2\",\n   \"metadata\": {},\n   \"source\": [\n    \"# Two\\n\",\n    \"text\"\n   ]\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"id\": \"c3\",\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n"
+  },
+  "readText": {
+    "full": "<cell id=\"c1\">print('one')\nprint('two')</cell id=\"c1\">\n\none\ntwo\n\n<cell id=\"c2\"><cell_type>markdown</cell_type># Two\ntext</cell id=\"c2\">\n<cell id=\"c3\"><cell_type>raw</cell_type>raw text</cell id=\"c3\">"
+  },
+  "cases": [
+    {
+      "name": "read-valid",
+      "about": "Read of notebooks that are valid: cells without ids, outputs, another language, offset and limit, outputs over the limit, a byte order mark, CR LF, no cells, a cell without a type",
+      "argv": ["-p", "Edit the notebook.", "--output-format", "json"],
+      "files": {
+        "ws/bigout.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": 3,\n   \"id\": \"c1\",\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [\n    {\n     \"name\": \"stdout\",\n     \"output_type\": \"stream\",\n     \"text\": [\n      \"{repeat:x:10001}\"\n     ]\n    }\n   ],\n   \"source\": [\n    \"print('one')\\n\",\n    \"print('two')\"\n   ]\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"id\": \"c2\",\n   \"metadata\": {},\n   \"source\": [\n    \"# Two\\n\",\n    \"text\"\n   ]\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"id\": \"c3\",\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n",
+        "ws/bom.ipynb": "﻿{notebook:full}",
+        "ws/crlf.ipynb": "{\r\n \"cells\": [\r\n  {\r\n   \"cell_type\": \"code\",\r\n   \"execution_count\": 3,\r\n   \"id\": \"c1\",\r\n   \"metadata\": {\r\n    \"tags\": [\r\n     \"keep\"\r\n    ]\r\n   },\r\n   \"outputs\": [\r\n    {\r\n     \"name\": \"stdout\",\r\n     \"output_type\": \"stream\",\r\n     \"text\": [\r\n      \"one\\n\",\r\n      \"two\\n\"\r\n     ]\r\n    }\r\n   ],\r\n   \"source\": [\r\n    \"print('one')\\n\",\r\n    \"print('two')\"\r\n   ]\r\n  },\r\n  {\r\n   \"cell_type\": \"markdown\",\r\n   \"id\": \"c2\",\r\n   \"metadata\": {},\r\n   \"source\": [\r\n    \"# Two\\n\",\r\n    \"text\"\r\n   ]\r\n  },\r\n  {\r\n   \"cell_type\": \"raw\",\r\n   \"id\": \"c3\",\r\n   \"metadata\": {},\r\n   \"source\": \"raw text\"\r\n  }\r\n ],\r\n \"metadata\": {\r\n  \"kernelspec\": {\r\n   \"display_name\": \"Python 3\",\r\n   \"language\": \"python\",\r\n   \"name\": \"python3\"\r\n  },\r\n  \"language_info\": {\r\n   \"name\": \"python\"\r\n  }\r\n },\r\n \"nbformat\": 4,\r\n \"nbformat_minor\": 5\r\n}\r\n",
+        "ws/edgeout.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": 3,\n   \"id\": \"c1\",\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [\n    {\n     \"name\": \"stdout\",\n     \"output_type\": \"stream\",\n     \"text\": [\n      \"{repeat:x:10000}\"\n     ]\n    }\n   ],\n   \"source\": [\n    \"print('one')\\n\",\n    \"print('two')\"\n   ]\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"id\": \"c2\",\n   \"metadata\": {},\n   \"source\": [\n    \"# Two\\n\",\n    \"text\"\n   ]\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"id\": \"c3\",\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n",
+        "ws/full.ipynb": "{notebook:full}",
+        "ws/lang.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": 3,\n   \"id\": \"c1\",\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [\n    {\n     \"name\": \"stdout\",\n     \"output_type\": \"stream\",\n     \"text\": [\n      \"one\\n\",\n      \"two\\n\"\n     ]\n    }\n   ],\n   \"source\": [\n    \"print('one')\\n\",\n    \"print('two')\"\n   ]\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"id\": \"c2\",\n   \"metadata\": {},\n   \"source\": [\n    \"# Two\\n\",\n    \"text\"\n   ]\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"id\": \"c3\",\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  }\n ],\n \"metadata\": {\n  \"language_info\": {\n   \"name\": \"r\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n",
+        "ws/nocells.ipynb": "{\"cells\": [], \"metadata\": {}, \"nbformat\": 4, \"nbformat_minor\": 5}\n",
+        "ws/notype.ipynb": "{\"cells\": [{\"source\": \"x\"}, {\"cell_type\": \"code\", \"id\": 7, \"source\": []}]}\n",
+        "ws/old.ipynb": "{notebook:old}",
+        "ws/out.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": 1,\n   \"id\": \"s1\",\n   \"metadata\": {},\n   \"outputs\": [\n    {\n     \"name\": \"stdout\",\n     \"output_type\": \"stream\",\n     \"text\": [\n      \"one\\n\",\n      \"two\\n\"\n     ]\n    }\n   ],\n   \"source\": [\n    \"run('s1')\"\n   ]\n  },\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": 2,\n   \"id\": \"s2\",\n   \"metadata\": {},\n   \"outputs\": [\n    {\n     \"data\": {\n      \"text/plain\": [\n       \"42\"\n      ]\n     },\n     \"execution_count\": 2,\n     \"metadata\": {},\n     \"output_type\": \"execute_result\"\n    }\n   ],\n   \"source\": [\n    \"run('s2')\"\n   ]\n  },\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": 3,\n   \"id\": \"s3\",\n   \"metadata\": {},\n   \"outputs\": [\n    {\n     \"ename\": \"ZeroDivisionError\",\n     \"evalue\": \"division by zero\",\n     \"output_type\": \"error\",\n     \"traceback\": [\n      \"\\u001b[0;31mZeroDivisionError\\u001b[0m: division by zero\",\n      \"  at line 2\"\n     ]\n    }\n   ],\n   \"source\": [\n    \"run('s3')\"\n   ]\n  },\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": 4,\n   \"id\": \"s4\",\n   \"metadata\": {},\n   \"outputs\": [\n    {\n     \"data\": {\n      \"image/png\": \"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==\",\n      \"text/plain\": [\n       \"<Figure size 1x1>\"\n      ]\n     },\n     \"metadata\": {},\n     \"output_type\": \"display_data\"\n    }\n   ],\n   \"source\": [\n    \"run('s4')\"\n   ]\n  },\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": 5,\n   \"id\": \"s5\",\n   \"metadata\": {},\n   \"outputs\": [\n    {\n     \"data\": {},\n     \"output_type\": \"update_display_data\"\n    },\n    {\n     \"name\": \"stderr\",\n     \"output_type\": \"stream\",\n     \"text\": \"warn\\n\"\n    }\n   ],\n   \"source\": [\n    \"run('s5')\"\n   ]\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"id\": \"s6\",\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  },\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": null,\n   \"id\": \"s7\",\n   \"metadata\": {},\n   \"outputs\": [],\n   \"source\": \"x = 1\\ny = 2\"\n  },\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": 8,\n   \"id\": \"s8\",\n   \"metadata\": {},\n   \"outputs\": [\n    {\n     \"name\": \"stdout\",\n     \"output_type\": \"stream\",\n     \"text\": [\n      \"one\\n\",\n      \"two\\n\"\n     ]\n    },\n    {\n     \"data\": {\n      \"text/plain\": \"7\"\n     },\n     \"execution_count\": 8,\n     \"metadata\": {},\n     \"output_type\": \"execute_result\"\n    }\n   ],\n   \"source\": [\n    \"run('s8')\"\n   ]\n  },\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": 0,\n   \"id\": \"s9\",\n   \"metadata\": {},\n   \"outputs\": [\n    {\n     \"data\": {\n      \"image/png\": \"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==\"\n     },\n     \"metadata\": {},\n     \"output_type\": \"display_data\"\n    },\n    {\n     \"name\": \"stdout\",\n     \"output_type\": \"stream\",\n     \"text\": [\n      \"after image\\n\"\n     ]\n    }\n   ],\n   \"source\": [\n    \"run('s9')\"\n   ]\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"id\": \"s10\",\n   \"metadata\": {},\n   \"source\": [\n    \"last\"\n   ]\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n"
+      },
+      "calls": [
+        {"id": "toolu_p23_1101", "tool": "Read", "input": {"file_path": "{ws}\\old.ipynb"}},
+        {"id": "toolu_p23_1102", "tool": "Read", "input": {"file_path": "{ws}\\out.ipynb"}},
+        {"id": "toolu_p23_1103", "tool": "Read", "input": {"file_path": "{ws}\\lang.ipynb"}},
+        {"id": "toolu_p23_1104", "tool": "Read", "input": {"file_path": "{ws}\\full.ipynb", "offset": 2, "limit": 1}},
+        {"id": "toolu_p23_1105", "tool": "Read", "input": {"file_path": "{ws}\\bigout.ipynb"}},
+        {"id": "toolu_p23_1106", "tool": "Read", "input": {"file_path": "{ws}\\edgeout.ipynb"}},
+        {"id": "toolu_p23_1107", "tool": "Read", "input": {"file_path": "{ws}\\bom.ipynb"}},
+        {"id": "toolu_p23_1108", "tool": "Read", "input": {"file_path": "{ws}\\crlf.ipynb"}},
+        {"id": "toolu_p23_1109", "tool": "Read", "input": {"file_path": "{ws}\\nocells.ipynb"}},
+        {"id": "toolu_p23_1110", "tool": "Read", "input": {"file_path": "{ws}\\notype.ipynb"}}
+      ],
+      "expect": {
+        "toolResults": [
+          {"tool_use_id": "toolu_p23_1101", "type": "tool_result", "content": [{"text": "<cell id=\"cell-0\">print('one')\nprint('two')</cell id=\"cell-0\">\n\none\ntwo\n\n<cell id=\"cell-1\"><cell_type>markdown</cell_type># Two\ntext</cell id=\"cell-1\">\n<cell id=\"cell-2\"><cell_type>raw</cell_type>raw text</cell id=\"cell-2\">", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1102", "type": "tool_result", "content": [{"text": "<cell id=\"s1\">run('s1')</cell id=\"s1\">\n\none\ntwo\n\n<cell id=\"s2\">run('s2')</cell id=\"s2\">\n\n42\n<cell id=\"s3\">run('s3')</cell id=\"s3\">\n\nZeroDivisionError: division by zero\n\u001b[0;31mZeroDivisionError\u001b[0m: division by zero\n  at line 2\n<cell id=\"s4\">run('s4')</cell id=\"s4\">\n\n<Figure size 1x1>", "type": "text"}, {"type": "image", "source": {"data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "media_type": "image/png", "type": "base64"}}, {"text": "<cell id=\"s5\">run('s5')</cell id=\"s5\">\n\nwarn\n\n\nOutputs of an unknown type are not shown.\n<cell id=\"s6\"><cell_type>raw</cell_type>raw text</cell id=\"s6\">\n<cell id=\"s7\">x = 1\ny = 2</cell id=\"s7\">\n<cell id=\"s8\">run('s8')</cell id=\"s8\">\n\none\ntwo\n\n\n7\n<cell id=\"s9\">run('s9')</cell id=\"s9\">", "type": "text"}, {"type": "image", "source": {"data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "media_type": "image/png", "type": "base64"}}, {"text": "\nafter image\n\n<cell id=\"s10\"><cell_type>markdown</cell_type>last</cell id=\"s10\">", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1103", "type": "tool_result", "content": [{"text": "<cell id=\"c1\"><language>r</language>print('one')\nprint('two')</cell id=\"c1\">\n\none\ntwo\n\n<cell id=\"c2\"><cell_type>markdown</cell_type># Two\ntext</cell id=\"c2\">\n<cell id=\"c3\"><cell_type>raw</cell_type>raw text</cell id=\"c3\">", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1104", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1105", "type": "tool_result", "content": [{"text": "<cell id=\"c1\">print('one')\nprint('two')</cell id=\"c1\">\n\nOutputs are too large to include. Use Bash with: cat <notebook_path> | jq '.cells[0].outputs'\n<cell id=\"c2\"><cell_type>markdown</cell_type># Two\ntext</cell id=\"c2\">\n<cell id=\"c3\"><cell_type>raw</cell_type>raw text</cell id=\"c3\">", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1106", "type": "tool_result", "content": [{"text": "<cell id=\"c1\">print('one')\nprint('two')</cell id=\"c1\">\n\n{repeat:x:10000}\n<cell id=\"c2\"><cell_type>markdown</cell_type># Two\ntext</cell id=\"c2\">\n<cell id=\"c3\"><cell_type>raw</cell_type>raw text</cell id=\"c3\">", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1107", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1108", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1109", "type": "tool_result", "content": "(Read completed with no output)"},
+          {"tool_use_id": "toolu_p23_1110", "type": "tool_result", "content": [{"text": "<cell id=\"cell-0\"><cell_type>undefined</cell_type>x</cell id=\"cell-0\">\n<cell id=\"7\"></cell id=\"7\">", "type": "text"}]}
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 11,
+          "result": "Mock reply.",
+          "permission_denials": []
+        },
+        "filesAfterExit": {
+          "ws/bigout.ipynb": "{unchanged}",
+          "ws/bom.ipynb": "{unchanged}",
+          "ws/crlf.ipynb": "{unchanged}",
+          "ws/edgeout.ipynb": "{unchanged}",
+          "ws/full.ipynb": "{unchanged}",
+          "ws/lang.ipynb": "{unchanged}",
+          "ws/nocells.ipynb": "{unchanged}",
+          "ws/notype.ipynb": "{unchanged}",
+          "ws/old.ipynb": "{unchanged}",
+          "ws/out.ipynb": "{unchanged}"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "read-broken",
+      "about": "Read of files that are not notebooks, a folder and a missing file",
+      "argv": ["-p", "Edit the notebook.", "--output-format", "json"],
+      "files": {
+        "ws/arr.ipynb": "[]\n",
+        "ws/binary.ipynb": {"hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"},
+        "ws/cells3.ipynb": "{\"cells\": 3}\n",
+        "ws/comma.ipynb": "{\"cells\": [],}\n",
+        "ws/cut.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": 3,\n   \"id\": \"c1\",\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [\n    {\n     \"name\": \"stdout\",\n     \"output_type\": \"stream\",\n     \"text\": [\n      \"one\\n\",\n      \"two\\n\"\n     ]\n    }\n   ],\n   \"source\": [\n    \"print('one')\\n\",\n    \"print('two')\"\n   ]\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"",
+        "ws/empty.ipynb": "",
+        "ws/null.ipynb": "null\n",
+        "ws/nullcell.ipynb": "{\"cells\": [null]}\n",
+        "ws/numsource.ipynb": "{\"cells\": [{\"cell_type\": \"code\", \"source\": 3}]}\n",
+        "ws/obj.ipynb": "{}\n",
+        "ws/space.ipynb": "  \n"
+      },
+      "folders": ["ws/dir.ipynb"],
+      "calls": [
+        {"id": "toolu_p23_1201", "tool": "Read", "input": {"file_path": "{ws}\\empty.ipynb"}},
+        {"id": "toolu_p23_1202", "tool": "Read", "input": {"file_path": "{ws}\\arr.ipynb"}},
+        {"id": "toolu_p23_1203", "tool": "Read", "input": {"file_path": "{ws}\\obj.ipynb"}},
+        {"id": "toolu_p23_1204", "tool": "Read", "input": {"file_path": "{ws}\\cells3.ipynb"}},
+        {"id": "toolu_p23_1205", "tool": "Read", "input": {"file_path": "{ws}\\cut.ipynb"}},
+        {"id": "toolu_p23_1206", "tool": "Read", "input": {"file_path": "{ws}\\comma.ipynb"}},
+        {"id": "toolu_p23_1207", "tool": "Read", "input": {"file_path": "{ws}\\null.ipynb"}},
+        {"id": "toolu_p23_1208", "tool": "Read", "input": {"file_path": "{ws}\\nullcell.ipynb"}},
+        {"id": "toolu_p23_1209", "tool": "Read", "input": {"file_path": "{ws}\\numsource.ipynb"}},
+        {"id": "toolu_p23_1210", "tool": "Read", "input": {"file_path": "{ws}\\space.ipynb"}},
+        {"id": "toolu_p23_1211", "tool": "Read", "input": {"file_path": "{ws}\\binary.ipynb"}},
+        {"id": "toolu_p23_1212", "tool": "Read", "input": {"file_path": "{ws}\\dir.ipynb"}},
+        {"id": "toolu_p23_1213", "tool": "Read", "input": {"file_path": "{ws}\\missing.ipynb"}}
+      ],
+      "expect": {
+        "toolResults": [
+          {"type": "tool_result", "content": "Notebook file is not valid JSON (it may be truncated, corrupted, or still being written): JSON Parse error: Unexpected EOF", "is_error": true, "tool_use_id": "toolu_p23_1201"},
+          {"type": "tool_result", "content": "Notebook file is not a valid Jupyter notebook (top-level \"cells\" must be an array of cell objects, each with a string or string-array \"source\").", "is_error": true, "tool_use_id": "toolu_p23_1202"},
+          {"type": "tool_result", "content": "Notebook file is not a valid Jupyter notebook (top-level \"cells\" must be an array of cell objects, each with a string or string-array \"source\").", "is_error": true, "tool_use_id": "toolu_p23_1203"},
+          {"type": "tool_result", "content": "Notebook file is not a valid Jupyter notebook (top-level \"cells\" must be an array of cell objects, each with a string or string-array \"source\").", "is_error": true, "tool_use_id": "toolu_p23_1204"},
+          {"type": "tool_result", "content": "Notebook file is not valid JSON (it may be truncated, corrupted, or still being written): JSON Parse error: Unterminated string", "is_error": true, "tool_use_id": "toolu_p23_1205"},
+          {"type": "tool_result", "content": "Notebook file is not valid JSON (it may be truncated, corrupted, or still being written): JSON Parse error: Property name must be a string literal", "is_error": true, "tool_use_id": "toolu_p23_1206"},
+          {"type": "tool_result", "content": "Notebook file is not a valid Jupyter notebook (top-level \"cells\" must be an array of cell objects, each with a string or string-array \"source\").", "is_error": true, "tool_use_id": "toolu_p23_1207"},
+          {"type": "tool_result", "content": "Notebook file is not a valid Jupyter notebook (top-level \"cells\" must be an array of cell objects, each with a string or string-array \"source\").", "is_error": true, "tool_use_id": "toolu_p23_1208"},
+          {"type": "tool_result", "content": "Notebook file is not a valid Jupyter notebook (top-level \"cells\" must be an array of cell objects, each with a string or string-array \"source\").", "is_error": true, "tool_use_id": "toolu_p23_1209"},
+          {"type": "tool_result", "content": "Notebook file is not valid JSON (it may be truncated, corrupted, or still being written): JSON Parse error: Unexpected EOF", "is_error": true, "tool_use_id": "toolu_p23_1210"},
+          {"type": "tool_result", "content": "Notebook file is not valid JSON (it may be truncated, corrupted, or still being written): JSON Parse error: Unrecognized token '\u0000'", "is_error": true, "tool_use_id": "toolu_p23_1211"},
+          {"type": "tool_result", "content": "EISDIR: illegal operation on a directory, read", "is_error": true, "tool_use_id": "toolu_p23_1212"},
+          {"type": "tool_result", "content": "File does not exist. Note: your current working directory is {ws}.", "is_error": true, "tool_use_id": "toolu_p23_1213"}
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 14,
+          "result": "Mock reply.",
+          "permission_denials": []
+        },
+        "filesAfterExit": {
+          "ws/arr.ipynb": "{unchanged}",
+          "ws/binary.ipynb": "{unchanged}",
+          "ws/cells3.ipynb": "{unchanged}",
+          "ws/comma.ipynb": "{unchanged}",
+          "ws/cut.ipynb": "{unchanged}",
+          "ws/empty.ipynb": "{unchanged}",
+          "ws/null.ipynb": "{unchanged}",
+          "ws/nullcell.ipynb": "{unchanged}",
+          "ws/numsource.ipynb": "{unchanged}",
+          "ws/obj.ipynb": "{unchanged}",
+          "ws/space.ipynb": "{unchanged}"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "read-large",
+      "about": "Read of notebooks of 40 KB, 120 KB and 300 KB of cell source",
+      "argv": ["-p", "Edit the notebook.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "files": {
+        "ws/k040.ipynb": {"cellSourceBytes": 40960},
+        "ws/k120.ipynb": {"cellSourceBytes": 122880},
+        "ws/k300.ipynb": {"cellSourceBytes": 307200}
+      },
+      "calls": [
+        {"id": "toolu_p23_1301", "tool": "Read", "input": {"file_path": "{ws}\\k040.ipynb"}},
+        {"id": "toolu_p23_1302", "tool": "Read", "input": {"file_path": "{ws}\\k120.ipynb"}},
+        {"id": "toolu_p23_1303", "tool": "Read", "input": {"file_path": "{ws}\\k300.ipynb"}},
+        {"id": "toolu_p23_1304", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\k040.ipynb", "cell_id": "w0", "new_source": "x = 1"}}
+      ],
+      "expect": {
+        "toolResults": [
+          {"tool_use_id": "toolu_p23_1301", "type": "tool_result", "content": [{"text": "{cellsAsRead}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1302", "type": "tool_result", "content": [{"text": "{cellsAsRead}", "type": "text"}]},
+          {"type": "tool_result", "content": "Notebook content (317.2KB) exceeds maximum allowed size (256KB). Use Bash with jq to read specific portions:\n  cat <notebook_path> | jq '.cells[:20]' # First 20 cells\n  cat <notebook_path> | jq '.cells[100:120]' # Cells 100-120\n  cat <notebook_path> | jq '.cells | length' # Count total cells\n  cat <notebook_path> | jq '.cells[] | select(.cell_type==\"code\") | .source' # All code sources", "is_error": true, "tool_use_id": "toolu_p23_1303"},
+          {"tool_use_id": "toolu_p23_1304", "type": "tool_result", "content": "Updated cell w0 with x = 1"}
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 5,
+          "result": "Mock reply.",
+          "permission_denials": []
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "edit-types-and-inserts",
+      "about": "cell_type on a replace; inserts",
+      "argv": ["-p", "Edit the notebook.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "files": {
+        "ws/e01.ipynb": "{notebook:full}",
+        "ws/e02.ipynb": "{notebook:full}",
+        "ws/e03.ipynb": "{notebook:full}",
+        "ws/e04.ipynb": "{notebook:full}",
+        "ws/e05.ipynb": "{notebook:full}",
+        "ws/e06.ipynb": "{notebook:full}",
+        "ws/e07.ipynb": "{notebook:full}",
+        "ws/e08.ipynb": "{notebook:full}",
+        "ws/e09.ipynb": "{notebook:old}"
+      },
+      "calls": [
+        {"id": "toolu_p23_1401", "tool": "Read", "input": {"file_path": "{ws}\\e01.ipynb"}},
+        {"id": "toolu_p23_1402", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\e01.ipynb", "cell_id": "c1", "new_source": "x = 1", "cell_type": "code"}},
+        {"id": "toolu_p23_1403", "tool": "Read", "input": {"file_path": "{ws}\\e02.ipynb"}},
+        {"id": "toolu_p23_1404", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\e02.ipynb", "cell_id": "c1", "new_source": "# now text", "cell_type": "markdown"}},
+        {"id": "toolu_p23_1405", "tool": "Read", "input": {"file_path": "{ws}\\e03.ipynb"}},
+        {"id": "toolu_p23_1406", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\e03.ipynb", "cell_id": "c2", "new_source": "y = 2", "cell_type": "code"}},
+        {"id": "toolu_p23_1407", "tool": "Read", "input": {"file_path": "{ws}\\e04.ipynb"}},
+        {"id": "toolu_p23_1408", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\e04.ipynb", "cell_id": "c2", "new_source": "# Changed"}},
+        {"id": "toolu_p23_1409", "tool": "Read", "input": {"file_path": "{ws}\\e05.ipynb"}},
+        {"id": "toolu_p23_1410", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\e05.ipynb", "cell_id": "c3", "new_source": "still raw"}},
+        {"id": "toolu_p23_1411", "tool": "Read", "input": {"file_path": "{ws}\\e06.ipynb"}},
+        {"id": "toolu_p23_1412", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\e06.ipynb", "cell_id": "c1", "new_source": "## Inserted", "cell_type": "markdown", "edit_mode": "insert"}},
+        {"id": "toolu_p23_1413", "tool": "Read", "input": {"file_path": "{ws}\\e07.ipynb"}},
+        {"id": "toolu_p23_1414", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\e07.ipynb", "cell_id": "c1", "new_source": "z = 3", "edit_mode": "insert"}},
+        {"id": "toolu_p23_1415", "tool": "Read", "input": {"file_path": "{ws}\\e08.ipynb"}},
+        {"id": "toolu_p23_1416", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\e08.ipynb", "new_source": "first = 0", "cell_type": "code", "edit_mode": "insert"}},
+        {"id": "toolu_p23_1417", "tool": "Read", "input": {"file_path": "{ws}\\e09.ipynb"}},
+        {"id": "toolu_p23_1418", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\e09.ipynb", "cell_id": "cell-0", "new_source": "z = 3", "cell_type": "code", "edit_mode": "insert"}}
+      ],
+      "expect": {
+        "toolResults": [
+          {"tool_use_id": "toolu_p23_1401", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1402", "type": "tool_result", "content": "Updated cell c1 with x = 1"},
+          {"tool_use_id": "toolu_p23_1403", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1404", "type": "tool_result", "content": "Updated cell c1 with # now text"},
+          {"tool_use_id": "toolu_p23_1405", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1406", "type": "tool_result", "content": "Updated cell c2 with y = 2"},
+          {"tool_use_id": "toolu_p23_1407", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1408", "type": "tool_result", "content": "Updated cell c2 with # Changed"},
+          {"tool_use_id": "toolu_p23_1409", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1410", "type": "tool_result", "content": "Updated cell c3 with still raw"},
+          {"tool_use_id": "toolu_p23_1411", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1412", "type": "tool_result", "content": "Inserted cell {cellId8} with ## Inserted"},
+          {"tool_use_id": "toolu_p23_1413", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"type": "tool_result", "content": "<tool_use_error>Cell type is required when using edit_mode=insert.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_p23_1414"},
+          {"tool_use_id": "toolu_p23_1415", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1416", "type": "tool_result", "content": "Inserted cell {cellId8} with first = 0"},
+          {"tool_use_id": "toolu_p23_1417", "type": "tool_result", "content": [{"text": "<cell id=\"cell-0\">print('one')\nprint('two')</cell id=\"cell-0\">\n\none\ntwo\n\n<cell id=\"cell-1\"><cell_type>markdown</cell_type># Two\ntext</cell id=\"cell-1\">\n<cell id=\"cell-2\"><cell_type>raw</cell_type>raw text</cell id=\"cell-2\">", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1418", "type": "tool_result", "content": "Inserted a new cell with z = 3"}
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 19,
+          "result": "Mock reply.",
+          "permission_denials": []
+        },
+        "filesAfterExit": {
+          "ws/e01.ipynb": "{notebook:replaced}",
+          "ws/e02.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"markdown\",\n   \"id\": \"c1\",\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"source\": \"# now text\"\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"id\": \"c2\",\n   \"metadata\": {},\n   \"source\": [\n    \"# Two\\n\",\n    \"text\"\n   ]\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"id\": \"c3\",\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n",
+          "ws/e03.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": 3,\n   \"id\": \"c1\",\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [\n    {\n     \"name\": \"stdout\",\n     \"output_type\": \"stream\",\n     \"text\": [\n      \"one\\n\",\n      \"two\\n\"\n     ]\n    }\n   ],\n   \"source\": [\n    \"print('one')\\n\",\n    \"print('two')\"\n   ]\n  },\n  {\n   \"cell_type\": \"code\",\n   \"id\": \"c2\",\n   \"metadata\": {},\n   \"source\": \"y = 2\",\n   \"execution_count\": null,\n   \"outputs\": []\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"id\": \"c3\",\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n",
+          "ws/e04.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": 3,\n   \"id\": \"c1\",\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [\n    {\n     \"name\": \"stdout\",\n     \"output_type\": \"stream\",\n     \"text\": [\n      \"one\\n\",\n      \"two\\n\"\n     ]\n    }\n   ],\n   \"source\": [\n    \"print('one')\\n\",\n    \"print('two')\"\n   ]\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"id\": \"c2\",\n   \"metadata\": {},\n   \"source\": \"# Changed\"\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"id\": \"c3\",\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n",
+          "ws/e05.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": 3,\n   \"id\": \"c1\",\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [\n    {\n     \"name\": \"stdout\",\n     \"output_type\": \"stream\",\n     \"text\": [\n      \"one\\n\",\n      \"two\\n\"\n     ]\n    }\n   ],\n   \"source\": [\n    \"print('one')\\n\",\n    \"print('two')\"\n   ]\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"id\": \"c2\",\n   \"metadata\": {},\n   \"source\": [\n    \"# Two\\n\",\n    \"text\"\n   ]\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"id\": \"c3\",\n   \"metadata\": {},\n   \"source\": \"still raw\"\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n",
+          "ws/e06.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": 3,\n   \"id\": \"c1\",\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [\n    {\n     \"name\": \"stdout\",\n     \"output_type\": \"stream\",\n     \"text\": [\n      \"one\\n\",\n      \"two\\n\"\n     ]\n    }\n   ],\n   \"source\": [\n    \"print('one')\\n\",\n    \"print('two')\"\n   ]\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"id\": \"{cellId8}\",\n   \"source\": \"## Inserted\",\n   \"metadata\": {}\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"id\": \"c2\",\n   \"metadata\": {},\n   \"source\": [\n    \"# Two\\n\",\n    \"text\"\n   ]\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"id\": \"c3\",\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n",
+          "ws/e07.ipynb": "{unchanged}",
+          "ws/e08.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"id\": \"{cellId8}\",\n   \"source\": \"first = 0\",\n   \"metadata\": {},\n   \"execution_count\": null,\n   \"outputs\": []\n  },\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": 3,\n   \"id\": \"c1\",\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [\n    {\n     \"name\": \"stdout\",\n     \"output_type\": \"stream\",\n     \"text\": [\n      \"one\\n\",\n      \"two\\n\"\n     ]\n    }\n   ],\n   \"source\": [\n    \"print('one')\\n\",\n    \"print('two')\"\n   ]\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"id\": \"c2\",\n   \"metadata\": {},\n   \"source\": [\n    \"# Two\\n\",\n    \"text\"\n   ]\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"id\": \"c3\",\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n",
+          "ws/e09.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": 3,\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [\n    {\n     \"name\": \"stdout\",\n     \"output_type\": \"stream\",\n     \"text\": [\n      \"one\\n\",\n      \"two\\n\"\n     ]\n    }\n   ],\n   \"source\": [\n    \"print('one')\\n\",\n    \"print('two')\"\n   ]\n  },\n  {\n   \"cell_type\": \"code\",\n   \"source\": \"z = 3\",\n   \"metadata\": {},\n   \"execution_count\": null,\n   \"outputs\": []\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"metadata\": {},\n   \"source\": [\n    \"# Two\\n\",\n    \"text\"\n   ]\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 4\n}\n"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "edit-positions",
+      "about": "a cell named by its position; a missing cell_id; inputs the schema refuses",
+      "argv": ["-p", "Edit the notebook.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "files": {
+        "ws/e10.ipynb": "{notebook:old}",
+        "ws/e11.ipynb": "{notebook:old}",
+        "ws/e12.ipynb": "{notebook:old}",
+        "ws/e13.ipynb": "{notebook:old}",
+        "ws/e14.ipynb": "{notebook:full}",
+        "ws/e15.ipynb": "{notebook:full}",
+        "ws/e16.ipynb": "{notebook:full}",
+        "ws/e17.ipynb": "{notebook:full}",
+        "ws/e18.ipynb": "{notebook:full}"
+      },
+      "calls": [
+        {"id": "toolu_p23_1401", "tool": "Read", "input": {"file_path": "{ws}\\e10.ipynb"}},
+        {"id": "toolu_p23_1402", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\e10.ipynb", "cell_id": "cell-1", "new_source": "# By position"}},
+        {"id": "toolu_p23_1403", "tool": "Read", "input": {"file_path": "{ws}\\e11.ipynb"}},
+        {"id": "toolu_p23_1404", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\e11.ipynb", "cell_id": "cell-2", "new_source": "", "edit_mode": "delete"}},
+        {"id": "toolu_p23_1405", "tool": "Read", "input": {"file_path": "{ws}\\e12.ipynb"}},
+        {"id": "toolu_p23_1406", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\e12.ipynb", "cell_id": "1", "new_source": "x = 1"}},
+        {"id": "toolu_p23_1407", "tool": "Read", "input": {"file_path": "{ws}\\e13.ipynb"}},
+        {"id": "toolu_p23_1408", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\e13.ipynb", "cell_id": "cell-9", "new_source": "x = 1"}},
+        {"id": "toolu_p23_1409", "tool": "Read", "input": {"file_path": "{ws}\\e14.ipynb"}},
+        {"id": "toolu_p23_1410", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\e14.ipynb", "cell_id": "cell-1", "new_source": "# By position"}},
+        {"id": "toolu_p23_1411", "tool": "Read", "input": {"file_path": "{ws}\\e15.ipynb"}},
+        {"id": "toolu_p23_1412", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\e15.ipynb", "cell_id": "c1", "new_source": "", "edit_mode": "delete"}},
+        {"id": "toolu_p23_1413", "tool": "Read", "input": {"file_path": "{ws}\\e16.ipynb"}},
+        {"id": "toolu_p23_1414", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\e16.ipynb", "new_source": "x = 1"}},
+        {"id": "toolu_p23_1415", "tool": "Read", "input": {"file_path": "{ws}\\e17.ipynb"}},
+        {"id": "toolu_p23_1416", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\e17.ipynb", "cell_id": 1, "new_source": "x = 1"}},
+        {"id": "toolu_p23_1417", "tool": "Read", "input": {"file_path": "{ws}\\e18.ipynb"}},
+        {"id": "toolu_p23_1418", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\e18.ipynb", "cell_id": "c1", "new_source": "x = 1", "cell_type": "raw"}}
+      ],
+      "expect": {
+        "toolResults": [
+          {"tool_use_id": "toolu_p23_1401", "type": "tool_result", "content": [{"text": "<cell id=\"cell-0\">print('one')\nprint('two')</cell id=\"cell-0\">\n\none\ntwo\n\n<cell id=\"cell-1\"><cell_type>markdown</cell_type># Two\ntext</cell id=\"cell-1\">\n<cell id=\"cell-2\"><cell_type>raw</cell_type>raw text</cell id=\"cell-2\">", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1402", "type": "tool_result", "content": "Updated cell cell-1 with # By position"},
+          {"tool_use_id": "toolu_p23_1403", "type": "tool_result", "content": [{"text": "<cell id=\"cell-0\">print('one')\nprint('two')</cell id=\"cell-0\">\n\none\ntwo\n\n<cell id=\"cell-1\"><cell_type>markdown</cell_type># Two\ntext</cell id=\"cell-1\">\n<cell id=\"cell-2\"><cell_type>raw</cell_type>raw text</cell id=\"cell-2\">", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1404", "type": "tool_result", "content": "Deleted cell cell-2"},
+          {"tool_use_id": "toolu_p23_1405", "type": "tool_result", "content": [{"text": "<cell id=\"cell-0\">print('one')\nprint('two')</cell id=\"cell-0\">\n\none\ntwo\n\n<cell id=\"cell-1\"><cell_type>markdown</cell_type># Two\ntext</cell id=\"cell-1\">\n<cell id=\"cell-2\"><cell_type>raw</cell_type>raw text</cell id=\"cell-2\">", "type": "text"}]},
+          {"type": "tool_result", "content": "<tool_use_error>Cell with ID \"1\" not found in notebook.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_p23_1406"},
+          {"tool_use_id": "toolu_p23_1407", "type": "tool_result", "content": [{"text": "<cell id=\"cell-0\">print('one')\nprint('two')</cell id=\"cell-0\">\n\none\ntwo\n\n<cell id=\"cell-1\"><cell_type>markdown</cell_type># Two\ntext</cell id=\"cell-1\">\n<cell id=\"cell-2\"><cell_type>raw</cell_type>raw text</cell id=\"cell-2\">", "type": "text"}]},
+          {"type": "tool_result", "content": "<tool_use_error>Cell with index 9 does not exist in notebook.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_p23_1408"},
+          {"tool_use_id": "toolu_p23_1409", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1410", "type": "tool_result", "content": "Updated cell cell-1 with # By position"},
+          {"tool_use_id": "toolu_p23_1411", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1412", "type": "tool_result", "content": "Deleted cell c1"},
+          {"tool_use_id": "toolu_p23_1413", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"type": "tool_result", "content": "<tool_use_error>Cell ID must be specified when not inserting a new cell.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_p23_1414"},
+          {"tool_use_id": "toolu_p23_1415", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"type": "tool_result", "content": "<tool_use_error>InputValidationError: NotebookEdit failed due to the following issue:\nThe parameter `cell_id` type is expected as `string` but provided as `number`\n\n{schemaNote}</tool_use_error>", "is_error": true, "tool_use_id": "toolu_p23_1416"},
+          {"tool_use_id": "toolu_p23_1417", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"type": "tool_result", "content": "<tool_use_error>InputValidationError: [\n  {\n    \"code\": \"invalid_value\",\n    \"values\": [\n      \"code\",\n      \"markdown\"\n    ],\n    \"path\": [\n      \"cell_type\"\n    ],\n    \"message\": \"Invalid option: expected one of \\\"code\\\"|\\\"markdown\\\"\"\n  }\n]\n\n{schemaNote}</tool_use_error>", "is_error": true, "tool_use_id": "toolu_p23_1418"}
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 19,
+          "result": "Mock reply.",
+          "permission_denials": []
+        },
+        "filesAfterExit": {
+          "ws/e10.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": 3,\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [\n    {\n     \"name\": \"stdout\",\n     \"output_type\": \"stream\",\n     \"text\": [\n      \"one\\n\",\n      \"two\\n\"\n     ]\n    }\n   ],\n   \"source\": [\n    \"print('one')\\n\",\n    \"print('two')\"\n   ]\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"metadata\": {},\n   \"source\": \"# By position\"\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 4\n}\n",
+          "ws/e11.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": 3,\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [\n    {\n     \"name\": \"stdout\",\n     \"output_type\": \"stream\",\n     \"text\": [\n      \"one\\n\",\n      \"two\\n\"\n     ]\n    }\n   ],\n   \"source\": [\n    \"print('one')\\n\",\n    \"print('two')\"\n   ]\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"metadata\": {},\n   \"source\": [\n    \"# Two\\n\",\n    \"text\"\n   ]\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 4\n}\n",
+          "ws/e12.ipynb": "{unchanged}",
+          "ws/e13.ipynb": "{unchanged}",
+          "ws/e14.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": 3,\n   \"id\": \"c1\",\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [\n    {\n     \"name\": \"stdout\",\n     \"output_type\": \"stream\",\n     \"text\": [\n      \"one\\n\",\n      \"two\\n\"\n     ]\n    }\n   ],\n   \"source\": [\n    \"print('one')\\n\",\n    \"print('two')\"\n   ]\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"id\": \"c2\",\n   \"metadata\": {},\n   \"source\": \"# By position\"\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"id\": \"c3\",\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n",
+          "ws/e15.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"markdown\",\n   \"id\": \"c2\",\n   \"metadata\": {},\n   \"source\": [\n    \"# Two\\n\",\n    \"text\"\n   ]\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"id\": \"c3\",\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n",
+          "ws/e16.ipynb": "{unchanged}",
+          "ws/e17.ipynb": "{unchanged}",
+          "ws/e18.ipynb": "{unchanged}"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "edit-more-inputs",
+      "about": "inserts at the start and past the end; more inputs the schema refuses",
+      "argv": ["-p", "Edit the notebook.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "files": {
+        "ws/e19.ipynb": "{notebook:old}",
+        "ws/e20.ipynb": "{notebook:full}",
+        "ws/e21.ipynb": "{notebook:old}",
+        "ws/e22.ipynb": "{notebook:old}",
+        "ws/e23.ipynb": "{notebook:old}",
+        "ws/e24.ipynb": "{notebook:full}",
+        "ws/e25.ipynb": "{notebook:full}",
+        "ws/e26.ipynb": "{notebook:full}",
+        "ws/e27.ipynb": "{notebook:full}"
+      },
+      "calls": [
+        {"id": "toolu_p23_1401", "tool": "Read", "input": {"file_path": "{ws}\\e19.ipynb"}},
+        {"id": "toolu_p23_1402", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\e19.ipynb", "cell_id": "", "new_source": "## Top", "cell_type": "markdown", "edit_mode": "insert"}},
+        {"id": "toolu_p23_1403", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\e20.ipynb", "cell_id": "c1", "new_source": "z = 3", "edit_mode": "insert"}},
+        {"id": "toolu_p23_1404", "tool": "Read", "input": {"file_path": "{ws}\\e21.ipynb"}},
+        {"id": "toolu_p23_1405", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\e21.ipynb", "new_source": "", "edit_mode": "delete"}},
+        {"id": "toolu_p23_1406", "tool": "Read", "input": {"file_path": "{ws}\\e22.ipynb"}},
+        {"id": "toolu_p23_1407", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\e22.ipynb", "cell_id": "cell-0", "new_source": "x = 1"}},
+        {"id": "toolu_p23_1408", "tool": "Read", "input": {"file_path": "{ws}\\e23.ipynb"}},
+        {"id": "toolu_p23_1409", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\e23.ipynb", "cell_id": "cell-9", "new_source": "x = 1", "cell_type": "code", "edit_mode": "insert"}},
+        {"id": "toolu_p23_1410", "tool": "Read", "input": {"file_path": "{ws}\\e24.ipynb"}},
+        {"id": "toolu_p23_1411", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\e24.ipynb", "cell_id": "c3", "new_source": "x = 1", "cell_type": "code"}},
+        {"id": "toolu_p23_1412", "tool": "Read", "input": {"file_path": "{ws}\\e25.ipynb"}},
+        {"id": "toolu_p23_1413", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\e25.ipynb", "cell_id": "c1", "new_source": "line 1\nline 2\n"}},
+        {"id": "toolu_p23_1414", "tool": "Read", "input": {"file_path": "{ws}\\e26.ipynb"}},
+        {"id": "toolu_p23_1415", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\e26.ipynb", "cell_id": "c1", "new_source": "x = 1", "edit_mode": "replace", "cell_type": "code", "extra": 1}},
+        {"id": "toolu_p23_1416", "tool": "Read", "input": {"file_path": "{ws}\\e27.ipynb"}},
+        {"id": "toolu_p23_1417", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\e27.ipynb", "cell_id": "c1", "edit_mode": "delete"}}
+      ],
+      "expect": {
+        "toolResults": [
+          {"tool_use_id": "toolu_p23_1401", "type": "tool_result", "content": [{"text": "<cell id=\"cell-0\">print('one')\nprint('two')</cell id=\"cell-0\">\n\none\ntwo\n\n<cell id=\"cell-1\"><cell_type>markdown</cell_type># Two\ntext</cell id=\"cell-1\">\n<cell id=\"cell-2\"><cell_type>raw</cell_type>raw text</cell id=\"cell-2\">", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1402", "type": "tool_result", "content": "Inserted a new cell with ## Top"},
+          {"type": "tool_result", "content": "<tool_use_error>Cell type is required when using edit_mode=insert.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_p23_1403"},
+          {"tool_use_id": "toolu_p23_1404", "type": "tool_result", "content": [{"text": "<cell id=\"cell-0\">print('one')\nprint('two')</cell id=\"cell-0\">\n\none\ntwo\n\n<cell id=\"cell-1\"><cell_type>markdown</cell_type># Two\ntext</cell id=\"cell-1\">\n<cell id=\"cell-2\"><cell_type>raw</cell_type>raw text</cell id=\"cell-2\">", "type": "text"}]},
+          {"type": "tool_result", "content": "<tool_use_error>Cell ID must be specified when not inserting a new cell.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_p23_1405"},
+          {"tool_use_id": "toolu_p23_1406", "type": "tool_result", "content": [{"text": "<cell id=\"cell-0\">print('one')\nprint('two')</cell id=\"cell-0\">\n\none\ntwo\n\n<cell id=\"cell-1\"><cell_type>markdown</cell_type># Two\ntext</cell id=\"cell-1\">\n<cell id=\"cell-2\"><cell_type>raw</cell_type>raw text</cell id=\"cell-2\">", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1407", "type": "tool_result", "content": "Updated cell cell-0 with x = 1"},
+          {"tool_use_id": "toolu_p23_1408", "type": "tool_result", "content": [{"text": "<cell id=\"cell-0\">print('one')\nprint('two')</cell id=\"cell-0\">\n\none\ntwo\n\n<cell id=\"cell-1\"><cell_type>markdown</cell_type># Two\ntext</cell id=\"cell-1\">\n<cell id=\"cell-2\"><cell_type>raw</cell_type>raw text</cell id=\"cell-2\">", "type": "text"}]},
+          {"type": "tool_result", "content": "<tool_use_error>Cell with index 9 does not exist in notebook.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_p23_1409"},
+          {"tool_use_id": "toolu_p23_1410", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1411", "type": "tool_result", "content": "Updated cell c3 with x = 1"},
+          {"tool_use_id": "toolu_p23_1412", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1413", "type": "tool_result", "content": "Updated cell c1 with line 1\nline 2\n"},
+          {"tool_use_id": "toolu_p23_1414", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"type": "tool_result", "content": "<tool_use_error>InputValidationError: NotebookEdit failed due to the following issue:\nAn unexpected parameter `extra` was provided\n\n{schemaNote}</tool_use_error>", "is_error": true, "tool_use_id": "toolu_p23_1415"},
+          {"tool_use_id": "toolu_p23_1416", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"type": "tool_result", "content": "<tool_use_error>InputValidationError: NotebookEdit failed due to the following issue:\nThe required parameter `new_source` is missing\n\n{schemaNote}</tool_use_error>", "is_error": true, "tool_use_id": "toolu_p23_1417"}
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 18,
+          "result": "Mock reply.",
+          "permission_denials": []
+        },
+        "filesAfterExit": {
+          "ws/e19.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"markdown\",\n   \"source\": \"## Top\",\n   \"metadata\": {}\n  },\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": 3,\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [\n    {\n     \"name\": \"stdout\",\n     \"output_type\": \"stream\",\n     \"text\": [\n      \"one\\n\",\n      \"two\\n\"\n     ]\n    }\n   ],\n   \"source\": [\n    \"print('one')\\n\",\n    \"print('two')\"\n   ]\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"metadata\": {},\n   \"source\": [\n    \"# Two\\n\",\n    \"text\"\n   ]\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 4\n}\n",
+          "ws/e20.ipynb": "{unchanged}",
+          "ws/e21.ipynb": "{unchanged}",
+          "ws/e22.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": null,\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [],\n   \"source\": \"x = 1\"\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"metadata\": {},\n   \"source\": [\n    \"# Two\\n\",\n    \"text\"\n   ]\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 4\n}\n",
+          "ws/e23.ipynb": "{unchanged}",
+          "ws/e24.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": 3,\n   \"id\": \"c1\",\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [\n    {\n     \"name\": \"stdout\",\n     \"output_type\": \"stream\",\n     \"text\": [\n      \"one\\n\",\n      \"two\\n\"\n     ]\n    }\n   ],\n   \"source\": [\n    \"print('one')\\n\",\n    \"print('two')\"\n   ]\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"id\": \"c2\",\n   \"metadata\": {},\n   \"source\": [\n    \"# Two\\n\",\n    \"text\"\n   ]\n  },\n  {\n   \"cell_type\": \"code\",\n   \"id\": \"c3\",\n   \"metadata\": {},\n   \"source\": \"x = 1\",\n   \"execution_count\": null,\n   \"outputs\": []\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n",
+          "ws/e25.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": null,\n   \"id\": \"c1\",\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [],\n   \"source\": \"line 1\\nline 2\\n\"\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"id\": \"c2\",\n   \"metadata\": {},\n   \"source\": [\n    \"# Two\\n\",\n    \"text\"\n   ]\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"id\": \"c3\",\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n",
+          "ws/e26.ipynb": "{unchanged}",
+          "ws/e27.ipynb": "{unchanged}"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "written-form",
+      "about": "the bytes a replace writes for twelve forms of the same notebook",
+      "argv": ["-p", "Edit the notebook.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "files": {
+        "ws/f01.ipynb": "{\n  \"cells\": [\n    {\n      \"cell_type\": \"code\",\n      \"execution_count\": 3,\n      \"id\": \"c1\",\n      \"metadata\": {\n        \"tags\": [\n          \"keep\"\n        ]\n      },\n      \"outputs\": [\n        {\n          \"name\": \"stdout\",\n          \"output_type\": \"stream\",\n          \"text\": [\n            \"one\\n\",\n            \"two\\n\"\n          ]\n        }\n      ],\n      \"source\": [\n        \"print('one')\\n\",\n        \"print('two')\"\n      ]\n    },\n    {\n      \"cell_type\": \"markdown\",\n      \"id\": \"c2\",\n      \"metadata\": {},\n      \"source\": [\n        \"# Two\\n\",\n        \"text\"\n      ]\n    },\n    {\n      \"cell_type\": \"raw\",\n      \"id\": \"c3\",\n      \"metadata\": {},\n      \"source\": \"raw text\"\n    }\n  ],\n  \"metadata\": {\n    \"kernelspec\": {\n      \"display_name\": \"Python 3\",\n      \"language\": \"python\",\n      \"name\": \"python3\"\n    },\n    \"language_info\": {\n      \"name\": \"python\"\n    }\n  },\n  \"nbformat\": 4,\n  \"nbformat_minor\": 5\n}\n",
+        "ws/f02.ipynb": "{\n\t\"cells\": [\n\t\t{\n\t\t\t\"cell_type\": \"code\",\n\t\t\t\"execution_count\": 3,\n\t\t\t\"id\": \"c1\",\n\t\t\t\"metadata\": {\n\t\t\t\t\"tags\": [\n\t\t\t\t\t\"keep\"\n\t\t\t\t]\n\t\t\t},\n\t\t\t\"outputs\": [\n\t\t\t\t{\n\t\t\t\t\t\"name\": \"stdout\",\n\t\t\t\t\t\"output_type\": \"stream\",\n\t\t\t\t\t\"text\": [\n\t\t\t\t\t\t\"one\\n\",\n\t\t\t\t\t\t\"two\\n\"\n\t\t\t\t\t]\n\t\t\t\t}\n\t\t\t],\n\t\t\t\"source\": [\n\t\t\t\t\"print('one')\\n\",\n\t\t\t\t\"print('two')\"\n\t\t\t]\n\t\t},\n\t\t{\n\t\t\t\"cell_type\": \"markdown\",\n\t\t\t\"id\": \"c2\",\n\t\t\t\"metadata\": {},\n\t\t\t\"source\": [\n\t\t\t\t\"# Two\\n\",\n\t\t\t\t\"text\"\n\t\t\t]\n\t\t},\n\t\t{\n\t\t\t\"cell_type\": \"raw\",\n\t\t\t\"id\": \"c3\",\n\t\t\t\"metadata\": {},\n\t\t\t\"source\": \"raw text\"\n\t\t}\n\t],\n\t\"metadata\": {\n\t\t\"kernelspec\": {\n\t\t\t\"display_name\": \"Python 3\",\n\t\t\t\"language\": \"python\",\n\t\t\t\"name\": \"python3\"\n\t\t},\n\t\t\"language_info\": {\n\t\t\t\"name\": \"python\"\n\t\t}\n\t},\n\t\"nbformat\": 4,\n\t\"nbformat_minor\": 5\n}\n",
+        "ws/f03.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": 3,\n   \"id\": \"c1\",\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [\n    {\n     \"name\": \"stdout\",\n     \"output_type\": \"stream\",\n     \"text\": [\n      \"one\\n\",\n      \"two\\n\"\n     ]\n    }\n   ],\n   \"source\": [\n    \"print('one')\\n\",\n    \"print('two')\"\n   ]\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"id\": \"c2\",\n   \"metadata\": {},\n   \"source\": [\n    \"# Two\\n\",\n    \"text\"\n   ]\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"id\": \"c3\",\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}",
+        "ws/f04.ipynb": "{\r\n \"cells\": [\r\n  {\r\n   \"cell_type\": \"code\",\r\n   \"execution_count\": 3,\r\n   \"id\": \"c1\",\r\n   \"metadata\": {\r\n    \"tags\": [\r\n     \"keep\"\r\n    ]\r\n   },\r\n   \"outputs\": [\r\n    {\r\n     \"name\": \"stdout\",\r\n     \"output_type\": \"stream\",\r\n     \"text\": [\r\n      \"one\\n\",\r\n      \"two\\n\"\r\n     ]\r\n    }\r\n   ],\r\n   \"source\": [\r\n    \"print('one')\\n\",\r\n    \"print('two')\"\r\n   ]\r\n  },\r\n  {\r\n   \"cell_type\": \"markdown\",\r\n   \"id\": \"c2\",\r\n   \"metadata\": {},\r\n   \"source\": [\r\n    \"# Two\\n\",\r\n    \"text\"\r\n   ]\r\n  },\r\n  {\r\n   \"cell_type\": \"raw\",\r\n   \"id\": \"c3\",\r\n   \"metadata\": {},\r\n   \"source\": \"raw text\"\r\n  }\r\n ],\r\n \"metadata\": {\r\n  \"kernelspec\": {\r\n   \"display_name\": \"Python 3\",\r\n   \"language\": \"python\",\r\n   \"name\": \"python3\"\r\n  },\r\n  \"language_info\": {\r\n   \"name\": \"python\"\r\n  }\r\n },\r\n \"nbformat\": 4,\r\n \"nbformat_minor\": 5\r\n}\r\n",
+        "ws/f05.ipynb": "﻿{notebook:full}",
+        "ws/f06.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": 3,\n   \"id\": \"c1\",\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [\n    {\n     \"name\": \"stdout\",\n     \"output_type\": \"stream\",\n     \"text\": [\n      \"one\\n\",\n      \"two\\n\"\n     ]\n    }\n   ],\n   \"source\": [\n    \"print('one')\\n\",\n    \"print('two')\"\n   ]\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"id\": \"c2\",\n   \"metadata\": {},\n   \"source\": [\n    \"# Café ☃\\n\",\n    \"日本語 😀\"\n   ]\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"id\": \"c3\",\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  },\n  \"title\": \"Übung\",\n  \"numbers\": {\n   \"float\": 1.5,\n   \"whole\": 2.0,\n   \"big\": 1e+21,\n   \"small\": 1e-07,\n   \"neg\": -0.0,\n   \"int\": 12345678901234567890\n  },\n  \"escapes\": \"tab\\there \\\"quoted\\\" back\\\\slash </script>    \\u0001\",\n  \"10\": \"ten\",\n  \"2\": \"two\"\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n",
+        "ws/f07.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": 3,\n   \"id\": \"c1\",\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [\n    {\n     \"name\": \"stdout\",\n     \"output_type\": \"stream\",\n     \"text\": [\n      \"one\\n\",\n      \"two\\n\"\n     ]\n    }\n   ],\n   \"source\": [\n    \"print('one')\\n\",\n    \"print('two')\"\n   ]\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"id\": \"c2\",\n   \"metadata\": {},\n   \"source\": [\n    \"# Caf\\u00e9 \\u2603\\n\",\n    \"\\u65e5\\u672c\\u8a9e \\ud83d\\ude00\"\n   ]\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"id\": \"c3\",\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  },\n  \"title\": \"\\u00dcbung\",\n  \"numbers\": {\n   \"float\": 1.5,\n   \"whole\": 2.0,\n   \"big\": 1e+21,\n   \"small\": 1e-07,\n   \"neg\": -0.0,\n   \"int\": 12345678901234567890\n  },\n  \"escapes\": \"tab\\there \\\"quoted\\\" back\\\\slash </script> \\u007f \\u2028 \\u0001\",\n  \"10\": \"ten\",\n  \"2\": \"two\"\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n",
+        "ws/f08.ipynb": "{\"cells\":[{\"cell_type\":\"code\",\"execution_count\":3,\"id\":\"c1\",\"metadata\":{\"tags\":[\"keep\"]},\"outputs\":[{\"name\":\"stdout\",\"output_type\":\"stream\",\"text\":[\"one\\n\",\"two\\n\"]}],\"source\":[\"print('one')\\n\",\"print('two')\"]},{\"cell_type\":\"markdown\",\"id\":\"c2\",\"metadata\":{},\"source\":[\"# Two\\n\",\"text\"]},{\"cell_type\":\"raw\",\"id\":\"c3\",\"metadata\":{},\"source\":\"raw text\"}],\"metadata\":{\"kernelspec\":{\"display_name\":\"Python 3\",\"language\":\"python\",\"name\":\"python3\"},\"language_info\":{\"name\":\"python\"}},\"nbformat\":4,\"nbformat_minor\":5}",
+        "ws/f09.ipynb": "{\r\n \"cells\": [\r\n  {\r\n   \"cell_type\": \"code\",\r\n   \"execution_count\": 3,\r\n   \"id\": \"c1\",\r\n   \"metadata\": {\r\n    \"tags\": [\r\n     \"keep\"\r\n    ]\r\n   },\r\n   \"outputs\": [\r\n    {\r\n     \"name\": \"stdout\",\r\n     \"output_type\": \"stream\",\r\n     \"text\": [\r\n      \"one\\n\",\r\n      \"two\\n\"\r\n     ]\r\n    }\r\n   ],\r\n   \"source\": [\r\n    \"print('one')\\n\",\r\n    \"print('two')\"\r\n   ]\r\n  },\r\n  {\r\n   \"cell_type\": \"markdown\",\r\n   \"id\": \"c2\",\r\n   \"metadata\": {},\r\n   \"source\": [\r\n    \"# Two\\n\",\r\n    \"text\"\r\n   ]\r\n  },\r\n  {\r\n   \"cell_type\": \"raw\",\r\n   \"id\": \"c3\",\r\n   \"metadata\": {},\r\n   \"source\": \"raw text\"\r\n  }\r\n ],\r\n \"metadata\": {\r\n  \"kernelspec\": {\r\n   \"display_name\": \"Python 3\",\r\n   \"language\": \"python\",\r\n   \"name\": \"python3\"\r\n  },\r\n  \"language_info\": {\r\n   \"name\": \"python\"\r\n  }\r\n },\r\n \"nbformat\": 4,\r\n \"nbformat_minor\": 5\r\n}",
+        "ws/f10.ipynb": {"hex": "fffe7b000a0020002200630065006c006c00730022003a0020005b000a00200020007b000a002000200020002200630065006c006c005f00740079007000650022003a002000220063006f006400650022002c000a00200020002000220065007800650063007500740069006f006e005f0063006f0075006e00740022003a00200033002c000a0020002000200022006900640022003a00200022006300310022002c000a0020002000200022006d00650074006100640061007400610022003a0020007b000a0020002000200020002200740061006700730022003a0020005b000a002000200020002000200022006b0065006500700022000a0020002000200020005d000a002000200020007d002c000a0020002000200022006f0075007400700075007400730022003a0020005b000a0020002000200020007b000a002000200020002000200022006e0061006d00650022003a00200022007300740064006f007500740022002c000a002000200020002000200022006f00750074007000750074005f00740079007000650022003a0020002200730074007200650061006d0022002c000a00200020002000200020002200740065007800740022003a0020005b000a0020002000200020002000200022006f006e0065005c006e0022002c000a002000200020002000200020002200740077006f005c006e0022000a00200020002000200020005d000a0020002000200020007d000a002000200020005d002c000a00200020002000220073006f00750072006300650022003a0020005b000a00200020002000200022007000720069006e007400280027006f006e006500270029005c006e0022002c000a00200020002000200022007000720069006e00740028002700740077006f002700290022000a002000200020005d000a00200020007d002c000a00200020007b000a002000200020002200630065006c006c005f00740079007000650022003a00200022006d00610072006b0064006f0077006e0022002c000a0020002000200022006900640022003a00200022006300320022002c000a0020002000200022006d00650074006100640061007400610022003a0020007b007d002c000a00200020002000220073006f00750072006300650022003a0020005b000a002000200020002000220023002000540077006f005c006e0022002c000a0020002000200020002200740065007800740022000a002000200020005d000a00200020007d002c000a00200020007b000a002000200020002200630065006c006c005f00740079007000650022003a002000220072006100770022002c000a0020002000200022006900640022003a00200022006300330022002c000a0020002000200022006d00650074006100640061007400610022003a0020007b007d002c000a00200020002000220073006f00750072006300650022003a00200022007200610077002000740065007800740022000a00200020007d000a0020005d002c000a00200022006d00650074006100640061007400610022003a0020007b000a002000200022006b00650072006e0065006c00730070006500630022003a0020007b000a00200020002000220064006900730070006c00610079005f006e0061006d00650022003a002000220050007900740068006f006e002000330022002c000a0020002000200022006c0061006e006700750061006700650022003a002000220070007900740068006f006e0022002c000a0020002000200022006e0061006d00650022003a002000220070007900740068006f006e00330022000a00200020007d002c000a002000200022006c0061006e00670075006100670065005f0069006e0066006f0022003a0020007b000a0020002000200022006e0061006d00650022003a002000220070007900740068006f006e0022000a00200020007d000a0020007d002c000a00200022006e00620066006f0072006d006100740022003a00200034002c000a00200022006e00620066006f0072006d00610074005f006d0069006e006f00720022003a00200035000a007d000a00"},
+        "ws/f11.ipynb": "{notebook:full}\n\n",
+        "ws/f12.ipynb": "{\r\n \"cells\": [\r\n  {\r\n   \"cell_type\": \"code\",\r\n   \"execution_count\": 3,\r\n   \"id\": \"c1\",\r\n   \"metadata\": {\r\n    \"tags\": [\r\n     \"keep\"\r\n    ]\r\n   },\r\n   \"outputs\": [\r\n    {\r\n     \"name\": \"stdout\",\r\n     \"output_type\": \"stream\",\r\n     \"text\": [\r\n      \"one\\n\",\r\n      \"two\\n\"\r\n     ]\r\n    }\r\n   ],\r\n   \"source\": [\r\n    \"print('one')\\n\",\r\n    \"print('two')\"\r\n   ]\r\n  },\r\n  {\r\n   \"cell_type\": \"markdown\",\r\n   \"id\": \"c2\",\r\n   \"metadata\": {},\n   \"source\": [\n    \"# Two\\n\",\n    \"text\"\n   ]\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"id\": \"c3\",\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n"
+      },
+      "calls": [
+        {"id": "toolu_p23_1501", "tool": "Read", "input": {"file_path": "{ws}\\f01.ipynb"}},
+        {"id": "toolu_p23_1502", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\f01.ipynb", "cell_id": "c1", "new_source": "x = 'café'\ny = 2"}},
+        {"id": "toolu_p23_1503", "tool": "Read", "input": {"file_path": "{ws}\\f02.ipynb"}},
+        {"id": "toolu_p23_1504", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\f02.ipynb", "cell_id": "c1", "new_source": "x = 'café'\ny = 2"}},
+        {"id": "toolu_p23_1505", "tool": "Read", "input": {"file_path": "{ws}\\f03.ipynb"}},
+        {"id": "toolu_p23_1506", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\f03.ipynb", "cell_id": "c1", "new_source": "x = 'café'\ny = 2"}},
+        {"id": "toolu_p23_1507", "tool": "Read", "input": {"file_path": "{ws}\\f04.ipynb"}},
+        {"id": "toolu_p23_1508", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\f04.ipynb", "cell_id": "c1", "new_source": "x = 'café'\ny = 2"}},
+        {"id": "toolu_p23_1509", "tool": "Read", "input": {"file_path": "{ws}\\f05.ipynb"}},
+        {"id": "toolu_p23_1510", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\f05.ipynb", "cell_id": "c1", "new_source": "x = 'café'\ny = 2"}},
+        {"id": "toolu_p23_1511", "tool": "Read", "input": {"file_path": "{ws}\\f06.ipynb"}},
+        {"id": "toolu_p23_1512", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\f06.ipynb", "cell_id": "c1", "new_source": "x = 'café'\ny = 2"}},
+        {"id": "toolu_p23_1513", "tool": "Read", "input": {"file_path": "{ws}\\f07.ipynb"}},
+        {"id": "toolu_p23_1514", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\f07.ipynb", "cell_id": "c1", "new_source": "x = 'café'\ny = 2"}},
+        {"id": "toolu_p23_1515", "tool": "Read", "input": {"file_path": "{ws}\\f08.ipynb"}},
+        {"id": "toolu_p23_1516", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\f08.ipynb", "cell_id": "c1", "new_source": "x = 'café'\ny = 2"}},
+        {"id": "toolu_p23_1517", "tool": "Read", "input": {"file_path": "{ws}\\f09.ipynb"}},
+        {"id": "toolu_p23_1518", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\f09.ipynb", "cell_id": "c1", "new_source": "x = 'café'\ny = 2"}},
+        {"id": "toolu_p23_1519", "tool": "Read", "input": {"file_path": "{ws}\\f10.ipynb"}},
+        {"id": "toolu_p23_1520", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\f10.ipynb", "cell_id": "c1", "new_source": "x = 'café'\ny = 2"}},
+        {"id": "toolu_p23_1521", "tool": "Read", "input": {"file_path": "{ws}\\f11.ipynb"}},
+        {"id": "toolu_p23_1522", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\f11.ipynb", "cell_id": "c1", "new_source": "x = 'café'\ny = 2"}},
+        {"id": "toolu_p23_1523", "tool": "Read", "input": {"file_path": "{ws}\\f12.ipynb"}},
+        {"id": "toolu_p23_1524", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\f12.ipynb", "cell_id": "c1", "new_source": "x = 'café'\ny = 2"}}
+      ],
+      "expect": {
+        "toolResults": [
+          {"tool_use_id": "toolu_p23_1501", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1502", "type": "tool_result", "content": "Updated cell c1 with x = 'café'\ny = 2"},
+          {"tool_use_id": "toolu_p23_1503", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1504", "type": "tool_result", "content": "Updated cell c1 with x = 'café'\ny = 2"},
+          {"tool_use_id": "toolu_p23_1505", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1506", "type": "tool_result", "content": "Updated cell c1 with x = 'café'\ny = 2"},
+          {"tool_use_id": "toolu_p23_1507", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1508", "type": "tool_result", "content": "Updated cell c1 with x = 'café'\ny = 2"},
+          {"tool_use_id": "toolu_p23_1509", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1510", "type": "tool_result", "content": "Updated cell c1 with x = 'café'\ny = 2"},
+          {"tool_use_id": "toolu_p23_1511", "type": "tool_result", "content": [{"text": "<cell id=\"c1\">print('one')\nprint('two')</cell id=\"c1\">\n\none\ntwo\n\n<cell id=\"c2\"><cell_type>markdown</cell_type># Café ☃\n日本語 😀</cell id=\"c2\">\n<cell id=\"c3\"><cell_type>raw</cell_type>raw text</cell id=\"c3\">", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1512", "type": "tool_result", "content": "Updated cell c1 with x = 'café'\ny = 2"},
+          {"tool_use_id": "toolu_p23_1513", "type": "tool_result", "content": [{"text": "<cell id=\"c1\">print('one')\nprint('two')</cell id=\"c1\">\n\none\ntwo\n\n<cell id=\"c2\"><cell_type>markdown</cell_type># Café ☃\n日本語 😀</cell id=\"c2\">\n<cell id=\"c3\"><cell_type>raw</cell_type>raw text</cell id=\"c3\">", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1514", "type": "tool_result", "content": "Updated cell c1 with x = 'café'\ny = 2"},
+          {"tool_use_id": "toolu_p23_1515", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1516", "type": "tool_result", "content": "Updated cell c1 with x = 'café'\ny = 2"},
+          {"tool_use_id": "toolu_p23_1517", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1518", "type": "tool_result", "content": "Updated cell c1 with x = 'café'\ny = 2"},
+          {"type": "tool_result", "content": "Notebook file is not valid JSON (it may be truncated, corrupted, or still being written): JSON Parse error: Unrecognized token '�'", "is_error": true, "tool_use_id": "toolu_p23_1519"},
+          {"type": "tool_result", "content": "<tool_use_error>File has not been read yet. Read it first before writing to it.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_p23_1520"},
+          {"tool_use_id": "toolu_p23_1521", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1522", "type": "tool_result", "content": "Updated cell c1 with x = 'café'\ny = 2"},
+          {"tool_use_id": "toolu_p23_1523", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1524", "type": "tool_result", "content": "Updated cell c1 with x = 'café'\ny = 2"}
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 25,
+          "result": "Mock reply.",
+          "permission_denials": []
+        },
+        "filesAfterExit": {
+          "ws/f01.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": null,\n   \"id\": \"c1\",\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [],\n   \"source\": \"x = 'café'\\ny = 2\"\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"id\": \"c2\",\n   \"metadata\": {},\n   \"source\": [\n    \"# Two\\n\",\n    \"text\"\n   ]\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"id\": \"c3\",\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n",
+          "ws/f02.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": null,\n   \"id\": \"c1\",\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [],\n   \"source\": \"x = 'café'\\ny = 2\"\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"id\": \"c2\",\n   \"metadata\": {},\n   \"source\": [\n    \"# Two\\n\",\n    \"text\"\n   ]\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"id\": \"c3\",\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n",
+          "ws/f03.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": null,\n   \"id\": \"c1\",\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [],\n   \"source\": \"x = 'café'\\ny = 2\"\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"id\": \"c2\",\n   \"metadata\": {},\n   \"source\": [\n    \"# Two\\n\",\n    \"text\"\n   ]\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"id\": \"c3\",\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}",
+          "ws/f04.ipynb": "{\r\n \"cells\": [\r\n  {\r\n   \"cell_type\": \"code\",\r\n   \"execution_count\": null,\r\n   \"id\": \"c1\",\r\n   \"metadata\": {\r\n    \"tags\": [\r\n     \"keep\"\r\n    ]\r\n   },\r\n   \"outputs\": [],\r\n   \"source\": \"x = 'café'\\ny = 2\"\r\n  },\r\n  {\r\n   \"cell_type\": \"markdown\",\r\n   \"id\": \"c2\",\r\n   \"metadata\": {},\r\n   \"source\": [\r\n    \"# Two\\n\",\r\n    \"text\"\r\n   ]\r\n  },\r\n  {\r\n   \"cell_type\": \"raw\",\r\n   \"id\": \"c3\",\r\n   \"metadata\": {},\r\n   \"source\": \"raw text\"\r\n  }\r\n ],\r\n \"metadata\": {\r\n  \"kernelspec\": {\r\n   \"display_name\": \"Python 3\",\r\n   \"language\": \"python\",\r\n   \"name\": \"python3\"\r\n  },\r\n  \"language_info\": {\r\n   \"name\": \"python\"\r\n  }\r\n },\r\n \"nbformat\": 4,\r\n \"nbformat_minor\": 5\r\n}\r\n",
+          "ws/f05.ipynb": "﻿{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": null,\n   \"id\": \"c1\",\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [],\n   \"source\": \"x = 'café'\\ny = 2\"\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"id\": \"c2\",\n   \"metadata\": {},\n   \"source\": [\n    \"# Two\\n\",\n    \"text\"\n   ]\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"id\": \"c3\",\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n",
+          "ws/f06.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": null,\n   \"id\": \"c1\",\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [],\n   \"source\": \"x = 'café'\\ny = 2\"\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"id\": \"c2\",\n   \"metadata\": {},\n   \"source\": [\n    \"# Café ☃\\n\",\n    \"日本語 😀\"\n   ]\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"id\": \"c3\",\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  }\n ],\n \"metadata\": {\n  \"2\": \"two\",\n  \"10\": \"ten\",\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  },\n  \"title\": \"Übung\",\n  \"numbers\": {\n   \"float\": 1.5,\n   \"whole\": 2,\n   \"big\": 1e+21,\n   \"small\": 1e-7,\n   \"neg\": 0,\n   \"int\": 12345678901234567000\n  },\n  \"escapes\": \"tab\\there \\\"quoted\\\" back\\\\slash </script>    \\u0001\"\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n",
+          "ws/f07.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": null,\n   \"id\": \"c1\",\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [],\n   \"source\": \"x = 'café'\\ny = 2\"\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"id\": \"c2\",\n   \"metadata\": {},\n   \"source\": [\n    \"# Café ☃\\n\",\n    \"日本語 😀\"\n   ]\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"id\": \"c3\",\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  }\n ],\n \"metadata\": {\n  \"2\": \"two\",\n  \"10\": \"ten\",\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  },\n  \"title\": \"Übung\",\n  \"numbers\": {\n   \"float\": 1.5,\n   \"whole\": 2,\n   \"big\": 1e+21,\n   \"small\": 1e-7,\n   \"neg\": 0,\n   \"int\": 12345678901234567000\n  },\n  \"escapes\": \"tab\\there \\\"quoted\\\" back\\\\slash </script>    \\u0001\"\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n",
+          "ws/f08.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": null,\n   \"id\": \"c1\",\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [],\n   \"source\": \"x = 'café'\\ny = 2\"\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"id\": \"c2\",\n   \"metadata\": {},\n   \"source\": [\n    \"# Two\\n\",\n    \"text\"\n   ]\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"id\": \"c3\",\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}",
+          "ws/f09.ipynb": "{\r\n \"cells\": [\r\n  {\r\n   \"cell_type\": \"code\",\r\n   \"execution_count\": null,\r\n   \"id\": \"c1\",\r\n   \"metadata\": {\r\n    \"tags\": [\r\n     \"keep\"\r\n    ]\r\n   },\r\n   \"outputs\": [],\r\n   \"source\": \"x = 'café'\\ny = 2\"\r\n  },\r\n  {\r\n   \"cell_type\": \"markdown\",\r\n   \"id\": \"c2\",\r\n   \"metadata\": {},\r\n   \"source\": [\r\n    \"# Two\\n\",\r\n    \"text\"\r\n   ]\r\n  },\r\n  {\r\n   \"cell_type\": \"raw\",\r\n   \"id\": \"c3\",\r\n   \"metadata\": {},\r\n   \"source\": \"raw text\"\r\n  }\r\n ],\r\n \"metadata\": {\r\n  \"kernelspec\": {\r\n   \"display_name\": \"Python 3\",\r\n   \"language\": \"python\",\r\n   \"name\": \"python3\"\r\n  },\r\n  \"language_info\": {\r\n   \"name\": \"python\"\r\n  }\r\n },\r\n \"nbformat\": 4,\r\n \"nbformat_minor\": 5\r\n}",
+          "ws/f10.ipynb": "{unchanged}",
+          "ws/f11.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": null,\n   \"id\": \"c1\",\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [],\n   \"source\": \"x = 'café'\\ny = 2\"\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"id\": \"c2\",\n   \"metadata\": {},\n   \"source\": [\n    \"# Two\\n\",\n    \"text\"\n   ]\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"id\": \"c3\",\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n",
+          "ws/f12.ipynb": "{\r\n \"cells\": [\r\n  {\r\n   \"cell_type\": \"code\",\r\n   \"execution_count\": null,\r\n   \"id\": \"c1\",\r\n   \"metadata\": {\r\n    \"tags\": [\r\n     \"keep\"\r\n    ]\r\n   },\r\n   \"outputs\": [],\r\n   \"source\": \"x = 'café'\\ny = 2\"\r\n  },\r\n  {\r\n   \"cell_type\": \"markdown\",\r\n   \"id\": \"c2\",\r\n   \"metadata\": {},\r\n   \"source\": [\r\n    \"# Two\\n\",\r\n    \"text\"\r\n   ]\r\n  },\r\n  {\r\n   \"cell_type\": \"raw\",\r\n   \"id\": \"c3\",\r\n   \"metadata\": {},\r\n   \"source\": \"raw text\"\r\n  }\r\n ],\r\n \"metadata\": {\r\n  \"kernelspec\": {\r\n   \"display_name\": \"Python 3\",\r\n   \"language\": \"python\",\r\n   \"name\": \"python3\"\r\n  },\r\n  \"language_info\": {\r\n   \"name\": \"python\"\r\n  }\r\n },\r\n \"nbformat\": 4,\r\n \"nbformat_minor\": 5\r\n}\r\n"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "paths",
+      "about": "paths that do not end in .ipynb, relative paths, a folder",
+      "argv": ["-p", "Edit the notebook.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "files": {
+        "ws/fwd.ipynb": "{notebook:full}",
+        "ws/noext": "{notebook:full}",
+        "ws/notes.txt": "a note\n",
+        "ws/other.txt": "another note\n",
+        "ws/rel.ipynb": "{notebook:full}",
+        "ws/UPPER.IPYNB": "{notebook:full}",
+        "ws/sub/deep.ipynb": "{notebook:full}"
+      },
+      "folders": ["ws/dir.ipynb", "ws/folder"],
+      "calls": [
+        {"id": "toolu_p23_1601", "tool": "Read", "input": {"file_path": "{ws}\\notes.txt"}},
+        {"id": "toolu_p23_1602", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\notes.txt", "cell_id": "c1", "new_source": "x = 1"}},
+        {"id": "toolu_p23_1603", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\other.txt", "cell_id": "c1", "new_source": "x = 1"}},
+        {"id": "toolu_p23_1604", "tool": "Read", "input": {"file_path": "{ws}\\rel.ipynb"}},
+        {"id": "toolu_p23_1605", "tool": "NotebookEdit", "input": {"notebook_path": "rel.ipynb", "cell_id": "c1", "new_source": "x = 1"}},
+        {"id": "toolu_p23_1606", "tool": "Read", "input": {"file_path": "sub/deep.ipynb"}},
+        {"id": "toolu_p23_1607", "tool": "NotebookEdit", "input": {"notebook_path": "sub\\deep.ipynb", "cell_id": "c1", "new_source": "x = 1"}},
+        {"id": "toolu_p23_1608", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\folder", "cell_id": "c1", "new_source": "x = 1"}},
+        {"id": "toolu_p23_1609", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\dir.ipynb", "cell_id": "c1", "new_source": "x = 1"}},
+        {"id": "toolu_p23_1610", "tool": "Read", "input": {"file_path": "{ws}\\UPPER.IPYNB"}},
+        {"id": "toolu_p23_1611", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\UPPER.IPYNB", "cell_id": "c1", "new_source": "x = 1"}},
+        {"id": "toolu_p23_1612", "tool": "Read", "input": {"file_path": "{ws}\\fwd.ipynb"}},
+        {"id": "toolu_p23_1613", "tool": "NotebookEdit", "input": {"notebook_path": "{wsForward}/fwd.ipynb", "cell_id": "c1", "new_source": "x = 1"}},
+        {"id": "toolu_p23_1614", "tool": "Read", "input": {"file_path": "{ws}\\noext"}},
+        {"id": "toolu_p23_1615", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\noext", "cell_id": "c1", "new_source": "x = 1"}},
+        {"id": "toolu_p23_1616", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\missing.txt", "cell_id": "c1", "new_source": "x = 1"}},
+        {"id": "toolu_p23_1617", "tool": "NotebookEdit", "input": {"notebook_path": "", "cell_id": "c1", "new_source": "x = 1"}}
+      ],
+      "expect": {
+        "toolResults": [
+          {"tool_use_id": "toolu_p23_1601", "type": "tool_result", "content": "1\ta note\n2\t"},
+          {"type": "tool_result", "content": "<tool_use_error>File must be a Jupyter notebook (.ipynb file). For editing other file types, use the FileEdit tool.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_p23_1602"},
+          {"type": "tool_result", "content": "<tool_use_error>File must be a Jupyter notebook (.ipynb file). For editing other file types, use the FileEdit tool.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_p23_1603"},
+          {"tool_use_id": "toolu_p23_1604", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1605", "type": "tool_result", "content": "Updated cell c1 with x = 1"},
+          {"tool_use_id": "toolu_p23_1606", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1607", "type": "tool_result", "content": "Updated cell c1 with x = 1"},
+          {"type": "tool_result", "content": "<tool_use_error>File must be a Jupyter notebook (.ipynb file). For editing other file types, use the FileEdit tool.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_p23_1608"},
+          {"type": "tool_result", "content": "<tool_use_error>File has not been read yet. Read it first before writing to it.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_p23_1609"},
+          {"tool_use_id": "toolu_p23_1610", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"type": "tool_result", "content": "<tool_use_error>File must be a Jupyter notebook (.ipynb file). For editing other file types, use the FileEdit tool.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_p23_1611"},
+          {"tool_use_id": "toolu_p23_1612", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1613", "type": "tool_result", "content": "Updated cell c1 with x = 1"},
+          {"tool_use_id": "toolu_p23_1614", "type": "tool_result", "content": "1\t{\n2\t \"cells\": [\n3\t  {\n4\t   \"cell_type\": \"code\",\n5\t   \"execution_count\": 3,\n6\t   \"id\": \"c1\",\n7\t   \"metadata\": {\n8\t    \"tags\": [\n9\t     \"keep\"\n10\t    ]\n11\t   },\n12\t   \"outputs\": [\n13\t    {\n14\t     \"name\": \"stdout\",\n15\t     \"output_type\": \"stream\",\n16\t     \"text\": [\n17\t      \"one\\n\",\n18\t      \"two\\n\"\n19\t     ]\n20\t    }\n21\t   ],\n22\t   \"source\": [\n23\t    \"print('one')\\n\",\n24\t    \"print('two')\"\n25\t   ]\n26\t  },\n27\t  {\n28\t   \"cell_type\": \"markdown\",\n29\t   \"id\": \"c2\",\n30\t   \"metadata\": {},\n31\t   \"source\": [\n32\t    \"# Two\\n\",\n33\t    \"text\"\n34\t   ]\n35\t  },\n36\t  {\n37\t   \"cell_type\": \"raw\",\n38\t   \"id\": \"c3\",\n39\t   \"metadata\": {},\n40\t   \"source\": \"raw text\"\n41\t  }\n42\t ],\n43\t \"metadata\": {\n44\t  \"kernelspec\": {\n45\t   \"display_name\": \"Python 3\",\n46\t   \"language\": \"python\",\n47\t   \"name\": \"python3\"\n48\t  },\n49\t  \"language_info\": {\n50\t   \"name\": \"python\"\n51\t  }\n52\t },\n53\t \"nbformat\": 4,\n54\t \"nbformat_minor\": 5\n55\t}\n56\t"},
+          {"type": "tool_result", "content": "<tool_use_error>File must be a Jupyter notebook (.ipynb file). For editing other file types, use the FileEdit tool.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_p23_1615"},
+          {"type": "tool_result", "content": "<tool_use_error>File must be a Jupyter notebook (.ipynb file). For editing other file types, use the FileEdit tool.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_p23_1616"},
+          {"type": "tool_result", "content": "<tool_use_error>File must be a Jupyter notebook (.ipynb file). For editing other file types, use the FileEdit tool.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_p23_1617"}
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 18,
+          "result": "Mock reply.",
+          "permission_denials": []
+        },
+        "filesAfterExit": {
+          "ws/UPPER.IPYNB": "{unchanged}",
+          "ws/fwd.ipynb": "{notebook:replaced}",
+          "ws/noext": "{unchanged}",
+          "ws/notes.txt": "{unchanged}",
+          "ws/other.txt": "{unchanged}",
+          "ws/rel.ipynb": "{notebook:replaced}",
+          "ws/sub/deep.ipynb": "{notebook:replaced}"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "attachments-and-removed-file",
+      "about": "a cell with attachments, a file removed after its Read, a delete that names a cell type",
+      "argv": [
+        "-p",
+        "Edit the notebook.",
+        "--permission-mode",
+        "acceptEdits",
+        "--allowedTools",
+        "Bash",
+        "--output-format",
+        "json"
+      ],
+      "files": {
+        "ws/a.txt": "old line\n",
+        "ws/att.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": 3,\n   \"id\": \"c1\",\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [\n    {\n     \"name\": \"stdout\",\n     \"output_type\": \"stream\",\n     \"text\": [\n      \"one\\n\",\n      \"two\\n\"\n     ]\n    }\n   ],\n   \"source\": [\n    \"print('one')\\n\",\n    \"print('two')\"\n   ]\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"id\": \"c2\",\n   \"metadata\": {},\n   \"source\": [\n    \"# Two\\n\",\n    \"text\"\n   ],\n   \"attachments\": {\n    \"a.png\": {\n     \"image/png\": \"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==\"\n    }\n   },\n   \"outputs\": [\n    {\n     \"name\": \"stdout\",\n     \"output_type\": \"stream\",\n     \"text\": [\n      \"one\\n\",\n      \"two\\n\"\n     ]\n    }\n   ],\n   \"execution_count\": 9\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"id\": null,\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n",
+        "ws/del.ipynb": "{notebook:full}",
+        "ws/gone.ipynb": "{notebook:full}"
+      },
+      "calls": [
+        {"id": "toolu_p23_1801", "tool": "Read", "input": {"file_path": "{ws}\\att.ipynb"}},
+        {"id": "toolu_p23_1802", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\att.ipynb", "cell_id": "c2", "new_source": "y = 2", "cell_type": "code"}},
+        {"id": "toolu_p23_1803", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\att.ipynb", "cell_id": "c2", "new_source": "# kept"}},
+        {"id": "toolu_p23_1804", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\att.ipynb", "cell_id": "cell-2", "new_source": "raw again"}},
+        {"id": "toolu_p23_1805", "tool": "Read", "input": {"file_path": "{ws}\\gone.ipynb"}},
+        {"id": "toolu_p23_1806", "tool": "Bash", "input": {"command": "rm gone.ipynb"}},
+        {"id": "toolu_p23_1807", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\gone.ipynb", "cell_id": "c1", "new_source": "x = 1"}},
+        {"id": "toolu_p23_1808", "tool": "Read", "input": {"file_path": "{ws}\\del.ipynb"}},
+        {"id": "toolu_p23_1809", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\del.ipynb", "cell_id": "c2", "new_source": "unused text", "edit_mode": "delete", "cell_type": "markdown"}},
+        {"id": "toolu_p23_1810", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\del.ipynb", "cell_id": "c1", "new_source": "x = 1", "edit_mode": "replace"}}
+      ],
+      "expect": {
+        "toolResults": [
+          {"tool_use_id": "toolu_p23_1801", "type": "tool_result", "content": [{"text": "<cell id=\"c1\">print('one')\nprint('two')</cell id=\"c1\">\n\none\ntwo\n\n<cell id=\"c2\"><cell_type>markdown</cell_type># Two\ntext</cell id=\"c2\">\n<cell id=\"cell-2\"><cell_type>raw</cell_type>raw text</cell id=\"cell-2\">", "type": "text"}]},
+          {"type": "tool_result", "content": "The notebook was not changed: this cell has attachments (such as pasted images), and a code cell cannot hold attachments. To add code after this cell, use edit_mode=insert with cell_type=code and the same cell_id. To edit this cell's text, leave out cell_type and keep any `attachment:` links in new_source. Deleting this cell loses the attachments, so do that only if the user agrees.", "is_error": true, "tool_use_id": "toolu_p23_1802"},
+          {"tool_use_id": "toolu_p23_1803", "type": "tool_result", "content": "Updated cell c2 with # kept"},
+          {"tool_use_id": "toolu_p23_1804", "type": "tool_result", "content": "Updated cell cell-2 with raw again"},
+          {"tool_use_id": "toolu_p23_1805", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1806", "type": "tool_result", "content": "(Bash completed with no output)", "is_error": false},
+          {"type": "tool_result", "content": "<tool_use_error>Error calling tool (NotebookEdit): ENOENT: no such file or directory, stat '{ws}\\gone.ipynb'</tool_use_error>", "is_error": true, "tool_use_id": "toolu_p23_1807"},
+          {"tool_use_id": "toolu_p23_1808", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1809", "type": "tool_result", "content": "Deleted cell c2"},
+          {"tool_use_id": "toolu_p23_1810", "type": "tool_result", "content": "Updated cell c1 with x = 1"}
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 11,
+          "result": "Mock reply.",
+          "permission_denials": []
+        },
+        "filesAfterExit": {
+          "ws/a.txt": "{unchanged}",
+          "ws/att.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": 3,\n   \"id\": \"c1\",\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [\n    {\n     \"name\": \"stdout\",\n     \"output_type\": \"stream\",\n     \"text\": [\n      \"one\\n\",\n      \"two\\n\"\n     ]\n    }\n   ],\n   \"source\": [\n    \"print('one')\\n\",\n    \"print('two')\"\n   ]\n  },\n  {\n   \"cell_type\": \"markdown\",\n   \"id\": \"c2\",\n   \"metadata\": {},\n   \"source\": \"# kept\",\n   \"attachments\": {\n    \"a.png\": {\n     \"image/png\": \"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==\"\n    }\n   }\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"id\": null,\n   \"metadata\": {},\n   \"source\": \"raw again\"\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n",
+          "ws/del.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": null,\n   \"id\": \"c1\",\n   \"metadata\": {\n    \"tags\": [\n     \"keep\"\n    ]\n   },\n   \"outputs\": [],\n   \"source\": \"x = 1\"\n  },\n  {\n   \"cell_type\": \"raw\",\n   \"id\": \"c3\",\n   \"metadata\": {},\n   \"source\": \"raw text\"\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n",
+          "ws/gone.ipynb": "{removed}"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "deny-edit-rule",
+      "argv": ["-p", "Edit the notebook.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "userSettings": {"permissions": {"deny": ["Edit(nb.ipynb)"]}},
+      "files": {
+        "ws/nb.ipynb": "{notebook:full}",
+        "root/outside/out.ipynb": "{notebook:full}"
+      },
+      "calls": [
+        {"id": "toolu_p23_1701", "tool": "Read", "input": {"file_path": "{ws}\\nb.ipynb"}},
+        {"id": "toolu_p23_1702", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\nb.ipynb", "cell_id": "c1", "new_source": "x = 1"}}
+      ],
+      "expect": {
+        "toolResults": [
+          {"tool_use_id": "toolu_p23_1701", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"type": "tool_result", "content": "Permission to edit {ws}\\nb.ipynb has been denied.", "is_error": true, "tool_use_id": "toolu_p23_1702"}
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 3,
+          "result": "Mock reply.",
+          "permission_denials": [
+            {"tool_name": "NotebookEdit", "tool_use_id": "toolu_p23_1702", "tool_input": {"notebook_path": "{ws}\\nb.ipynb", "cell_id": "c1", "new_source": "x = 1"}}
+          ]
+        },
+        "filesAfterExit": {
+          "root/outside/out.ipynb": "{unchanged}",
+          "ws/nb.ipynb": "{unchanged}"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "deny-edit-rule-after-input-checks",
+      "argv": ["-p", "Edit the notebook.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "userSettings": {"permissions": {"deny": ["Edit(nb.ipynb)"]}},
+      "files": {
+        "ws/nb.ipynb": "{notebook:full}",
+        "root/outside/out.ipynb": "{notebook:full}"
+      },
+      "calls": [
+        {"id": "toolu_p23_1701", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\nb.ipynb", "cell_id": "c1", "new_source": "x = 1"}},
+        {"id": "toolu_p23_1702", "tool": "Read", "input": {"file_path": "{ws}\\nb.ipynb"}},
+        {"id": "toolu_p23_1703", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\nb.ipynb", "cell_id": "nope", "new_source": "x = 1"}}
+      ],
+      "expect": {
+        "toolResults": [
+          {"type": "tool_result", "content": "<tool_use_error>File has not been read yet. Read it first before writing to it.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_p23_1701"},
+          {"tool_use_id": "toolu_p23_1702", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"type": "tool_result", "content": "<tool_use_error>Cell with ID \"nope\" not found in notebook.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_p23_1703"}
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 4,
+          "result": "Mock reply.",
+          "permission_denials": []
+        },
+        "filesAfterExit": {
+          "root/outside/out.ipynb": "{unchanged}",
+          "ws/nb.ipynb": "{unchanged}"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "deny-read-rule",
+      "argv": ["-p", "Edit the notebook.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "userSettings": {"permissions": {"deny": ["Read(nb.ipynb)"]}},
+      "files": {
+        "ws/nb.ipynb": "{notebook:full}",
+        "root/outside/out.ipynb": "{notebook:full}"
+      },
+      "calls": [
+        {"id": "toolu_p23_1701", "tool": "Read", "input": {"file_path": "{ws}\\nb.ipynb"}},
+        {"id": "toolu_p23_1702", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\nb.ipynb", "cell_id": "c1", "new_source": "x = 1"}}
+      ],
+      "expect": {
+        "toolResults": [
+          {"type": "tool_result", "content": "<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_p23_1701"},
+          {"type": "tool_result", "content": "<tool_use_error>File has not been read yet. Read it first before writing to it.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_p23_1702"}
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 3,
+          "result": "Mock reply.",
+          "permission_denials": [
+            {"tool_name": "Read", "tool_use_id": "toolu_p23_1701", "tool_input": {"file_path": "{ws}\\nb.ipynb"}}
+          ]
+        },
+        "filesAfterExit": {
+          "root/outside/out.ipynb": "{unchanged}",
+          "ws/nb.ipynb": "{unchanged}"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "deny-tool-rule",
+      "argv": ["-p", "Edit the notebook.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "userSettings": {"permissions": {"deny": ["NotebookEdit"]}},
+      "files": {
+        "ws/nb.ipynb": "{notebook:full}",
+        "root/outside/out.ipynb": "{notebook:full}"
+      },
+      "calls": [
+        {"id": "toolu_p23_1701", "tool": "Read", "input": {"file_path": "{ws}\\nb.ipynb"}},
+        {"id": "toolu_p23_1702", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\nb.ipynb", "cell_id": "c1", "new_source": "x = 1"}}
+      ],
+      "expect": {
+        "toolResults": [
+          {"tool_use_id": "toolu_p23_1701", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"type": "tool_result", "content": "<tool_use_error>Error: No such tool available: NotebookEdit. NotebookEdit is disabled for this session, in subagents as well as here.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_p23_1702"}
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 3,
+          "result": "Mock reply.",
+          "permission_denials": []
+        },
+        "filesAfterExit": {
+          "root/outside/out.ipynb": "{unchanged}",
+          "ws/nb.ipynb": "{unchanged}"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "deny-tool-rule-with-path",
+      "argv": ["-p", "Edit the notebook.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "userSettings": {"permissions": {"deny": ["NotebookEdit(nb.ipynb)"]}},
+      "files": {
+        "ws/nb.ipynb": "{notebook:full}",
+        "root/outside/out.ipynb": "{notebook:full}"
+      },
+      "calls": [
+        {"id": "toolu_p23_1701", "tool": "Read", "input": {"file_path": "{ws}\\nb.ipynb"}},
+        {"id": "toolu_p23_1702", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\nb.ipynb", "cell_id": "c1", "new_source": "x = 1"}}
+      ],
+      "expect": {
+        "toolResults": [
+          {"tool_use_id": "toolu_p23_1701", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1702", "type": "tool_result", "content": "Updated cell c1 with x = 1"}
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 3,
+          "result": "Mock reply.",
+          "permission_denials": []
+        },
+        "filesAfterExit": {
+          "root/outside/out.ipynb": "{unchanged}",
+          "ws/nb.ipynb": "{notebook:replaced}"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "allow-tool-rule",
+      "argv": ["-p", "Edit the notebook.", "--output-format", "json"],
+      "userSettings": {"permissions": {"allow": ["NotebookEdit"]}},
+      "files": {
+        "ws/nb.ipynb": "{notebook:full}",
+        "root/outside/out.ipynb": "{notebook:full}"
+      },
+      "calls": [
+        {"id": "toolu_p23_1701", "tool": "Read", "input": {"file_path": "{ws}\\nb.ipynb"}},
+        {"id": "toolu_p23_1702", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\nb.ipynb", "cell_id": "c1", "new_source": "x = 1"}}
+      ],
+      "expect": {
+        "toolResults": [
+          {"tool_use_id": "toolu_p23_1701", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1702", "type": "tool_result", "content": "Updated cell c1 with x = 1"}
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 3,
+          "result": "Mock reply.",
+          "permission_denials": []
+        },
+        "filesAfterExit": {
+          "root/outside/out.ipynb": "{unchanged}",
+          "ws/nb.ipynb": "{notebook:replaced}"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "allow-edit-rule",
+      "argv": ["-p", "Edit the notebook.", "--output-format", "json"],
+      "userSettings": {"permissions": {"allow": ["Edit(*.ipynb)"]}},
+      "files": {
+        "ws/nb.ipynb": "{notebook:full}",
+        "root/outside/out.ipynb": "{notebook:full}"
+      },
+      "calls": [
+        {"id": "toolu_p23_1701", "tool": "Read", "input": {"file_path": "{ws}\\nb.ipynb"}},
+        {"id": "toolu_p23_1702", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\nb.ipynb", "cell_id": "c1", "new_source": "x = 1"}}
+      ],
+      "expect": {
+        "toolResults": [
+          {"tool_use_id": "toolu_p23_1701", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1702", "type": "tool_result", "content": "Updated cell c1 with x = 1"}
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 3,
+          "result": "Mock reply.",
+          "permission_denials": []
+        },
+        "filesAfterExit": {
+          "root/outside/out.ipynb": "{unchanged}",
+          "ws/nb.ipynb": "{notebook:replaced}"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "allow-tool-rule-with-path",
+      "argv": ["-p", "Edit the notebook.", "--output-format", "json"],
+      "userSettings": {"permissions": {"allow": ["NotebookEdit(nb.ipynb)"]}},
+      "files": {
+        "ws/nb.ipynb": "{notebook:full}",
+        "root/outside/out.ipynb": "{notebook:full}"
+      },
+      "calls": [
+        {"id": "toolu_p23_1701", "tool": "Read", "input": {"file_path": "{ws}\\nb.ipynb"}},
+        {"id": "toolu_p23_1702", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\nb.ipynb", "cell_id": "c1", "new_source": "x = 1"}}
+      ],
+      "expect": {
+        "toolResults": [
+          {"tool_use_id": "toolu_p23_1701", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"type": "tool_result", "content": "{assistantName} requested permissions to write to {ws}\\nb.ipynb, but you haven't granted it yet.", "is_error": true, "tool_use_id": "toolu_p23_1702"}
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 3,
+          "result": "Mock reply.",
+          "permission_denials": [
+            {"tool_name": "NotebookEdit", "tool_use_id": "toolu_p23_1702", "tool_input": {"notebook_path": "{ws}\\nb.ipynb", "cell_id": "c1", "new_source": "x = 1"}}
+          ]
+        },
+        "filesAfterExit": {
+          "root/outside/out.ipynb": "{unchanged}",
+          "ws/nb.ipynb": "{unchanged}"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "ask-edit-rule",
+      "argv": ["-p", "Edit the notebook.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "userSettings": {"permissions": {"ask": ["Edit(nb.ipynb)"]}},
+      "files": {
+        "ws/nb.ipynb": "{notebook:full}",
+        "root/outside/out.ipynb": "{notebook:full}"
+      },
+      "calls": [
+        {"id": "toolu_p23_1701", "tool": "Read", "input": {"file_path": "{ws}\\nb.ipynb"}},
+        {"id": "toolu_p23_1702", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\nb.ipynb", "cell_id": "c1", "new_source": "x = 1"}}
+      ],
+      "expect": {
+        "toolResults": [
+          {"tool_use_id": "toolu_p23_1701", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"type": "tool_result", "content": "{assistantName} requested permissions to write to {ws}\\nb.ipynb, but you haven't granted it yet.", "is_error": true, "tool_use_id": "toolu_p23_1702"}
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 3,
+          "result": "Mock reply.",
+          "permission_denials": [
+            {"tool_name": "NotebookEdit", "tool_use_id": "toolu_p23_1702", "tool_input": {"notebook_path": "{ws}\\nb.ipynb", "cell_id": "c1", "new_source": "x = 1"}}
+          ]
+        },
+        "filesAfterExit": {
+          "root/outside/out.ipynb": "{unchanged}",
+          "ws/nb.ipynb": "{unchanged}"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "ask-edit-rule-default-mode",
+      "argv": ["-p", "Edit the notebook.", "--output-format", "json"],
+      "userSettings": {"permissions": {"ask": ["Edit(nb.ipynb)"]}},
+      "files": {
+        "ws/nb.ipynb": "{notebook:full}",
+        "root/outside/out.ipynb": "{notebook:full}"
+      },
+      "calls": [
+        {"id": "toolu_p23_1701", "tool": "Read", "input": {"file_path": "{ws}\\nb.ipynb"}},
+        {"id": "toolu_p23_1702", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\nb.ipynb", "cell_id": "c1", "new_source": "x = 1"}}
+      ],
+      "expect": {
+        "toolResults": [
+          {"tool_use_id": "toolu_p23_1701", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"type": "tool_result", "content": "{assistantName} requested permissions to write to {ws}\\nb.ipynb, but you haven't granted it yet.", "is_error": true, "tool_use_id": "toolu_p23_1702"}
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 3,
+          "result": "Mock reply.",
+          "permission_denials": [
+            {"tool_name": "NotebookEdit", "tool_use_id": "toolu_p23_1702", "tool_input": {"notebook_path": "{ws}\\nb.ipynb", "cell_id": "c1", "new_source": "x = 1"}}
+          ]
+        },
+        "filesAfterExit": {
+          "root/outside/out.ipynb": "{unchanged}",
+          "ws/nb.ipynb": "{unchanged}"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "ask-tool-rule",
+      "argv": ["-p", "Edit the notebook.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "userSettings": {"permissions": {"ask": ["NotebookEdit"]}},
+      "files": {
+        "ws/nb.ipynb": "{notebook:full}",
+        "root/outside/out.ipynb": "{notebook:full}"
+      },
+      "calls": [
+        {"id": "toolu_p23_1701", "tool": "Read", "input": {"file_path": "{ws}\\nb.ipynb"}},
+        {"id": "toolu_p23_1702", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\nb.ipynb", "cell_id": "c1", "new_source": "x = 1"}}
+      ],
+      "expect": {
+        "toolResults": [
+          {"tool_use_id": "toolu_p23_1701", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"type": "tool_result", "content": "{assistantName} requested permissions to use NotebookEdit, but you haven't granted it yet.", "is_error": true, "tool_use_id": "toolu_p23_1702"}
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 3,
+          "result": "Mock reply.",
+          "permission_denials": [
+            {"tool_name": "NotebookEdit", "tool_use_id": "toolu_p23_1702", "tool_input": {"notebook_path": "{ws}\\nb.ipynb", "cell_id": "c1", "new_source": "x = 1"}}
+          ]
+        },
+        "filesAfterExit": {
+          "root/outside/out.ipynb": "{unchanged}",
+          "ws/nb.ipynb": "{unchanged}"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "disallowed-tools-flag",
+      "argv": [
+        "-p",
+        "Edit the notebook.",
+        "--permission-mode",
+        "acceptEdits",
+        "--disallowedTools",
+        "NotebookEdit",
+        "--output-format",
+        "json"
+      ],
+      "files": {
+        "ws/nb.ipynb": "{notebook:full}",
+        "root/outside/out.ipynb": "{notebook:full}"
+      },
+      "calls": [
+        {"id": "toolu_p23_1701", "tool": "Read", "input": {"file_path": "{ws}\\nb.ipynb"}},
+        {"id": "toolu_p23_1702", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\nb.ipynb", "cell_id": "c1", "new_source": "x = 1"}}
+      ],
+      "expect": {
+        "toolResults": [
+          {"tool_use_id": "toolu_p23_1701", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"type": "tool_result", "content": "<tool_use_error>Error: No such tool available: NotebookEdit. NotebookEdit is disabled for this session, in subagents as well as here.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_p23_1702"}
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 3,
+          "result": "Mock reply.",
+          "permission_denials": []
+        },
+        "filesAfterExit": {
+          "root/outside/out.ipynb": "{unchanged}",
+          "ws/nb.ipynb": "{unchanged}"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "allowed-tools-flag",
+      "argv": ["-p", "Edit the notebook.", "--allowedTools", "NotebookEdit", "--output-format", "json"],
+      "files": {
+        "ws/nb.ipynb": "{notebook:full}",
+        "root/outside/out.ipynb": "{notebook:full}"
+      },
+      "calls": [
+        {"id": "toolu_p23_1701", "tool": "Read", "input": {"file_path": "{ws}\\nb.ipynb"}},
+        {"id": "toolu_p23_1702", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\nb.ipynb", "cell_id": "c1", "new_source": "x = 1"}}
+      ],
+      "expect": {
+        "toolResults": [
+          {"tool_use_id": "toolu_p23_1701", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1702", "type": "tool_result", "content": "Updated cell c1 with x = 1"}
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 3,
+          "result": "Mock reply.",
+          "permission_denials": []
+        },
+        "filesAfterExit": {
+          "root/outside/out.ipynb": "{unchanged}",
+          "ws/nb.ipynb": "{notebook:replaced}"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "outside-accept-edits",
+      "argv": [
+        "-p",
+        "Edit the notebook.",
+        "--permission-mode",
+        "acceptEdits",
+        "--allowedTools",
+        "Read",
+        "--output-format",
+        "json"
+      ],
+      "files": {
+        "ws/nb.ipynb": "{notebook:full}",
+        "root/outside/out.ipynb": "{notebook:full}"
+      },
+      "calls": [
+        {"id": "toolu_p23_1701", "tool": "Read", "input": {"file_path": "{root}\\outside\\out.ipynb"}},
+        {"id": "toolu_p23_1702", "tool": "NotebookEdit", "input": {"notebook_path": "{root}\\outside\\out.ipynb", "cell_id": "c1", "new_source": "x = 1"}}
+      ],
+      "expect": {
+        "toolResults": [
+          {"tool_use_id": "toolu_p23_1701", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"type": "tool_result", "content": "{assistantName} requested permissions to write to {root}\\outside\\out.ipynb, but you haven't granted it yet.", "is_error": true, "tool_use_id": "toolu_p23_1702"}
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 3,
+          "result": "Mock reply.",
+          "permission_denials": [
+            {"tool_name": "NotebookEdit", "tool_use_id": "toolu_p23_1702", "tool_input": {"notebook_path": "{root}\\outside\\out.ipynb", "cell_id": "c1", "new_source": "x = 1"}}
+          ]
+        },
+        "filesAfterExit": {
+          "root/outside/out.ipynb": "{unchanged}",
+          "ws/nb.ipynb": "{unchanged}"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "outside-bypass",
+      "argv": [
+        "-p",
+        "Edit the notebook.",
+        "--permission-mode",
+        "bypassPermissions",
+        "--allowedTools",
+        "Read",
+        "--output-format",
+        "json"
+      ],
+      "files": {
+        "ws/nb.ipynb": "{notebook:full}",
+        "root/outside/out.ipynb": "{notebook:full}"
+      },
+      "calls": [
+        {"id": "toolu_p23_1701", "tool": "Read", "input": {"file_path": "{root}\\outside\\out.ipynb"}},
+        {"id": "toolu_p23_1702", "tool": "NotebookEdit", "input": {"notebook_path": "{root}\\outside\\out.ipynb", "cell_id": "c1", "new_source": "x = 1"}}
+      ],
+      "expect": {
+        "toolResults": [
+          {"tool_use_id": "toolu_p23_1701", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1702", "type": "tool_result", "content": "Updated cell c1 with x = 1"}
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 3,
+          "result": "Mock reply.",
+          "permission_denials": []
+        },
+        "filesAfterExit": {
+          "root/outside/out.ipynb": "{notebook:replaced}",
+          "ws/nb.ipynb": "{unchanged}"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "bypass",
+      "argv": ["-p", "Edit the notebook.", "--permission-mode", "bypassPermissions", "--output-format", "json"],
+      "files": {
+        "ws/nb.ipynb": "{notebook:full}",
+        "root/outside/out.ipynb": "{notebook:full}"
+      },
+      "calls": [
+        {"id": "toolu_p23_1701", "tool": "Read", "input": {"file_path": "{ws}\\nb.ipynb"}},
+        {"id": "toolu_p23_1702", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\nb.ipynb", "cell_id": "c1", "new_source": "x = 1"}}
+      ],
+      "expect": {
+        "toolResults": [
+          {"tool_use_id": "toolu_p23_1701", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"tool_use_id": "toolu_p23_1702", "type": "tool_result", "content": "Updated cell c1 with x = 1"}
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 3,
+          "result": "Mock reply.",
+          "permission_denials": []
+        },
+        "filesAfterExit": {
+          "root/outside/out.ipynb": "{unchanged}",
+          "ws/nb.ipynb": "{notebook:replaced}"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "dont-ask",
+      "argv": ["-p", "Edit the notebook.", "--permission-mode", "dontAsk", "--output-format", "json"],
+      "files": {
+        "ws/nb.ipynb": "{notebook:full}",
+        "root/outside/out.ipynb": "{notebook:full}"
+      },
+      "calls": [
+        {"id": "toolu_p23_1701", "tool": "Read", "input": {"file_path": "{ws}\\nb.ipynb"}},
+        {"id": "toolu_p23_1702", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\nb.ipynb", "cell_id": "c1", "new_source": "x = 1"}}
+      ],
+      "expect": {
+        "toolResults": [
+          {"tool_use_id": "toolu_p23_1701", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"type": "tool_result", "content": "Permission to use NotebookEdit has been denied because {productName} is running in don't ask mode. {dontAskGuidance}", "is_error": true, "tool_use_id": "toolu_p23_1702"}
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 3,
+          "result": "Mock reply.",
+          "permission_denials": [
+            {"tool_name": "NotebookEdit", "tool_use_id": "toolu_p23_1702", "tool_input": {"notebook_path": "{ws}\\nb.ipynb", "cell_id": "c1", "new_source": "x = 1"}}
+          ]
+        },
+        "filesAfterExit": {
+          "root/outside/out.ipynb": "{unchanged}",
+          "ws/nb.ipynb": "{unchanged}"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "plan",
+      "argv": ["-p", "Edit the notebook.", "--permission-mode", "plan", "--output-format", "json"],
+      "files": {
+        "ws/nb.ipynb": "{notebook:full}",
+        "root/outside/out.ipynb": "{notebook:full}"
+      },
+      "calls": [
+        {"id": "toolu_p23_1701", "tool": "Read", "input": {"file_path": "{ws}\\nb.ipynb"}},
+        {"id": "toolu_p23_1702", "tool": "NotebookEdit", "input": {"notebook_path": "{ws}\\nb.ipynb", "cell_id": "c1", "new_source": "x = 1"}}
+      ],
+      "expect": {
+        "toolResults": [
+          {"tool_use_id": "toolu_p23_1701", "type": "tool_result", "content": [{"text": "{read:full}", "type": "text"}]},
+          {"type": "tool_result", "content": "Cannot write to {ws}\\nb.ipynb while in plan mode.", "is_error": true, "tool_use_id": "toolu_p23_1702"}
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 3,
+          "result": "Mock reply.",
+          "permission_denials": [
+            {"tool_name": "NotebookEdit", "tool_use_id": "toolu_p23_1702", "tool_input": {"notebook_path": "{ws}\\nb.ipynb", "cell_id": "c1", "new_source": "x = 1"}}
+          ]
+        },
+        "filesAfterExit": {
+          "root/outside/out.ipynb": "{unchanged}",
+          "ws/nb.ipynb": "{unchanged}"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "read": "Read returns each cell as '<cell id=\"{id}\">{tags}{source}</cell id=\"{id}\">': id is the cell's id, or 'cell-{n}' (its position, from 0) when it has none; tags are '<cell_type>{type}</cell_type>' for a cell that is not code ('undefined' when the cell has no type) and '<language>{name}</language>' for a code cell when the notebook's metadata.language_info.name is not 'python'; a source list is joined. Under a code cell come its outputs, each as a block of a line break and its text: a stream's text, the text/plain of an execute_result or display_data, an error as '{ename}: {evalue}' and its traceback lines; an image/png is its own image block; an output of another type adds '\\nOutputs of an unknown type are not shown.' after the cell's other blocks. Text blocks that follow each other are joined by a line break. execution_count is not shown. A cell whose outputs hold more than 10000 characters gets the one line 'Outputs are too large to include. Use Bash with: cat <notebook_path> | jq '.cells[{n}].outputs'' in their place. offset and limit are ignored. A byte order mark and CR LF are read through. A notebook with no cells gives '(Read completed with no output)'. A .IPYNB file is read as a notebook",
+    "readErrors": "A file that is not JSON fails with 'Notebook file is not valid JSON (it may be truncated, corrupted, or still being written): ' and the JSON reader's own detail; JSON that has no cells array, or a cell that is not an object with a string or string-list source, fails with 'Notebook file is not a valid Jupyter notebook (…)'; a folder named *.ipynb fails with 'EISDIR: illegal operation on a directory, read' and no path. None has a <tool_use_error> wrapper; none counts as a Read",
+    "readLarge": "the cells as the Read lists them, as compact JSON of more than 256 KB, fail with 'Notebook content ({size}) exceeds maximum allowed size (256KB). …'. Below that the comparator asks the provider to count the tokens (POST /v1/messages/count_tokens, seen for the 40 KB and 120 KB notebooks) before it returns the cells",
+    "inputChecks": "in this order, each a <tool_use_error>, none listed as a denial: a path whose extension is not exactly '.ipynb' ('File must be a Jupyter notebook…', also for a folder, a missing file, an empty path and UPPER.IPYNB); edit_mode insert without cell_type ('Cell type is required when using edit_mode=insert.'); not read; changed since the Read; the cell: no cell_id on a replace or delete ('Cell ID must be specified when not inserting a new cell.'), an id that no cell has and that is not 'cell-{n}' ('Cell with ID \"…\" not found in notebook.'), a position past the end ('Cell with index {n} does not exist in notebook.'). A file removed after its Read fails with 'Error calling tool (NotebookEdit): ENOENT: no such file or directory, stat '{path}''",
+    "schema": "an input the schema refuses (cell_id a number, cell_type 'raw', an unknown member, no new_source, also on a delete) fails with 'InputValidationError: NotebookEdit failed due to the following issue:', the issue, and {schemaNote}: a paragraph that says the schema was not sent, to call ToolSearch with 'select:NotebookEdit', and the schema itself",
+    "cellByPosition": "'cell-{n}' names the cell at position n when no cell has that id, in a notebook with ids too; the result names the cell as the call did",
+    "replace": "the source becomes one string. cell_type, when given, is set. A cell that is then code gets execution_count null and outputs [] (in place when it had them, else after its last key); a markdown or raw cell loses both. Other keys stay. Naming cell_type code for a cell that is not code and has attachments fails after the permission check, with no wrapper, and changes nothing",
+    "insert": "the new cell goes after the named cell, or first when cell_id is missing or empty. It has the keys cell_type, id, source, metadata and, for code, execution_count and outputs. In a notebook of a format before 4.5 it has no id and the result is 'Inserted a new cell with {source}'",
+    "delete": "the cell is removed whatever it holds; cell_type and new_source are ignored",
+    "writtenForm": "one-space indentation whatever the file had; a final line break only if the file ended with one (several become one); CR LF kept when the file's first line breaks are mostly CR LF; a byte order mark kept; characters outside ASCII written as they are, also where the file had them escaped; numbers as JavaScript prints them (2.0 as 2, 1e21 as 1e+21, a twenty-digit integer rounded); keys that are whole numbers move to the front of their object in numeric order; the other cells' source lists stay lists. A UTF-16 notebook cannot be read",
+    "rulesAndModes": "a deny rule Edit({path}) refuses with 'Permission to edit {path} has been denied.' (no wrapper, listed as a denial) after the input checks; a deny rule Read({path}) leaves the notebook unread; deny NotebookEdit and --disallowedTools NotebookEdit disable the tool; NotebookEdit({path}) rules match nothing, as deny or as allow; allow NotebookEdit, --allowedTools NotebookEdit and allow Edit(*.ipynb) run it in the default mode; an ask rule Edit({path}) asks in acceptEdits (the write denial in print mode) and an ask rule NotebookEdit asks with the tool's name; outside the working directories acceptEdits asks; bypassPermissions runs it there too; dontAsk and plan refuse it with their own texts",
+    "providerRequests": "one per call and one more, all to claude-opus-5-5; read-large adds the two count_tokens requests",
+    "toolResultKeyOrder": "as authorization/notebook-edit-print.json",
+    "files": "no Credential Manager access by the driver; the git stub logged nothing; no non-loopback connection; the proxy logger recorded no request from the runs"
+  },
+  "identity": {
+    "substitutions": [
+      "{assistantName} and {productName}: the comparator's names become Ryuzi's (ADR 0025, ADR 0003).",
+      "{dontAskGuidance}: the guidance after the don't-ask sentence is Ryuzi's own wording (ADR 0025).",
+      "{schemaNote} and the issue before it: Ryuzi answers every input its schema refuses with 'InputValidationError: NotebookEdit failed due to missing or invalid input' (ADR 0025, ADR 0053).",
+      "The detail after 'Notebook file is not valid JSON (…): ' is the JSON reader's: Ryuzi gives its own reader's, and a test compares the text before it.",
+      "A Read that ran returns its text as one string in Ryuzi: the text blocks joined by a line break, without the image blocks.",
+      "read-large: Ryuzi sends no count_tokens request."
+    ]
+  },
+  "normalizations": [
+    "{ws} is the workspace's absolute path with backslashes, {wsForward} the same with forward slashes, {root} its parent. {notebook:full}, {notebook:old} and {notebook:replaced} are the texts under notebooks, wherever they stand in a file value; {read:full} is readText.full, what a Read of notebooks.full returns. {repeat:x:10000} is the character x 10000 times. {cellId8} is the random 8-hex-digit id of the cell a call inserted into that file. {cellsAsRead} is every cell as expected.read gives it, joined by line breaks.",
+    "A file value {\"hex\": …} gives the file's bytes; {\"cellSourceBytes\": n} a notebook made as the conditions say. In filesAfterExit {unchanged} is the file as placed and {removed} a file that is gone.",
+    "The tool_result object is compared without its cache_control member. Usage, cost, timing and ID fields of the result object are not compared.",
+    "toolResults lists the tool_result each main request carries last, from the second request on."
+  ],
+  "coverage": "One run per case in a fresh profile. Not covered: the token limit of a Read (the mock's count let both notebooks through), the 100 MB limits, 'Notebook file does not exist.' and 'Notebook is not valid JSON.' from NotebookEdit's own check (not reached: a broken notebook does not count as read, and a removed file fails earlier), outputs longer than the Bash output limit, an image/jpeg output, and the interactive prompts (authorization/notebook-edit-more-120x40.json)."
+}

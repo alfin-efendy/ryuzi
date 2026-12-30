@@ -1,0 +1,803 @@
+{
+ "case": "git-subfolder-and-worktree-120x40",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "c3ff8ec3-55f6-42c6-908e-29faab9a00b8",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "fresh profile, home, app data, temporary and workspace directories for each run, all in one run directory under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH (System32, Windows, Wbem, WindowsPowerShell), plus Git for Windows' cmd directory where a case says git is on PATH; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; NO_PROXY=127.0.0.1,localhost; HTTPS_PROXY and HTTP_PROXY at a refusing loopback logger on the node's assigned proxy port (measured: 127.0.0.1:19130), which answers every connection with 403; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok')",
+  "seeded onboarding: before launch 1 the probe wrote the profile's .claude.json (hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters in customApiKeyResponses.approved, and hasTrustDialogAccepted true for the folders a case names, keyed by the path with forward slashes) and settings.json ({\"theme\": \"auto\"}). No onboarding screen or trust dialog was shown",
+  "launch 1 of every run is the seeded profile's first start: the composer, 8 s idle, then Ctrl+C twice. In it the comparator tried the official plugin marketplace through the proxy (CONNECT downloads.claude.ai:443, and CONNECT github.com:443 when git is on PATH), which the logger refused; the attempt is recorded in .claude.json with a retry time. The measured launches are relaunches into that profile and workspace. Precondition (fixtures/discovery/warmup-marketplace-record-120x40.json, evidence 43c5b924-c44d-453c-b6a5-bc19eee4b0ef): the measured launches' empty proxyEvents hold only because launch 1 recorded the marketplace attempt in .claude.json (officialMarketplaceAutoInstallAttempted true, a next retry time after the measured launch's start) before its Ctrl+C. On an idle machine that took under 1 s from the composer's first frame; with every logical processor busy it took up to 8.6 s, past the 8 s idle, so a run that repeats this case checks the record before the measured launch instead of relying on the idle time. Without the record the measured launch makes the attempt itself and its proxyEvents are not empty; in the two git fixtures re-run that way every row, selection and drawn cursor stayed the same. With git on PATH the attempt also runs git's SSH transport to git@github.com after the refused HTTPS clone, which does not use the proxy; this fixture's runs had no SSH stub, so where that connection went is unverified",
+  "API key profile without a claude.ai account; default model and effort; ANTHROPIC_API_KEY held a dummy key beginning 'sk-ant-api03-', sent as x-api-key with no Authorization header; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset",
+  "keys are win32-input-mode records; typed text is sent in one write",
+  "a probe watcher polled the profile's top level, sessions/ and backups/ and the temporary directory's claude/ tree about once a millisecond in every launch (as in evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc)",
+  "git is on the comparator's PATH (Git for Windows, git version 2.50.1.windows.1)",
+  "repository subfolder: {runDir}\\repo is a repository with one commit ('094f3a8 Add probe workspace') holding README.md, notes.txt, secret.log, .gitignore listing secret.log, src/lib.rs, src/app/main.rs, src/app/util.rs and docs/guide.md (the files of fixtures/discovery/mention-submit-120x40.json), plus .claude/commands/root-cmd.md (description 'Root project command'), sub/sub-notes.txt, sub/deep/leaf.rs and sub/.claude/commands/sub-cmd.md (description 'Sub project command'), all committed. The launch folder is {runDir}\\repo\\sub. The seed trusts {runDir}/repo, the repository root, which is the key the trust check reads inside a repository (fixtures/terminal/trust-git-subfolder-and-home.json)",
+  "linked worktree: {runDir}\\main is a repository with one commit holding README.md, notes.txt, secret.log, .gitignore listing secret.log, src/lib.rs, src/app/main.rs, src/app/util.rs and docs/guide.md (the files of fixtures/discovery/mention-submit-120x40.json) and .claude/commands/probe-cmd.md (description 'Probe project command'); 'git worktree add -b wt-branch {runDir}\\wt' made the worktree, whose .git is a file holding 'gitdir: {runDir}/main/.git/worktrees/wt'. The launch folder is {runDir}\\wt, on branch 'wt-branch'. The seed trusts both {runDir}/wt and {runDir}/main, so which key the trust check reads for a worktree is not measured"
+ ],
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [],
+ "stdinUtf8": null,
+ "summary": "the @ mention list and the command menu with the launch folder in a repository subfolder, and in a linked worktree whose .git is a file",
+ "contributions": {
+  "{runDir}\\repo\\.claude\\commands\\root-cmd.md": "---\ndescription: Root project command\n---\nRoot.\n",
+  "{runDir}\\repo\\sub\\.claude\\commands\\sub-cmd.md": "---\ndescription: Sub project command\n---\nSub.\n",
+  "{runDir}\\main\\.claude\\commands\\probe-cmd.md (checked out in {runDir}\\wt)": "---\ndescription: Probe project command\n---\nSay the word probe.\n"
+ },
+ "repositories": {
+  "subfolderRepository": {
+   "trackedFiles": [
+    ".claude/commands/root-cmd.md",
+    ".gitignore",
+    "README.md",
+    "docs/guide.md",
+    "notes.txt",
+    "src/app/main.rs",
+    "src/app/util.rs",
+    "src/lib.rs",
+    "sub/.claude/commands/sub-cmd.md",
+    "sub/deep/leaf.rs",
+    "sub/sub-notes.txt"
+   ]
+  },
+  "worktree": {
+   "trackedFiles": [
+    ".claude/commands/probe-cmd.md",
+    ".gitignore",
+    "README.md",
+    "docs/guide.md",
+    "notes.txt",
+    "src/app/main.rs",
+    "src/app/util.rs",
+    "src/lib.rs"
+   ],
+   "branch": "wt-branch",
+   "mainBranch": "master"
+  }
+ },
+ "paths": "in a subfolder, git's paths are made relative to the launch folder with the platform's separator: files below it read 'deep\\leaf.rs', files elsewhere in the repository '..\\README.md' and '..\\src\\app\\main.rs', and a directory row ends with '\\'. In a linked worktree the launch folder is the worktree's root, so the paths are git's own with '/', as at an ordinary repository root",
+ "staticReading": "the file index runs 'git ls-files' in the repository root that the launch folder belongs to (found from a .git folder or a .git file holding 'gitdir:'), then maps every path to path.relative(launch folder, root + path) unless the launch folder is the root. The bare @ reads only the launch folder's own entries from disk. A query searches an index that holds those paths and also the absolute paths of the configuration markdown files the comparator loads (commands, agents, output styles, skills, workflows and routines; here the project commands, whose folders are walked from the launch folder upward), and every folder that holds any indexed path, at any depth, with a trailing separator ('.' and the drive root excepted). An entry matches when it holds the query's characters in order, ignoring case when the query has no capital letter. Matches are ranked by a fuzzy score that favors consecutive characters, characters after a separator, '-', '_', '.' or a space, and shorter paths; equal scores keep the index's order, and at most 15 are offered",
+ "launches": [
+  {
+   "name": "repository subfolder: launch 2",
+   "workspace": "{runDir}\\repo\\sub",
+   "steps": [
+    {
+     "input": {
+      "text": "@"
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "31": "    + .claude\\",
+      "32": "    + deep\\",
+      "33": "    + sub-notes.txt",
+      "34": "{agentRow 'claude'}",
+      "35": "{agentRow 'claude-code-guide'}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 37,
+      "column": 3
+     },
+     "note": "the bare @ lists the launch folder's own entries from disk (the subfolder, not the repository root), then the agents"
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "repeat": 10
+     },
+     "selected": [
+      "+ .claude\\",
+      "+ deep\\",
+      "+ sub-notes.txt",
+      "{agentRow 'claude'}",
+      "{agentRow 'claude-code-guide'}",
+      "{agentRow 'Explore'}",
+      "{agentRow 'general-purpose'}",
+      "{agentRow 'Plan'}",
+      "{agentRow 'statusline-setup'}",
+      "+ .claude\\"
+     ],
+     "note": "three entries of the subfolder and the six built-in agents; the 10th press wraps"
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ @",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "text": "@READ",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "35": "    + ..\\README.md",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @READ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "a tracked file outside the launch folder is offered relative to it, with '..\\' and backslashes"
+    },
+    {
+     "input": {
+      "text": "@leaf",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "35": "    + deep\\leaf.rs",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @leaf",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "a tracked file below the launch folder uses backslashes, unlike the '/' of a launch at the repository root"
+    },
+    {
+     "input": {
+      "text": "@app",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "33": "    + ..\\src\\app\\",
+      "34": "    + ..\\src\\app\\main.rs",
+      "35": "    + ..\\src\\app\\util.rs",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @app",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "repeat": 3
+     },
+     "selected": [
+      "+ ..\\src\\app\\",
+      "+ ..\\src\\app\\main.rs",
+      "+ ..\\src\\app\\util.rs"
+     ]
+    },
+    {
+     "input": {
+      "keys": [
+       "Tab"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "33": "    + ..\\src\\app\\",
+      "34": "    + ..\\src\\app\\main.rs",
+      "35": "  ❯ + ..\\src\\app\\util.rs",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @..\\src\\app\\",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 37,
+      "column": 14
+     },
+     "note": "Tab inserts the longest common prefix '..\\src\\app\\' and keeps the list open"
+    },
+    {
+     "input": {
+      "text": "@sec",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ @sec",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "pathDependentRows": {
+      "rows": [
+       31,
+       35
+      ],
+      "compared": false,
+      "rule": "no path relative to the launch folder holds 's', 'e' and 'c' in that order, and the ignored secret.log is not in the index, so every row is an absolute path from the index (staticReading): one of the two loaded project command files, {workspace}\\.claude\\commands\\sub-cmd.md and {runDir}\\repo\\.claude\\commands\\root-cmd.md, or a folder that holds one of them at any depth, written with a trailing '\\' (the drive root is never one). Each of these paths that holds 's', 'e' and 'c' in that order, ignoring case, is offered, ranked by the comparator's fuzzy score. Which paths qualify depends on the letters of {runDir} and of the folders above it, and their order also on its length, so rows 31-35 are recorded for the run directories below and not compared",
+      "observed": [
+       {
+        "runDirectory": "form A: {runDir} is {labelDir}\\sub-<n>. The path of {runDir} holds an 's' (in the probe root's name and in its own), and no folder from the drive root down to {workspace} holds 's', 'e' and 'c' in that order",
+        "runs": "run-sub-1 and run-sub-2 of evidence 1bf62380-7bb7-414b-b899-6baf73ebf493, and run-sub-1 and run-sub-2 of evidenceId",
+        "rows": {
+         "31": "    + {runDir}\\repo\\.claude\\",
+         "32": "    + {runDir}\\repo\\.claude\\commands\\",
+         "33": "    + {workspace}\\.claude\\",
+         "34": "    + {runDir}\\repo\\.claude\\commands\\root-cmd.md",
+         "35": "    + {workspace}\\.claude\\commands\\"
+        },
+        "wholeList": [
+         "+ {runDir}\\repo\\.claude\\",
+         "+ {runDir}\\repo\\.claude\\commands\\",
+         "+ {workspace}\\.claude\\",
+         "+ {runDir}\\repo\\.claude\\commands\\root-cmd.md",
+         "+ {workspace}\\.claude\\commands\\",
+         "+ {workspace}\\.claude\\commands\\sub-cmd.md"
+        ]
+       },
+       {
+        "runDirectory": "form B: {runDir} is {labelDir}\\sec-sub-<n>, in the same {labelDir} as form A, so {runDir}'s own name holds 's', 'e' and 'c'",
+        "runs": "run-sec-sub-1 and run-sec-sub-2 of evidence 1bf62380-7bb7-414b-b899-6baf73ebf493",
+        "rows": {
+         "31": "    + {runDir}\\",
+         "32": "    + {runDir}\\repo\\",
+         "33": "    + {workspace}\\",
+         "34": "    + {runDir}\\repo\\.claude\\",
+         "35": "    + {workspace}\\.claude\\"
+        },
+        "wholeList": [
+         "+ {runDir}\\",
+         "+ {runDir}\\repo\\",
+         "+ {workspace}\\",
+         "+ {runDir}\\repo\\.claude\\",
+         "+ {workspace}\\.claude\\",
+         "+ {runDir}\\repo\\.claude\\commands\\",
+         "+ {workspace}\\.claude\\commands\\",
+         "+ {workspace}\\.claude\\commands\\sub-cmd.md",
+         "+ {runDir}\\repo\\.claude\\commands\\root-cmd.md"
+        ]
+       },
+       {
+        "runDirectory": "form C: {runDir} is {labelDir}\\sub-1 or {labelDir}\\subx-1 in a {labelDir} whose path holds 's', 'e' and 'c' in that order",
+        "runs": "sub-1 and subx-1 of the verification evidence ab3ed384-2897-40be-b782-3718f114f33b (rows 31-35 alike in both)",
+        "rows": {
+         "31": "    + {labelDir}\\",
+         "32": "    + {runDir}\\",
+         "33": "    + {runDir}\\repo\\",
+         "34": "    + {workspace}\\",
+         "35": "    + {runDir}\\repo\\.claude\\"
+        },
+        "wholeList": [
+         "+ {labelDir}\\",
+         "+ {runDir}\\",
+         "+ {runDir}\\repo\\",
+         "+ {workspace}\\",
+         "+ {runDir}\\repo\\.claude\\",
+         "+ {workspace}\\.claude\\",
+         "+ {runDir}\\repo\\.claude\\commands\\",
+         "+ {workspace}\\.claude\\commands\\",
+         "+ {runDir}\\repo\\.claude\\commands\\root-cmd.md",
+         "+ {workspace}\\.claude\\commands\\sub-cmd.md"
+        ]
+       }
+      ]
+     },
+     "note": "the ignored secret.log is not offered, and no path relative to the launch folder matches. Every row is the absolute path of a loaded configuration file or of a folder above one (compare fixtures/discovery/agent-mentions-120x40.json), so the list changes with the run directory's path"
+    },
+    {
+     "input": {
+      "text": "@notes",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "34": "    + ..\\notes.txt",
+      "35": "    + sub-notes.txt",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @notes",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "text": "/",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "31": "  ❯ /add-dir                    Add a working directory",
+      "32": "    /auto-mode-setup            Teach auto mode about your environment",
+      "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+      "34": "    /background                 Send this session to the background and free the terminal",
+      "35": "    /branch                     Create a branch of the current conversation at this point",
+      "36": "{ruleFullWidth}",
+      "37": "❯ /",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "the command menu opens as in fixtures/discovery/slash-menu-120x40.json"
+    },
+    {
+     "input": {
+      "keys": [
+       "Up"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "31": "    /statusline                 Set up the status line",
+      "32": "    /team-onboarding            Help teammates ramp on {productName} with a guide from your usage",
+      "33": "    /update-config              {bundledSkillDescription '/update-config'}",
+      "34": "    /verify                     {bundledSkillDescription '/verify'}",
+      "35": "  ❯ /workflow-authoring         {bundledSkillDescription '/workflow-authoring'}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ /",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ /",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "text": "/root-c",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "35": "  ❯ /root-cmd                   Root project command (project)",
+      "36": "{ruleFullWidth}",
+      "37": "❯ /root-c",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "the repository root's .claude/commands/root-cmd.md is offered from the subfolder, as a project command"
+    },
+    {
+     "input": {
+      "text": "/sub-c",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "35": "  ❯ /sub-cmd                    Sub project command (project)",
+      "36": "{ruleFullWidth}",
+      "37": "❯ /sub-c",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "the subfolder's own .claude/commands/sub-cmd.md is offered too"
+    }
+   ],
+   "files": {},
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "profileProjects": {
+    "{runDirFwd}/repo": "session statistics written"
+   }
+  },
+  {
+   "name": "linked worktree: launch 2",
+   "workspace": "{runDir}\\wt",
+   "steps": [
+    {
+     "input": {
+      "text": "@"
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "31": "    + .claude\\",
+      "32": "    + .git",
+      "33": "    + .gitignore",
+      "34": "    + docs\\",
+      "35": "    + notes.txt",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 37,
+      "column": 3
+     },
+     "note": "the bare @ lists the worktree folder from disk; its .git is a file, listed without a trailing '\\'"
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "repeat": 14
+     },
+     "selected": [
+      "+ .claude\\",
+      "+ .git",
+      "+ .gitignore",
+      "+ docs\\",
+      "+ notes.txt",
+      "+ README.md",
+      "+ src\\",
+      "{agentRow 'claude'}",
+      "{agentRow 'claude-code-guide'}",
+      "{agentRow 'Explore'}",
+      "{agentRow 'general-purpose'}",
+      "{agentRow 'Plan'}",
+      "{agentRow 'statusline-setup'}",
+      "+ .claude\\"
+     ],
+     "note": "seven top-level entries and the six built-in agents; the 14th press wraps. secret.log is absent: it was never committed, so the worktree's checkout does not have it"
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ @",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "text": "@sec",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ @sec",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "pathDependentRows": {
+      "rows": [
+       31,
+       35
+      ],
+      "compared": false,
+      "rule": "the tracked .claude/commands/probe-cmd.md holds 's', 'e' and 'c' in that order and is offered with git's '/'. Every other row is an absolute path from the index (staticReading): the loaded project command file {workspace}\\.claude\\commands\\probe-cmd.md or a folder that holds it at any depth, written with a trailing '\\' (the drive root is never one), offered when it holds 's', 'e' and 'c' in that order, ignoring case, and ranked with the tracked path by the comparator's fuzzy score. Which paths qualify depends on the letters of {runDir} and of the folders above it, and the order also on its length, so rows 31-35 are recorded for the run directories below and not compared. The list is drawn bottom-aligned when it has fewer than five entries",
+      "observed": [
+       {
+        "runDirectory": "form A: {runDir} is {labelDir}\\wt-<n>. The path of {runDir} holds an 's' (in the probe root's name), and no folder from the drive root down to {workspace}\\.claude holds 's', 'e' and 'c' in that order",
+        "runs": "run-wt-1 and run-wt-2 of evidence 1bf62380-7bb7-414b-b899-6baf73ebf493, and run-wt-1 and run-wt-2 of evidenceId",
+        "rows": {
+         "33": "    + .claude/commands/probe-cmd.md",
+         "34": "    + {workspace}\\.claude\\commands\\",
+         "35": "    + {workspace}\\.claude\\commands\\probe-cmd.md"
+        },
+        "wholeList": [
+         "+ .claude/commands/probe-cmd.md",
+         "+ {workspace}\\.claude\\commands\\",
+         "+ {workspace}\\.claude\\commands\\probe-cmd.md"
+        ]
+       },
+       {
+        "runDirectory": "form B: {runDir} is {labelDir}\\sec-wt-<n>, in the same {labelDir} as form A, so {runDir}'s own name holds 's', 'e' and 'c'",
+        "runs": "run-sec-wt-1 and run-sec-wt-2 of evidence 1bf62380-7bb7-414b-b899-6baf73ebf493",
+        "rows": {
+         "31": "    + {runDir}\\",
+         "32": "    + .claude/commands/probe-cmd.md",
+         "33": "    + {workspace}\\",
+         "34": "    + {workspace}\\.claude\\",
+         "35": "    + {workspace}\\.claude\\commands\\"
+        },
+        "wholeList": [
+         "+ {runDir}\\",
+         "+ .claude/commands/probe-cmd.md",
+         "+ {workspace}\\",
+         "+ {workspace}\\.claude\\",
+         "+ {workspace}\\.claude\\commands\\",
+         "+ {workspace}\\.claude\\commands\\probe-cmd.md"
+        ]
+       },
+       {
+        "runDirectory": "form C: {runDir} is {labelDir}\\wt-1 in a {labelDir} whose path holds 's', 'e' and 'c' in that order",
+        "runs": "wt-1 of the verification evidence ab3ed384-2897-40be-b782-3718f114f33b",
+        "rows": {
+         "31": "    + .claude/commands/probe-cmd.md",
+         "32": "    + {labelDir}\\",
+         "33": "    + {runDir}\\",
+         "34": "    + {workspace}\\",
+         "35": "    + {workspace}\\.claude\\"
+        }
+       },
+       {
+        "runDirectory": "form C with a run directory name one character longer: {runDir} is {labelDir}\\wtx-1 in the same {labelDir}. {workspace}\\ comes before {runDir}\\, the reverse of wt-1's; in the model of staticReading the two score alike here and keep the index's order, in which a folder comes before the folder that holds it",
+        "runs": "wtx-1 of the verification evidence ab3ed384-2897-40be-b782-3718f114f33b",
+        "rows": {
+         "31": "    + .claude/commands/probe-cmd.md",
+         "32": "    + {labelDir}\\",
+         "33": "    + {workspace}\\",
+         "34": "    + {runDir}\\",
+         "35": "    + {workspace}\\.claude\\"
+        },
+        "wholeList": [
+         "+ .claude/commands/probe-cmd.md",
+         "+ {labelDir}\\",
+         "+ {workspace}\\",
+         "+ {runDir}\\",
+         "+ {workspace}\\.claude\\",
+         "+ {workspace}\\.claude\\commands\\",
+         "+ {workspace}\\.claude\\commands\\probe-cmd.md"
+        ]
+       }
+      ]
+     },
+     "note": "the tracked command file with '/', and the absolute paths of the loaded command file and of folders above it; which of these appear, and where, changes with the run directory's path"
+    },
+    {
+     "input": {
+      "text": "@app",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "33": "    + src/app\\",
+      "34": "    + src/app/main.rs",
+      "35": "    + src/app/util.rs",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @app",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "as at the root of an ordinary repository (fixtures/discovery/mention-list-git-commits-120x40.json): git's paths with '/'"
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "repeat": 3
+     },
+     "selected": [
+      "+ src/app\\",
+      "+ src/app/main.rs",
+      "+ src/app/util.rs"
+     ]
+    },
+    {
+     "input": {
+      "keys": [
+       "Tab"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "33": "    + src/app\\",
+      "34": "    + src/app/main.rs",
+      "35": "  ❯ + src/app/util.rs",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @src/app",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 37,
+      "column": 10
+     }
+    },
+    {
+     "input": {
+      "text": "@READ",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "35": "    + README.md",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @READ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "text": "/",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "31": "  ❯ /add-dir                    Add a working directory",
+      "32": "    /auto-mode-setup            Teach auto mode about your environment",
+      "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+      "34": "    /background                 Send this session to the background and free the terminal",
+      "35": "    /branch                     Create a branch of the current conversation at this point",
+      "36": "{ruleFullWidth}",
+      "37": "❯ /",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Up"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "31": "    /statusline                 Set up the status line",
+      "32": "    /team-onboarding            Help teammates ramp on {productName} with a guide from your usage",
+      "33": "    /update-config              {bundledSkillDescription '/update-config'}",
+      "34": "    /verify                     {bundledSkillDescription '/verify'}",
+      "35": "  ❯ /workflow-authoring         {bundledSkillDescription '/workflow-authoring'}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ /",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ /",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "text": "/probe-c",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "35": "  ❯ /probe-cmd                  Probe project command (project)",
+      "36": "{ruleFullWidth}",
+      "37": "❯ /probe-c",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "the worktree's own checkout of .claude/commands/probe-cmd.md is a project command"
+    }
+   ],
+   "files": {},
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "profileProjects": {
+    "{runDirFwd}/wt": "seed only",
+    "{runDirFwd}/main": "session statistics written"
+   }
+  }
+ ],
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/slash-menu-120x40.json and fixtures/discovery/mention-submit-120x40.json: {productName}, {assistantName}, {activeModelLabel} and {instructionsFile} in built-in descriptions, {ruleFullWidth}, {padTo118}, {bundledSkillDescription '/name'} and {agentRow 'name'} for a built-in agent's mention row (' selected' when the row starts with '  ❯ '). {workspace} is the launch folder and {runDir} the run directory that holds the profile, home, temporary and workspace directories, both with backslashes. {logo}, {version} and {billingLabel} follow fixtures/terminal/relaunch-trusted-workspace.json.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), as in fixtures/terminal/composer-editing-120x40.json; prompt echoes in the transcript use an ordinary space. drawnCursor is the single inverse cell the comparator draws as its cursor.",
+  "Step inputs: text is typed in one write at the cursor. afterDraft \"\" means the driver first deleted the draft that the previous step left with Backspace presses (two more than its length) and typed the text into the empty composer. A text step without afterDraft is typed into the draft the previous step left, which is empty at the start of a launch. keys are sent in order. repeat n sends the keys n times, one press at a time once the screen has settled; 'selected' lists the selection after each press. Rows are read about 500 ms after the output that followed the input settled (400 ms of quiet), unless waitMs says otherwise.",
+  "Row 35, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json. Row 35 is listed only when a menu row or notice holds it; footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch added, modified or removed, read from the step snapshots and the watcher (the key file's temporary sessions/{pid}.{hash}.key.tmp.{hex8} is left out, as in the earlier fixtures); timedTemp lists the file-watch probe claude/fswatch-probe-{hex12}/ and its file probe, read from the watcher. Both are timed effects, observed but not compared (ADR 0015); sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid}, {hash} and {hex12} and gives the order of the writes.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
+  "{runDirFwd} is {runDir} with forward slashes, as the profile's projects keys are written.",
+  "profileProjects lists the profile's .claude.json projects keys after the run, and whether the comparator wrote its session statistics (lastSessionId and the other last* fields) under the key or the key holds only the seed.",
+  "{labelDir} is the folder that holds {runDir}, with backslashes. Every @ query in this fixture also searches the absolute paths of the loaded command files and of the folders above them (staticReading), so a run directory whose path holds a query's characters in order adds rows. pathDependentRows describe rows that their step's rows leave out for that reason: they are recorded for each run-directory form listed and not compared. wholeList gives every entry of that list in order, read in launch 3 of each run of evidence 1bf62380-7bb7-414b-b899-6baf73ebf493 ('@sec' typed into an empty composer, then Down pressed one at a time until the selection wrapped) and in the verification's exploratory runs. For '@READ', '@leaf', '@app' and '@notes' no absolute path matched in any of the three forms, so their rows hold for run directories whose paths add no match"
+ ],
+ "coverage": "Two runs of each case in fresh run directories (run-sub-1 and run-sub-2, run-wt-1 and run-wt-2 of this evidence; first input 1.83 to 1.86 s after the composer's first frame, watcher time) agreed on every listed row, selection, drawn cursor, file change, profile key and proxy event of the measured launches, after the normalizations. Evidence 1bf62380-7bb7-414b-b899-6baf73ebf493 repeated launch 2 of both cases, unchanged, in two runs of each of two run-directory forms (form A, as in this evidence: run-sub-1, run-sub-2, run-wt-1, run-wt-2; form B, with 'sec' in the run directory's name: run-sec-sub-1, run-sec-sub-2, run-sec-wt-1, run-sec-wt-2), and added launch 3, which read each '@sec' list whole. All eight runs agreed with this fixture on every compared row, selection, drawn cursor, file change, profile key and proxy event, and the two runs of each form agreed on the '@sec' rows and whole lists. The verification of 4f3e296 (evidence ab3ed384-2897-40be-b782-3718f114f33b) reported that every other value matched; its '@sec' lists are form C. In each of the three forms, the '@sec' rows and whole lists equal those of a model of the index and ranking that staticReading describes (driver/predict.py of evidence 1bf62380-7bb7-414b-b899-6baf73ebf493), applied to the run directory's path. No measured launch opened a proxy connection or reached the mock. Unverified: the full command menu in these folders (only '/', Up and two filters were read), a submitted mention from a subfolder or a worktree (what the Read call names and whether the git status reminder reads the worktree), which key the trust check reads for a worktree, a subfolder of a worktree, nested repositories and submodules."
+}

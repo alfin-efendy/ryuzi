@@ -1,0 +1,1540 @@
+{
+  "case": "hidden-options",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "7cf8e3d3-5d21-4767-90ae-5fc4da4da429",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "fresh profile and workspace per run under a probe root on another drive; the home directory is the workspace's parent and also holds the profile, app data and temporary directories. No directory from the workspace up to the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git",
+    "environment built from scratch: system variables and a minimal PATH; telemetry, nonessential traffic and updates disabled",
+    "HTTPS_PROXY and HTTP_PROXY at a refusing logger on a loopback port ({loggerPort}); NO_PROXY=127.0.0.1,localhost",
+    "no provider keys supplied",
+    "color disabled",
+    "piped stdin, stdout and stderr; stdin at EOF",
+    "the process shares the harness's console: no creation flag gives it a console of its own",
+    "the process starts suspended inside a job object, so every process that joins its job is counted"
+  ],
+  "stdinUtf8": "",
+  "selection": {
+    "source": "static reading of the root command's registration in the extracted bundle: every option registered on the root command and marked hidden from help. 76 options: 74 marked hidden where they are registered, --messaging-socket-path hidden by a separate statement, and --proactivity hidden because the build's switch for showing it returns false. The 66 options of fixtures/cli/root-help.json plus these 76 are all the root options; the start-up words the entry point reads before the parser (for example --exec) are not options of the root command and are not covered.",
+    "values": "An option whose signature has `<...>` was run alone and with the value under withValue; options with `[...]` or no value were run alone. Values were chosen to pass the parser: a valid choice, a number, `{}` or `[]` for JSON, `k=v`, `eA` (base64url for `x`), loopback URLs naming the refusing logger, and `x` otherwise."
+  },
+  "expected": {
+    "stdoutUtf8": "",
+    "processes": {
+      "created": 1,
+      "runningAfterExit": 0
+    },
+    "network": "no connection reached the refusing logger in any run, including the two values that name it",
+    "parser": "Every hidden option is accepted like a listed one: none gives `unknown option`. An option run alone without its required value gives `error: option '<signature>' argument missing` and LF on stderr, exit 1, and no entries, like the listed options (fixtures/cli/missing-model-value.json).",
+    "nonInteractive": "With stdout piped and no -p, a run that passes the parser and its option's own checks is non-interactive and ends in print mode's empty-input error (`noInput`), exit 1, with the profile effects of fixtures/print/no-input.json (`initialized`). --init-only is the exception: it exits 0 with no output and the same effects.",
+    "entries": {
+      "none": "no entries in any observed directory",
+      "configWritten": {
+        "configuration": [
+          ".claude.json",
+          "backups/",
+          "backups/.claude.json.backup.{ms}"
+        ],
+        "others": "none"
+      },
+      "initialized": {
+        "configuration": [
+          ".claude.json",
+          "backups/",
+          "backups/.claude.json.backup.{ms}",
+          "sessions/"
+        ],
+        "temporary directory": [
+          "claude/"
+        ],
+        "others": "none"
+      },
+      "configWrittenAndTempDir": {
+        "configuration": [
+          ".claude.json",
+          "backups/",
+          "backups/.claude.json.backup.{ms}"
+        ],
+        "temporary directory": [
+          "claude/"
+        ],
+        "others": "none"
+      }
+    },
+    "noInput": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n"
+  },
+  "options": [
+    {
+      "signature": "-d2e, --debug-to-stderr",
+      "value": "none",
+      "alone": {
+        "argv": [
+          "--debug-to-stderr"
+        ],
+        "exitCode": 1,
+        "stderr": "145 to 150 timestamped `[DEBUG]`, `[INFO]` and `[ERROR]` lines (settings lookups, configuration writes, CA certificate checks of the machine's store), with the empty-input error line of the other rows among them: 146 to 151 LF-terminated lines in all. Neither the bytes nor the line count are stable between runs (stderrLines); not compared byte for byte",
+        "entries": "initialized",
+        "note": "-d2e, its short spelling, gave the same stream shape, status and entries",
+        "stderrLines": {
+          "evidenceId": "24023cec-5cb0-4ff0-97af-fc85fd43a079",
+          "observed": [
+            "24023cec-5cb0-4ff0-97af-fc85fd43a079, 20 runs (--debug-to-stderr and -d2e, five each with no key and five each with a dummy key and the loopback mock): 148 to 151 lines, 147 to 150 of them timestamped; 15 runs had 148, 4 had 150 and 1 had 151",
+            "7cf8e3d3-5d21-4767-90ae-5fc4da4da429, 6 runs: 148 lines each",
+            "fcc32194-e7fb-469d-a618-bfedd315d5a6, 4 runs: 146 lines each"
+          ],
+          "varyingLines": "Runs differed in how many lines a plugin built into the comparator wrote (its session line, its instruction-file ancestor lookups and their settle time) and, in one run, in three configuration writes that logged an EPERM rename failure and an in-place fallback instead of an atomic write. The empty-input error line was line 130 to 133, never the first or the last."
+        }
+      }
+    },
+    {
+      "signature": "--init",
+      "value": "none",
+      "alone": {
+        "argv": [
+          "--init"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--init-only",
+      "value": "none",
+      "alone": {
+        "argv": [
+          "--init-only"
+        ],
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--maintenance",
+      "value": "none",
+      "alone": {
+        "argv": [
+          "--maintenance"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--session-mirror",
+      "value": "none",
+      "alone": {
+        "argv": [
+          "--session-mirror"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--await-claim",
+      "value": "none",
+      "alone": {
+        "argv": [
+          "--await-claim"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: --await-claim requires --print with --input-format=stream-json and --output-format=stream-json.\n",
+        "entries": "configWritten"
+      }
+    },
+    {
+      "signature": "--await-initialize",
+      "value": "none",
+      "alone": {
+        "argv": [
+          "--await-initialize"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: --await-initialize requires --input-format=stream-json.\n",
+        "entries": "configWritten"
+      }
+    },
+    {
+      "signature": "--thinking <mode>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--thinking"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--thinking <mode>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--thinking",
+          "enabled"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--thinking-display <display>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--thinking-display"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--thinking-display <display>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--thinking-display",
+          "summarized"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--max-thinking-tokens <tokens>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--max-thinking-tokens"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--max-thinking-tokens <tokens>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--max-thinking-tokens",
+          "1000"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--max-turns <turns>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--max-turns"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--max-turns <turns>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--max-turns",
+          "1"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--task-budget <tokens>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--task-budget"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--task-budget <tokens>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--task-budget",
+          "1000"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--enable-auth-status",
+      "value": "none",
+      "alone": {
+        "argv": [
+          "--enable-auth-status"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--permission-prompt-tool <tool>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--permission-prompt-tool"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--permission-prompt-tool <tool>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--permission-prompt-tool",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--system-prompt-file <file>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--system-prompt-file"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--system-prompt-file <file>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--system-prompt-file",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: System prompt file not found: {workspace}\\x\n",
+        "entries": "configWritten",
+        "note": "{workspace} is the absolute path of the working directory"
+      }
+    },
+    {
+      "signature": "--append-system-prompt-file <file>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--append-system-prompt-file"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--append-system-prompt-file <file>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--append-system-prompt-file",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Append system prompt file not found: {workspace}\\x\n",
+        "entries": "configWritten",
+        "note": "{workspace} is the absolute path of the working directory"
+      }
+    },
+    {
+      "signature": "--append-subagent-system-prompt <prompt>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--append-subagent-system-prompt"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--append-subagent-system-prompt <prompt>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--append-subagent-system-prompt",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--append-subagent-system-prompt-file <file>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--append-subagent-system-prompt-file"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--append-subagent-system-prompt-file <file>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--append-subagent-system-prompt-file",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Append subagent system prompt file not found: {workspace}\\x\n",
+        "entries": "configWritten",
+        "note": "{workspace} is the absolute path of the working directory"
+      }
+    },
+    {
+      "signature": "--plan-mode-instructions <instructions>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--plan-mode-instructions"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--plan-mode-instructions <instructions>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--plan-mode-instructions",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--inherit-permission-mode <mode>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--inherit-permission-mode"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--inherit-permission-mode <mode>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--inherit-permission-mode",
+          "default"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--launch-model-request <request>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--launch-model-request"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--launch-model-request <request>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--launch-model-request",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--watch-artifact <artifact>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--watch-artifact"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--watch-artifact <artifact>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--watch-artifact",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: --watch-artifact requires an interactive session (not print mode, --sdk-url, --init-only, or redirected output)\n",
+        "entries": "configWritten"
+      }
+    },
+    {
+      "signature": "--watch-artifact-no-autoreact <artifact>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--watch-artifact-no-autoreact"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--watch-artifact-no-autoreact <artifact>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--watch-artifact-no-autoreact",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: --watch-artifact requires an interactive session (not print mode, --sdk-url, --init-only, or redirected output)\n",
+        "entries": "configWritten"
+      }
+    },
+    {
+      "signature": "--prefill <text>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--prefill"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--prefill <text>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--prefill",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--deep-link-origin",
+      "value": "none",
+      "alone": {
+        "argv": [
+          "--deep-link-origin"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--deep-link-repo <slug>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--deep-link-repo"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--deep-link-repo <slug>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--deep-link-repo",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--deep-link-last-fetch <ms>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--deep-link-last-fetch"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--deep-link-last-fetch <ms>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--deep-link-last-fetch",
+          "0"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--prefill-b64 <b64>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--prefill-b64"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--prefill-b64 <b64>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--prefill-b64",
+          "eA"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--deep-link-cwd-b64 <b64>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--deep-link-cwd-b64"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--deep-link-cwd-b64 <b64>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--deep-link-cwd-b64",
+          "eA"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--resume-session-at <message id>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--resume-session-at"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--resume-session-at <message id>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--resume-session-at",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: --resume-session-at requires --resume\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--resume-drops-turn <message id>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--resume-drops-turn"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--resume-drops-turn <message id>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--resume-drops-turn",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: --resume-drops-turn requires --resume-session-at\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--reply-on-resume",
+      "value": "none",
+      "alone": {
+        "argv": [
+          "--reply-on-resume"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--rewind-files <user-message-id>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--rewind-files"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--rewind-files <user-message-id>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--rewind-files",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: --rewind-files requires --resume\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--include-unsupported-models",
+      "value": "none",
+      "alone": {
+        "argv": [
+          "--include-unsupported-models"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--fast-mode <on|off>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--fast-mode"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--fast-mode <on|off>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--fast-mode",
+          "on"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--workload <tag>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--workload"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--workload <tag>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--workload",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--client-data-url <url>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--client-data-url"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--client-data-url <url>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--client-data-url",
+          "http://127.0.0.1:{loggerPort}/client-data"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: --client-data-url: the URL must be the https://downloads.claude.ai/ address Anthropic gave you, exactly as given. Claude Code does not start without the configuration it was given; to start without it, remove the flag, or remove CLAUDE_CODE_CLIENT_DATA_URL from your environment or settings.\n",
+        "entries": "initialized",
+        "note": "names a vendor-hosted service; ADR 0022 settles Ryuzi's wording: 'the https://downloads.claude.ai/ address Anthropic gave you' becomes 'the hosted configuration address you were given', 'Claude Code' becomes 'Ryuzi' and CLAUDE_CODE_CLIENT_DATA_URL becomes RYUZI_CLIENT_DATA_URL. Every other word, the stream, the status and the entries stay as measured, and the expected stderr here is the comparator's. A use that passes every check reports `Error: --client-data-url is not available in Ryuzi.` instead (not measured)"
+      }
+    },
+    {
+      "signature": "--allow-other-models",
+      "value": "none",
+      "alone": {
+        "argv": [
+          "--allow-other-models"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--managed-settings <json>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--managed-settings"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--managed-settings <json>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--managed-settings",
+          "{}"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--managed-settings-in-initialize",
+      "value": "none",
+      "alone": {
+        "argv": [
+          "--managed-settings-in-initialize"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: --managed-settings-in-initialize requires --await-initialize and --input-format=stream-json with stdin piped, and cannot be used with --sdk-url or a subcommand.\n",
+        "entries": "none"
+      }
+    },
+    {
+      "signature": "--host-auth-is-org-sign-in",
+      "value": "none",
+      "alone": {
+        "argv": [
+          "--host-auth-is-org-sign-in"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--project-config-root <dir>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--project-config-root"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--project-config-root <dir>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--project-config-root",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: --project-config-root must be an absolute local path\n",
+        "entries": "none"
+      }
+    },
+    {
+      "signature": "--ignore-persisted-trust",
+      "value": "none",
+      "alone": {
+        "argv": [
+          "--ignore-persisted-trust"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--plugin-dir-no-mcp <path>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--plugin-dir-no-mcp"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--plugin-dir-no-mcp <path>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--plugin-dir-no-mcp",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--advisor <model>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--advisor"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--advisor <model>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--advisor",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--enable-auto-mode",
+      "value": "none",
+      "alone": {
+        "argv": [
+          "--enable-auto-mode"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--proactivity <level>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--proactivity"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--proactivity <level>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--proactivity",
+          "default"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--agents-view-if-allowed",
+      "value": "none",
+      "alone": {
+        "argv": [
+          "--agents-view-if-allowed"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "'ryuzi agents' requires an interactive terminal (output is piped or redirected) — use 'ryuzi agents --json' for a machine-readable list.\n",
+        "entries": "configWritten",
+        "note": "ADR 0001 identity substitution applied (product name or executable)"
+      }
+    },
+    {
+      "signature": "--messaging-socket-path <path>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--messaging-socket-path"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--messaging-socket-path <path>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--messaging-socket-path",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "--messaging-socket-path must be an absolute path, got: x\n",
+        "entries": "configWrittenAndTempDir"
+      }
+    },
+    {
+      "signature": "--channels <servers...>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--channels"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--channels <servers...>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--channels",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "--channels entries must be tagged: x\n  plugin:<name>@<marketplace>  — plugin-provided channel (allowlist enforced)\n  server:<name>                — manually configured MCP server\n",
+        "entries": "configWritten"
+      }
+    },
+    {
+      "signature": "--dangerously-load-development-channels <servers...>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--dangerously-load-development-channels"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--dangerously-load-development-channels <servers...>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--dangerously-load-development-channels",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--agent-id <id>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--agent-id"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--agent-id <id>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--agent-id",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--agent-name <name>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--agent-name"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--agent-name <name>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--agent-name",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--team-name <name>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--team-name"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--team-name <name>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--team-name",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--agent-color <color>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--agent-color"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--agent-color <color>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--agent-color",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--plan-mode-required",
+      "value": "none",
+      "alone": {
+        "argv": [
+          "--plan-mode-required"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--parent-session-id <id>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--parent-session-id"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--parent-session-id <id>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--parent-session-id",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--lead-verify-key <time.key>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--lead-verify-key"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--lead-verify-key <time.key>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--lead-verify-key",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--teammate-mode <mode>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--teammate-mode"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--teammate-mode <mode>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--teammate-mode",
+          "auto"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--agent-type <type>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--agent-type"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--agent-type <type>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--agent-type",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--sdk-url <url>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--sdk-url"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--sdk-url <url>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--sdk-url",
+          "ws://127.0.0.1:{loggerPort}/sdk"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: --sdk-url rejected: host \"127.0.0.1\" is not an approved Anthropic endpoint. This flag is reserved for Remote Control worker processes connecting to Anthropic's backend.\n",
+        "entries": "configWritten",
+        "note": "names a vendor-hosted service; ADR 0022 settles Ryuzi's wording: 'an approved Anthropic endpoint' becomes 'an approved hosted endpoint' and \"Anthropic's backend\" becomes 'the hosted backend'. Every other word, the stream, the status and the entries stay as measured, and the expected stderr here is the comparator's. A use that passes every check reports `Error: --sdk-url is not available in Ryuzi.` instead (not measured)"
+      }
+    },
+    {
+      "signature": "--runner-declares <names>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--runner-declares"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--runner-declares <names>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--runner-declares",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--hold-repository-while-parked",
+      "value": "none",
+      "alone": {
+        "argv": [
+          "--hold-repository-while-parked"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: --hold-repository-while-parked requires --await-claim.\n",
+        "entries": "configWritten"
+      }
+    },
+    {
+      "signature": "--tree-ready-file <file>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--tree-ready-file"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--tree-ready-file <file>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--tree-ready-file",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: --tree-ready-file requires a --project-config-root outside the working directory\n",
+        "entries": "none"
+      }
+    },
+    {
+      "signature": "--session-began-as-copy <value>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--session-began-as-copy"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--session-began-as-copy <value>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--session-began-as-copy",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--initialize-fields <names>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--initialize-fields"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--initialize-fields <names>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--initialize-fields",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--initialize-fields <names>' argument 'x' is invalid. This Ryuzi does not take \"x\" in --initialize-fields. Update Ryuzi, or send the value by its flag.\n",
+        "entries": "none",
+        "note": "ADR 0001 identity substitution applied (product name or executable)"
+      }
+    },
+    {
+      "signature": "--instruction-dirs <json>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--instruction-dirs"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--instruction-dirs <json>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--instruction-dirs",
+          "[]"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "entries": "initialized"
+      }
+    },
+    {
+      "signature": "--forward-home-settings <true|false>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--forward-home-settings"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--forward-home-settings <true|false>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--forward-home-settings",
+          "true"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: --forward-home-settings says whether this machine's settings go into a cloud session; pass --cloud (a new session, or one to attach to) or --environment\n",
+        "entries": "configWritten",
+        "note": "names a cloud session or a hosted environment but no vendor span, so ADR 0022 keeps this wording unchanged; a use that passes every check reports `Error: --forward-home-settings is not available in Ryuzi.` instead (not measured)"
+      }
+    },
+    {
+      "signature": "--remote [description|session_id|url]",
+      "value": "optional",
+      "alone": {
+        "argv": [
+          "--remote"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: --cloud requires an interactive terminal.\nNon-interactive runs (piped stdout, --init-only, --sdk-url) run locally and would silently ignore --cloud. Drop --cloud, or run in an interactive terminal.\n",
+        "entries": "configWritten",
+        "note": "reports as --cloud. It names only options, so ADR 0022 keeps this wording unchanged; a use that passes every check reports `Error: --cloud is not available in Ryuzi.` instead (ADR 0003, ADR 0022; not measured)"
+      }
+    },
+    {
+      "signature": "--attach-serve <session_id>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--attach-serve"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--attach-serve <session_id>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--attach-serve",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: --attach-serve expects a session id (cse_...), got \"x\"\n",
+        "entries": "configWritten",
+        "note": "names a vendor-hosted service; ADR 0022 settles Ryuzi's wording: '(cse_...)' becomes '(hosted session ID)'. Every other word, the stream, the status and the entries stay as measured, and the expected stderr here is the comparator's. A use that passes every check reports `Error: --attach-serve is not available in Ryuzi.` instead (not measured)"
+      }
+    },
+    {
+      "signature": "--pool <pool_id>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--pool"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--pool <pool_id>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--pool",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: --environment expects a self-hosted environment id (ccpool_...), got \"x\"\n",
+        "entries": "configWritten",
+        "note": "reports as --environment. ADR 0022 settles Ryuzi's wording: '(ccpool_...)' becomes '(hosted environment ID)', as in ADR 0003's --environment row; every other word, the stream, the status and the entries stay as measured, and the expected stderr here is the comparator's. A use that passes every check reports `Error: --environment is not available in Ryuzi.` instead (not measured)"
+      }
+    },
+    {
+      "signature": "--correlation-id <id>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--correlation-id"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--correlation-id <id>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--correlation-id",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: --correlation-id requires --environment\n",
+        "entries": "configWritten",
+        "note": "names a cloud session or a hosted environment but no vendor span, so ADR 0022 keeps this wording unchanged; a use that passes every check reports `Error: --correlation-id is not available in Ryuzi.` instead (not measured)"
+      }
+    },
+    {
+      "signature": "--metadata <key=value>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--metadata"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--metadata <key=value>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--metadata",
+          "k=v"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: --metadata requires --environment\n",
+        "entries": "configWritten",
+        "note": "names a cloud session or a hosted environment but no vendor span, so ADR 0022 keeps this wording unchanged; a use that passes every check reports `Error: --metadata is not available in Ryuzi.` instead (not measured)"
+      }
+    },
+    {
+      "signature": "--ref <ref>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--ref"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--ref <ref>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--ref",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: --ref sets the base branch for a cloud session; pass --cloud or --environment\n",
+        "entries": "configWritten",
+        "note": "names a cloud session or a hosted environment but no vendor span, so ADR 0022 keeps this wording unchanged; a use that passes every check reports `Error: --ref is not available in Ryuzi.` instead (not measured)"
+      }
+    },
+    {
+      "signature": "--on-branch <branch>",
+      "value": "required",
+      "alone": {
+        "argv": [
+          "--on-branch"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "error: option '--on-branch <branch>' argument missing\n",
+        "entries": "none"
+      },
+      "withValue": {
+        "argv": [
+          "--on-branch",
+          "x"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "Error: --on-branch resumes work on a branch in a cloud session; pass --cloud or --environment\n",
+        "entries": "configWritten",
+        "note": "names a cloud session or a hosted environment but no vendor span, so ADR 0022 keeps this wording unchanged; a use that passes every check reports `Error: --on-branch is not available in Ryuzi.` instead (not measured)"
+      }
+    },
+    {
+      "signature": "--rc [name]",
+      "value": "optional",
+      "alone": {
+        "argv": [
+          "--rc"
+        ],
+        "exitCode": 1,
+        "stderrUtf8": "--rc starts an interactive session. It stopped here because output isn't going to a terminal and this folder isn't trusted, so no prompt could ask you to trust it. Nothing from this folder ran.\nTo use Remote Control, run this or `claude remote-control` at a terminal and accept the trust prompt. Or, if you trust this folder, add -p and a prompt: -p runs this folder's hooks and settings.\n",
+        "entries": "none",
+        "note": "names a vendor-hosted service; ADR 0022 settles Ryuzi's wording: '`claude remote-control`' becomes '`ryuzi remote-control`' (ADR 0001's executable). Every other word, the stream, the status and the entries stay as measured, and the expected stderr here is the comparator's. A use that passes every check reports `Error: --rc is not available in Ryuzi.` instead (not measured)"
+      }
+    }
+  ],
+  "negativePaths": [
+    {
+      "argv": [
+        "--max-turn"
+      ],
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "error: unknown option '--max-turn'\n",
+        "exitCode": 1,
+        "entries": "none"
+      },
+      "note": "one edit from the hidden --max-turns, yet no suggestion: hidden options are not suggestion candidates (fixtures/cli/near-miss-option.json)"
+    },
+    {
+      "argv": [
+        "--thinkin"
+      ],
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "error: unknown option '--thinkin'\n",
+        "exitCode": 1,
+        "entries": "none"
+      },
+      "note": "one edit from the hidden --thinking; no suggestion"
+    }
+  ],
+  "conditionCheck": {
+    "conditions": "every option and value again, twice each, with a dummy key and ANTHROPIC_BASE_URL at a loopback mock provider",
+    "observed": "the same stdout, stderr, status and entries in every case; the mock received no request and the logger no connection"
+  },
+  "normalizations": [
+    "Stderr applies the ADR 0001 identity substitutions where a row's note says so. Rows whose note names a vendor-hosted service, a cloud session or a hosted environment keep the comparator's wording in their expected stderr; Ryuzi applies the ADR 0022 span table to the 11 rows it lists, and reports a use that passes every check as unavailable.",
+    "Entry names are the comparator's profile layout under its configuration directory and its temporary-directory folder. ADR 0004 maps the global state file to .ryuzi.json in the directory RYUZI_CONFIG_DIR names; as in fixtures/print/no-input.json, profile file names and formats are recorded, not prescribed, and the workspace, home and app-data directories must stay empty.",
+    "{workspace} is the working directory's absolute path; {ms} in a backup file name is a millisecond timestamp; {loggerPort} is the refusing logger's port. File contents are not compared.",
+    "The two runs of every case agreed after these normalizations. --debug-to-stderr and -d2e agreed in status, stdout, entries and the stderr shape their row describes, not in stderr bytes; in further runs the stderr line count was not stable either (stderrLines in that row)."
+  ],
+  "coverage": "76 hidden options alone and 55 of them with a value, twice each with no key and twice each with a dummy key and loopback mock; --debug-to-stderr and -d2e five more times each in both conditions (24023cec-5cb0-4ff0-97af-fc85fd43a079). Not covered: what each option does when its own preconditions are met (with -p and a prompt, stream-json formats, an interactive terminal or a resumed session), combinations of hidden options, and the start-up words read before the parser."
+}

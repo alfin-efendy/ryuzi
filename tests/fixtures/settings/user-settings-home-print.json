@@ -1,0 +1,80 @@
+{
+  "case": "user-settings-home-print",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "91d69c17-390a-4820-a04d-07b666dd0081",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "summary": "With CLAUDE_CONFIG_DIR unset, the user settings file is {home}\\.claude\\settings.json: its model is sent. A settings.json in the home directory itself is not read, and the built-in default is sent. The profile then lives in {home}\\.claude, and the global state file is {home}\\.claude.json, beside it rather than inside it.",
+  "conditions": [
+    "each run has a fresh probe root under a dedicated probe directory outside the account's home directory, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any directory between it and the drive root. HOME and USERPROFILE are the probe root ({home}); the workspace is {home}\\ws, not inside a git repository and never trusted",
+    "the environment is built from scratch: PATH holds only the System32 and Windows directories (git is not on PATH), NO_COLOR=1, telemetry, nonessential traffic and the autoupdater off, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1",
+    "HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19130, a loopback port assigned to this runner that nothing bound: no listener was seen before each run or at any poll during it",
+    "the dummy key has the form sk-ant-api03-… (68 characters); ANTHROPIC_MODEL, ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL are unset",
+    "CLAUDE_CONFIG_DIR is unset and CLAUDE_SECURESTORAGE_CONFIG_DIR is {home}\\.claude, so the comparator's credential store name gets a suffix from this run's own path (see credentialStore); a check child started with the same environment saw CLAUDE_CONFIG_DIR absent and HOME, USERPROFILE and CLAUDE_SECURESTORAGE_CONFIG_DIR as stated",
+    "the only settings file is the one each case names, holding {\"model\": \"claude-sonnet-4-6\"}; no .claude.json exists before the run",
+    "the prompt 'Reply with one line.' and LF is written to stdin with -p alone, and stdin is then closed"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_SECURESTORAGE_CONFIG_DIR": "{home}\\.claude"
+  },
+  "argv": ["-p"],
+  "stdinUtf8": "Reply with one line.\n",
+  "cases": [
+    {
+      "name": "in .claude under the home directory",
+      "file": "{home}\\.claude\\settings.json",
+      "requestModel": "claude-sonnet-4-6",
+      "entriesAfterExit": {
+        "home": [".claude.json", ".claude\\backups\\", ".claude\\backups\\.claude.json.backup.{epochMs}", ".claude\\plugins\\", ".claude\\plugins\\store\\", ".claude\\plugins\\store\\cc-plugin-agents-md_builtin-{hash}.json", ".claude\\projects\\", ".claude\\projects\\{projectKey}\\", ".claude\\projects\\{projectKey}\\memory\\", ".claude\\projects\\{projectKey}\\{sessionId}.jsonl", ".claude\\sessions\\"]
+      }
+    },
+    {
+      "name": "in the home directory itself",
+      "file": "{home}\\settings.json",
+      "requestModel": "claude-opus-5-5",
+      "note": "the file is ignored; the built-in default is sent",
+      "entriesAfterExit": {
+        "home": [".claude.json", ".claude\\", ".claude\\backups\\", ".claude\\backups\\.claude.json.backup.{epochMs}", ".claude\\plugins\\", ".claude\\plugins\\store\\", ".claude\\plugins\\store\\cc-plugin-agents-md_builtin-{hash}.json", ".claude\\projects\\", ".claude\\projects\\{projectKey}\\", ".claude\\projects\\{projectKey}\\memory\\", ".claude\\projects\\{projectKey}\\{sessionId}.jsonl", ".claude\\sessions\\"]
+      }
+    },
+    {
+      "name": "control: CLAUDE_CONFIG_DIR set, file in .claude under the home directory",
+      "environment": { "CLAUDE_CONFIG_DIR": "{home}\\profile", "CLAUDE_SECURESTORAGE_CONFIG_DIR": "unset" },
+      "file": "{home}\\.claude\\settings.json",
+      "requestModel": "claude-opus-5-5",
+      "note": "with the variable set, {home}\\.claude is not read; the profile and its .claude.json are in {home}\\profile, with the entries of fixtures/print/json-result.json"
+    }
+  ],
+  "expected": {
+    "stdoutUtf8": "Mock reply.\n",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "providerRequests": 1,
+    "notice": "none",
+    "settingsFile": "unchanged byte for byte",
+    "projects": "no projects entry is written; the workspace stays untrusted",
+    "temporaryDirectory": "claude/ with the file-watch probe, as in json-result.json (a timed effect, ADR 0015)",
+    "workspace": "unchanged",
+    "homeGitIgnore": "not written (no local file)"
+  },
+  "credentialStore": {
+    "staticReading": "the credential store name is 'Claude Code' + the OAuth file suffix + '-credentials', followed by '-' and the first 8 hex digits of the SHA-256 of CLAUDE_SECURESTORAGE_CONFIG_DIR when that variable is non-empty; when it is unset the suffix comes from the configuration directory only if CLAUDE_CONFIG_DIR is set, so with both unset the name has no suffix. The plain-text store is .credentials.json in CLAUDE_SECURESTORAGE_CONFIG_DIR when it is set. Windows Credential Manager is used only when CLAUDE_CODE_FORCE_WINDOWS_CREDMAN is 1 or a cached feature value says so, which a fresh profile does not hold",
+    "observed": "Credential Manager held the same target names before and after every run (compared by name only); no run created or removed one, and no .credentials.json appeared"
+  },
+  "homeResolution": "by static reading the configuration directory is CLAUDE_CONFIG_DIR, else os.homedir() joined with .claude, and the global state file is CLAUDE_CONFIG_DIR, else os.homedir(), joined with .claude.json. The home git-ignore writer uses the same os.homedir(), and in every probe it followed USERPROFILE into the probe root, as here",
+  "identity": {
+    "undecided": {
+      "directoryName": "the comparator's user directory is .claude and its global state file .claude.json; Ryuzi's are .ryuzi and .ryuzi.json under ADR 0004, and an earlier clearance file reads the user file from .ryuzi in the home directory without RYUZI_CONFIG_DIR"
+    }
+  },
+  "negativePath": "The file in the home directory itself is not an error: it is ignored without a notice and the default model is sent.",
+  "normalizations": [
+    "{home} is the probe root; {mockPort} is the loopback mock's port chosen per run.",
+    "Profile entries are the comparator's own layout and are recorded, not prescribed."
+  ],
+  "coverage": "Two runs per case, each in a fresh probe root under a new probe directory, agreed on stdout, stderr, exit status, the request's model, tool count, identity headers and last user text, the settings file, the projects entries, the credential target names and every directory entry added. Not measured: CLAUDE_SECURESTORAGE_CONFIG_DIR unset with CLAUDE_CONFIG_DIR unset (not run: the credential store name would then be the real profile's), HOME and USERPROFILE pointing at different directories, an XDG_CONFIG_HOME, a trusted workspace, interactive mode, and a user file at both places."
+}

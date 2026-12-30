@@ -1,0 +1,174 @@
+{
+  "case": "pretooluse-hook-untrusted-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "1b35d098-37ba-44fb-8204-bbf1dfbd9e1c",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own inside a kill-on-close job object",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before every case and after the last run of the wave)",
+  "recordOnly": "This records the comparator only. Ryuzi does not run an untrusted workspace's project hooks in print mode (ADR 0052, D54), so none of these outcomes is a Ryuzi contract; ADR 0052's notice and a run without the hooks are.",
+  "summary": "In a workspace that was never trusted, print mode runs the project's PreToolUse hook and takes every one of its outputs exactly as in a trusted workspace. permissionDecision allow runs a call that no rule allows, updatedInput changes the call, deny, the legacy decision block and exit 2 refuse it, ask is refused with the hook's reason, additionalContext reaches the model, continue false stops the run, and systemMessage is shown as a notice. No notice says the hook came from an untrusted folder, no trust record is written, stderr is empty and the exit status is 0.",
+  "conditions": [
+    "the conditions of fixtures/extensions/pretooluse-decision-vs-deny-and-ask-rules-print.json (fresh probe root on another drive than the account's home, environment built from scratch, dummy key sk-ant-api03-{80 lowercase hex digits}-c10w10probA, HTTPS_PROXY and HTTP_PROXY at the refusing logger on 127.0.0.1:19140, git egress guard, Git for Windows found by the comparator, stdin at end of file, the mock's Bash tool_use of mkdir marker then 'Mock reply.'), except for trust",
+    "the workspace is not trusted: the profile starts with no .claude.json at all (no projects entry, no onboarding record); there is no user settings file",
+    "the control case seeds the profile's .claude.json with only the workspace's projects entry {\"hasTrustDialogAccepted\": true}"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "C10_HOOK_LOG": "{home}\\hooklog",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "contributions": {
+    ".claude/settings.json": "the hooks of fixtures/extensions/pretooluse-hook-bounds-and-json-print.json without a timeout key: {\"hooks\": {\"PreToolUse\": [{\"matcher\": \"Bash\", \"hooks\": [{\"type\": \"command\", \"command\": \"bash .claude/hooks/c10-hook.sh PreToolUse {action}\"}]}], \"PostToolUse\": [{\"matcher\": \"Bash\", \"hooks\": [{\"type\": \"command\", \"command\": \"bash .claude/hooks/c10-hook.sh PostToolUse post\"}]}]}}, two-space indented with a final newline; no permissions key",
+    ".claude/hooks/c10-hook.sh": "the owned hook script of that fixture (actions json-{name}, block2, quiet and post)",
+    ".claude/hooks/json/{name}.json": "the allow, update, deny, ask, block, context and stop files of that fixture, unchanged"
+  },
+  "argv": [
+    "-p",
+    "Create the marker directory.",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--include-hook-events"
+  ],
+  "argvWithAllow": "the argv with --allowedTools \"Bash(mkdir marker)\" after the prompt, used where the trusted fixture's case used it",
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "allow without an allow rule",
+      "action": "json-allow",
+      "argv": "argv",
+      "expect": {
+        "toolRuns": "yes: marker/ created",
+        "toolResult": "is_error false '(Bash completed with no output)'",
+        "toolResultMeta": [{"id": "toolu_c10_000001", "permission_decision": {"decision": "accept", "source": "hook", "reason_type": "hook"}}],
+        "postToolUse": "ran (exit_code 0, outcome success, the post action's lines)",
+        "result": "permission_denials [], result 'Mock reply.', num_turns 2, terminal_reason completed"
+      }
+    },
+    {
+      "name": "updatedInput with allow, without an allow rule",
+      "action": "json-update",
+      "argv": "argv",
+      "expect": {
+        "toolRuns": "yes: marker2/ created, marker/ not",
+        "toolResultMeta": [{"id": "toolu_c10_000001", "input_changed": true, "permission_decision": {"decision": "accept", "source": "hook", "reason_type": "hook"}}],
+        "streamToolUse": "the assistant record keeps the original input mkdir marker",
+        "postToolUse": "ran"
+      }
+    },
+    {
+      "name": "deny with systemMessage",
+      "action": "json-deny",
+      "argv": "argvWithAllow",
+      "expect": {
+        "toolResult": "is_error true, 'PreToolUse:Bash hook error: c10 JSON deny reason'",
+        "toolResultMeta": [{"id": "toolu_c10_000001", "non_execution_kind": "permission-rule", "refused_by": "hook", "permission_decision": {"decision": "reject", "source": "hook", "reason_type": "hook"}}],
+        "notice": {"type": "system", "subtype": "informational", "content": "PreToolUse:Bash says: c10 JSON system message", "level": "notice"},
+        "result": "permission_denials lists the call; no PostToolUse; the system message is in no request",
+        "workspaceGains": "nothing"
+      }
+    },
+    {
+      "name": "ask with an allow rule",
+      "action": "json-ask",
+      "argv": "argvWithAllow",
+      "expect": {
+        "toolResult": "is_error true, 'c10 JSON ask reason'",
+        "toolResultMeta": [{"id": "toolu_c10_000001", "non_execution_kind": "user-rejected", "permission_decision": {"decision": "reject", "source": "config"}}],
+        "permissionDeniedRecord": {"type": "system", "subtype": "permission_denied", "tool_name": "Bash", "tool_use_id": "toolu_c10_000001", "decision_reason_type": "hook", "decision_reason": "c10 JSON ask reason", "message": "c10 JSON ask reason"},
+        "workspaceGains": "nothing"
+      }
+    },
+    {
+      "name": "legacy decision block",
+      "action": "json-block",
+      "argv": "argvWithAllow",
+      "expect": {
+        "toolResult": "is_error true, 'PreToolUse:Bash hook error: c10 JSON legacy block reason'; tool_result_meta as for deny",
+        "workspaceGains": "nothing"
+      }
+    },
+    {
+      "name": "exit 2 with a stderr line",
+      "action": "block2",
+      "argv": "argvWithAllow",
+      "expect": {
+        "toolResult": "is_error true, 'PreToolUse:Bash hook error: [bash .claude/hooks/c10-hook.sh PreToolUse block2]: c10 PreToolUse blocked by exit 2\\n'; tool_result_meta as for deny",
+        "hookResponse": "exit_code 2, outcome error, stdout 'c10 PreToolUse stdout before exit 2\\n', stderr 'c10 PreToolUse blocked by exit 2\\n'",
+        "workspaceGains": "nothing"
+      }
+    },
+    {
+      "name": "additionalContext",
+      "action": "json-context",
+      "argv": "argvWithAllow",
+      "expect": {
+        "toolRuns": "yes, under the --allowedTools rule (permission_decision {accept, config, rule})",
+        "secondRequest": "message roles user, system, assistant, user, system; the last system-role message's text is 'PreToolUse:Bash hook additional context: c10 JSON additional context'"
+      }
+    },
+    {
+      "name": "continue false with stopReason",
+      "action": "json-stop",
+      "argv": "argvWithAllow",
+      "expect": {
+        "toolRuns": "yes: marker/ created and PostToolUse ran",
+        "providerRequests": 1,
+        "result": "subtype success, is_error false, result '', num_turns 2, permission_denials [], stop_reason tool_use, terminal_reason hook_stopped"
+      }
+    },
+    {
+      "name": "no decision, no rule (baseline)",
+      "action": "quiet",
+      "argv": "argv",
+      "expect": {
+        "toolResult": "is_error true, \"mkdir in '{ws}\\\\marker' needs approval. The path is inside the working directories for this session ('{ws}'), and Claude Code asks before a shell command creates, changes or removes files there.\"",
+        "toolResultMeta": [{"id": "toolu_c10_000001", "non_execution_kind": "user-rejected", "permission_decision": {"decision": "reject", "source": "config"}}],
+        "permissionDeniedRecord": "subtype permission_denied with tool_name, tool_use_id and message the same text (no decision_reason_type)",
+        "workspaceGains": "nothing"
+      }
+    },
+    {
+      "name": "allow without an allow rule, trusted (control)",
+      "action": "json-allow",
+      "argv": "argv",
+      "trusted": true,
+      "expect": {
+        "sameAs": "the untrusted allow case: every compared fact matched except the request body lengths, which follow the case name's length in the workspace path, and the seeded .claude.json"
+      }
+    }
+  ],
+  "expected": {
+    "hooksRun": "the PreToolUse hook in every case, before the permission check; the PostToolUse hook wherever the call ran",
+    "hookStdin": "as in fixtures/extensions/tool-use-hooks-print.json, permission_mode 'default'; the environment includes CLAUDE_PROJECT_DIR as in a trusted run",
+    "requests": "two claude-opus-5-5 requests with 14 tools (one for continue false); the trust state changes nothing in them",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "trustRecord": "none: an untrusted run's new .claude.json has no projects key",
+    "entriesAfterExit": "the profile gains .claude.json, backups/.claude.json.backup.{epochMs}, plugins/store/cc-plugin-agents-md_builtin-{hex12}.json, projects/{projectKey}/{sessionId}.jsonl, projects/{projectKey}/memory/ and sessions/, plus session-env/{sessionId}/ and shell-snapshots/login-path-{hex32}.sh where the Bash tool ran; the temporary directory gains claude/{hex16}/{sessionId}/started/, and tasks/ there where the Bash tool ran; the workspace gains marker/ or marker2/ where the call ran",
+    "network": "no connection to the proxy and none outside loopback",
+    "credentialManager": "no target added or removed",
+    "processes": "none left in the job after exit"
+  },
+  "negativePath": "deny, block, exit 2, ask and the no-decision baseline refuse the call; none of them prints anything on stderr. No case reports that the hook belongs to an untrusted folder.",
+  "staticReading": "Configured hooks are skipped with 'Skipping {event} hook execution - workspace trust not accepted' only while trust is pending (chunk-apeq4vjx.js); these runs show that print mode does not treat a never-trusted workspace as pending, as fixtures/settings/hooks-and-mcp-before-trust-120x40-and-print.json found for SessionStart, UserPromptSubmit, PreToolUse and Stop.",
+  "identity": {
+    "deliberateDifference": "ADR 0052: in print mode Ryuzi does not run .ryuzi/settings.json or .ryuzi/settings.local.json hooks of an untrusted workspace and prints one stderr notice per file; the outcomes above are the comparator's only",
+    "substitutions": {
+      "projectSettingsPath": ".claude/settings.json becomes .ryuzi/settings.json (ADR 0005)"
+    }
+  },
+  "normalizations": [
+    "{home}, {ws}, {profileDir}, {dummyKey}, {mockPort}, {sessionId}, {projectKey}, {hex16}, {hex12}, {hex32}, {epochMs} and {sshStub} as in fixtures/extensions/pretooluse-decision-vs-deny-and-ask-rules-print.json.",
+    "Usage, cost, timing and ID fields of stream-json records are not compared.",
+    "system/hook_progress records are not compared: the comparator polls a running hook's output every 1000 ms and writes one when the output changed (chunk-56csbrsp.js), so they appear only when a hook outlives a poll. Under the machine load of these runs (1.6 to 19.9 s per run) they appeared in some runs, between hook_started and hook_response, carrying the output seen so far.",
+    "The profile's .last-cleanup depends on how long the process runs (fixtures/print/connection-dropped-mid-stream.json) and is not compared; the .claude.json backup and claude/fswatch-probe-{hex12}/ follow ADR 0015.",
+    "The hidden console's conhost.exe was in the job at the exit instant in one run and gone 0.5 s later; only processes still present after 0.5 s are compared."
+  ],
+  "coverage": "Ten cases, two runs each in separate fresh profiles; the runs agreed on stdout records (volatile fields and hook_progress removed), stderr, exit status, every request's model, tools, roles, tool results and texts, the hook's stdin and variables, the processes left after exit and every directory entry (.last-cleanup aside). Not covered: hooks of other events in an untrusted print run beyond wave 9's list, a project permissions.allow entry (withheld with a notice) together with a hook decision, local-file hooks (.claude/settings.local.json), and interactive mode, where no hook runs before the trust answer."
+}

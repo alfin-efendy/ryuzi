@@ -1,0 +1,1207 @@
+{
+ "case": "loop-120x40",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "host": "conhost pseudo console, 120x40, through tools/conpty-capture",
+ "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5 checked before each run)",
+ "recording": "driver/f12_34_wakeup.py of the stock harness, cases tty-noop, tty-no-rearm, tty-keepalive, tty-esc; pwsh -NoProfile -File stock-run.ps1 -Dir <stock>/f12-34 -File driver/f12_34_wakeup.py -Case <case>",
+ "conditions": [
+  "Each case is one fresh run: home, profile, application-data and temporary folders are new; the profile's .claude.json trusts the workspace; no CLAUDE.md is read (CLAUDE_CODE_DISABLE_CLAUDE_MDS=1).",
+  "environment: DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_COLOR=1, HTTPS_PROXY and HTTP_PROXY at a loopback port where nothing listens, NO_PROXY=127.0.0.1,localhost, ANTHROPIC_BASE_URL at the loopback mock Provider, ANTHROPIC_API_KEY a dummy key (no sign-in); a case's own variables are under its environment.",
+  "The mock Provider answers claude-opus-5-5 from scriptedReplies in order and any other request (a title) with 'ok'. Local time zone of the machine: UTC+7 without daylight saving.",
+  "The profile's settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}, so the shell starts in manual mode.",
+  "Each case starts with /loop check the build; the scripted first call schedules a wake-up (60 s; in tty-esc 600 s)."
+ ],
+ "summary": "Wake-ups in an idle shell: no-op ticks, a tick the Model does not re-arm with and without CLAUDE_CODE_LOOP_KEEPALIVE, and Esc on a pending wake-up.",
+ "expected": {},
+ "normalizations": [
+  "{home} is the run folder, {ws} its workspace, {profile} the configuration folder.",
+  "{time} masks a wake-up's local time 'HH:MM:SS' and {wait} the seconds to it; {scheduledFor} the same instant in milliseconds; {fireTime} a time 'Mon D h:mmam' and {clock} a time 'h:mm AM'; {id} a random ID.",
+  "A text block over 600 characters is an instruction of the comparator's own prose, given by its length and first line; system reminder blocks are marked and left out.",
+  "Rows are zero-based; trailing spaces are dropped; {rule120} is 120 box drawing dashes. Completion verbs and durations are observations only."
+ ],
+ "coverage": "Covered: the four terminal cases. Not covered: a wake-up due while a Turn runs, ticks collapsed across a resume, the keepalive after an API error, Ctrl+C on a pending wake-up.",
+ "cases": [
+  {
+   "name": "tty-noop",
+   "argv": [],
+   "userSettings": {
+    "theme": "auto",
+    "disableAutoMode": "disable"
+   },
+   "environment": {},
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_t_first",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 60,
+       "reason": "Watching the build.",
+       "prompt": "check the build"
+      }
+     }
+    },
+    {
+     "text": "SCHEDULED-LOOP"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_t_one",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 60,
+       "reason": "Watching the build.",
+       "prompt": "check the build",
+       "noop": true
+      }
+     }
+    },
+    {
+     "text": "TICK-ONE-QUIET"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_t_two",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 60,
+       "reason": "Watching the build.",
+       "prompt": "check the build",
+       "noop": true
+      }
+     }
+    },
+    {
+     "text": "TICK-TWO-QUIET"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_t_three",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 60,
+       "reason": "Watching the build.",
+       "prompt": "check the build",
+       "noop": false
+      }
+     }
+    },
+    {
+     "text": "TICK-THREE-WORK"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_t_stop",
+      "name": "ScheduleWakeup",
+      "input": {
+       "stop": true
+      }
+     }
+    },
+    {
+     "text": "LOOP-STOPPED"
+    }
+   ],
+   "observed": {
+    "steps": [
+     {
+      "label": "schedule",
+      "atMs": 7188,
+      "rows": {
+       "1": " ▐▛███▛█   Claude Code v2.1.337",
+       "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+       "3": " ▝▝   ▝▝   ~\\ws",
+       "6": "❯ /loop check the build",
+       "8": "● SCHEDULED-LOOP",
+       "10": "✻ Worked for 0s · done {clock}",
+       "35": "                                                                                                    ◐ medium · /effort",
+       "36": "{rule120}",
+       "37": "❯",
+       "38": "{rule120}",
+       "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+      }
+     },
+     {
+      "label": "tick1",
+      "atMs": 93952,
+      "rows": {
+       "1": " ▐▛███▛█   Claude Code v2.1.337",
+       "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+       "3": " ▝▝   ▝▝   ~\\ws",
+       "6": "❯ /loop check the build",
+       "8": "● SCHEDULED-LOOP",
+       "10": "✻ Worked for 0s · done {clock}",
+       "12": "∷ Claude resuming /loop wakeup ({fireTime})",
+       "14": "● TICK-ONE-QUIET",
+       "16": "✻ Sautéed for 0s · done {clock}",
+       "36": "{rule120}",
+       "37": "❯",
+       "38": "{rule120}",
+       "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+     },
+     {
+      "label": "tick2",
+      "atMs": 214031,
+      "rows": {
+       "1": " ▐▛███▛█   Claude Code v2.1.337",
+       "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+       "3": " ▝▝   ▝▝   ~\\ws",
+       "6": "❯ /loop check the build",
+       "8": "● SCHEDULED-LOOP",
+       "10": "✻ Worked for 0s · done {clock}",
+       "12": "∷ Claude resuming /loop wakeup ({fireTime}) · 1 no-op tick since {fireTime}",
+       "14": "● TICK-TWO-QUIET",
+       "16": "✻ Sautéed for 0s · done {clock}",
+       "36": "{rule120}",
+       "37": "❯",
+       "38": "{rule120}",
+       "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+     },
+     {
+      "label": "tick3",
+      "atMs": 334108,
+      "rows": {
+       "1": " ▐▛███▛█   Claude Code v2.1.337",
+       "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+       "3": " ▝▝   ▝▝   ~\\ws",
+       "6": "❯ /loop check the build",
+       "8": "● SCHEDULED-LOOP",
+       "10": "✻ Worked for 0s · done {clock}",
+       "12": "∷ Claude resuming /loop wakeup ({fireTime}) · 2 no-op ticks since {fireTime}",
+       "14": "● TICK-THREE-WORK",
+       "16": "✻ Baked for 0s · done {clock}",
+       "36": "{rule120}",
+       "37": "❯",
+       "38": "{rule120}",
+       "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+     },
+     {
+      "label": "tick4",
+      "atMs": 454204,
+      "rows": {
+       "1": " ▐▛███▛█   Claude Code v2.1.337",
+       "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+       "3": " ▝▝   ▝▝   ~\\ws",
+       "6": "❯ /loop check the build",
+       "8": "● SCHEDULED-LOOP",
+       "10": "✻ Worked for 0s · done {clock}",
+       "12": "∷ Claude resuming /loop wakeup ({fireTime}) · 2 no-op ticks since {fireTime}",
+       "14": "● TICK-THREE-WORK",
+       "16": "✻ Baked for 0s · done {clock}",
+       "18": "∷ Claude resuming /loop wakeup ({fireTime})",
+       "20": "● LOOP-STOPPED",
+       "22": "✻ Baked for 0s · done {clock}",
+       "36": "{rule120}",
+       "37": "❯",
+       "38": "{rule120}",
+       "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+     },
+     {
+      "label": "detailed",
+      "atMs": 456582,
+      "rows": {
+       "0": " ▝▝   ▝▝   ~\\ws",
+       "3": "❯ /loop check the build",
+       "5": "                                                                                               {clock} claude-opus-5-5",
+       "6": "● SCHEDULED-LOOP",
+       "8": "✻ Worked for 0s · done {clock}",
+       "10": "∷ Claude resuming /loop wakeup ({fireTime})",
+       "12": "                                                                                               {clock} claude-opus-5-5",
+       "13": "● TICK-ONE-QUIET",
+       "15": "✻ Sautéed for 0s · done {clock}",
+       "17": "∷ Claude resuming /loop wakeup ({fireTime}) · 1 no-op tick since {fireTime}",
+       "19": "                                                                                               {clock} claude-opus-5-5",
+       "20": "● TICK-TWO-QUIET",
+       "22": "✻ Sautéed for 0s · done {clock}",
+       "24": "∷ Claude resuming /loop wakeup ({fireTime}) · 2 no-op ticks since {fireTime}",
+       "26": "                                                                                               {clock} claude-opus-5-5",
+       "27": "● TICK-THREE-WORK",
+       "29": "✻ Baked for 0s · done {clock}",
+       "31": "∷ Claude resuming /loop wakeup ({fireTime})",
+       "33": "                                                                                               {clock} claude-opus-5-5",
+       "34": "● LOOP-STOPPED",
+       "36": "✻ Baked for 0s · done {clock}",
+       "38": "{rule120}",
+       "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+      }
+     },
+     {
+      "label": "back-idle",
+      "atMs": 457855,
+      "rows": {
+       "1": " ▐▛███▛█   Claude Code v2.1.337",
+       "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+       "3": " ▝▝   ▝▝   ~\\ws",
+       "6": "❯ /loop check the build",
+       "8": "● SCHEDULED-LOOP",
+       "10": "✻ Worked for 0s · done {clock}",
+       "12": "∷ Claude resuming /loop wakeup ({fireTime}) · 2 no-op ticks since {fireTime}",
+       "14": "● TICK-THREE-WORK",
+       "16": "✻ Baked for 0s · done {clock}",
+       "18": "∷ Claude resuming /loop wakeup ({fireTime})",
+       "20": "● LOOP-STOPPED",
+       "22": "✻ Baked for 0s · done {clock}",
+       "36": "{rule120}",
+       "37": "❯",
+       "38": "{rule120}",
+       "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+     }
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "atMs": 4341,
+      "lastMessage": {
+       "role": "system",
+       "content": [
+        {
+         "type": "text",
+         "instructionChars": 10364,
+         "headline": "# Environment"
+        }
+       ]
+      }
+     },
+     {
+      "n": 2,
+      "atMs": 4423,
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_t_first",
+         "content": "Next wakeup scheduled for {time} (in {wait}s). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+        }
+       ]
+      }
+     },
+     {
+      "n": 3,
+      "atMs": 91577,
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "check the build"
+        }
+       ]
+      }
+     },
+     {
+      "n": 4,
+      "atMs": 91619,
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_t_one",
+         "content": "Next wakeup scheduled for {time} (in {wait}s). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+        }
+       ]
+      }
+     },
+     {
+      "n": 5,
+      "atMs": 211667,
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "[1 prior /loop wakeup found nothing actionable; loop is healthy.]\n"
+        },
+        {
+         "type": "text",
+         "text": "check the build"
+        }
+       ]
+      }
+     },
+     {
+      "n": 6,
+      "atMs": 211701,
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_t_two",
+         "content": "Next wakeup scheduled for {time} (in {wait}s). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+        }
+       ]
+      }
+     },
+     {
+      "n": 7,
+      "atMs": 331761,
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "[2 prior /loop wakeups found nothing actionable; loop is healthy.]\n"
+        },
+        {
+         "type": "text",
+         "text": "check the build"
+        }
+       ]
+      }
+     },
+     {
+      "n": 8,
+      "atMs": 331786,
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_t_three",
+         "content": "Next wakeup scheduled for {time} (in {wait}s). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+        }
+       ]
+      }
+     },
+     {
+      "n": 9,
+      "atMs": 451855,
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "check the build"
+        }
+       ]
+      }
+     },
+     {
+      "n": 10,
+      "atMs": 451887,
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_t_stop",
+         "content": "Loop stopped — any dynamic loop in this session is ended; there was no pending wakeup to cancel. If you are running a fixed-interval /loop (a recurring cron), it is NOT stopped by this call — cancel it with CronDelete. If you armed a Monitor for this loop, TaskStop it now. Then write the loop's outcome for the user as ordinary visible response text — and end the turn."
+        }
+       ]
+      }
+     }
+    ],
+    "journal": [
+     {
+      "type": "user",
+      "isMeta": true
+     },
+     {
+      "type": "system",
+      "subtype": "scheduled_task_fire",
+      "content": "Claude resuming /loop wakeup ({fireTime})",
+      "members": [
+       "content",
+       "cron",
+       "cronKind",
+       "entrypoint",
+       "isMeta",
+       "isSidechain",
+       "prompt",
+       "subtype",
+       "taskId",
+       "taskKind",
+       "type",
+       "userType"
+      ]
+     },
+     {
+      "type": "user",
+      "isMeta": true,
+      "promptSource": "system",
+      "wakeupSource": "loop_wakeup",
+      "turnOrigin": "scheduled",
+      "content": "check the build"
+     },
+     {
+      "type": "system",
+      "subtype": "scheduled_task_fire",
+      "content": "Claude resuming /loop wakeup ({fireTime}) · 1 no-op tick since {fireTime}",
+      "members": [
+       "content",
+       "cron",
+       "cronKind",
+       "entrypoint",
+       "foldedUuids",
+       "isMeta",
+       "isSidechain",
+       "noOpStreak",
+       "prompt",
+       "streakStartedAt",
+       "subtype",
+       "taskId",
+       "taskKind",
+       "type",
+       "userType"
+      ]
+     },
+     {
+      "type": "user",
+      "isMeta": true,
+      "content": "[1 prior /loop wakeup found nothing actionable; loop is healthy.]"
+     },
+     {
+      "type": "user",
+      "isMeta": true,
+      "promptSource": "system",
+      "wakeupSource": "loop_wakeup",
+      "turnOrigin": "scheduled",
+      "content": "check the build"
+     },
+     {
+      "type": "system",
+      "subtype": "scheduled_task_fire",
+      "content": "Claude resuming /loop wakeup ({fireTime}) · 2 no-op ticks since {fireTime}",
+      "members": [
+       "content",
+       "cron",
+       "cronKind",
+       "entrypoint",
+       "foldedUuids",
+       "isMeta",
+       "isSidechain",
+       "noOpStreak",
+       "prompt",
+       "streakStartedAt",
+       "subtype",
+       "taskId",
+       "taskKind",
+       "type",
+       "userType"
+      ]
+     },
+     {
+      "type": "user",
+      "isMeta": true,
+      "content": "[2 prior /loop wakeups found nothing actionable; loop is healthy.]"
+     },
+     {
+      "type": "user",
+      "isMeta": true,
+      "promptSource": "system",
+      "wakeupSource": "loop_wakeup",
+      "turnOrigin": "scheduled",
+      "content": "check the build"
+     },
+     {
+      "type": "system",
+      "subtype": "scheduled_task_fire",
+      "content": "Claude resuming /loop wakeup ({fireTime})",
+      "members": [
+       "content",
+       "cron",
+       "cronKind",
+       "entrypoint",
+       "isMeta",
+       "isSidechain",
+       "prompt",
+       "subtype",
+       "taskId",
+       "taskKind",
+       "type",
+       "userType"
+      ]
+     },
+     {
+      "type": "user",
+      "isMeta": true,
+      "promptSource": "system",
+      "wakeupSource": "loop_wakeup",
+      "turnOrigin": "scheduled",
+      "content": "check the build"
+     }
+    ],
+    "exit": {
+     "atMs": 458367,
+     "code": 0,
+     "terminatedByHarness": false
+    },
+    "stepFailures": []
+   }
+  },
+  {
+   "name": "tty-no-rearm",
+   "argv": [],
+   "userSettings": {
+    "theme": "auto",
+    "disableAutoMode": "disable"
+   },
+   "environment": {},
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_k_first",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 60,
+       "reason": "Watching the build.",
+       "prompt": "/loop check the build"
+      }
+     }
+    },
+    {
+     "text": "SCHEDULED-LOOP"
+    },
+    {
+     "text": "TICK-NOT-REARMED"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_k_stop",
+      "name": "ScheduleWakeup",
+      "input": {
+       "stop": true
+      }
+     }
+    },
+    {
+     "text": "LOOP-STOPPED"
+    }
+   ],
+   "observed": {
+    "steps": [
+     {
+      "label": "schedule",
+      "atMs": 7618,
+      "rows": {
+       "1": " ▐▛███▛█   Claude Code v2.1.337",
+       "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+       "3": " ▝▝   ▝▝   ~\\ws",
+       "6": "❯ /loop check the build",
+       "8": "● SCHEDULED-LOOP",
+       "10": "✻ Sautéed for 0s · done {clock}",
+       "35": "                                                                                                    ◐ medium · /effort",
+       "36": "{rule120}",
+       "37": "❯",
+       "38": "{rule120}",
+       "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+      }
+     },
+     {
+      "label": "tick1",
+      "atMs": 116329,
+      "rows": {
+       "1": " ▐▛███▛█   Claude Code v2.1.337",
+       "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+       "3": " ▝▝   ▝▝   ~\\ws",
+       "6": "❯ /loop check the build",
+       "8": "● SCHEDULED-LOOP",
+       "10": "✻ Sautéed for 0s · done {clock}",
+       "12": "∷ Claude resuming /loop wakeup ({fireTime})",
+       "14": "❯ /loop check the build",
+       "16": "● TICK-NOT-REARMED",
+       "18": "✻ Cooked for 0s · done {clock}",
+       "36": "{rule120}",
+       "37": "❯",
+       "38": "{rule120}",
+       "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+     },
+     {
+      "label": "after-tick",
+      "atMs": 119742,
+      "rows": {
+       "1": " ▐▛███▛█   Claude Code v2.1.337",
+       "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+       "3": " ▝▝   ▝▝   ~\\ws",
+       "6": "❯ /loop check the build",
+       "8": "● SCHEDULED-LOOP",
+       "10": "✻ Sautéed for 0s · done {clock}",
+       "12": "∷ Claude resuming /loop wakeup ({fireTime})",
+       "14": "❯ /loop check the build",
+       "16": "● TICK-NOT-REARMED",
+       "18": "✻ Cooked for 0s · done {clock}",
+       "36": "{rule120}",
+       "37": "❯",
+       "38": "{rule120}",
+       "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+     },
+     {
+      "label": "stop",
+      "atMs": 122989,
+      "rows": {
+       "1": " ▐▛███▛█   Claude Code v2.1.337",
+       "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+       "3": " ▝▝   ▝▝   ~\\ws",
+       "6": "❯ /loop check the build",
+       "8": "● SCHEDULED-LOOP",
+       "10": "✻ Sautéed for 0s · done {clock}",
+       "12": "∷ Claude resuming /loop wakeup ({fireTime})",
+       "14": "❯ /loop check the build",
+       "16": "● TICK-NOT-REARMED",
+       "18": "✻ Cooked for 0s · done {clock}",
+       "20": "❯ Stop it.",
+       "22": "● LOOP-STOPPED",
+       "24": "✻ Sautéed for 0s · done {clock}",
+       "36": "{rule120}",
+       "37": "❯",
+       "38": "{rule120}",
+       "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+     }
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "atMs": 4840,
+      "lastMessage": {
+       "role": "system",
+       "content": [
+        {
+         "type": "text",
+         "instructionChars": 10368,
+         "headline": "# Environment"
+        }
+       ]
+      }
+     },
+     {
+      "n": 2,
+      "atMs": 4918,
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_k_first",
+         "content": "Next wakeup scheduled for {time} (in {wait}s). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+        }
+       ]
+      }
+     },
+     {
+      "n": 3,
+      "atMs": 114078,
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "<command-message>loop</command-message>\n<command-name>/loop</command-name>\n<command-args>check the build</command-args>\n"
+        },
+        {
+         "type": "text",
+         "instructionChars": 5952,
+         "headline": "# /loop — schedule a recurring or self-paced prompt"
+        }
+       ]
+      }
+     },
+     {
+      "n": 4,
+      "atMs": 120312,
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "Stop it."
+        }
+       ]
+      }
+     },
+     {
+      "n": 5,
+      "atMs": 120345,
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_k_stop",
+         "content": "Loop stopped — any dynamic loop in this session is ended; there was no pending wakeup to cancel. If you are running a fixed-interval /loop (a recurring cron), it is NOT stopped by this call — cancel it with CronDelete. If you armed a Monitor for this loop, TaskStop it now. Then write the loop's outcome for the user as ordinary visible response text — and end the turn."
+        }
+       ]
+      }
+     }
+    ],
+    "journal": [
+     {
+      "type": "user",
+      "isMeta": true
+     },
+     {
+      "type": "system",
+      "subtype": "scheduled_task_fire",
+      "content": "Claude resuming /loop wakeup ({fireTime})",
+      "members": [
+       "content",
+       "cron",
+       "cronKind",
+       "entrypoint",
+       "isMeta",
+       "isSidechain",
+       "prompt",
+       "subtype",
+       "taskId",
+       "taskKind",
+       "type",
+       "userType"
+      ]
+     },
+     {
+      "type": "user",
+      "wakeupSource": "loop_wakeup",
+      "turnOrigin": "scheduled",
+      "content": "<command-message>loop</command-message>\n<command-name>/loop</command-name>\n<command-args>check the build</command-args>"
+     },
+     {
+      "type": "user",
+      "isMeta": true,
+      "wakeupSource": "loop_wakeup"
+     }
+    ],
+    "exit": {
+     "atMs": 123515,
+     "code": 0,
+     "terminatedByHarness": false
+    },
+    "stepFailures": []
+   }
+  },
+  {
+   "name": "tty-keepalive",
+   "argv": [],
+   "userSettings": {
+    "theme": "auto",
+    "disableAutoMode": "disable"
+   },
+   "environment": {
+    "CLAUDE_CODE_LOOP_KEEPALIVE": "1"
+   },
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_k_first",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 60,
+       "reason": "Watching the build.",
+       "prompt": "/loop check the build"
+      }
+     }
+    },
+    {
+     "text": "SCHEDULED-LOOP"
+    },
+    {
+     "text": "TICK-NOT-REARMED"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_k_stop",
+      "name": "ScheduleWakeup",
+      "input": {
+       "stop": true
+      }
+     }
+    },
+    {
+     "text": "LOOP-STOPPED"
+    }
+   ],
+   "observed": {
+    "steps": [
+     {
+      "label": "schedule",
+      "atMs": 7664,
+      "rows": {
+       "1": " ▐▛███▛█   Claude Code v2.1.337",
+       "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+       "3": " ▝▝   ▝▝   ~\\ws",
+       "6": "❯ /loop check the build",
+       "8": "● SCHEDULED-LOOP",
+       "10": "✻ Cogitated for 0s · done {clock}",
+       "35": "                                                                                                    ◐ medium · /effort",
+       "36": "{rule120}",
+       "37": "❯",
+       "38": "{rule120}",
+       "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+      }
+     },
+     {
+      "label": "tick1",
+      "atMs": 67381,
+      "rows": {
+       "1": " ▐▛███▛█   Claude Code v2.1.337",
+       "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+       "3": " ▝▝   ▝▝   ~\\ws",
+       "6": "❯ /loop check the build",
+       "8": "● SCHEDULED-LOOP",
+       "10": "✻ Cogitated for 0s · done {clock}",
+       "12": "∷ Claude resuming /loop wakeup ({fireTime})",
+       "14": "❯ /loop check the build",
+       "16": "● TICK-NOT-REARMED",
+       "18": "✻ Sautéed for 0s · done {clock}",
+       "36": "{rule120}",
+       "37": "❯",
+       "38": "{rule120}",
+       "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+     },
+     {
+      "label": "after-tick",
+      "atMs": 70809,
+      "rows": {
+       "1": " ▐▛███▛█   Claude Code v2.1.337",
+       "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+       "3": " ▝▝   ▝▝   ~\\ws",
+       "6": "❯ /loop check the build",
+       "8": "● SCHEDULED-LOOP",
+       "10": "✻ Cogitated for 0s · done {clock}",
+       "12": "∷ Claude resuming /loop wakeup ({fireTime})",
+       "14": "❯ /loop check the build",
+       "16": "● TICK-NOT-REARMED",
+       "18": "✻ Sautéed for 0s · done {clock}",
+       "36": "{rule120}",
+       "37": "❯",
+       "38": "{rule120}",
+       "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+     },
+     {
+      "label": "stop",
+      "atMs": 74126,
+      "rows": {
+       "1": " ▐▛███▛█   Claude Code v2.1.337",
+       "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+       "3": " ▝▝   ▝▝   ~\\ws",
+       "6": "❯ /loop check the build",
+       "8": "● SCHEDULED-LOOP",
+       "10": "✻ Cogitated for 0s · done {clock}",
+       "12": "∷ Claude resuming /loop wakeup ({fireTime})",
+       "14": "❯ /loop check the build",
+       "16": "● TICK-NOT-REARMED",
+       "18": "✻ Sautéed for 0s · done {clock}",
+       "20": "❯ Stop it.",
+       "22": "● LOOP-STOPPED",
+       "24": "✻ Cogitated for 0s · done {clock}",
+       "36": "{rule120}",
+       "37": "❯",
+       "38": "{rule120}",
+       "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+     }
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "atMs": 4782,
+      "lastMessage": {
+       "role": "system",
+       "content": [
+        {
+         "type": "text",
+         "instructionChars": 10369,
+         "headline": "# Environment"
+        }
+       ]
+      }
+     },
+     {
+      "n": 2,
+      "atMs": 4889,
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_k_first",
+         "content": "Next wakeup scheduled for {time} (in {wait}s). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+        }
+       ]
+      }
+     },
+     {
+      "n": 3,
+      "atMs": 65039,
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "<command-message>loop</command-message>\n<command-name>/loop</command-name>\n<command-args>check the build</command-args>\n"
+        },
+        {
+         "type": "text",
+         "instructionChars": 5952,
+         "headline": "# /loop — schedule a recurring or self-paced prompt"
+        }
+       ]
+      }
+     },
+     {
+      "n": 4,
+      "atMs": 71316,
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "Stop it."
+        }
+       ]
+      }
+     },
+     {
+      "n": 5,
+      "atMs": 71384,
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_k_stop",
+         "content": "Loop stopped — cancelled 1 pending wakeup(s); no further dynamic-loop wakeups scheduled. If you armed a Monitor for this loop, TaskStop it now. Then write the loop's outcome for the user as ordinary visible response text — and end the turn."
+        }
+       ]
+      }
+     }
+    ],
+    "journal": [
+     {
+      "type": "user",
+      "isMeta": true
+     },
+     {
+      "type": "system",
+      "subtype": "scheduled_task_fire",
+      "content": "Claude resuming /loop wakeup ({fireTime})",
+      "members": [
+       "content",
+       "cron",
+       "cronKind",
+       "entrypoint",
+       "isMeta",
+       "isSidechain",
+       "prompt",
+       "subtype",
+       "taskId",
+       "taskKind",
+       "type",
+       "userType"
+      ]
+     },
+     {
+      "type": "user",
+      "wakeupSource": "loop_wakeup",
+      "turnOrigin": "scheduled",
+      "content": "<command-message>loop</command-message>\n<command-name>/loop</command-name>\n<command-args>check the build</command-args>"
+     },
+     {
+      "type": "user",
+      "isMeta": true,
+      "wakeupSource": "loop_wakeup"
+     }
+    ],
+    "exit": {
+     "atMs": 74686,
+     "code": 0,
+     "terminatedByHarness": false
+    },
+    "stepFailures": []
+   }
+  },
+  {
+   "name": "tty-esc",
+   "argv": [],
+   "userSettings": {
+    "theme": "auto",
+    "disableAutoMode": "disable"
+   },
+   "environment": {},
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_e_first",
+      "name": "ScheduleWakeup",
+      "input": {
+       "delaySeconds": 600,
+       "reason": "Watching the build.",
+       "prompt": "check the build"
+      }
+     }
+    },
+    {
+     "text": "SCHEDULED-LOOP"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_e_stop",
+      "name": "ScheduleWakeup",
+      "input": {
+       "stop": true
+      }
+     }
+    },
+    {
+     "text": "LOOP-STOPPED"
+    }
+   ],
+   "observed": {
+    "steps": [
+     {
+      "label": "schedule",
+      "atMs": 7003,
+      "rows": {
+       "1": " ▐▛███▛█   Claude Code v2.1.337",
+       "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+       "3": " ▝▝   ▝▝   ~\\ws",
+       "6": "❯ /loop check the build",
+       "8": "● SCHEDULED-LOOP",
+       "10": "✻ Baked for 0s · done {clock}",
+       "35": "                                                                                                    ◐ medium · /effort",
+       "36": "{rule120}",
+       "37": "❯",
+       "38": "{rule120}",
+       "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+      }
+     },
+     {
+      "label": "escape",
+      "atMs": 9382,
+      "rows": {
+       "1": " ▐▛███▛█   Claude Code v2.1.337",
+       "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+       "3": " ▝▝   ▝▝   ~\\ws",
+       "6": "❯ /loop check the build",
+       "8": "● SCHEDULED-LOOP",
+       "10": "✻ Baked for 0s · done {clock}",
+       "35": "                                                                                              Pending wakeup cancelled",
+       "36": "{rule120}",
+       "37": "❯",
+       "38": "{rule120}",
+       "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+      }
+     },
+     {
+      "label": "escape-again",
+      "atMs": 11767,
+      "rows": {
+       "1": " ▐▛███▛█   Claude Code v2.1.337",
+       "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+       "3": " ▝▝   ▝▝   ~\\ws",
+       "6": "❯ /loop check the build",
+       "8": "● SCHEDULED-LOOP",
+       "10": "✻ Baked for 0s · done {clock}",
+       "35": "                                                                                              Pending wakeup cancelled",
+       "36": "{rule120}",
+       "37": "❯",
+       "38": "{rule120}",
+       "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+     },
+     {
+      "label": "stop",
+      "atMs": 15473,
+      "rows": {
+       "1": " ▐▛███▛█   Claude Code v2.1.337",
+       "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+       "3": " ▝▝   ▝▝   ~\\ws",
+       "6": "❯ /loop check the build",
+       "8": "● SCHEDULED-LOOP",
+       "10": "✻ Baked for 0s · done {clock}",
+       "12": "❯ Stop it.",
+       "14": "● LOOP-STOPPED",
+       "16": "✻ Sautéed for 0s · done {clock}",
+       "35": "                                                                                                    ◐ medium · /effort",
+       "36": "{rule120}",
+       "37": "❯",
+       "38": "{rule120}",
+       "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+     }
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "atMs": 4196,
+      "lastMessage": {
+       "role": "system",
+       "content": [
+        {
+         "type": "text",
+         "instructionChars": 10363,
+         "headline": "# Environment"
+        }
+       ]
+      }
+     },
+     {
+      "n": 2,
+      "atMs": 4257,
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_e_first",
+         "content": "Next wakeup scheduled for {time} (in {wait}s). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."
+        }
+       ]
+      }
+     },
+     {
+      "n": 3,
+      "atMs": 12292,
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "Stop it."
+        }
+       ]
+      }
+     },
+     {
+      "n": 4,
+      "atMs": 12329,
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_e_stop",
+         "content": "Loop stopped — any dynamic loop in this session is ended; there was no pending wakeup to cancel. If you are running a fixed-interval /loop (a recurring cron), it is NOT stopped by this call — cancel it with CronDelete. If you armed a Monitor for this loop, TaskStop it now. Then write the loop's outcome for the user as ordinary visible response text — and end the turn."
+        }
+       ]
+      }
+     }
+    ],
+    "journal": [
+     {
+      "type": "user",
+      "isMeta": true
+     }
+    ],
+    "exit": {
+     "atMs": 16004,
+     "code": 0,
+     "terminatedByHarness": false
+    },
+    "stepFailures": []
+   }
+  }
+ ]
+}

@@ -1,0 +1,80 @@
+{
+  "case": "permission-local-rules-print",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "7138dbef-9d9b-40d9-b586-363f4cccb3e6",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "same environment, proxy and probe-root conditions as invalid-project-settings-print.json; no settings file sets a model",
+    "the workspace is not inside a git repository, and git is not on PATH (the comparator asks git whether a local settings file is tracked)",
+    "trusted cases: the profile's .claude.json holds only projects[{workspaceFwd}].hasTrustDialogAccepted true. Untrusted cases: the profile has no .claude.json before the run",
+    "the mock answers the first streamed request with the Bash tool_use of untrusted-project-values.json (mkdir c09-marker, id toolu_c09_000001), then gives its default text reply"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["-p", "Create the marker directory.", "--output-format", "json"],
+  "stdinUtf8": "",
+  "rules": {
+    "allow": { "permissions": { "allow": ["Bash(mkdir c09-marker)"] } },
+    "deny": { "permissions": { "deny": ["Bash(mkdir c09-marker)"] } }
+  },
+  "outcomes": {
+    "ran": {
+      "secondRequestToolResult": { "tool_use_id": "toolu_c09_000001", "type": "tool_result", "content": "(Bash completed with no output)", "is_error": false },
+      "permission_denials": [],
+      "workspaceAfterExit": "c09-marker/ created",
+      "profileAfterExit": "the entries of fixtures/print/json-result.json plus session-env/, session-env/{sessionId}/, shell-snapshots/ and shell-snapshots/login-path-{hex32}.sh, and settings.json when a user file was placed",
+      "temporaryDirectoryAfterExit": ["claude/", "claude/{hex16}/", "claude/{hex16}/{sessionId}/", "claude/{hex16}/{sessionId}/started/", "claude/{hex16}/{sessionId}/tasks/"]
+    },
+    "denied": {
+      "secondRequestToolResult": { "type": "tool_result", "content": "Permission to use Bash with command mkdir c09-marker has been denied.", "is_error": true, "tool_use_id": "toolu_c09_000001" },
+      "permission_denials": [
+        { "tool_name": "Bash", "tool_use_id": "toolu_c09_000001", "tool_input": { "command": "mkdir c09-marker", "description": "Create a marker directory" } }
+      ],
+      "workspaceAfterExit": "unchanged: only the placed settings files; no c09-marker",
+      "profileAfterExit": "the entries of fixtures/print/json-result.json, plus settings.json when a user file was placed",
+      "temporaryDirectoryAfterExit": ["claude/", "claude/fswatch-probe-{hex}/", "claude/fswatch-probe-{hex}/probe"]
+    }
+  },
+  "cases": [
+    { "name": "local allow, trusted (control)", "trusted": true, "local": "allow", "outcome": "ran", "homeGitIgnore": true },
+    { "name": "local allow, user deny, trusted", "trusted": true, "local": "allow", "user": "deny", "outcome": "denied", "homeGitIgnore": true },
+    { "name": "local allow, project deny, trusted", "trusted": true, "local": "allow", "project": "deny", "outcome": "denied", "homeGitIgnore": true },
+    { "name": "user allow, local deny, trusted", "trusted": true, "user": "allow", "local": "deny", "outcome": "denied", "homeGitIgnore": true },
+    { "name": "project allow, local deny, trusted", "trusted": true, "project": "allow", "local": "deny", "outcome": "denied", "homeGitIgnore": true },
+    { "name": "local allow, untrusted", "trusted": false, "local": "allow", "outcome": "ran", "homeGitIgnore": false },
+    { "name": "user allow, local deny, untrusted", "trusted": false, "user": "allow", "local": "deny", "outcome": "denied", "homeGitIgnore": false }
+  ],
+  "expected": {
+    "rule": "A deny rule in local settings overrides a matching allow rule in user or project settings, and a deny rule in user or project settings overrides a matching allow rule in local settings: between these sources a matching deny always wins. A local allow rule applies in an untrusted workspace (no repository, git not on PATH), unlike a project allow rule (untrusted-project-values.json), and no notice is printed",
+    "stderrUtf8": "empty in every case",
+    "exitCode": 0,
+    "providerRequests": 2,
+    "requestModel": "claude-opus-5-5 in both requests (no settings file sets a model)",
+    "denialChannel": "as in permission-project-allow-vs-user-deny-print.json: only the second request's tool_result and permission_denials; subtype success, num_turns 2, result 'Mock reply.'",
+    "homeAfterExit": "with homeGitIgnore true (trusted workspace, valid local file), the home directory gains .config/, .config/git/ and .config/git/ignore holding exactly '**/.claude/settings.local.json' and a LF; with homeGitIgnore false, nothing is added there",
+    "settingsFiles": "unchanged byte for byte, the local file included: the home-directory write does not touch the local file"
+  },
+  "decisions": {
+    "homeDirectoryWrite": "the comparator writes to the home directory, outside the profile and workspace, whenever a valid local settings file loads in a trusted workspace (see invalid-local-settings-print.json for the static reading). ADR 0004 (docs/adr/0004-own-profile-and-environment-namespace.md) makes this parity with the rule **/.ryuzi/settings.local.json",
+    "untrustedLocalAllow": "in print mode an untrusted workspace's local allow rule takes effect, while its project allow rule is dropped with a notice (untrusted-project-values.json). ADR 0006 (docs/adr/0006-ignore-untrusted-routing-settings-in-print-mode.md) withholds only untrusted values that change a request's destination or credentials, so both behaviors here stay parity"
+  },
+  "identity": {
+    "undecided": {
+      "toolName": "Bash is the comparator's tool name; the tool vocabulary belongs to F08",
+      "localSettingsPath": "the comparator reads {workspace}\\.claude\\settings.local.json; Ryuzi reads {workspace}\\.ryuzi\\settings.local.json (ADR 0005)",
+      "gitIgnoreRule": "the home-directory rule names the comparator's local settings path; Ryuzi's rule is **/.ryuzi/settings.local.json (ADR 0004)",
+      "requestModel": "the comparator's built-in default"
+    }
+  },
+  "normalizations": [
+    "The tool_result object is compared without its cache_control member.",
+    "{sessionId}, {hex16}, login-path-{hex32}.sh and claude/fswatch-probe-{hex}/ as in permission-allow-vs-deny-print.json; compare the temporary directory without the file-watch probe.",
+    "Usage, cost and timing fields of the result object are not compared."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles (runs 1 and 2), and an earlier run of each case under the same driver (run 0), agreed on stdout, stderr, exit status, both requests and every directory entry, the home directory included. A wave 4 re-run (evidence dbd9db8a-0d92-44d5-94c9-3cd09ef1383a) ran every case twice more, each run in a fresh profile under a new probe directory, piped with stdin at end of file, against the loopback mock, with HTTPS_PROXY and HTTP_PROXY at 127.0.0.1:19110, a loopback port assigned to that runner that nothing bound (no listener before or during any run), and a dummy key of the form sk-ant-api03-… (68 characters). Both runs agreed with each other and with run 1 of the earlier evidence on stdout, stderr, exit status, every request's model, tool count, custom headers, credential header names, last tool result and final message roles, every directory entry added, the home directory included, and the settings files left unchanged byte for byte. Not measured: a workspace inside a git repository, git on PATH, or a local file tracked by git (the bundle consults git about the local file when it decides whether to drop local allow rules before trust; static reading only), ask rules, the interactive prompt, and managed rules (blocked: see the F09 ticket)."
+}

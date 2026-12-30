@@ -1,0 +1,615 @@
+{
+ "case": "classic-renderer-panels-80x24",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "43c5b924-c44d-453c-b6a5-bc19eee4b0ef",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "fresh profile, home, app data, temporary and workspace directories for each run, all in one run directory under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH (System32, Windows, Wbem, WindowsPowerShell), plus Git for Windows' cmd directory where a case says git is on PATH; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; NO_PROXY=127.0.0.1,localhost; HTTPS_PROXY and HTTP_PROXY at a refusing loopback logger on the node's assigned proxy port (measured: 127.0.0.1:19110), which answers every connection with 403; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok')",
+  "seeded onboarding: before launch 1 the probe wrote the profile's .claude.json (hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters in customApiKeyResponses.approved, and hasTrustDialogAccepted true for the workspace, keyed by the path with forward slashes) and settings.json ({\"theme\": \"auto\", \"tui\": \"default\"}). No onboarding screen or trust dialog was shown",
+  "launch 1 of every run is the seeded profile's first start: the composer, 8 s idle, then Ctrl+C twice. In it the comparator tried the official plugin marketplace through the proxy (CONNECT downloads.claude.ai:443), which the logger refused; git is not on PATH, so it recorded the attempt in .claude.json with fail reason git_unavailable and a next retry 7,200,000 ms after it. The measured launches are relaunches into that profile within that time; none opened a proxy connection (fixtures/discovery/warmup-marketplace-record-120x40.json gives the precondition)",
+  "API key profile without a claude.ai account; default model and effort; ANTHROPIC_API_KEY held a dummy key beginning 'sk-ant-api03-', sent as x-api-key with no Authorization header; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset",
+  "keys are win32-input-mode records; typed text is sent in one write",
+  "a probe watcher polled the profile's top level, sessions/ and backups/ and the temporary directory's claude/ tree about once a millisecond in every launch (as in evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc)",
+  "the workspace is not a git repository and holds the files of fixtures/discovery/mention-submit-120x40.json (README.md, notes.txt, secret.log, .gitignore, src/lib.rs, src/app/main.rs, src/app/util.rs, docs/guide.md)",
+  "the terminal is 80x24 from launch 1 on; the classic renderer (settings.json tui: \"default\")",
+  "the mock answers every request with a streamed 'ok'"
+ ],
+ "size": {
+  "columns": 80,
+  "rows": 24
+ },
+ "argv": [],
+ "stdinUtf8": null,
+ "summary": "panels (/help, /model) and submissions (a file mention, then a plain prompt) in the classic renderer at 80x24",
+ "contributions": {},
+ "launches": [
+  {
+   "name": "panels: launch 2",
+   "steps": [
+    {
+     "input": {
+      "afterStart": true
+     },
+     "rows": {
+      "rowRange": [
+       0,
+       8
+      ],
+      "0": "{logo} {productName} v{version}",
+      "1": "{logo} {activeModelLabel} · {billingLabel}",
+      "2": "{logo} {workspace}",
+      "5": "{ruleFullWidth}",
+      "6": "❯",
+      "7": "{ruleFullWidth}",
+      "8": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 6,
+      "column": 2
+     },
+     "note": "a relaunch keeps the classic renderer (settings.json tui: \"default\"); the composer follows the header on the main screen buffer"
+    },
+    {
+     "input": {
+      "text": "/help"
+     },
+     "rows": {
+      "rowRange": [
+       0,
+       11
+      ],
+      "0": "{logo} {productName} v{version}",
+      "1": "{logo} {activeModelLabel} · {billingLabel}",
+      "2": "{logo} {workspace}",
+      "5": "{ruleFullWidth}",
+      "6": "❯ /help",
+      "7": "{ruleFullWidth}",
+      "8": "  ❯ /help                       Show help and available commands",
+      "9": "    /debug                      {bundledSkillDescription '/debug'}",
+      "10": "    /team-onboarding            Help teammates ramp on {productName} with a",
+      "11": "                                guide from your usage"
+     },
+     "drawnCursor": {
+      "row": 6,
+      "column": 7
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 1500
+     },
+     "rows": {
+      "rowRange": [
+       0,
+       23
+      ],
+      "0": "{logo} {workspace}",
+      "3": "❯ /help",
+      "5": "{ruleFullWidth}",
+      "6": "  Help  General   Commands   Custom commands",
+      "8": "  {assistantName} understands your codebase, makes edits with your permission, and runs",
+      "9": "  commands — right from your terminal.",
+      "10": "  Shortcuts",
+      "11": "  ! for shell mode      esc esc to clear input         ctrl+shift+_ to undo",
+      "12": "  / for commands        shift+tab to cycle modes       alt+v to paste images",
+      "13": "  @ for file paths      ctrl+o to see full transcript  alt+p to switch model",
+      "14": "  /btw for side         ctrl+t to toggle tasks         ctrl+s to stash prompt",
+      "15": "  question              backslash (\\) then enter for   ctrl+g to edit in",
+      "16": "                        newline                        $EDITOR",
+      "17": "                                                       /keybindings to",
+      "18": "                                                       customize",
+      "20": "  For more help: {docsOverviewUrl}",
+      "22": "  ←/→ to switch · Esc to close"
+     },
+     "note": "the help panel opens on the General tab below the transcript, on the main screen: the screen scrolls so that the panel ends on row 22, and the header's first rows leave the screen. The shortcut table wraps into three columns; the panel has no drawn cursor but the tab name 'General' in inverse (cells 7-15 of row 6)"
+    },
+    {
+     "input": {
+      "keys": [
+       "Right"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       0,
+       23
+      ],
+      "1": "{ruleFullWidth}",
+      "2": "  Help  General   Commands   Custom commands",
+      "4": "  ⌕ type to search",
+      "6": "  ❯ /add-dir                    Add a working directory",
+      "7": "    /auto-mode-setup            Teach auto mode about your environment",
+      "8": "    /autocompact                Set how full the context gets before auto-sum…",
+      "9": "    /background                 Send this session to the background and free …",
+      "10": "    /batch                      {bundledSkillDescription '/batch' cut}",
+      "11": "    /branch                     Create a branch of the current conversation a…",
+      "12": "    /btw                        Ask a side question without interrupting {assistantName cut}",
+      "13": "    /bug                        Report a bug or share your session",
+      "14": "    /cd                         Move this session to a new working directory",
+      "15": "    /claude-api                 {bundledSkillDescription '/claude-api'}",
+      "16": "    /clear                      Start a new session with empty context; loops…",
+      "17": "    /code-review                {bundledSkillDescription '/code-review'}",
+      "18": "    ↓ 66 more",
+      "20": "  For more help: {docsOverviewUrl}",
+      "22": "  ↓ to navigate · ←/→ to switch · Esc to close"
+     },
+     "note": "Right shows the Commands tab: a search row and a list of the commands with descriptions at column 32, cut to end at cell 77 with '…'; '↓ 66 more' below; the tab name 'Commands' in inverse"
+    },
+    {
+     "input": {
+      "keys": [
+       "Right"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       0,
+       23
+      ],
+      "0": "{logo} {productName} v{version}",
+      "1": "{logo} {activeModelLabel} · {billingLabel}",
+      "2": "{logo} {workspace}",
+      "5": "❯ /help",
+      "7": "{ruleFullWidth}",
+      "8": "  Help  General   Commands   Custom commands",
+      "10": "  No custom commands yet",
+      "11": "  Add a command as a SKILL.md file in .claude/skills/<name>/",
+      "13": "  For more help: {docsOverviewUrl}",
+      "15": "  ←/→ to switch · Esc to close"
+     },
+     "note": "Right shows the Custom commands tab, which is shorter: the screen is redrawn with the header at the top again and the panel below the command line; 'Custom commands' in inverse"
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       0,
+       23
+      ],
+      "0": "{logo} {productName} v{version}",
+      "1": "{logo} {activeModelLabel} · {billingLabel}",
+      "2": "{logo} {workspace}",
+      "5": "❯ /help",
+      "6": "  ⎿  Help dialog dismissed",
+      "8": "{ruleFullWidth}",
+      "9": "❯",
+      "10": "{ruleFullWidth}",
+      "11": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 9,
+      "column": 2
+     },
+     "note": "Esc closes the panel; the transcript keeps the command and '⎿  Help dialog dismissed', and the composer follows"
+    },
+    {
+     "input": {
+      "text": "/model"
+     },
+     "rows": {
+      "rowRange": [
+       0,
+       23
+      ],
+      "0": "{logo} {productName} v{version}",
+      "1": "{logo} {activeModelLabel} · {billingLabel}",
+      "2": "{logo} {workspace}",
+      "5": "❯ /help",
+      "6": "  ⎿  Help dialog dismissed",
+      "8": "{ruleFullWidth}",
+      "9": "❯ /model",
+      "10": "{ruleFullWidth}",
+      "11": "  ❯ /model                      Switch model (currently {activeModelLabel})",
+      "12": "    /auto-mode-setup            Teach auto mode about your environment",
+      "13": "    /code-review                {bundledSkillDescription '/code-review'}",
+      "14": "    /effort                     Set the model's effort level",
+      "15": "    /update-config              {bundledSkillDescription '/update-config' line 1}",
+      "16": "                                {bundledSkillDescription '/update-config' line 2}",
+      "17": "    /loop                       {bundledSkillDescription '/loop' line 1}",
+      "18": "                                {bundledSkillDescription '/loop' line 2}",
+      "19": "    /claude-api                 {bundledSkillDescription '/claude-api'}",
+      "20": "    /status                     Show version, account, model, MCP servers, and",
+      "21": "                                setup warnings"
+     },
+     "drawnCursor": {
+      "row": 9,
+      "column": 8
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 1500
+     },
+     "rows": {
+      "rowRange": [
+       0,
+       23
+      ],
+      "0": "  ⎿  Help dialog dismissed",
+      "2": "❯ /model",
+      "4": "{ruleFullWidth}",
+      "5": "  Select model",
+      "6": "  Your pick is the default for new sessions. For other models, use --model.",
+      "20": "  ◐ Medium effort (default) ←/→ to adjust",
+      "22": "  ↑/↓ to navigate · s to use this session only · Enter to save · Esc to cancel",
+      "modelRows": "rows 8-18: the model list, not copied"
+     },
+     "note": "the model picker opens below the command line, scrolling the screen; its model rows hold prices and model descriptions and are not copied (rows 8-18 hold five models, each on two or three rows), as in fixtures/discovery/panel-and-clear-status-timing-120x40.json"
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       0,
+       23
+      ],
+      "0": "{logo} {productName} v{version}",
+      "1": "{logo} {activeModelLabel} · {billingLabel}",
+      "2": "{logo} {workspace}",
+      "5": "❯ /help",
+      "6": "  ⎿  Help dialog dismissed",
+      "8": "❯ /model",
+      "9": "  ⎿  Kept model as {activeModelLabel} (default)",
+      "11": "{ruleFullWidth}",
+      "12": "❯",
+      "13": "{ruleFullWidth}",
+      "14": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 12,
+      "column": 2
+     },
+     "note": "Esc keeps the model; the transcript records the command and its result"
+    },
+    {
+     "input": {
+      "keys": [
+       "Ctrl+C",
+       "Ctrl+C"
+      ]
+     },
+     "exitCode": 0,
+     "mainScreenAfterExit": {
+      "0": "{logo} {productName} v{version}",
+      "1": "{logo} {activeModelLabel} · {billingLabel}",
+      "2": "{logo} {workspace}",
+      "5": "❯ /help",
+      "6": "  ⎿  Help dialog dismissed",
+      "8": "❯ /model",
+      "9": "  ⎿  Kept model as {activeModelLabel} (default)",
+      "11": "{ruleFullWidth}",
+      "12": "❯",
+      "13": "{ruleFullWidth}",
+      "14": "  Press Ctrl-C again to exit",
+      "16": "Resume this session with:",
+      "17": "{command} --resume {sessionId}"
+     }
+    }
+   ],
+   "files": {
+    "profile": [
+     "added history.jsonl",
+     "added projects",
+     "added projects/{projectKey}",
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}"
+   ],
+   "mockRequests": [],
+   "proxyEvents": []
+  },
+  {
+   "name": "submissions: launch 3",
+   "steps": [
+    {
+     "input": {
+      "text": "look at @README.md please"
+     },
+     "rows": {
+      "rowRange": [
+       0,
+       8
+      ],
+      "0": "{logo} {productName} v{version}",
+      "1": "{logo} {activeModelLabel} · {billingLabel}",
+      "2": "{logo} {workspace}",
+      "5": "{ruleFullWidth}",
+      "6": "❯ look at @README.md please",
+      "7": "{ruleFullWidth}",
+      "8": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 6,
+      "column": 27
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 4000
+     },
+     "rows": {
+      "rowRange": [
+       0,
+       23
+      ],
+      "0": "{logo} {productName} v{version}",
+      "1": "{logo} {activeModelLabel} · {billingLabel}",
+      "2": "{logo} {workspace}",
+      "5": "❯ look at @README.md please",
+      "6": "  ⎿  Read README.md (3 lines)",
+      "8": "● ok",
+      "10": "✻ {verb} for {seconds} · done {clock}",
+      "12": "{ruleFullWidth}",
+      "13": "❯",
+      "14": "{ruleFullWidth}",
+      "15": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 13,
+      "column": 2
+     },
+     "note": "the transcript grows on the main screen above the composer: the prompt, '⎿  Read README.md (3 lines)', the reply and the completion line; the composer moves down with it"
+    },
+    {
+     "input": {
+      "text": "thanks"
+     },
+     "rows": {
+      "rowRange": [
+       0,
+       23
+      ],
+      "0": "{logo} {productName} v{version}",
+      "1": "{logo} {activeModelLabel} · {billingLabel}",
+      "2": "{logo} {workspace}",
+      "5": "❯ look at @README.md please",
+      "6": "  ⎿  Read README.md (3 lines)",
+      "8": "● ok",
+      "10": "✻ {verb} for {seconds} · done {clock}",
+      "12": "{ruleFullWidth}",
+      "13": "❯ thanks",
+      "14": "{ruleFullWidth}",
+      "15": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 13,
+      "column": 8
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 4000
+     },
+     "rows": {
+      "rowRange": [
+       0,
+       23
+      ],
+      "0": "{logo} {productName} v{version}",
+      "1": "{logo} {activeModelLabel} · {billingLabel}",
+      "2": "{logo} {workspace}",
+      "5": "❯ look at @README.md please",
+      "6": "  ⎿  Read README.md (3 lines)",
+      "8": "● ok",
+      "10": "✻ {verb} for {seconds} · done {clock}",
+      "12": "❯ thanks",
+      "14": "● ok",
+      "16": "✻ {verb} for {seconds} · done {clock}",
+      "18": "{ruleFullWidth}",
+      "19": "❯",
+      "20": "{ruleFullWidth}",
+      "21": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 19,
+      "column": 2
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Ctrl+C",
+       "Ctrl+C"
+      ]
+     },
+     "exitCode": 0,
+     "mainScreenAfterExit": {
+      "0": "{logo} {workspace}",
+      "3": "❯ look at @README.md please",
+      "4": "  ⎿  Read README.md (3 lines)",
+      "6": "● ok",
+      "8": "✻ {verb} for {seconds} · done {clock}",
+      "10": "❯ thanks",
+      "12": "● ok",
+      "14": "✻ {verb} for {seconds} · done {clock}",
+      "16": "{ruleFullWidth}",
+      "17": "❯",
+      "18": "{ruleFullWidth}",
+      "19": "  Press Ctrl-C again to exit",
+      "21": "Resume this session with:",
+      "22": "{command} --resume {sessionId}"
+     }
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects/{projectKey}/memory",
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}"
+   ],
+   "mockRequests": [
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-haiku-5-5",
+     "stream": true,
+     "tools": 0,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "<session>\nlook at @README.md please\n</session>{titleInstruction}"
+       ]
+      }
+     ]
+    },
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-haiku-5-5",
+     "stream": true,
+     "tools": 0,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "<session>\nlook at @README.md please\n</session>{titleInstruction}"
+       ]
+      }
+     ]
+    },
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-opus-5-5",
+     "stream": true,
+     "tools": 15,
+     "messages": [
+      {
+       "role": "user",
+       "content": "{readCallReminder: {\"file_path\":\"{runDirJson}\\\\ws\\\\README.md\"}}"
+      },
+      {
+       "role": "user",
+       "content": [
+        "{readResultReminder: \"1\\t# Probe workspace\\n2\\t\\n3\\tMention probe readme line.\\n4\\t\\n\"}",
+        "{attributionReminder}",
+        "look at @README.md please"
+       ]
+      },
+      {
+       "role": "system",
+       "content": [
+        "{environmentBlock: 'Is a git repository: false', 'Shell: bash'}"
+       ]
+      }
+     ]
+    },
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-opus-5-5",
+     "stream": true,
+     "tools": 15,
+     "messages": [
+      {
+       "role": "user",
+       "content": "{readCallReminder: {\"file_path\":\"{runDirJson}\\\\ws\\\\README.md\"}}"
+      },
+      {
+       "role": "user",
+       "content": [
+        "{readResultReminder: \"1\\t# Probe workspace\\n2\\t\\n3\\tMention probe readme line.\\n4\\t\\n\"}",
+        "{attributionReminder}",
+        "look at @README.md please"
+       ]
+      },
+      {
+       "role": "system",
+       "content": "{environmentBlock: 'Is a git repository: false', 'Shell: bash'}"
+      },
+      {
+       "role": "assistant",
+       "content": [
+        "ok"
+       ]
+      },
+      {
+       "role": "user",
+       "content": [
+        "thanks"
+       ]
+      }
+     ]
+    }
+   ],
+   "proxyEvents": [],
+   "mockRequestOrder": {
+    "c80p-1": [
+     "naming 1",
+     "turn 3",
+     "naming 1",
+     "turn 5"
+    ],
+    "c80p-2": [
+     "turn 3",
+     "naming 1",
+     "naming 1",
+     "turn 5"
+    ]
+   }
+  }
+ ],
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/slash-menu-80x24.json and fixtures/discovery/classic-renderer-120x40.json: {productName}, {assistantName}, {activeModelLabel} and {instructionsFile} in built-in descriptions, {ruleFullWidth}, {bundledSkillDescription '/name'} ('line k' for the k-th row of a wrapped one, 'cut' for a row that ends with '…'), {agentRow 'name'} (' selected' when the row starts with '  ❯ '), {logo}, {version}, {billingLabel} and {workspace}. A name placeholder followed by ' cut}' stands for that name cut so that the row ends at cell 77 with '…' (here '{assistantName cut}' for 'Clau…'). {docsOverviewUrl} is the documentation overview link, as in fixtures/discovery/filter-and-help.json; {verb}, {seconds} and {clock} in the completion line vary and are not compared.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), as in fixtures/terminal/composer-editing-80x24.json. drawnCursor is the single inverse cell the comparator draws as its cursor.",
+  "Step inputs: text is typed in one write at the cursor. afterDraft \"\" means the driver first deleted the draft that the previous step left with Backspace presses (two more than its length) and typed the text into the empty composer. A text step without afterDraft is typed into the draft the previous step left, which is empty at the start of a launch. keys are sent in order. repeat n sends the keys n times, one press at a time once the screen has settled; 'selected' lists the selection after each press. Rows are read about 500 ms after the output that followed the input settled (400 ms of quiet), unless waitMs says otherwise.",
+  "The footer suffix ' · ← for agents' and the effort notice, which in the classic renderer at 80 columns share row 8 with the footer, are timed effects (fixtures/discovery/slash-menu-120x40.json timedEffects) and are left out. {padToN} pads the row with spaces so that, with the text that follows it, the row is N cells wide (here 78: the row ends at cell 77), as {padTo78} in fixtures/discovery/slash-menu-80x24.json. File lists leave out .claude.json, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch added, modified or removed, read from the step snapshots and the watcher (the key file's temporary sessions/{pid}.{hash}.key.tmp.{hex8} is left out, as in the earlier fixtures); timedTemp lists the file-watch probe claude/fswatch-probe-{hex12}/ and its file probe, read from the watcher. Both are timed effects, observed but not compared (ADR 0015); sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid}, {hash} and {hex12} and gives the order of the writes.",
+  "In mockRequests, {titleInstruction}, {attributionReminder}, {environmentBlock}, {readCallReminder} and {readResultReminder} stand for comparator text that is not copied, as in fixtures/discovery/mention-submit-120x40.json.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
+  "proxyEvents lists the connections the refusing logger received during the launch; empty means none. They depend on launch 1 having recorded the marketplace attempt (conditions).",
+  "In launch 3, mockRequests is in a canonical order (by message count, then model): each submission sent the session-naming request (with the first prompt as the session text, for the second submission too) and its turn within a few milliseconds of each other, and they reached the mock in either order; mockRequestOrder gives the order per run.",
+  "A drawnCursor of {\"inverse\": [...]} lists the inverse runs as [row, first cell, end cell] when the screen has no single-cell cursor (an open panel)."
+ ],
+ "coverage": "Two runs, each in its own fresh run directory (c80p-1 and c80p-2 of this evidence; first input 1.8 to 1.8 s after the composer's first frame), agreed on every listed row, drawn cursor or inverse run, exit status, file change, mock request and proxy event of the measured launches after the normalizations. Unverified: /tui fullscreen from the classic renderer, other panels, a long transcript that scrolls past the screen, and the classic renderer in a git repository"
+}

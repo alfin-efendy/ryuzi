@@ -1,0 +1,201 @@
+{
+  "case": "user-and-flag-hooks-untrusted-120x40-and-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "949fcf0c-36b3-4749-a4a1-cd51978a5000",
+  "platform": "Windows",
+  "host": "print: stdin, stdout and stderr piped, in a hidden console inside a kill-on-close job object. Interactive: conpty-capture (tools/conpty-capture), inbox conhost pseudo console 120x40, inside a kill-on-close job object",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before every case and after the last run of the wave)",
+  "contractFor": "An earlier ticket (wave 11): which hooks run in a workspace that is not trusted, and when",
+  "summary": "In a workspace that was never trusted, hooks declared in the user's own settings file and hooks given with --settings (a file outside the workspace, a file inside it, or inline JSON) behave the same way. In print mode they all run: SessionStart, UserPromptSubmit and PreToolUse, with no notice. Interactively none of them runs while the trust dialog is open, and the dialog shows no hooks warning for them. After Yes they all run: SessionStart soon after the answering key (186 to 3,222 ms in the runs so far, not compared), then UserPromptSubmit and PreToolUse on the first prompt. While each of those two runs, the spinner names it ('running UserPromptSubmit hook', 'running PreToolUse hook'), and nothing else on screen mentions a hook. After No none runs and the process exits with status 1.",
+  "conditions": [
+    "the conditions of fixtures/extensions/pretooluse-decision-vs-deny-and-ask-rules-print.json (fresh probe root on another drive than the account's home, environment built from scratch, dummy key sk-ant-api03-{80 lowercase hex digits}-c10w10probA, HTTPS_PROXY and HTTP_PROXY at the refusing logger on 127.0.0.1:19140, git egress guard, Git for Windows found by the comparator, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1), except for trust",
+    "the workspace {ws} is an empty folder: no .claude folder, no .mcp.json; it is never trusted",
+    "the hooks run an owned copy of the hook script at {home}/c10-user-hooks/c10-hook.sh, outside the workspace, by absolute path; action ok logs the hook's stdin and environment, prints 'c10 {tag}-{Event} stdout line' on stdout and 'c10 {tag}-{Event} stderr line' on stderr, and exits 0",
+    "print: the profile starts with no .claude.json; settings.json exists only in the user case and holds only the hooks; stdin is at end of file",
+    "interactive: the profile's .claude.json holds hasCompletedOnboarding true, lastOnboardingVersion '2.1.337' and the dummy key's last 20 characters in customApiKeyResponses.approved, and no projects entry; settings.json holds {\"theme\": \"auto\"}, plus the hooks in the user case; WT_SESSION is set and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1",
+    "the mock streams a Bash tool_use of mkdir marker (id toolu_c10_000001) for the first main request and 'Mock reply.' for every other request"
+  ],
+  "sources": {
+    "user": {"tag": "User", "where": "{profileDir}\\settings.json", "argv": []},
+    "flag-outside": {"tag": "FlagOut", "where": "{home}\\c10-flag-settings.json, outside the workspace", "argv": ["--settings", "{home}\\c10-flag-settings.json"]},
+    "flag-inside": {"tag": "FlagIn", "where": "{ws}\\c10-flag-settings.json, inside the workspace", "argv": ["--settings", "{ws}\\c10-flag-settings.json"]},
+    "flag-inline": {"tag": "FlagInline", "where": "the --settings argument itself (print only)", "argv": ["--settings", "{the hooks object as one line of JSON}"]}
+  },
+  "hooksObject": "{\"hooks\": {\"SessionStart\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"bash \\\"{homeFwd}/c10-user-hooks/c10-hook.sh\\\" {tag}-SessionStart ok\"}]}], \"UserPromptSubmit\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"bash \\\"{homeFwd}/c10-user-hooks/c10-hook.sh\\\" {tag}-UserPromptSubmit ok\"}]}], \"PreToolUse\": [{\"matcher\": \"Bash\", \"hooks\": [{\"type\": \"command\", \"command\": \"bash \\\"{homeFwd}/c10-user-hooks/c10-hook.sh\\\" {tag}-PreToolUse ok\"}]}]}}, two-space indented with a final newline in the files",
+  "print": {
+    "argv": ["-p", "Create the marker directory.", "{source argv}", "--output-format", "stream-json", "--verbose", "--include-hook-events"],
+    "cases": ["user", "flag-outside", "flag-inside", "flag-inline"],
+    "expected": {
+      "hooksRun": "all three, in each source the same way",
+      "records": [
+        "system/hook_started and system/hook_response for hook_name 'SessionStart:startup' (exit_code 0, outcome success, stdout 'c10 {tag}-SessionStart stdout line\\n', stderr 'c10 {tag}-SessionStart stderr line\\n'), before system/init",
+        "the same pair for 'UserPromptSubmit'",
+        "system/init (permissionMode default), then the assistant's tool_use",
+        "the same pair for 'PreToolUse:Bash'",
+        "system/permission_denied, then the tool_result \"mkdir in '{ws}\\\\marker' needs approval. The path is inside the working directories for this session ('{ws}'), and Claude Code asks before a shell command creates, changes or removes files there.\" (is_error true, non_execution_kind user-rejected, permission_decision {reject, config}); the hook gives no decision",
+        "'Mock reply.' and the result record (subtype success, permission_denials lists the call)"
+      ],
+      "requests": "two claude-opus-5-5 requests with 14 tools. Their system-role message starts with 'SessionStart:startup hook success: c10 {tag}-SessionStart stdout line', followed by a blank line and the environment section, and carries 'UserPromptSubmit hook success: c10 {tag}-UserPromptSubmit stdout line' as its own paragraph just before the closing \"Today's date is ...\" line. The PreToolUse hook's stdout reaches no request",
+      "hookStdin": {
+        "SessionStart": "{\"session_id\":\"{sessionId}\",\"transcript_path\":\"{profileDir}\\\\projects\\\\{projectKey}\\\\{sessionId}.jsonl\",\"cwd\":\"{ws}\",\"hook_event_name\":\"SessionStart\",\"source\":\"startup\"}",
+        "UserPromptSubmit": "{\"session_id\":\"{sessionId}\",\"transcript_path\":\"...\",\"cwd\":\"{ws}\",\"prompt_id\":\"{uuid}\",\"permission_mode\":\"default\",\"hook_event_name\":\"UserPromptSubmit\",\"prompt\":\"Create the marker directory.\"}",
+        "PreToolUse": "{\"session_id\":\"{sessionId}\",\"transcript_path\":\"...\",\"cwd\":\"{ws}\",\"prompt_id\":\"{uuid}\",\"permission_mode\":\"default\",\"effort\":{\"level\":\"medium\"},\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"mkdir marker\",\"description\":\"Create a marker directory\"},\"tool_use_id\":\"toolu_c10_000001\"}"
+      },
+      "hookEnvironment": "working directory {ws}; CLAUDE_PROJECT_DIR {ws} with forward slashes; CLAUDE_ENV_FILE {profileDir}\\session-env\\{sessionId}\\sessionstart-hook-0.sh for SessionStart only; CLAUDECODE 1; CLAUDE_CODE_ENTRYPOINT sdk-cli. PreToolUse's environment names are exactly those of a trusted project PreToolUse hook (CLAUDE_EFFORT included), compared against the trusted control of fixtures/extensions/pretooluse-hook-untrusted-print.json",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "trustRecord": "none: the new .claude.json has no projects key",
+      "workspaceGains": "nothing"
+    }
+  },
+  "interactive": {
+    "size": {"columns": 120, "rows": 40},
+    "argv": "{source argv} only",
+    "cases": ["user", "flag-outside", "flag-inside"],
+    "keys": {
+      "yes": "wait for 'Yes, I trust this folder'; hold 4 s; Down; the marker (a loopback POST to the mock), then at once Enter; wait for the composer; type 'Create the marker directory.', Enter; wait 8 s; Esc; Ctrl+C twice",
+      "no": "wait for 'Yes, I trust this folder'; hold 4 s; the marker, then at once Enter (No, exit)"
+    },
+    "snapshots": {
+      "trust": {
+        "cursor": "hidden",
+        "rows": "rows 1 to 16 of trustDialogUserHooksOnly in fixtures/settings/hooks-and-mcp-before-trust-120x40-and-print.json, character for character, for every source: no row warns about hooks",
+        "rowsGiven": {
+          "1": "{boxRule}",
+          "2": " Accessing workspace:",
+          "4": " {ws}",
+          "6": " Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source",
+          "7": " project, or work from your team). If not, take a moment to review what's in this folder first.",
+          "9": " Claude Code'll be able to read, edit, and execute files here.",
+          "11": " Security guide",
+          "13": " ❯ No, exit",
+          "14": "   Yes, I trust this folder",
+          "16": " Enter to confirm · Esc to cancel"
+        }
+      },
+      "afterDown": {"cursor": "hidden", "rowsChanged": {"13": "   No, exit", "14": " ❯ Yes, I trust this folder"}},
+      "afterYes": {
+        "taken": "once the screen has settled after 'wait for the composer'",
+        "cursor": "hidden",
+        "rows": {
+          "1": " ▐▛███▛█   Claude Code v2.1.337",
+          "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          "3": " ▝▝   ▝▝   ~\\ws",
+          "5": "▎ Auto mode is now Claude Code's default permission mode.",
+          "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+          "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+          "8": "▎ https://code.claude.com/docs/en/permission-modes",
+          "35": "{effortNotice}",
+          "36": "{boxRule}",
+          "37": "❯\u00a0",
+          "38": "{boxRule}",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle){agentsSuffix}"
+        },
+        "note": "no row of the trust, afterDown, afterYes, afterPrompt or afterNo snapshot mentions a hook. Between afterYes and afterPrompt, while the UserPromptSubmit and PreToolUse hooks run, row 34's spinner names them (interactive.whileHooksRun). Row 37 is the empty composer, '❯' and U+00A0, as in fixtures/extensions/plugin-marketplace-install-remove-120x40.json; the submitted line on afterPrompt's row 10 has a plain space after '❯'. Row 35, the end of row 39 and the logo cells of rows 1 to 3 are timed (timedRows)"
+      },
+      "afterPrompt": {
+        "taken": "at the end of the 8 s wait after the prompt's Enter",
+        "cursor": "hidden",
+        "rowsChanged": {
+          "10": "❯ Create the marker directory.",
+          "12": "  Ran 1 shell command",
+          "14": "● Mock reply.",
+          "16": "✻ {verb} for {n}s · done {clock}"
+        },
+        "note": "the other rows are afterYes's, rows 35 and 39 timed as there (timedRows). Every afterPrompt so far came after the timed rows' window: row 35 was blank and row 39 '  ⏵⏵ auto mode on (shift+tab to cycle)'"
+      },
+      "afterNo": {
+        "cursor": [20, 0],
+        "rows": "the trust rows, plus 18 \"Claude Code didn't start because this folder isn't trusted.\" and 19 'Run claude again and choose Yes, or run it in another folder.'"
+      }
+    },
+    "timedRows": {
+      "rule": "row 35's effort notice and the footer's ' · ← for agents' follow timedEffects in fixtures/discovery/slash-menu-120x40.json. The notice shows from the composer's first frame until about 10 s later, and submitting the prompt neither ends nor renews it; the suffix shows while the draft is empty, until about 10 s after the composer's first frame. While the turn runs the footer reads '  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt', followed by the suffix while it lasts. {effortNotice} matches '{100 spaces}◐ medium · /effort' or a blank row 35, and {agentsSuffix} matches ' · ← for agents' or nothing. How soon a snapshot comes after the composer's first frame depends on the harness's pace, which is not part of this fixture, so both snapshots are written with the placeholders",
+      "clock": "milliseconds after the composer's first frame: the arrival of the output chunk that holds the first 'auto mode on' after the answering key (conpty-capture's chunks.jsonl against raw.vt). In every run of the three evidence sets the first '/effort' bytes came in the same chunk, 195 to 1,948 ms after the answering key",
+      "observed": [
+        "afterYes: 5,672 to 8,171 ms after the composer's first frame in the main evidence, 1,703 to 2,546 ms in the independent check d185d6b1-f204-41cc-8a8a-b02bae1f90a7, 6,423 to 8,635 ms in the re-measurement 0251d07e-96f7-4d0a-a34e-7dc39e4b77cf and 7,596 to 8,079 ms in the second re-measurement 296efa43-c2e1-4556-af28-5d8db2f6b821; every one showed the notice and the suffix",
+        "afterPrompt: 18,298 to 19,575 ms in the main evidence, 12,305 to 15,807 ms in the independent check, 17,636 to 22,240 ms in the re-measurement and 17,717 to 18,152 ms in the second re-measurement; none showed either",
+        "the window's end, in the re-measurement's polls: the notice was last seen 7,775 to 9,659 ms and first missing 9,925 to 13,341 ms after the composer's first frame, and the suffix last seen 7,775 to 9,978 ms and first missing 10,428 to 13,341 ms. The narrowest bounds came from flag-outside's run-2: the notice ended within (9,419, 9,925] and the suffix within (9,931, 10,450]. In user run-2 the notice had gone at 9,971 ms while the suffix still showed at 9,978 ms. In the second re-measurement's polls, 100 ms apart, the notice was last seen 9,890 to 9,932 ms and first missing 9,997 to 10,052 ms after the composer's first frame, and the suffix last seen 9,890 to 10,011 ms and first missing 10,006 to 10,132 ms",
+        "the suffix's start: missing from the snapshots taken 67 and 81 ms (flag-inside run-2) and 406 ms (flag-outside run-2) after the composer's first frame, which showed the notice, and shown in every later snapshot with an empty draft until the window ended",
+        "with a draft in the composer the footer had no suffix; while the turn ran it read '  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← for agents' in five runs' snapshots 7,775 to 9,978 ms after the first frame"
+      ],
+      "logo": "the logo cells (rows 1 to 3, columns 0 to 9) animate after the composer first appears and are compared only once they settle, as headerRows.logoAnimation in fixtures/extensions/plugin-dir-120x40.json describes. In the re-measurement they differed from afterYes's rows in snapshots 956 to 1,223 ms (flag-inside run-2) and 2,096 to 2,905 ms (flag-outside run-2) after the composer's first frame, and in the main evidence's user run-2 they were blank 2,796 ms after it. No later snapshot differed, and every afterYes and afterPrompt matched. These are observed values, not bounds",
+      "note": "observed values, not compared"
+    },
+    "whileHooksRun": {
+      "row34": "{glyph} {verb}… (running {Event} hook · {n}s[ · ↓ {k} tokens])",
+      "rule": "after Yes, between afterYes and afterPrompt, row 34 is the turn's spinner. While the UserPromptSubmit hook runs it reads '{glyph} {verb}… (running UserPromptSubmit hook · {n}s)'. While the PreToolUse hook runs it reads '{glyph} {verb}… (running PreToolUse hook · {n}s)', with ' · ↓ {k} tokens' before the closing parenthesis once a token count shows. Every snapshot taken while a hook script ran, by the script's own clock, named that script's event, and the spinner also named it before the script started and after it ended (observed). SessionStart, which runs before the composer appears, is never named: in a run's whole terminal output, 'hook' (in any case) appears only in these two spinner texts, once each in every Yes run, and never in a No run",
+      "screen": "while UserPromptSubmit is named: rows 1 to 8 as afterYes's, 10 '❯ Create the marker directory.', 35 {effortNotice}, 36 {boxRule}, 37 '❯\u00a0', 38 {boxRule} and 39 '  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt{agentsSuffix}', every other row blank, cursor hidden. While PreToolUse is named, the same, except that rows 12 and 13 read '{bullet} Creating a marker directory' and '  ⎿  $ mkdir marker', where {bullet} is '●' or a space (both were seen); rows 12 and 13 were still blank in the first two screens naming PreToolUse, read 10 ms apart, of one run of 296efa43-c2e1-4556-af28-5d8db2f6b821, and in the only such screen of one run of the independent check 04682b8c-3784-4ec2-9b5a-825c2bf9b48c",
+      "placeholders": "{glyph} is the spinner's animation frame ('·', '✢', '*', '✶', '✻' and '✽' were seen). {verb} is the running verb (Gesticulating, Inferring, Sock-hopping, Billowing, Beboppin', Befuddling, Gusting, Metamorphosing, Swooping, Transfiguring, Whatchamacalliting, Pondering, Computing, Effecting, Scurrying and Polishing were seen). {Event} is UserPromptSubmit or PreToolUse. {n} counts seconds: 0 in every snapshot but those of one run of 0251d07e-96f7-4d0a-a34e-7dc39e4b77cf, which showed 1. {k} is the token count: 2 to 5 were seen; UserPromptSubmit's spinner never had one, and in two runs the first snapshots naming PreToolUse had none yet",
+      "observed": [
+        "the spinner text was first written 61 to 75 ms after the prompt's Enter for UserPromptSubmit and 379 to 457 ms after it for PreToolUse in the second re-measurement 296efa43-c2e1-4556-af28-5d8db2f6b821, 53 to 220 ms and 365 to 845 ms in the main evidence, and 76 to 1,561 ms and 492 to 2,643 ms in the re-measurement 0251d07e-96f7-4d0a-a34e-7dc39e4b77cf (conpty-capture's raw output stream, conpty-capture's clock)",
+        "in the second re-measurement's polls, 100 ms apart, 24 snapshots in its six Yes runs named UserPromptSubmit, 169 to 320 ms after the Enter, and 34 named PreToolUse, 403 to 796 ms after it. The hook scripts' own clocks ran 173 to 395 ms and 494 to 814 ms after the Enter, and each of the 27 snapshots taken inside a script's run named that script's event. Mapped onto conpty-capture's clock through the answering key, snapshots named an event up to 64 ms after its script ended in these runs, and up to 518 ms before its script started in one run of 0251d07e-96f7-4d0a-a34e-7dc39e4b77cf, where the scripts started late under load",
+        "the re-measurement 0251d07e-96f7-4d0a-a34e-7dc39e4b77cf showed it in 16 snapshots (14 naming UserPromptSubmit and 2 naming PreToolUse), up to 2,865 ms after the Enter; the last of them read '· Befuddling… (running PreToolUse hook · 1s · ↓ 5 tokens)'. The independent check 04682b8c-3784-4ec2-9b5a-825c2bf9b48c saw it in all six of its Yes runs, in the snapshot taken right after the prompt's Enter or 500 ms later"
+      ],
+      "staticReading": "the spinner's text comes from the main thread's latest hook progress: 'running {Event} hook', 'running {Event} hooks… {settled}/{count}' when one event runs several hooks, or a running hook's own statusMessage followed by '…' (chunk-7efwbsvy.js). Several hooks on one event and statusMessage are unmeasured",
+      "note": "row34 and screen are compared, with row 35, the footer suffix and {glyph}, {verb}, {n} and {k} as stated; which snapshot first or last shows the spinner depends on the harness's pace and the machine's load, so the times are observed values, not compared"
+    },
+    "expected": {
+      "beforeAnswer": "no hook runs while the trust dialog is open: the hook log folder stayed empty in every step before the marker, and every hook's own clock is later than the answering key. The dialog was on screen 4,442 to 6,428 ms before the key (4,451 to 6,349 ms in the re-measurement and 4,434 to 6,150 ms in the second re-measurement)",
+      "yes": {
+        "hooksRun": "SessionStart after the answer, then UserPromptSubmit and PreToolUse on the prompt, each exit 0; the same for every source",
+        "sessionStartAfterAnsweringKeyMs": "246 to 3,222 in the main evidence, 186 to 369 in the independent check d185d6b1-f204-41cc-8a8a-b02bae1f90a7, 231 to 1,443 in the re-measurement 0251d07e-96f7-4d0a-a34e-7dc39e4b77cf and 205 to 351 in the second re-measurement 296efa43-c2e1-4556-af28-5d8db2f6b821 (observed, not compared)",
+        "requests": "three: a claude-haiku-5-5 request with no tools whose user message starts '<session>\\nCreate the marker directory.\\n</session>' (the session title), then two claude-opus-5-5 requests with 15 tools. The two main requests carry the SessionStart and UserPromptSubmit lines in the same places as in print (the system-role message is longer than in print). In auto mode they also carry safeguards.classifier_context, whose rule_roots.flagSettings is the folder of the --settings file ({home} for flag-outside) and {ws} for flag-inside and the user source; once the run root and the tag are replaced, that is the only difference between the sources' request bodies (re-measurement)",
+        "hookStdin": "as in print, except that SessionStart's stdin adds \"model\":\"claude-opus-5-5\" after source, and permission_mode is 'auto'",
+        "hookEnvironment": "as in print, except CLAUDE_CODE_ENTRYPOINT cli; besides the variables this probe set (WT_SESSION, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL), the environment names add only COLUMNS and LINES",
+        "toolCall": "runs in auto mode with no prompt ('Ran 1 shell command'); marker/ is created; tool_result '(Bash completed with no output)'",
+        "trustRecord": "the projects entry for {wsFwd} with hasTrustDialogAccepted true",
+        "exitCode": 0
+      },
+      "no": {
+        "hooksRun": "none",
+        "requests": "none",
+        "exitCode": 1,
+        "exitAfterAnsweringKeyMs": "51 to 155 in the main evidence (53 to 158 after the marker POST), 39 to 79 in the independent check d185d6b1-f204-41cc-8a8a-b02bae1f90a7, 51 to 459 in the re-measurement 0251d07e-96f7-4d0a-a34e-7dc39e4b77cf (54 to 462 after the marker POST) and 36 to 52 in the second re-measurement 296efa43-c2e1-4556-af28-5d8db2f6b821 (39 to 54 after the marker POST); observed, not compared",
+        "trustRecord": "none: .claude.json gains no projects key; the profile gains .claude.json's backup and sessions/"
+      }
+    }
+  },
+  "network": "no connection to the proxy and none outside loopback, in every run",
+  "credentialManager": "no target added or removed",
+  "processes": "none left in the job after any run",
+  "negativePath": "No at the trust dialog (no hook, no request, exit 1). The untrusted print runs show no refusal of these hooks: nothing is withheld and nothing is printed on stderr.",
+  "staticReading": "Configured hooks are skipped with 'Skipping {event} hook execution - workspace trust not accepted' while trust is pending (TY() in chunk-apeq4vjx.js), whatever file declares them. A separate check that vouches for a hook by its source (userSettings, flagSettings and policySettings, and not flagSettings when the --settings file is inside the launch folder: 'with no workspace trust a --settings file does not vouch for a hook') applies only where personsHooksRunUntrusted is set, which only WorktreeRemove sets; these runs do not reach it. The trust dialog's hooks warning lists the folder's own settings files (chunk-8znqvxxq.js).",
+  "identity": {
+    "substitutions": {
+      "userSettingsPath": "{profileDir}\\settings.json becomes Ryuzi's user settings file (ADR 0005)",
+      "productName": "the dialogs name the comparator ('Claude Code didn't start because this folder isn't trusted.', 'Run claude again …'); Ryuzi's wording follows its identity rules"
+    },
+    "note": "ADR 0052 withholds only the hooks of an untrusted workspace's project and local files (and its .mcp.json servers) in print mode; hooks from the user's own file, managed settings and the command line run as in a trusted workspace, which is what the print cases here record for the comparator"
+  },
+  "normalizations": [
+    "{home} is the probe root (also HOME and USERPROFILE) and {homeFwd} the same with forward slashes; {ws} is {home}\\ws and {wsFwd} the same with forward slashes; {profileDir} is CLAUDE_CONFIG_DIR; {sessionId} and {uuid} are UUIDs; {projectKey} is the workspace path with ':' and '\\' replaced by '-'.",
+    "{boxRule} is 120 '─' characters; {verb} is the spinner's verb: in afterPrompt's row 16 the finished one (Worked, Baked, Brewed, Churned, Cogitated, Cooked, Crunched and Sautéed were seen), and in whileHooksRun's row 34 the running one; {n} is its seconds and {clock} the local time. {effortNotice} and {agentsSuffix} are timed (interactive.timedRows).",
+    "Rows and the cursor count from 0. Trailing ASCII spaces are dropped; U+00A0 is kept and written \u00a0, as in fixtures/settings/hooks-and-mcp-before-trust-120x40-and-print.json.",
+    "The hook log's file names, {epochMs}-{pid}-{tag}-{Event}.stdin and .meta, are compared without their time and process ID.",
+    "The answering key's time is the mock's log time for the marker POST plus the key's offset after the marker in conpty-capture's input log (2 to 4 ms); hook times are the hook script's own clock. An exit time is conpty-capture's exit record less the answering key's input record.",
+    "Usage, cost, timing and ID fields of stream-json records, system/hook_progress records and the profile's .last-cleanup are not compared (fixtures/extensions/pretooluse-hook-untrusted-print.json)."
+  ],
+  "remeasure": [{
+    "evidenceId": "0251d07e-96f7-4d0a-a34e-7dc39e4b77cf",
+    "cases": "the three interactive sources with Yes and with No, and the four print sources",
+    "conditions": [
+      "this fixture's conditions and contributions, run by the main evidence's driver with its probe directory and proxy port changed: two runs per case (run-1 and run-2), each in a fresh probe root; HTTPS_PROXY and HTTP_PROXY pointed at 127.0.0.1:19141, that runner's assigned loopback port, held by a logger that refuses every request with 403; the git egress stub logged nothing",
+      "the Yes keys as written, with more snapshots, none of which waits for output to settle: one every 250 ms for 4 s after the answering key, one 300 ms after the prompt's Enter, and one every 500 ms through the 8 s wait. afterYes was read 1 s after the composer was found, and afterPrompt at the end of the wait"
+    ],
+    "observed": "all 20 runs matched this fixture as corrected, and each case's runs agreed, timed cells aside. The 8 print runs matched on the record sequence with system/hook_progress set aside (flag-outside run-1 had two), the hooks' output, the tool result, the requests and their hook lines, stderr, the exit status and the trust record. The 12 interactive runs matched on every row and the cursor of the trust, afterDown, afterYes, afterPrompt and afterNo snapshots, the hooks' order and phase against the answering key, their stdin and environment names, the requests, the trust record and the exit status. Row 37 was '❯' and U+00A0 in every Yes run, as in the 7 Yes runs of the main evidence and the 6 of the independent check. Every Yes run exited 0, its two Ctrl+C presses 484 to 540 ms apart. No run connected to the proxy, none changed the Credential Manager, and none left a process in its job",
+    "correction": "interactive.snapshots.afterYes gave row 37 as '❯' where every capture has '❯' and U+00A0, gave rows 35 and 39 of afterYes and afterPrompt as fixed values although they are timed, and expected.no.exitAfterAnsweringKeyMs counted '53 to 158' from the marker POST, not the key; the independent check d185d6b1-f204-41cc-8a8a-b02bae1f90a7 at f063405 found all three. Row 37 is now '❯\u00a0', rows 35 and 39 are written with {effortNotice} and {agentsSuffix} under interactive.timedRows with the observed times, the exit is counted from the key, and a normalization states the row rules"
+  }, {
+    "evidenceId": "296efa43-c2e1-4556-af28-5d8db2f6b821",
+    "cases": "the three interactive sources with Yes and with No, and the four print sources",
+    "conditions": [
+      "this fixture's conditions and contributions, run by the driver of the re-measurement 0251d07e-96f7-4d0a-a34e-7dc39e4b77cf with its probe directory and scratch folder changed: two runs per case (run-1 and run-2), each in a fresh probe root; HTTPS_PROXY and HTTP_PROXY pointed at 127.0.0.1:19141, that runner's assigned loopback port, held by a logger that refuses every request with 403; the git egress stub logged nothing",
+      "the Yes keys as written, with denser snapshots, none of which waits for output to settle: one every 100 ms for 4 s once the screen had settled after the answering key, one every 100 ms for 4 s after the prompt's Enter, then one every 500 ms for 4 s. afterYes was read 1 s after the composer was found, and afterPrompt at the end of the wait",
+      "besides the snapshots, conpty-capture's raw output stream was searched for every 'hook' (in any case): in these 12 interactive runs, in the main evidence's 13 and in the 12 of the re-measurement 0251d07e-96f7-4d0a-a34e-7dc39e4b77cf"
+    ],
+    "observed": "all 20 runs matched this fixture as corrected, and each case's runs agreed, timed cells aside. No row of the trust, afterDown, afterYes, afterPrompt or afterNo snapshots mentioned a hook. The 58 snapshots in the six Yes runs whose screen mentioned a hook had it only on row 34, and each matched whileHooksRun.row34 and whileHooksRun.screen, as did the 16 such snapshots of the re-measurement 0251d07e-96f7-4d0a-a34e-7dc39e4b77cf and the 8 of the independent check 04682b8c-3784-4ec2-9b5a-825c2bf9b48c. In the raw output of each of the 19 Yes runs of the three evidence sets, 'hook' appeared exactly twice, in '(running UserPromptSubmit hook' and in '(running PreToolUse hook', and it never appeared in their 18 No runs, so SessionStart was never named. The 8 print runs matched on the record sequence (no system/hook_progress record), the hooks' output, the tool result, the requests and their hook lines, stderr, the exit status and the trust record. Once run roots, tags and IDs were replaced, the sources' request bodies were identical, except rule_roots.flagSettings in the interactive runs. Hook stdin and environment names matched the fixture. Every Yes run exited 0, its two Ctrl+C presses 480 to 512 ms apart, and every No run exited 1. The first '/effort' bytes came in the chunk of the composer's first frame, 209 to 284 ms after the answering key. No run connected to the proxy, none changed the Credential Manager, and none left a process in its job",
+    "correction": "interactive.snapshots.afterYes.note said that no row mentions a hook 'in this or any later snapshot'. The independent check 04682b8c-3784-4ec2-9b5a-825c2bf9b48c at 1059f59 saw row 34's spinner name UserPromptSubmit and PreToolUse while they ran, in all six of its Yes runs, and the snapshots of the re-measurement 0251d07e-96f7-4d0a-a34e-7dc39e4b77cf show the same 16 times. The note now covers only the trust, afterDown, afterYes, afterPrompt and afterNo snapshots, interactive.whileHooksRun states the spinner and the screen while those hooks run, the summary says so, and {verb} also names the spinner's running verb"
+  }],
+  "coverage": "Print: four sources, two runs each. Interactive: three sources, Yes and No, two runs each, and a third run of the user source's Yes case. Every case's runs agreed on stdout records or every snapshot's rows and cursor (timed cells aside), stderr, exit status, the requests' models, tools, roles, tool results and hook lines, the hooks' order, stdin and environment, the phase of each hook against the answering key, the trust record and the workspace. One run's exit was not compared: in the user source's first Yes run the two Ctrl+C presses were written 862 ms apart (480 to 606 ms in the other Yes runs), the second one showed 'Press Ctrl-C again to exit' again, and the harness ended the process after its 30 s wait; its other facts matched runs 2 and 3, which exited 0. The spinner while the hooks run (whileHooksRun) comes from the six Yes runs of the second re-measurement, polled every 100 ms, and from the raw output of every interactive run of the three evidence sets. The sources differed only in the tag, the argv and where the settings file lies. Not covered: policy (managed) settings hooks, a --settings file that also holds permissions, Esc at the trust dialog, events other than the three, --settings in interactive inline form, and a workspace that is a git checkout."
+}

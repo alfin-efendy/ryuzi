@@ -1,0 +1,138 @@
+{
+  "case": "composer-model-key-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "f75f7927-9e5f-41e6-a869-336d666026e6",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set, using the alternate screen",
+  "conditions": [
+    "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5. One interactive launch per run with a fresh home, profile, temporary directory and trusted workspace {ws}. The default fullscreen renderer starts in manual mode.",
+    "The harness seeds {profile}\\.claude.json with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key approved in customApiKeyResponses and hasTrustDialogAccepted true for the workspace. {profile}\\settings.json contains {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The harness seeds {home}\\edit.py. The stand-in editor appends \" EDITED_PI\" to its last argument and logs that path in {home}\\edit.log.",
+    "The harness inherits no environment variables. HOME and USERPROFILE are {home}, APPDATA and LOCALAPPDATA are under {home}, TEMP and TMP are {home}\\temp, and CLAUDE_CONFIG_DIR is {profile}. PATH contains the Windows system directories and PowerShell. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND names an SSH stub.",
+    "DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1. EDITOR and VISUAL both run {python} -I {home}\\edit.py.",
+    "ANTHROPIC_API_KEY={dummyKey} and ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort} for the loopback mock Provider. HTTPS_PROXY and HTTP_PROXY point to the closed port at http://127.0.0.1:{proxyPort}. NO_PROXY=127.0.0.1,localhost.",
+    "The driver waits up to 90000 ms for the composer, sleeps 1500 ms and records the start snapshot. Text and keys use win32-input-mode records. The exit sequence is Ctrl+C twice, followed by a wait for exit of up to 20000 ms.",
+    "The case ran in a command sandbox.",
+    "In cx-model-key run-1 the driver sends the named Alt+P key with character code 80 and the Alt state. In run-2 the text input is \"\u001bp\" (Escape and lowercase p in one write, character codes 27 and 112). Both runs then send Down and Escape. Each input is followed by 1500 ms and a snapshot."
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "expected": {
+    "before": {
+      "after": "start",
+      "rows": {
+        "35": "{padTo100}◐ medium · /effort",
+        "36": "{ruleFullWidth}",
+        "37": "❯",
+        "38": "{ruleFullWidth}"
+      },
+      "drawnCursor": [37, 2],
+      "note": "Row 39 matches fixtures/terminal/model-origin-display.json $.cases[0].composer.rows[\"39\"]."
+    },
+    "cases": {
+      "run-1": {
+        "steps": [
+          {
+            "after": "alt-p",
+            "rows": {
+              "26": "",
+              "27": "",
+              "35": "{padTo100}◐ medium · /effort",
+              "37": "❯",
+              "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+            },
+            "drawnCursor": [37, 2],
+            "note": "No picker appears."
+          },
+          {
+            "after": "down",
+            "rows": {
+              "35": "{padTo100}◐ medium · /effort",
+              "37": "❯",
+              "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+            },
+            "drawnCursor": [37, 2]
+          },
+          {
+            "after": "escape",
+            "rows": {
+              "35": "",
+              "37": "❯",
+              "39": "  ⏸ manual mode on · ? for shortcuts"
+            },
+            "drawnCursor": [37, 2]
+          }
+        ]
+      },
+      "run-2": {
+        "steps": [
+          {
+            "after": "alt-p",
+            "rows": {
+              "29": "",
+              "30": "    1. Default (recommended)  Use the default model (currently Opus 5.5) · $4/$20 per Mtok",
+              "31": "  ❯ 2. Opus ✔                 Opus 5.5 · Best for everyday, complex tasks · $4/$20 per Mtok",
+              "32": "    3. Fable                  Fable 5.2 · Most capable for your hardest and longest-running tasks · $8/$40 per Mtok",
+              "33": "    4. Sonnet                 Sonnet 5.5 · Efficient for routine tasks · $2/$10 per Mtok",
+              "34": "    5. Haiku                  Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts",
+              "35": "{padTo30}over 100k)",
+              "36": "",
+              "38": ""
+            },
+            "note": "Opus is checked and focused under --model claude-opus-5-5. For Esc+p and row 26 see fixtures/terminal/esc-key-pairs-120x40.json $.expected.outcomes.p.oneKey. Rows 27, 28, 37 and 39 match fixtures/terminal/esc-in-pickers-120x40.json $.expected.model.picker.rows."
+          },
+          {
+            "after": "down",
+            "rows": {
+              "31": "    2. Opus ✔                 Opus 5.5 · Best for everyday, complex tasks · $4/$20 per Mtok",
+              "32": "  ❯ 3. Fable                  Fable 5.2 · Most capable for your hardest and longest-running tasks · $8/$40 per Mtok",
+              "37": "  ◐ Medium effort (default) ←/→ to adjust"
+            },
+            "note": "The pointer moves to Fable. The check stays on Opus."
+          },
+          {
+            "after": "escape",
+            "rows": {
+              "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+              "6": "",
+              "26": "",
+              "27": "",
+              "35": "",
+              "36": "{ruleFullWidth}",
+              "37": "❯",
+              "38": "{ruleFullWidth}",
+              "39": "  ⏸ manual mode on · ? for shortcuts"
+            },
+            "drawnCursor": [37, 2],
+            "note": "The empty composer returns with the Opus header and no command result in the transcript."
+          }
+        ]
+      }
+    },
+    "requests": [],
+    "files": {
+      "settingsAfter": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "profile": "No history.jsonl or project journal in the saved profile."
+    },
+    "afterExit": "Both launches exited with code 0."
+  },
+  "identity": {
+    "undecided": {
+      "comparator": "Claude Code 2.1.337 is the captured product and version.",
+      "profile": "The seeded profile file is .claude.json. CLAUDE_CONFIG_DIR, CLAUDE_CODE_DISABLE_CLAUDE_MDS and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL name the comparator. ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL name its Provider.",
+      "model": "claude-opus-5-5 is the launch Model.",
+      "labels": "Opus, Opus 5.5, Fable, Fable 5.2, Sonnet, Sonnet 5.5, Haiku, Haiku 5.5, the catalog descriptions, prices and API Usage Billing are comparator labels."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws directory and {profile} its profile directory. {python} is the absolute path to the stand-in interpreter. Paths use backslashes.",
+    "{dummyKey} stands for the offline API key, {mockPort} for the loopback Provider port and {proxyPort} for the unused proxy port. WT_SESSION is recorded only as set.",
+    "Only listed rows are compared. Rows and columns count from zero. The after field names the capture step. The drawnCursor pair gives the row and column of the inverse cell. Compare U+00A0 as a space and ignore trailing spaces. {ruleFullWidth} is 120 copies of ─. {padToN} pads with spaces to column N."
+  ],
+  "coverage": "Two runs of cx-model-key used different key encodings. Both ended with the empty composer, unchanged settings and no requests. Only run-2 opened the picker. The captures do not establish the Model of a subsequent request. No selection was saved. Image paste and history search were not measured."
+}

@@ -1,0 +1,496 @@
+{
+  "case": "transcript-keys-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "dbce6538-b0f6-4c95-a4d4-08f264b8108f",
+  "comparator": "Reference build 2.1.337, pin 22c67de30d21ccd5",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost with WT_SESSION set",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--permission-mode",
+    "default"
+  ],
+  "conditions": [
+    "Stock f02-26, launch 1 of run 1 in each named case. Fresh trusted workspace and seeded profile with theme auto. Default fullscreen renderer. Loopback scripted Provider.",
+    "LineNNN ranges are inclusive, zero padded to three digits and joined by LF. Each prompt is submitted with Enter. Rows are zero based with trailing spaces removed. Completion verbs, times and spinner phase vary.",
+    "Only viewport boundaries, numbered extremes, selected landmarks and the scroll hint are kept. Detailed replies have a stamp row before the first line and a blank row 37."
+  ],
+  "keys": {
+    "prompt": "Number the lines.",
+    "lines": [
+      1,
+      120
+    ],
+    "baseline": {
+      "rows": {
+        "0": "  Line088",
+        "32": "  Line120",
+        "34": "{completion}"
+      },
+      "hint": ""
+    },
+    "steps": [
+      {
+        "label": "a00",
+        "key": "Ctrl+Home",
+        "rows": {
+          "0": "",
+          "6": "❯ Number the lines.",
+          "8": "● Line001",
+          "34": "  Line027                                      Jump to bottom (ctrl+End) ↓"
+        },
+        "hint": "Jump to bottom (ctrl+End) ↓"
+      },
+      {
+        "label": "a01",
+        "key": "Ctrl+End",
+        "rows": {
+          "0": "  Line088",
+          "32": "  Line120",
+          "34": "{completion}"
+        },
+        "hint": ""
+      },
+      {
+        "label": "a02",
+        "key": "Ctrl+O",
+        "rows": {
+          "0": "  Line086",
+          "34": "  Line120",
+          "36": "{completion}",
+          "37": ""
+        },
+        "hint": ""
+      },
+      {
+        "label": "a03",
+        "key": "Up",
+        "rows": {
+          "0": "  Line085",
+          "35": "  Line120",
+          "36": "",
+          "37": ""
+        },
+        "hint": ""
+      },
+      {
+        "label": "a04",
+        "key": "k",
+        "rows": {
+          "0": "  Line084",
+          "36": "  Line120",
+          "37": ""
+        },
+        "hint": ""
+      },
+      {
+        "label": "a05",
+        "key": "Ctrl+P",
+        "rows": {
+          "0": "  Line083",
+          "36": "  Line119",
+          "37": ""
+        },
+        "hint": ""
+      },
+      {
+        "label": "a06",
+        "key": "Down",
+        "rows": {
+          "0": "  Line084",
+          "36": "  Line120",
+          "37": ""
+        },
+        "hint": ""
+      },
+      {
+        "label": "a07",
+        "key": "j",
+        "rows": {
+          "0": "  Line085",
+          "35": "  Line120",
+          "36": "",
+          "37": ""
+        },
+        "hint": ""
+      },
+      {
+        "label": "a08",
+        "key": "Ctrl+N",
+        "rows": {
+          "0": "  Line086",
+          "34": "  Line120",
+          "36": "{completion}",
+          "37": ""
+        },
+        "hint": ""
+      },
+      {
+        "label": "a09",
+        "key": "Ctrl+U",
+        "rows": {
+          "0": "  Line068",
+          "36": "  Line104",
+          "37": ""
+        },
+        "hint": ""
+      },
+      {
+        "label": "a10",
+        "key": "Ctrl+B",
+        "rows": {
+          "0": "  Line032",
+          "36": "  Line068",
+          "37": ""
+        },
+        "hint": ""
+      },
+      {
+        "label": "a11",
+        "key": "Ctrl+D",
+        "rows": {
+          "0": "  Line050",
+          "36": "  Line086",
+          "37": ""
+        },
+        "hint": ""
+      },
+      {
+        "label": "a12",
+        "key": "Ctrl+F",
+        "rows": {
+          "0": "  Line086",
+          "34": "  Line120",
+          "36": "{completion}",
+          "37": ""
+        },
+        "hint": ""
+      },
+      {
+        "label": "a13",
+        "key": "b",
+        "rows": {
+          "0": "  Line050",
+          "36": "  Line086",
+          "37": ""
+        },
+        "hint": ""
+      },
+      {
+        "label": "a14",
+        "key": "Space",
+        "rows": {
+          "0": "  Line086",
+          "34": "  Line120",
+          "36": "{completion}",
+          "37": ""
+        },
+        "hint": ""
+      },
+      {
+        "label": "a15",
+        "key": "PageUp",
+        "rows": {
+          "0": "  Line068",
+          "36": "  Line104",
+          "37": ""
+        },
+        "hint": ""
+      },
+      {
+        "label": "a16",
+        "key": "PageDown",
+        "rows": {
+          "0": "  Line086",
+          "34": "  Line120",
+          "36": "{completion}",
+          "37": ""
+        },
+        "hint": ""
+      },
+      {
+        "label": "a17",
+        "key": "Home",
+        "rows": {
+          "0": "",
+          "6": "❯ Number the lines.",
+          "9": "● Line001",
+          "36": "  Line028",
+          "37": ""
+        },
+        "hint": ""
+      },
+      {
+        "label": "a18",
+        "key": "Up",
+        "rows": {
+          "0": "",
+          "6": "❯ Number the lines.",
+          "9": "● Line001",
+          "36": "  Line028",
+          "37": ""
+        },
+        "hint": ""
+      },
+      {
+        "label": "a19",
+        "key": "Shift+G",
+        "rows": {
+          "0": "  Line086",
+          "34": "  Line120",
+          "36": "{completion}",
+          "37": ""
+        },
+        "hint": ""
+      },
+      {
+        "label": "a20",
+        "key": "g",
+        "rows": {
+          "0": "",
+          "6": "❯ Number the lines.",
+          "9": "● Line001",
+          "36": "  Line028",
+          "37": ""
+        },
+        "hint": ""
+      },
+      {
+        "label": "a21",
+        "key": "End",
+        "rows": {
+          "0": "  Line086",
+          "34": "  Line120",
+          "36": "{completion}",
+          "37": ""
+        },
+        "hint": ""
+      },
+      {
+        "label": "a22",
+        "key": "Down",
+        "rows": {
+          "0": "  Line086",
+          "34": "  Line120",
+          "36": "{completion}",
+          "37": ""
+        },
+        "hint": ""
+      },
+      {
+        "label": "a23",
+        "key": "Ctrl+Home",
+        "rows": {
+          "0": "",
+          "6": "❯ Number the lines.",
+          "9": "● Line001",
+          "36": "  Line028",
+          "37": ""
+        },
+        "hint": ""
+      },
+      {
+        "label": "a24",
+        "key": "Ctrl+End",
+        "rows": {
+          "0": "  Line086",
+          "34": "  Line120",
+          "36": "{completion}",
+          "37": ""
+        },
+        "hint": ""
+      },
+      {
+        "label": "a25",
+        "key": "q",
+        "rows": {
+          "0": "  Line088",
+          "32": "  Line120",
+          "34": "{completion}"
+        },
+        "hint": ""
+      }
+    ]
+  },
+  "single": {
+    "workspaceLength": 64,
+    "prompts": [
+      "One line.",
+      "Number the lines.",
+      "Make a folder."
+    ],
+    "reply": "Only row.",
+    "lines": [
+      1,
+      10
+    ],
+    "tool": "Bash",
+    "input": {
+      "command": "mkdir made",
+      "description": "Make a folder"
+    },
+    "before": {
+      "rows": {
+        "0": "",
+        "8": "● Only row.",
+        "10": "{completion}",
+        "12": "❯ Number the lines.",
+        "14": "● Line001",
+        "23": "  Line010",
+        "25": "{completion}",
+        "34": ""
+      },
+      "hint": ""
+    },
+    "prompt": {
+      "rows": {
+        "0": "",
+        "1": "",
+        "2": "{completion}",
+        "4": "❯ Number the lines.",
+        "6": "● Line001",
+        "15": "  Line010",
+        "17": "{completion}",
+        "19": "❯ Make a folder.",
+        "22": "  ⎿  $ mkdir made",
+        "23": "",
+        "32": " Do you want to proceed?"
+      },
+      "hint": ""
+    },
+    "dismiss": "Escape"
+  },
+  "stream": {
+    "cases": [
+      {
+        "name": "absentTicks",
+        "settings": {
+          "spinnerTipsEnabled": false
+        }
+      },
+      {
+        "name": "trueTicks",
+        "settings": {
+          "spinnerTipsEnabled": false,
+          "autoScrollEnabled": true
+        }
+      },
+      {
+        "name": "falseTicks",
+        "settings": {
+          "spinnerTipsEnabled": false,
+          "autoScrollEnabled": false
+        }
+      }
+    ],
+    "prompts": [
+      "Number the lines.",
+      "Continue here.",
+      "Continue there."
+    ],
+    "lines": [
+      [
+        1,
+        60
+      ],
+      [
+        61,
+        72
+      ],
+      [
+        73,
+        84
+      ]
+    ],
+    "holdMs": [
+      0,
+      6900,
+      7500
+    ],
+    "inputs": [
+      "seed reply",
+      "bottom submit",
+      "tick1 reply",
+      "away submit",
+      "up PageUp",
+      "tick2 reply",
+      "end Ctrl+End"
+    ],
+    "expected": {
+      "seed": {
+        "rows": {
+          "0": "  Line028",
+          "32": "  Line060",
+          "34": "{completion}"
+        },
+        "hint": ""
+      },
+      "bottom": {
+        "rows": {
+          "0": "  Line032",
+          "28": "  Line060",
+          "32": "❯ Continue here.",
+          "34": "{spinner}"
+        },
+        "hint": ""
+      },
+      "tick1": {
+        "rows": {
+          "0": "  Line045",
+          "19": "❯ Continue here.",
+          "32": "  Line072",
+          "34": "{completion}"
+        },
+        "hint": ""
+      },
+      "away": {
+        "rows": {
+          "0": "  Line049",
+          "28": "  Line072",
+          "32": "❯ Continue there.",
+          "34": "{spinner}"
+        },
+        "hint": ""
+      },
+      "up": {
+        "rows": {
+          "0": "❯ Number the lines.",
+          "1": "  Line033",
+          "32": "❯ Continue here.",
+          "34": "● Line061                                      Jump to bottom (ctrl+End) ↓"
+        },
+        "hint": "Jump to bottom (ctrl+End) ↓"
+      },
+      "tick2": {
+        "rows": {
+          "0": "❯ Number the lines.",
+          "1": "  Line033",
+          "32": "❯ Continue here.",
+          "34": "● Line061                                      1 new message (ctrl+End) ↓"
+        },
+        "hint": "1 new message (ctrl+End) ↓"
+      },
+      "end": {
+        "rows": {
+          "0": "",
+          "2": "❯ Continue here.",
+          "4": "● Line061",
+          "19": "❯ Continue there.",
+          "32": "  Line084",
+          "34": "{completion}"
+        },
+        "hint": ""
+      }
+    }
+  },
+  "coverage": [
+    "All Transcript scroll bindings of g8 and the keyboard paging and end bindings of Scroll. The one-row reply at 8 before consent lands at 0 and is blank.",
+    "The three autoScrollEnabled variants produced identical boundaries and hints. Each tick releases one held SSE text reply. No within-block delay control in the stock mock.",
+    "Wheel bindings of g8 belong to ticket 50, selection to 27. No classic renderer or Windows Terminal claim.",
+    "Source only, not recorded: the hint's count of new messages above one. Ig in chunk-95501bc6.js shows '{n} new message(s)', and pP counts each run of assistant messages with text, which another message ends. Unmeasured: the hint when only entries without reply text arrive."
+  ]
+}

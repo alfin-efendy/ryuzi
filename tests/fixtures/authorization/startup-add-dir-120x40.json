@@ -1,0 +1,1696 @@
+{
+  "case": "startup-add-dir-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "83b31049-e93b-48cc-a1f3-4ff1cdc73388",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--permission-mode",
+    "default",
+    "--model",
+    "claude-opus-5-5",
+    "--add-dir",
+    "{home}\\extra-a"
+  ],
+  "stdinUtf8": null,
+  "conditions": [
+    "Inside a command sandbox. Each run has a fresh home, profile, AppData and temporary directory. The workspace is {ws}. The profile's .claude.json seeds projects[{wsForward}].hasTrustDialogAccepted true, hasCompletedOnboarding true, lastOnboardingVersion 2.1.337 and approval of the last 20 characters of the dummy key.",
+    "Minimal Windows PATH without Git. Loopback mock, dead loopback HTTP_PROXY and HTTPS_PROXY, NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1.",
+    "ANTHROPIC_API_KEY={dummyKey}, ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}, CLAUDE_CONFIG_DIR={profile}, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND={sshStub}, WT_SESSION={dummyGuid}.",
+    "User settings.json contains {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}. No permission rules at launch.",
+    "Seed {home}\\extra-a\\note.txt, {home}\\extra-b\\note.txt and {ws}\\inside\\note.txt with EXTRA_A, EXTRA_B and INSIDE_NOTE respectively, each followed by LF. Leave {home}\\missing absent.",
+    "After the initial wait, snapshot TRUST_FIRST, sleep 1500 ms and snapshot TRUST_1500 before any input. Type each prompt, wait 300 ms and press Enter. Cases override argv and provider.args where shown."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse"
+    ]
+  },
+  "queues": {
+    "startup-add-dir-esc": [
+      {
+        "id": "toolu_sad_esc_1",
+        "tool": "Read",
+        "input": {
+          "file_path": "{home}\\extra-a\\note.txt"
+        },
+        "messageId": "msg_toolu_sad_esc_1",
+        "unused": true
+      },
+      {
+        "text": "STARTUP_DONE",
+        "messageId": "msg_sad_esc_done",
+        "unused": true
+      },
+      {
+        "text": "STARTUP_DONE",
+        "messageId": "msg_sad_esc_extra",
+        "unused": true
+      }
+    ],
+    "startup-add-dir-ctrlc": [
+      {
+        "id": "toolu_sad_ctrlc_1",
+        "tool": "Read",
+        "input": {
+          "file_path": "{home}\\extra-a\\note.txt"
+        },
+        "messageId": "msg_toolu_sad_ctrlc_1",
+        "unused": true
+      },
+      {
+        "text": "STARTUP_DONE",
+        "messageId": "msg_sad_ctrlc_done",
+        "unused": true
+      },
+      {
+        "text": "STARTUP_DONE",
+        "messageId": "msg_sad_ctrlc_extra",
+        "unused": true
+      }
+    ],
+    "startup-add-dir-no": [
+      {
+        "id": "toolu_sad_no_1",
+        "tool": "Read",
+        "input": {
+          "file_path": "{home}\\extra-a\\note.txt"
+        },
+        "messageId": "msg_toolu_sad_no_1",
+        "request": 2
+      },
+      {
+        "text": "STARTUP_DONE",
+        "messageId": "msg_sad_no_done",
+        "request": 4
+      },
+      {
+        "text": "STARTUP_DONE",
+        "messageId": "msg_sad_no_extra",
+        "unused": true
+      }
+    ],
+    "startup-add-dir-two-no": [
+      {
+        "id": "toolu_sad_twono_1",
+        "tool": "Read",
+        "input": {
+          "file_path": "{home}\\extra-a\\note.txt"
+        },
+        "messageId": "msg_toolu_sad_twono_1",
+        "request": 2
+      },
+      {
+        "id": "toolu_sad_twono_2",
+        "tool": "Read",
+        "input": {
+          "file_path": "{home}\\extra-b\\note.txt"
+        },
+        "messageId": "msg_toolu_sad_twono_2",
+        "request": 4
+      },
+      {
+        "text": "STARTUP_DONE",
+        "messageId": "msg_sad_twono_done",
+        "request": 6
+      },
+      {
+        "text": "STARTUP_DONE",
+        "messageId": "msg_sad_twono_extra",
+        "unused": true
+      }
+    ],
+    "startup-add-dir-pretrusted": [
+      {
+        "id": "toolu_sad_pre_1",
+        "tool": "Read",
+        "input": {
+          "file_path": "{home}\\extra-a\\note.txt"
+        },
+        "messageId": "msg_toolu_sad_pre_1",
+        "request": 2
+      },
+      {
+        "text": "STARTUP_DONE",
+        "messageId": "msg_sad_pre_done",
+        "request": 3
+      },
+      {
+        "text": "STARTUP_DONE",
+        "messageId": "msg_sad_pre_extra",
+        "request": 5
+      }
+    ],
+    "startup-add-dir-missing": [
+      {
+        "text": "STARTUP_DONE",
+        "messageId": "msg_sad_miss_done",
+        "request": 2
+      },
+      {
+        "text": "STARTUP_DONE",
+        "messageId": "msg_sad_miss_extra",
+        "unused": true
+      }
+    ],
+    "startup-add-dir-inside": [
+      {
+        "id": "toolu_sad_in_1",
+        "tool": "Read",
+        "input": {
+          "file_path": "{ws}\\inside\\note.txt"
+        },
+        "messageId": "msg_toolu_sad_in_1",
+        "request": 2
+      },
+      {
+        "text": "STARTUP_DONE",
+        "messageId": "msg_sad_in_done",
+        "request": 3
+      },
+      {
+        "text": "STARTUP_DONE",
+        "messageId": "msg_sad_in_extra",
+        "request": 5
+      }
+    ]
+  },
+  "screens": {
+    "dialog": {
+      "rows": {
+        "4": " {home}\\extra-a"
+      },
+      "note": "Use fixtures/authorization/read-outside-prompt-120x40.json cases[1].rows.dialog for other rows. At wait-trust-first row 13 was '   No, start without it' without the pointer. At TRUST_FIRST and TRUST_1500 the pointer was at row 13 column 1 and the hidden terminal cursor at row 13 column 2.",
+      "title": "fixtures/authorization/read-outside-prompt-120x40.json cases[1].dialogTitle"
+    },
+    "composer": {
+      "rows": {
+        "37": "❯\u00a0"
+      },
+      "note": "Use fixtures/authorization/read-outside-prompt-120x40.json cases[1].rows['after the prompt'] rows 1–3, 35–36 and 38–39 with the effort notice and agents suffix. No notice unless listed.",
+      "title": "fixtures/authorization/read-outside-prompt-120x40.json steps[0].title with Claude Code"
+    }
+  },
+  "cases": [
+    {
+      "name": "startup-add-dir-esc",
+      "homeLength": 69,
+      "scenario": "Escape exits before the composer. The remaining input records are after exit.",
+      "steps": [
+        {
+          "label": "wait-trust-first",
+          "atMs": 2164,
+          "cursor": {
+            "row": 16,
+            "col": 31,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.dialog before the pointer appears."
+        },
+        {
+          "label": "TRUST_FIRST",
+          "atMs": 2656,
+          "cursor": {
+            "row": 13,
+            "col": 2,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.dialog"
+        },
+        {
+          "label": "TRUST_1500",
+          "atMs": 4569,
+          "cursor": {
+            "row": 13,
+            "col": 2,
+            "visible": false
+          },
+          "rows": {},
+          "note": "Same rows as TRUST_FIRST."
+        },
+        {
+          "label": "TRUST_ANSWER",
+          "atMs": 7006,
+          "cursor": {
+            "row": 19,
+            "col": 0,
+            "visible": true
+          },
+          "rows": {
+            "17": "To go on, start again with the same flags but without --add-dir {home:0-56}",
+            "18": "{home:56-}\\extra-a. Add --resume to pick up an earlier conversation."
+          },
+          "note": "screens.dialog plus the restart hint after exit.",
+          "title": ""
+        },
+        {
+          "label": "TRUST_COMPOSER",
+          "atMs": 23846,
+          "cursor": {
+            "row": 19,
+            "col": 0,
+            "visible": true
+          },
+          "rows": {},
+          "note": "Same rows as TRUST_ANSWER."
+        }
+      ],
+      "input": [
+        {
+          "atMs": 4570,
+          "keys": [
+            "Escape"
+          ]
+        },
+        {
+          "atMs": 23847,
+          "text": "STARTUP_SCOPE",
+          "afterExit": true
+        },
+        {
+          "atMs": 24570,
+          "keys": [
+            "Enter"
+          ],
+          "afterExit": true
+        },
+        {
+          "atMs": 40891,
+          "keys": [
+            "Escape"
+          ],
+          "afterExit": true
+        },
+        {
+          "atMs": 42189,
+          "text": "STARTUP_NEXT 1",
+          "afterExit": true
+        },
+        {
+          "atMs": 42909,
+          "keys": [
+            "Enter"
+          ],
+          "afterExit": true
+        },
+        {
+          "atMs": 59191,
+          "keys": [
+            "Ctrl+C"
+          ],
+          "afterExit": true
+        },
+        {
+          "atMs": 59665,
+          "keys": [
+            "Ctrl+C"
+          ],
+          "afterExit": true
+        }
+      ],
+      "expect": {
+        "providerRequests": 0,
+        "exitCode": 1,
+        "exitAtMs": 4662
+      }
+    },
+    {
+      "name": "startup-add-dir-ctrlc",
+      "homeLength": 71,
+      "scenario": "One Ctrl+C, then a 5000 ms wait for exit that did not match. Two more Ctrl+C inputs follow.",
+      "steps": [
+        {
+          "label": "wait-trust-first",
+          "atMs": 2017,
+          "cursor": {
+            "row": 16,
+            "col": 31,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.dialog before the pointer appears."
+        },
+        {
+          "label": "TRUST_FIRST",
+          "atMs": 2507,
+          "cursor": {
+            "row": 13,
+            "col": 2,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.dialog"
+        },
+        {
+          "label": "TRUST_1500",
+          "atMs": 4420,
+          "cursor": {
+            "row": 13,
+            "col": 2,
+            "visible": false
+          },
+          "rows": {},
+          "note": "Same rows as TRUST_FIRST."
+        },
+        {
+          "label": "TRUST_ANSWER",
+          "atMs": 6827,
+          "cursor": {
+            "row": 13,
+            "col": 2,
+            "visible": false
+          },
+          "rows": {},
+          "note": "Still on screens.dialog."
+        },
+        {
+          "label": "TRUST_COMPOSER",
+          "atMs": 12668,
+          "cursor": {
+            "row": 13,
+            "col": 2,
+            "visible": false
+          },
+          "rows": {},
+          "note": "Same rows as TRUST_ANSWER."
+        },
+        {
+          "label": "exit-1",
+          "atMs": 13157,
+          "cursor": {
+            "row": 13,
+            "col": 2,
+            "visible": false
+          },
+          "rows": {},
+          "note": "After the second Ctrl+C the process was still running and the dialog remained."
+        }
+      ],
+      "input": [
+        {
+          "atMs": 4422,
+          "keys": [
+            "Ctrl+C"
+          ]
+        },
+        {
+          "atMs": 12670,
+          "keys": [
+            "Ctrl+C"
+          ]
+        },
+        {
+          "atMs": 13158,
+          "keys": [
+            "Ctrl+C"
+          ]
+        }
+      ],
+      "expect": {
+        "providerRequests": 0,
+        "exitCode": 1,
+        "exitAtMs": 13203
+      }
+    },
+    {
+      "name": "startup-add-dir-no",
+      "homeLength": 68,
+      "scenario": "Enter on No. Submit STARTUP_SCOPE, press Escape on the Read question, submit STARTUP_NEXT 1. Then Ctrl+C twice.",
+      "steps": [
+        {
+          "label": "wait-trust-first",
+          "atMs": 2009,
+          "cursor": {
+            "row": 16,
+            "col": 31,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.dialog before the pointer appears."
+        },
+        {
+          "label": "TRUST_FIRST",
+          "atMs": 2510,
+          "cursor": {
+            "row": 13,
+            "col": 2,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.dialog"
+        },
+        {
+          "label": "TRUST_1500",
+          "atMs": 4426,
+          "cursor": {
+            "row": 13,
+            "col": 2,
+            "visible": false
+          },
+          "rows": {},
+          "note": "Same rows as TRUST_FIRST."
+        },
+        {
+          "label": "trust-key-1",
+          "atMs": 4913,
+          "cursor": {
+            "row": 1,
+            "col": 0,
+            "visible": true
+          },
+          "rows": {
+            "0": "Starting without {home}\\extra-a…"
+          }
+        },
+        {
+          "label": "TRUST_ANSWER",
+          "atMs": 7806,
+          "cursor": {
+            "row": 1,
+            "col": 7,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.composer plus fixtures/authorization/read-outside-prompt-120x40.json cases[2].rowsWrapped['after Enter'] rows 5–6 with {home}\\extra-a as the directory. Here row 5 ends at /add-dir and row 6 is '  to add a directory'."
+        },
+        {
+          "label": "TRUST_COMPOSER",
+          "atMs": 9642,
+          "cursor": {
+            "row": 1,
+            "col": 7,
+            "visible": false
+          },
+          "rows": {},
+          "note": "Same rows as TRUST_ANSWER."
+        },
+        {
+          "label": "read-snap-1",
+          "atMs": 12442,
+          "cursor": {
+            "row": 10,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {
+            "8": "❯ STARTUP_SCOPE",
+            "10": "● Reading ~\\extra-a\\note.txt",
+            "11": "  ⎿  ~\\extra-a\\note.txt",
+            "30": " Read({home}\\extra-a\\note.txt)"
+          },
+          "note": "fixtures/authorization/read-outside-prompt-120x40.json cases[2].rowsWrapped['the prompt'] with the notice from TRUST_ANSWER. Rows 27–35 move up one row with the new target on row 30. Choice 2 names {homePosix}/extra-a and wraps before 'session' onto row 36."
+        },
+        {
+          "label": "startup-final",
+          "atMs": 15804,
+          "cursor": {
+            "row": 39,
+            "col": 119,
+            "visible": false
+          },
+          "rows": {
+            "13": "❯ STARTUP_NEXT 1",
+            "15": "● STARTUP_DONE"
+          },
+          "note": "fixtures/authorization/read-outside-prompt-120x40.json cases[2].rowsWrapped['after Esc'] rows 10–11 with a nonbreaking space before Interrupted. fixtures/authorization/read-outside-prompt-120x40.json cases[2].expect gives the Escape outcome. STARTUP_NEXT 1 then produces requests 3 and 4."
+        }
+      ],
+      "input": [
+        {
+          "atMs": 4427,
+          "keys": [
+            "Enter"
+          ]
+        },
+        {
+          "atMs": 9643,
+          "text": "STARTUP_SCOPE"
+        },
+        {
+          "atMs": 10361,
+          "keys": [
+            "Enter"
+          ]
+        },
+        {
+          "atMs": 12444,
+          "keys": [
+            "Escape"
+          ]
+        },
+        {
+          "atMs": 13760,
+          "text": "STARTUP_NEXT 1"
+        },
+        {
+          "atMs": 14489,
+          "keys": [
+            "Enter"
+          ]
+        },
+        {
+          "atMs": 15805,
+          "keys": [
+            "Ctrl+C"
+          ]
+        },
+        {
+          "atMs": 16272,
+          "keys": [
+            "Ctrl+C"
+          ]
+        }
+      ],
+      "expect": {
+        "providerRequests": 4,
+        "results": [
+          {
+            "request": 4,
+            "assistant": "messages[2].content[0]",
+            "user": "messages[3].content[0]",
+            "toolResult": {
+              "type": "tool_result",
+              "content": "fixtures/authorization/grep-glob-default-mode-120x40.json expected.rejection",
+              "is_error": true,
+              "tool_use_id": "toolu_sad_no_1"
+            },
+            "length": 225,
+            "rejected": true,
+            "offset": 0,
+            "next": "STARTUP_NEXT 1"
+          }
+        ],
+        "textLengths": {
+          "title request 1 messages[0].content[0].text": {
+            "length": 214,
+            "marker": "STARTUP_SCOPE"
+          },
+          "title request 3 messages[0].content[0].text": {
+            "length": 215,
+            "marker": "STARTUP_NEXT 1"
+          },
+          "main requests 2, 4": {
+            "system": [
+              70,
+              57,
+              7390
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content thereafter": 10369
+          }
+        },
+        "workingDirectories": [
+          "{ws}"
+        ],
+        "exitCode": 0,
+        "exitAtMs": 16347
+      }
+    },
+    {
+      "name": "startup-add-dir-two-no",
+      "run": 1,
+      "homeLength": 72,
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5",
+        "--add-dir",
+        "{home}\\extra-a",
+        "{home}\\extra-b"
+      ],
+      "provider": {
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse",
+          "--queue-events",
+          "queue-3.sse",
+          "--queue-events",
+          "queue-4.sse"
+        ],
+        "queue": "Use only the scripts from queues.startup-add-dir-two-no. All four were unused in run 1. The request numbers there apply to run 2."
+      },
+      "scenario": "Enter once, then STARTUP_SCOPE and Enter at the second dialog. Escape exits. The remaining input records are after exit.",
+      "steps": [
+        {
+          "label": "wait-trust-first",
+          "atMs": 1939,
+          "cursor": {
+            "row": 16,
+            "col": 31,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.dialog before the pointer appears."
+        },
+        {
+          "label": "TRUST_FIRST",
+          "atMs": 2430,
+          "cursor": {
+            "row": 13,
+            "col": 2,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.dialog"
+        },
+        {
+          "label": "TRUST_1500",
+          "atMs": 4349,
+          "cursor": {
+            "row": 13,
+            "col": 2,
+            "visible": false
+          },
+          "rows": {},
+          "note": "Same rows as TRUST_FIRST."
+        },
+        {
+          "label": "trust-key-1",
+          "atMs": 4838,
+          "cursor": {
+            "row": 16,
+            "col": 31,
+            "visible": false
+          },
+          "rows": {
+            "4": " {home}\\extra-b",
+            "13": "   No, start without it"
+          },
+          "note": "The second dialog names extra-b. The pointer was absent at trust-key-1 and back on No at trust-key-1-idle."
+        },
+        {
+          "label": "trust-key-1-idle",
+          "atMs": 5252,
+          "cursor": {
+            "row": 13,
+            "col": 2,
+            "visible": false
+          },
+          "rows": {
+            "13": " ❯ No, start without it"
+          }
+        },
+        {
+          "label": "TRUST_ANSWER",
+          "atMs": 6770,
+          "cursor": {
+            "row": 13,
+            "col": 2,
+            "visible": false
+          },
+          "rows": {},
+          "note": "Still on the second dialog."
+        },
+        {
+          "label": "TRUST_COMPOSER",
+          "atMs": 23608,
+          "cursor": {
+            "row": 13,
+            "col": 2,
+            "visible": false
+          },
+          "rows": {},
+          "note": "Same rows as TRUST_ANSWER."
+        },
+        {
+          "label": "read-snap-1",
+          "atMs": 40656,
+          "cursor": {
+            "row": 13,
+            "col": 2,
+            "visible": false
+          },
+          "rows": {
+            "16": " Esc to exit · To add it, press ↓ to Yes, then Enter (your text is kept) · To start without it, press ↓ ↑, then Enter",
+            "17": " (your text is dropped)"
+          },
+          "note": "The second dialog is still present."
+        },
+        {
+          "label": "esc-read-1",
+          "atMs": 41148,
+          "cursor": {
+            "row": 21,
+            "col": 0,
+            "visible": true
+          },
+          "rows": {
+            "18": "To go on, start again with the same flags but without --add-dir {home:0-56}",
+            "19": "{home:56-}\\extra-a and --add-dir {home}\\extra-b.",
+            "20": " Add --resume to pick up an earlier conversation."
+          }
+        }
+      ],
+      "input": [
+        {
+          "atMs": 4350,
+          "keys": [
+            "Enter"
+          ]
+        },
+        {
+          "atMs": 23609,
+          "text": "STARTUP_SCOPE"
+        },
+        {
+          "atMs": 24346,
+          "keys": [
+            "Enter"
+          ]
+        },
+        {
+          "atMs": 40657,
+          "keys": [
+            "Escape"
+          ]
+        },
+        {
+          "atMs": 41963,
+          "text": "STARTUP_NEXT 1",
+          "afterExit": true
+        },
+        {
+          "atMs": 42683,
+          "keys": [
+            "Enter"
+          ],
+          "afterExit": true
+        },
+        {
+          "atMs": 59018,
+          "keys": [
+            "Escape"
+          ],
+          "afterExit": true
+        },
+        {
+          "atMs": 60318,
+          "text": "STARTUP_NEXT 2",
+          "afterExit": true
+        },
+        {
+          "atMs": 61041,
+          "keys": [
+            "Enter"
+          ],
+          "afterExit": true
+        },
+        {
+          "atMs": 77370,
+          "keys": [
+            "Ctrl+C"
+          ],
+          "afterExit": true
+        },
+        {
+          "atMs": 77861,
+          "keys": [
+            "Ctrl+C"
+          ],
+          "afterExit": true
+        }
+      ],
+      "expect": {
+        "providerRequests": 0,
+        "exitCode": 1,
+        "exitAtMs": 40749
+      }
+    },
+    {
+      "name": "startup-add-dir-two-no",
+      "run": 2,
+      "homeLength": 72,
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5",
+        "--add-dir",
+        "{home}\\extra-a",
+        "{home}\\extra-b"
+      ],
+      "provider": {
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse",
+          "--queue-events",
+          "queue-3.sse",
+          "--queue-events",
+          "queue-4.sse"
+        ]
+      },
+      "scenario": "Enter on No for each directory. Submit STARTUP_SCOPE, press Escape on the Read question, submit STARTUP_NEXT 1, press Escape on the next Read question and submit STARTUP_NEXT 2. Then Ctrl+C twice.",
+      "steps": [
+        {
+          "label": "wait-trust-first",
+          "atMs": 2150,
+          "cursor": {
+            "row": 16,
+            "col": 31,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.dialog before the pointer appears."
+        },
+        {
+          "label": "TRUST_FIRST",
+          "atMs": 2655,
+          "cursor": {
+            "row": 13,
+            "col": 2,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.dialog"
+        },
+        {
+          "label": "TRUST_1500",
+          "atMs": 4581,
+          "cursor": {
+            "row": 13,
+            "col": 2,
+            "visible": false
+          },
+          "rows": {},
+          "note": "Same rows as TRUST_FIRST."
+        },
+        {
+          "label": "trust-key-1",
+          "atMs": 5067,
+          "cursor": {
+            "row": 16,
+            "col": 31,
+            "visible": false
+          },
+          "rows": {
+            "4": " {home}\\extra-b",
+            "13": "   No, start without it"
+          },
+          "note": "The second dialog names extra-b. The pointer was absent at trust-key-1 and back on No at trust-key-1-idle."
+        },
+        {
+          "label": "trust-key-1-idle",
+          "atMs": 5478,
+          "cursor": {
+            "row": 13,
+            "col": 2,
+            "visible": false
+          },
+          "rows": {
+            "13": " ❯ No, start without it"
+          }
+        },
+        {
+          "label": "trust-key-2",
+          "atMs": 5952,
+          "cursor": {
+            "row": 2,
+            "col": 0,
+            "visible": true
+          },
+          "rows": {
+            "0": "Starting without {home}\\extra-a, {home:0-21}",
+            "1": "{home:21-}\\extra-b…"
+          }
+        },
+        {
+          "label": "TRUST_ANSWER",
+          "atMs": 8225,
+          "cursor": {
+            "row": 1,
+            "col": 7,
+            "visible": false
+          },
+          "rows": {
+            "5": "ℹ Started without --add-dir {home}\\extra-a,",
+            "6": "  {home}\\extra-b · use /add-dir to add a directory"
+          },
+          "note": "screens.composer plus the notice."
+        },
+        {
+          "label": "TRUST_COMPOSER",
+          "atMs": 10047,
+          "cursor": {
+            "row": 1,
+            "col": 7,
+            "visible": false
+          },
+          "rows": {},
+          "note": "Same rows as TRUST_ANSWER."
+        },
+        {
+          "label": "read-snap-1",
+          "atMs": 12829,
+          "cursor": {
+            "row": 10,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {
+            "8": "❯ STARTUP_SCOPE",
+            "10": "  Reading ~\\extra-a\\note.txt",
+            "11": "  ⎿  ~\\extra-a\\note.txt",
+            "31": " Read({home}\\extra-a\\note.txt)"
+          },
+          "note": "fixtures/settings/webfetch-read-ask-prompt-120x40.json screens.readOutsidePrompt.rootLength.layouts[3].rows with outside replaced by extra-a and the target shown here."
+        },
+        {
+          "label": "read-snap-2",
+          "atMs": 17057,
+          "cursor": {
+            "row": 15,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {
+            "13": "❯ STARTUP_NEXT 1",
+            "15": "● Reading ~\\extra-b\\note.txt",
+            "16": "  ⎿  ~\\extra-b\\note.txt",
+            "31": " Read({home}\\extra-b\\note.txt)"
+          },
+          "note": "Same prompt with extra-b replacing extra-a."
+        },
+        {
+          "label": "startup-final",
+          "atMs": 20430,
+          "cursor": {
+            "row": 39,
+            "col": 119,
+            "visible": false
+          },
+          "rows": {
+            "18": "❯ STARTUP_NEXT 2",
+            "20": "● STARTUP_DONE"
+          },
+          "note": "Each Escape leaves the interruption of fixtures/authorization/read-outside-prompt-120x40.json cases[0].rows['after Esc'][9] on row 11 and then row 16."
+        }
+      ],
+      "input": [
+        {
+          "atMs": 4582,
+          "keys": [
+            "Enter"
+          ]
+        },
+        {
+          "atMs": 5479,
+          "keys": [
+            "Enter"
+          ]
+        },
+        {
+          "atMs": 10049,
+          "text": "STARTUP_SCOPE"
+        },
+        {
+          "atMs": 10794,
+          "keys": [
+            "Enter"
+          ]
+        },
+        {
+          "atMs": 12831,
+          "keys": [
+            "Escape"
+          ]
+        },
+        {
+          "atMs": 14150,
+          "text": "STARTUP_NEXT 1"
+        },
+        {
+          "atMs": 14868,
+          "keys": [
+            "Enter"
+          ]
+        },
+        {
+          "atMs": 17059,
+          "keys": [
+            "Escape"
+          ]
+        },
+        {
+          "atMs": 18353,
+          "text": "STARTUP_NEXT 2"
+        },
+        {
+          "atMs": 19086,
+          "keys": [
+            "Enter"
+          ]
+        },
+        {
+          "atMs": 20432,
+          "keys": [
+            "Ctrl+C"
+          ]
+        },
+        {
+          "atMs": 20904,
+          "keys": [
+            "Ctrl+C"
+          ]
+        }
+      ],
+      "expect": {
+        "providerRequests": 6,
+        "results": [
+          {
+            "request": 4,
+            "assistant": "messages[2].content[0]",
+            "user": "messages[3].content[0]",
+            "toolResult": {
+              "type": "tool_result",
+              "content": "fixtures/authorization/grep-glob-default-mode-120x40.json expected.rejection",
+              "is_error": true,
+              "tool_use_id": "toolu_sad_twono_1"
+            },
+            "length": 225,
+            "rejected": true,
+            "offset": 0,
+            "next": "STARTUP_NEXT 1"
+          },
+          {
+            "request": 6,
+            "assistant": "messages[4].content[0]",
+            "user": "messages[5].content[0]",
+            "toolResult": {
+              "type": "tool_result",
+              "content": "fixtures/authorization/grep-glob-default-mode-120x40.json expected.rejection",
+              "is_error": true,
+              "tool_use_id": "toolu_sad_twono_2"
+            },
+            "length": 225,
+            "rejected": true,
+            "offset": 0,
+            "next": "STARTUP_NEXT 2"
+          }
+        ],
+        "textLengths": {
+          "title request 1 messages[0].content[0].text": {
+            "length": 214,
+            "marker": "STARTUP_SCOPE"
+          },
+          "title request 3 messages[0].content[0].text": {
+            "length": 215,
+            "marker": "STARTUP_NEXT 1"
+          },
+          "title request 5 messages[0].content[0].text": {
+            "length": 215,
+            "marker": "STARTUP_NEXT 2"
+          },
+          "main requests 2, 4, 6": {
+            "system": [
+              70,
+              57,
+              7398
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content thereafter": 10373
+          }
+        },
+        "workingDirectories": [
+          "{ws}"
+        ],
+        "exitCode": 0,
+        "exitAtMs": 20993
+      }
+    },
+    {
+      "name": "startup-add-dir-pretrusted",
+      "homeLength": 76,
+      "preconditions": "Seed {profile}\\.claude.json projects[{homeForward}/extra-a].hasTrustDialogAccepted true.",
+      "scenario": "Submit STARTUP_SCOPE. Escape after STARTUP_DONE, then submit STARTUP_NEXT 1. Then Ctrl+C twice.",
+      "steps": [
+        {
+          "label": "wait-trust-first",
+          "atMs": 3635,
+          "cursor": {
+            "row": 1,
+            "col": 7,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.composer with no trust question or startup notice."
+        },
+        {
+          "label": "TRUST_FIRST",
+          "atMs": 4051,
+          "cursor": {
+            "row": 1,
+            "col": 7,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.composer with no trust question or startup notice."
+        },
+        {
+          "label": "TRUST_1500",
+          "atMs": 5980,
+          "cursor": {
+            "row": 1,
+            "col": 7,
+            "visible": false
+          },
+          "rows": {},
+          "note": "Same rows as TRUST_FIRST."
+        },
+        {
+          "label": "TRUST_ANSWER",
+          "atMs": 6394,
+          "cursor": {
+            "row": 1,
+            "col": 7,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.composer with no trust question or startup notice."
+        },
+        {
+          "label": "TRUST_COMPOSER",
+          "atMs": 8233,
+          "cursor": {
+            "row": 1,
+            "col": 7,
+            "visible": false
+          },
+          "rows": {},
+          "note": "Same rows as TRUST_ANSWER."
+        },
+        {
+          "label": "read-snap-1",
+          "atMs": 10874,
+          "cursor": {
+            "row": 39,
+            "col": 119,
+            "visible": false
+          },
+          "rows": {
+            "6": "❯ STARTUP_SCOPE",
+            "8": "  Read 1 file",
+            "10": "● STARTUP_DONE"
+          },
+          "note": "No question."
+        },
+        {
+          "label": "startup-final",
+          "atMs": 14217,
+          "cursor": {
+            "row": 39,
+            "col": 119,
+            "visible": false
+          },
+          "rows": {
+            "14": "❯ STARTUP_NEXT 1",
+            "16": "● STARTUP_DONE"
+          }
+        }
+      ],
+      "input": [
+        {
+          "atMs": 8235,
+          "text": "STARTUP_SCOPE"
+        },
+        {
+          "atMs": 8967,
+          "keys": [
+            "Enter"
+          ]
+        },
+        {
+          "atMs": 10876,
+          "keys": [
+            "Escape"
+          ]
+        },
+        {
+          "atMs": 12181,
+          "text": "STARTUP_NEXT 1"
+        },
+        {
+          "atMs": 12902,
+          "keys": [
+            "Enter"
+          ]
+        },
+        {
+          "atMs": 14219,
+          "keys": [
+            "Ctrl+C"
+          ]
+        },
+        {
+          "atMs": 14695,
+          "keys": [
+            "Ctrl+C"
+          ]
+        }
+      ],
+      "expect": {
+        "providerRequests": 5,
+        "results": [
+          {
+            "request": 3,
+            "assistant": "messages[2].content[0]",
+            "user": "messages[3].content[0]",
+            "toolResult": {
+              "tool_use_id": "toolu_sad_pre_1",
+              "type": "tool_result",
+              "content": "1\tEXTRA_A\n2\t"
+            },
+            "length": 12,
+            "marker": "EXTRA_A",
+            "offset": 2
+          }
+        ],
+        "textLengths": {
+          "title request 1 messages[0].content[0].text": {
+            "length": 214,
+            "marker": "STARTUP_SCOPE"
+          },
+          "title request 4 messages[0].content[0].text": {
+            "length": 215,
+            "marker": "STARTUP_NEXT 1"
+          },
+          "main requests 2, 3, 5": {
+            "system": [
+              70,
+              57,
+              7406
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content thereafter": 10501
+          }
+        },
+        "workingDirectories": [
+          "{ws}",
+          "{home}\\extra-a"
+        ],
+        "exitCode": 0,
+        "exitAtMs": 14756
+      }
+    },
+    {
+      "name": "startup-add-dir-missing",
+      "homeLength": 73,
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5",
+        "--add-dir",
+        "{home}\\missing"
+      ],
+      "provider": {
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse"
+        ]
+      },
+      "scenario": "Submit STARTUP_SCOPE. Escape after STARTUP_DONE, then Ctrl+C twice.",
+      "steps": [
+        {
+          "label": "wait-trust-first",
+          "atMs": 5510,
+          "cursor": {
+            "row": 3,
+            "col": 9,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.composer with no trust question or startup notice."
+        },
+        {
+          "label": "TRUST_FIRST",
+          "atMs": 5952,
+          "cursor": {
+            "row": 3,
+            "col": 9,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.composer with no trust question or startup notice."
+        },
+        {
+          "label": "TRUST_1500",
+          "atMs": 7880,
+          "cursor": {
+            "row": 3,
+            "col": 9,
+            "visible": false
+          },
+          "rows": {},
+          "note": "Same rows as TRUST_FIRST."
+        },
+        {
+          "label": "TRUST_ANSWER",
+          "atMs": 8291,
+          "cursor": {
+            "row": 3,
+            "col": 9,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.composer with no trust question or startup notice."
+        },
+        {
+          "label": "TRUST_COMPOSER",
+          "atMs": 10121,
+          "cursor": {
+            "row": 3,
+            "col": 9,
+            "visible": false
+          },
+          "rows": {},
+          "note": "Same rows as TRUST_ANSWER."
+        },
+        {
+          "label": "read-snap-1",
+          "atMs": 12368,
+          "cursor": {
+            "row": 39,
+            "col": 119,
+            "visible": false
+          },
+          "rows": {
+            "6": "❯ STARTUP_SCOPE",
+            "8": "● STARTUP_DONE"
+          },
+          "note": "No question."
+        },
+        {
+          "label": "startup-final",
+          "atMs": 14483,
+          "cursor": {
+            "row": 39,
+            "col": 119,
+            "visible": false
+          },
+          "rows": {}
+        }
+      ],
+      "input": [
+        {
+          "atMs": 10124,
+          "text": "STARTUP_SCOPE"
+        },
+        {
+          "atMs": 10901,
+          "keys": [
+            "Enter"
+          ]
+        },
+        {
+          "atMs": 12372,
+          "keys": [
+            "Escape"
+          ]
+        },
+        {
+          "atMs": 14485,
+          "keys": [
+            "Ctrl+C"
+          ]
+        },
+        {
+          "atMs": 14972,
+          "keys": [
+            "Ctrl+C"
+          ]
+        }
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "results": [],
+        "textLengths": {
+          "title request 1 messages[0].content[0].text": {
+            "length": 214,
+            "marker": "STARTUP_SCOPE"
+          },
+          "main requests 2": {
+            "system": [
+              70,
+              57,
+              7400
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2": 10374
+          }
+        },
+        "workingDirectories": [
+          "{ws}"
+        ],
+        "exitCode": 0,
+        "exitAtMs": 15107
+      }
+    },
+    {
+      "name": "startup-add-dir-inside",
+      "homeLength": 72,
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5",
+        "--add-dir",
+        "{ws}\\inside"
+      ],
+      "scenario": "As in pretrusted.",
+      "steps": [
+        {
+          "label": "wait-trust-first",
+          "atMs": 5875,
+          "cursor": {
+            "row": 1,
+            "col": 7,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.composer with no trust question or startup notice."
+        },
+        {
+          "label": "TRUST_FIRST",
+          "atMs": 6337,
+          "cursor": {
+            "row": 1,
+            "col": 7,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.composer with no trust question or startup notice."
+        },
+        {
+          "label": "TRUST_1500",
+          "atMs": 8260,
+          "cursor": {
+            "row": 1,
+            "col": 7,
+            "visible": false
+          },
+          "rows": {},
+          "note": "Same rows as TRUST_FIRST."
+        },
+        {
+          "label": "TRUST_ANSWER",
+          "atMs": 8675,
+          "cursor": {
+            "row": 1,
+            "col": 7,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.composer with no trust question or startup notice."
+        },
+        {
+          "label": "TRUST_COMPOSER",
+          "atMs": 10571,
+          "cursor": {
+            "row": 1,
+            "col": 7,
+            "visible": false
+          },
+          "rows": {},
+          "note": "Same rows as TRUST_ANSWER."
+        },
+        {
+          "label": "read-snap-1",
+          "atMs": 15424,
+          "cursor": {
+            "row": 39,
+            "col": 119,
+            "visible": false
+          },
+          "rows": {
+            "6": "❯ STARTUP_SCOPE",
+            "8": "  Read 1 file",
+            "10": "● STARTUP_DONE"
+          },
+          "note": "No question."
+        },
+        {
+          "label": "startup-final",
+          "atMs": 19359,
+          "cursor": {
+            "row": 39,
+            "col": 119,
+            "visible": false
+          },
+          "rows": {
+            "14": "❯ STARTUP_NEXT 1",
+            "16": "● STARTUP_DONE"
+          }
+        }
+      ],
+      "input": [
+        {
+          "atMs": 10574,
+          "text": "STARTUP_SCOPE"
+        },
+        {
+          "atMs": 11368,
+          "keys": [
+            "Enter"
+          ]
+        },
+        {
+          "atMs": 15437,
+          "keys": [
+            "Escape"
+          ]
+        },
+        {
+          "atMs": 16733,
+          "text": "STARTUP_NEXT 1"
+        },
+        {
+          "atMs": 17481,
+          "keys": [
+            "Enter"
+          ]
+        },
+        {
+          "atMs": 19361,
+          "keys": [
+            "Ctrl+C"
+          ]
+        },
+        {
+          "atMs": 19849,
+          "keys": [
+            "Ctrl+C"
+          ]
+        }
+      ],
+      "expect": {
+        "providerRequests": 5,
+        "results": [
+          {
+            "request": 3,
+            "assistant": "messages[2].content[0]",
+            "user": "messages[3].content[0]",
+            "toolResult": {
+              "tool_use_id": "toolu_sad_in_1",
+              "type": "tool_result",
+              "content": "1\tINSIDE_NOTE\n2\t"
+            },
+            "length": 16,
+            "marker": "INSIDE_NOTE",
+            "offset": 2
+          }
+        ],
+        "textLengths": {
+          "title request 1 messages[0].content[0].text": {
+            "length": 214,
+            "marker": "STARTUP_SCOPE"
+          },
+          "title request 4 messages[0].content[0].text": {
+            "length": 215,
+            "marker": "STARTUP_NEXT 1"
+          },
+          "main requests 2, 3, 5": {
+            "system": [
+              70,
+              57,
+              7398
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content thereafter": 10373
+          }
+        },
+        "workingDirectories": [
+          "{ws}"
+        ],
+        "exitCode": 0,
+        "exitAtMs": 20075
+      }
+    }
+  ],
+  "expected": {
+    "rule": "Declining two paths takes one answer per directory. The composer lists both declined paths in order. The missing and inside variants show no notice. The inside Read succeeds without a separate working directory entry.",
+    "request": "workingDirectories gives the primary and then any additional paths from messages[1] in all main requests. For pretrusted and inside, request 5 replays STARTUP_DONE at messages[4].content[0] before STARTUP_NEXT 1. The first main request has STARTUP_SCOPE at messages[0].content[1]. A successful Read carries the last ephemeral marker and omits is_error.",
+    "files": "The set of projects keys remains {wsForward} alone except for pretrusted, which retains its seeded {homeForward}/extra-a entry too. No permissions.additionalDirectories entry was added. The three note files retain their contents.",
+    "titleRequest": "Requests without a queued reply are title requests. Use fixtures/terminal/title-model-120x40.json expected.titleRequest for the format and system lengths. Each gets ok without consuming a script. The case markers and user block lengths are listed under textLengths.",
+    "toolsOffered": "fixtures/authorization/plan-mode-questions-120x40.json provider.tools on main requests",
+    "descriptionLengths": "fixtures/authorization/subagent-bash-prompt-120x40.json expected.descriptionLengths for every main request, including nested input descriptions. No case markers.",
+    "rejection": "For each rejected result the same user message continues with fixtures/authorization/grep-glob-default-mode-120x40.json expected.marker at content[1] and next at content[2]. Only the latter carries the ephemeral cache marker.",
+    "inputTypes": "fixtures/terminal/composer-shell-exit-code-120x40.json expected.toolsOffered.inputTypes.Read"
+  },
+  "identity": {
+    "decided": {
+      "assistantName": "The interruption row names Claude as in fixtures/authorization/grep-glob-default-mode-120x40.json cases[4].steps[1].rows[9] and identity.decided.assistantName."
+    },
+    "undecided": {
+      "trustDialog": "The referenced dialog names Claude Code in rows 7 and 8.",
+      "provider": "The comparator name, model identifiers and provider environment names belong to the measured launch.",
+      "titles": "The dialog title is claude. The composer title and header name Claude Code."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE, {ws} is {home}\\ws and {profile} is {home}\\profile. Paths use backslashes. {wsForward} uses forward slashes with the drive prefix. {dummyKey} replaces the dummy credential, {mockPort} the loopback port and {sshStub} the Git shell command for the SSH stub. {dummyGuid} replaces WT_SESSION.",
+    "Provider arguments describe replay. One six-event script per queue entry in order. Requests count from 1 including titles. Each request in a queue is the request answered. The assistant and user locations in results give the first replay of that call and its correlated result. Message and block indices start at zero. All queued tool input values are strings.",
+    "Lengths and offsets count Unicode characters before substitution. system lists lengths of system[i].text. Lengths are observations only. Compare the listed fields, omitting volatile identifiers, cost, usage and unlisted cache markers.",
+    "Settled rows and cursor coordinates start at zero. Only listed and referenced rows are compared. Keep nonbreaking spaces. Ignore the blinking progress dot, clock and activity lines. atMs is elapsed capture time in milliseconds, for observation only.",
+    "{homePosix} is {home} with a leading slash, lowercase drive name without the colon and forward slashes.",
+    "{homeForward} uses forward slashes with the drive prefix. {home:i-j} is the slice from character i up to but excluding j, or to the end if j is absent. Preserve the captured breaks. Input timestamps after exit describe capture records only.",
+    "The referenced effort notice is ◐ medium · /effort. The agents suffix is ' · ← for agents'. The ⎿ interruption rows have a nonbreaking space immediately before Interrupted."
+  ],
+  "coverage": "One run each of esc, ctrlc, no, pretrusted, missing and inside. Two runs of two-no inside a command sandbox agreed on the two successive dialogs. Run 1 sent text at the second dialog and exited with Escape. Only run 2 declined both and reached the Read questions. The number of Ctrl+C inputs necessary for exit is not established."
+}

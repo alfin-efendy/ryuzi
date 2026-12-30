@@ -1,0 +1,81 @@
+{
+  "case": "header-path-overflow",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "325ce115-577a-4221-b1f8-1dc7e26da03f",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the environment of fixtures/terminal/first-run-120x40.json. Every directory of a run lies under one probe root on another drive than the account's home, and neither that root nor any ancestor holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; the probe script checked this before each run",
+    "a fresh profile per run. The workspace path is 170 characters long: an absolute path whose last component is 'ws-' followed by 'p' repeated to that length. It is wider than the composer header's path cell at both sizes and needs two rows (120x40) or three rows (80x24) in the trust dialog",
+    "one launch, the first run of fixtures/terminal/first-run-120x40.json: onboarding (theme Enter, API key Up and Enter, security notes Enter), the trust dialog accepted with Down and Enter, then the composer idle for about 2 s and Ctrl+C twice. The program runs directly in the pseudo console, without a shell",
+    "two runs at 120x40 (hp120/h120-1 and h120-2 of evidenceId) and two at 80x24 (hp80/h80-1 and h80-2)"
+  ],
+  "sizes": [{ "columns": 120, "rows": 40 }, { "columns": 80, "rows": 24 }],
+  "argv": [],
+  "stdinUtf8": null,
+  "expected": {
+    "trustDialog": {
+      "rule": "the whole path is shown, never cut: it is wrapped by characters, columns − 2 characters to a row, each row indented by one space. The rows that follow it move down by the number of extra path rows",
+      "120x40": {
+        "rows": {
+          "1": "{ruleFullWidth}",
+          "2": " Accessing workspace:",
+          "4": " {workspace[0:118]}",
+          "5": " {workspace[118:170]}",
+          "7": " Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source",
+          "14": " ❯ No, exit",
+          "15": "   Yes, I trust this folder",
+          "17": " Enter to confirm · Esc to cancel"
+        }
+      },
+      "80x24": {
+        "rows": {
+          "1": "{ruleFullWidth}",
+          "2": " Accessing workspace:",
+          "4": " {workspace[0:78]}",
+          "5": " {workspace[78:156]}",
+          "6": " {workspace[156:170]}",
+          "8": " Quick safety check: Is this a project you created or one you trust? (Like your",
+          "16": " ❯ No, exit",
+          "17": "   Yes, I trust this folder",
+          "19": " Enter to confirm · Esc to cancel"
+        }
+      },
+      "negativePath": "a path that fits in one row is shown on row 4 alone, as in fixtures/terminal/trust-decline.json"
+    },
+    "composerHeader": {
+      "rule": "the header's third row holds the logo's third row and two spaces (11 cells), then the workspace path cut to columns − 15 cells: its first columns − 16 characters followed by '…'. The cut keeps the start of the path. The header stays three rows; row 4 stays blank",
+      "120x40": {
+        "buffer": "alternate",
+        "rows": {
+          "1": "{logo} {productName} v{version}",
+          "2": "{logo} {activeModelLabel} · {billingLabel}",
+          "3": "{logo} {workspace[0:104]}…"
+        },
+        "pathCells": 105,
+        "rowCells": 116
+      },
+      "80x24": {
+        "buffer": "alternate",
+        "rows": {
+          "1": "{logo} {productName} v{version}",
+          "2": "{logo} {activeModelLabel} · {billingLabel}",
+          "3": "{logo} {workspace[0:64]}…"
+        },
+        "pathCells": 65,
+        "rowCells": 76
+      },
+      "unchanged": "the header row was the same in the composer's first frame and about 2 s later; the rest of the composer frame is that of fixtures/terminal/first-run-120x40.json and first-run-80x24.json",
+      "negativePath": "a path that fits in columns − 15 cells is shown whole, without '…' (fixtures/terminal/relaunch-trusted-workspace.json, 26 characters; fixtures/terminal/composer-editing-80x24.json, 45 characters)"
+    },
+    "exit": "Ctrl+C twice exits 0 with the terminal restored as in fixtures/terminal/first-run-120x40.json",
+    "files": "the compared files of fixtures/terminal/first-run-120x40.json; the long path is the key of projects in .claude.json"
+  },
+  "staticReading": "the header cuts the path to max(columns − 15, 20) cells with a trailing '…'. Widths below 35 columns were not measured",
+  "normalizations": [
+    "Placeholders as in first-run-120x40.json. {workspace[a:b]} is the slice of the workspace path from character a up to, but not including, character b; '…' is U+2026.",
+    "Trust-dialog rows that are not listed are those of fixtures/terminal/first-run-120x40.json and first-run-80x24.json, moved down by the extra path rows. Byte sequences and timing are not compared."
+  ],
+  "coverage": "Two runs per size, each in a separate fresh profile, agreed on the trust-dialog rows, the header rows, the cut, the buffer and the exit code after the normalizations; the joined trust-dialog path rows held all 170 characters. The classic renderer, a path with wide characters or with spaces, and widths below 80 columns were not measured; neither was a header cut with a path just one character over the limit. What each run left: the profile's .claude.json, settings.json, one backup and an empty sessions/; an empty claude/ in the temporary directory; home and workspace unchanged."
+}

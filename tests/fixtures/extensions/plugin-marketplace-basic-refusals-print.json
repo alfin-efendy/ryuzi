@@ -1,0 +1,297 @@
+{
+  "case": "plugin-marketplace-basic-refusals-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "b0c917cd-d508-495b-a651-26391a0b2b7b",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped, stdin closed at once",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Offline in a command sandbox on 2026-12-15. HOME and USERPROFILE are {home}, APPDATA and LOCALAPPDATA are under AppData, and TEMP and TMP share {home}\\temp. Each variant has a fresh home, profile, workspace, AppData and temporary directory. Launches within a variant share them and start in {ws}. No -p, --model or keystrokes.",
+    "The .claude.json backup contains only projects[{wsFwd}].hasTrustDialogAccepted true. PATH contains system32, Windows, Wbem and WindowsPowerShell. Both proxy variables point at the dead loopback proxy.",
+    "provider.args lists case-supplied options. The mock process command line was not captured. The specified reply applies only to title requests. No requests were recorded.",
+    "Seed JSON uses two-space indentation, LF and no final newline unless given as literal bytes. Case settings and contributions override the defaults. No other settings or plugin records are seeded.",
+    "Start with the known marketplace except in basic-no-market-dir. The array replaces the entire user settings file in basic-user-array-settings.",
+    "The broken project file and user settings array are literal bytes without a trailing newline."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [],
+    "reply": "ok",
+    "queue": []
+  },
+  "contributions": {
+    "market": "as in fixtures/extensions/plugin-marketplace-project-install-bytes-print.json#/contributions/market",
+    "known": "as in fixtures/extensions/plugin-cache-name-forms-print.json#/contributions/known"
+  },
+  "argv": [
+    "plugin",
+    "install",
+    "c10-plugin@c10-market",
+    "--scope",
+    "user"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "basic-double-install",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "c10-plugin@c10-market",
+            "--scope",
+            "user"
+          ],
+          "stdoutUtf8": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/1/stdoutUtf8",
+          "stderrUtf8": "",
+          "exitCode": 0,
+          "files": {
+            "userSettings": {
+              "rootKeys": [
+                "extraKnownMarketplaces",
+                "disableAutoMode",
+                "enabledPlugins"
+              ],
+              "enabledPlugins": {
+                "c10-plugin@c10-market": true
+              }
+            },
+            "profile": [
+              "known_marketplaces.json unchanged",
+              "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/afterPrep/profile/1 with version and cache leaf 1.0.0",
+              "plugins/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json"
+            ],
+            "workspace": "no project or local settings"
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "c10-plugin@c10-market",
+            "--scope",
+            "user"
+          ],
+          "stdout": {
+            "line": 1,
+            "length": 309,
+            "prefix": "Installing plugin \"c10-plugin@c10-market\"...√ Plugin \"c10-plugin@c10-market\" is already installed (scope: user) — it loads in place from {ws}\\market\\plugins\\c10-plugin",
+            "omitted": {
+              "offset": [
+                236,
+                309
+              ],
+              "length": 73,
+              "markers": [
+                "/reload-plugins"
+              ]
+            },
+            "alreadyInstalled": [
+              80,
+              97
+            ]
+          },
+          "stderrUtf8": "",
+          "exitCode": 0,
+          "files": "User settings, the one installed record, known_marketplaces.json and the entire cache tree are unchanged in bytes and file modification times. No project or local settings."
+        }
+      ]
+    },
+    {
+      "name": "basic-missing-plugin",
+      "argv": [
+        "plugin",
+        "install",
+        "missing-plugin@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "Installing plugin \"missing-plugin@c10-market\"...\n",
+        "stderr": {
+          "line": 1,
+          "length": 206,
+          "prefix": "× Failed to install plugin \"missing-plugin@c10-market\": Plugin \"missing-plugin\" not found in marketplace \"c10-market\".",
+          "omitted": {
+            "offset": [
+              118,
+              206
+            ],
+            "length": 88,
+            "markers": [
+              "claude plugin marketplace update"
+            ]
+          },
+          "update": [
+            187,
+            193
+          ]
+        },
+        "exitCode": 1,
+        "files": "user settings and plugins/ unchanged, no project or local settings created"
+      }
+    },
+    {
+      "name": "basic-missing-market",
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@missing-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "Installing plugin \"c10-plugin@missing-market\"...\n",
+        "stderr": {
+          "line": 1,
+          "length": 210,
+          "prefix": "× Failed to install plugin \"c10-plugin@missing-market\": Plugin \"c10-plugin\" not found in marketplace \"missing-market\".",
+          "omitted": {
+            "offset": [
+              118,
+              210
+            ],
+            "length": 92,
+            "markers": [
+              "claude plugin marketplace update"
+            ]
+          },
+          "update": [
+            187,
+            193
+          ]
+        },
+        "exitCode": 1,
+        "files": "user settings and plugins/ unchanged, no project or local settings created"
+      }
+    },
+    {
+      "name": "basic-no-market-dir",
+      "contributions": "only an empty no-market/ in the workspace, no known marketplace",
+      "userSettings": "{\n  \"disableAutoMode\": \"disable\"\n}",
+      "argv": [
+        "plugin",
+        "marketplace",
+        "add",
+        "./no-market"
+      ],
+      "expect": {
+        "stdoutUtf8": "Adding marketplace…\n",
+        "stderrUtf8": "× Failed to add marketplace: Marketplace file not found at {ws}\\no-market\\.claude-plugin\\marketplace.json\n",
+        "stderr": {
+          "line": 1,
+          "length": 173
+        },
+        "exitCode": 1,
+        "files": {
+          "profile": "plugins/ created with only an empty marketplaces/ directory",
+          "userSettings": "unchanged",
+          "workspace": "no .claude/"
+        }
+      }
+    },
+    {
+      "name": "basic-project-broken-ws-settings",
+      "projectSettings": "{broken",
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@c10-market",
+        "--scope",
+        "project"
+      ],
+      "expect": {
+        "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...\n",
+        "stderrUtf8": "× Failed to install plugin \"c10-plugin@c10-market\": Failed to update settings: Invalid JSON syntax in settings file at {ws}\\.claude\\settings.json\n",
+        "stderr": {
+          "line": 1,
+          "length": 226
+        },
+        "exitCode": 1,
+        "files": "Unchanged user and project settings and plugins/ tree. No settings.local.json."
+      }
+    },
+    {
+      "name": "basic-user-array-settings",
+      "userSettings": "[]",
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/1/stdoutUtf8",
+        "warning": {
+          "stream": "stdout",
+          "line": 2,
+          "length": 359,
+          "prefix": "‼ {profileDir}\\settings.json does not load (it is not a JSON object)",
+          "guidance": {
+            "offset": [
+              139,
+              359
+            ],
+            "length": 220,
+            "markers": [
+              "Claude Code"
+            ]
+          }
+        },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "files": {
+          "userSettings": "[]\n",
+          "profile": [
+            "known_marketplaces.json unchanged",
+            "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/afterPrep/profile/1 with version and cache leaf 1.0.0",
+            "plugins/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json"
+          ],
+          "workspace": "no .claude/"
+        }
+      }
+    }
+  ],
+  "expected": {
+    "requests": [],
+    "network": "no non-loopback endpoint observed",
+    "processes": "no leftover process recorded"
+  },
+  "identity": {
+    "substitutions": {
+      "pluginFiles": ".claude-plugin/ becomes .ryuzi-plugin/ in manifest paths (ADR 0046)",
+      "profile": "CLAUDE_CONFIG_DIR, .claude.json and CLAUDE_CODE_DISABLE_CLAUDE_MDS (ADR 0004)",
+      "projectSettingsPath": ".claude/settings.json becomes .ryuzi/settings.json (ADR 0005)"
+    },
+    "undecided": {
+      "settingsWarning": "Claude Code in the warning on stdout line 2",
+      "update": "claude plugin marketplace update in both missing-name diagnostics"
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {profileDir} its profile subdirectory and {ws} its ws subdirectory, with backslashes. {wsFwd} uses forward slashes. Backslashes in JSON file contents are escaped.",
+    "{dummyKey} replaces the API key, {mockPort} and {proxyPort} the loopback ports and {sshStub} the shell and SSH stub paths in GIT_SSH_COMMAND.",
+    "stdoutUtf8 gives line 1 when further lines are listed separately.",
+    "Line numbers start at 1. Lengths and half-open offsets count characters before path substitution, excluding LF. Each nonempty stream ends in LF. References use zero-based array indices."
+  ],
+  "coverage": "F10. marketplace-basic-refusals had 6 variants with one run each. No cross-run comparison. File changes cover profile settings, plugins/ and workspace .claude/ only. No loading in a subsequent session was measured."
+}

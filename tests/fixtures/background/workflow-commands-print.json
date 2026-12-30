@@ -1,0 +1,2536 @@
+{
+ "case": "workflow-commands-print",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+ "recordedBy": "ticket f12-background-and-delegated-work/58, case file driver/f12_58_commands.py of the comparator harness, normalized by driver/f12_58_fixture.py",
+ "provider": {
+  "tool": "pymock.py",
+  "targetModel": "claude-opus-5-5",
+  "reply": "ok",
+  "queue": "One FIFO for the target Model. Request n gets queue entry n."
+ },
+ "identity": {
+  "undecided": {
+   "product": "Claude Code and claude in names, the header and the warnings (Ryuzi, ADR 0001, ADR 0003).",
+   "paths": ".claude folders and CLAUDE_ variables, read as .ryuzi and RYUZI_ in Ryuzi (ADR 0004, 0005).",
+   "prose": "The prompts, listings' guidance and reminders the Model is sent are the reference's own; Ryuzi's are compared by the facts they carry (ADR 0025, ADR 0079)."
+  }
+ },
+ "normalizations": [
+  "{run} is the case's folder; {ws}, {profile} and {temp} its Workspace, profile and temporary folder; {project} is the Workspace's project folder name. The screens showed the D:\\ spelling of paths.",
+  "Screens list the rows that are not blank, by row from 0, without trailing spaces; the header rows 1 to 3 are left out. cursor is [row, column].",
+  "Elapsed seconds, completion verbs, spinner frames and clock times are observations.",
+  "requests are those of the target Model, numbered from 1; carries lists what each adds to the one before: texts of user messages and tool results, without the attribution reminder.",
+  "slashCommands and skills list the init record's names of the case's files and of the names they collide with; listing the matching rows of the skill listing."
+ ],
+ "host": "print mode with separate stdout and stderr captures",
+ "summary": "Named workflows as slash commands in print mode: the prompt a submitted command sends, with and without optional metadata, blank, quoted and second-line arguments; the init record's names; the skill listing; loading a workflow through the Skill tool with and without a rule, and a built-in one that disables it; an explicit Workflow call after it; names a built-in command has; and workflows disabled.",
+ "coverage": "Recorded: custom workflows of the project and the profile, invalid headers, a duplicate name, a name with a space, clashes with a command, a skill and built-in commands, Skill with no rule, allow, deny, ask and whole-tool rules, the bundled deep-research through Skill, and CLAUDE_CODE_DISABLE_WORKFLOWS. Not recorded: plugin workflows (F10), workflows written or changed after launch, a sub-agent's Skill call, and a Skill call of a workflow in bypassPermissions mode.",
+ "files": {
+  "commands": [
+   {
+    "path": "{profile}/commands/own58.md",
+    "text": "---\ndescription: User command fifty-eight\n---\nOWN-BODY\n"
+   },
+   {
+    "path": "{profile}/workflows/twin58.js",
+    "text": "export const meta = { name: 'twin58', description: 'User twin fifty-eight' };\nreturn 'R-twin58';\n"
+   },
+   {
+    "path": "{profile}/workflows/user58.js",
+    "text": "export const meta = { name: 'user58', description: 'User marker fifty-eight' };\nreturn 'R-user58';\n"
+   },
+   {
+    "path": "{ws}/.claude/commands/clash58.md",
+    "text": "---\ndescription: Command side of a clash\n---\nCLASH-COMMAND-BODY $ARGUMENTS\n"
+   },
+   {
+    "path": "{ws}/.claude/commands/cmd58.md",
+    "text": "---\ndescription: Project command fifty-eight\n---\nCMD-BODY\n"
+   },
+   {
+    "path": "{ws}/.claude/skills/skill58/SKILL.md",
+    "text": "---\ndescription: Skill side of a clash\n---\nSKILL-CLASH-BODY\n"
+   },
+   {
+    "path": "{ws}/.claude/workflows/clash58.js",
+    "text": "export const meta = { name: 'clash58', description: 'Workflow side of a clash' };\nreturn 'R-clash58';\n"
+   },
+   {
+    "path": "{ws}/.claude/workflows/dup58-a.js",
+    "text": "export const meta = { name: 'dup58', description: 'First duplicate fifty-eight' };\nreturn 'R-dup58';\n"
+   },
+   {
+    "path": "{ws}/.claude/workflows/dup58-b.js",
+    "text": "export const meta = { name: 'dup58', description: 'Second duplicate fifty-eight' };\nreturn 'R-dup58';\n"
+   },
+   {
+    "path": "{ws}/.claude/workflows/flow58.js",
+    "text": "export const meta = { name: 'flow58', description: 'Sweep the tree for the fifty-eight marker and report every place that holds it, one line each, so that the description has to wrap onto a second row of the menu and then some more words to be cut', whenToUse: 'Use when the tree needs its marker checked.', phases: [{ title: 'Find', detail: 'search the tree' }, { title: 'Check' }] };\nreturn 'R-flow58';\n"
+   },
+   {
+    "path": "{ws}/.claude/workflows/help.js",
+    "text": "export const meta = { name: 'help', description: 'Workflow named help fifty-eight' };\nreturn 'R-help';\n"
+   },
+   {
+    "path": "{ws}/.claude/workflows/late58.js",
+    "text": "const first = 1;\nexport const meta = { name: 'late58', description: 'Late header fifty-eight' };\nreturn 'R-late58';\n"
+   },
+   {
+    "path": "{ws}/.claude/workflows/noname58.js",
+    "text": "export const meta = { description: 'No name fifty-eight' };\nreturn 1;\n"
+   },
+   {
+    "path": "{ws}/.claude/workflows/plain58.js",
+    "text": "export const meta = { name: 'plain58', description: 'Plain marker fifty-eight' };\nreturn 'R-plain58';\n"
+   },
+   {
+    "path": "{ws}/.claude/workflows/skill58.js",
+    "text": "export const meta = { name: 'skill58', description: 'Workflow side of a skill clash' };\nreturn 'R-skill58';\n"
+   },
+   {
+    "path": "{ws}/.claude/workflows/twin58.js",
+    "text": "export const meta = { name: 'twin58', description: 'Project twin fifty-eight' };\nreturn 'R-twin58';\n"
+   },
+   {
+    "path": "{ws}/.claude/workflows/words58.js",
+    "text": "export const meta = { name: 'two words58', description: 'Spaced name fifty-eight' };\nreturn 'R-two words58';\n"
+   }
+  ],
+  "names": [
+   {
+    "path": "{profile}/workflows/context.js",
+    "text": "export const meta = { name: 'context', description: 'User workflow named context q58' };\nreturn 'R-context';\n"
+   },
+   {
+    "path": "{profile}/workflows/status.js",
+    "text": "export const meta = { name: 'status', description: 'User workflow named status q58' };\nreturn 'R-status';\n"
+   },
+   {
+    "path": "{ws}/.claude/workflows/debug.js",
+    "text": "export const meta = { name: 'debug', description: 'Project workflow named debug q58' };\nreturn 'R-debug';\n"
+   },
+   {
+    "path": "{ws}/.claude/workflows/help.js",
+    "text": "export const meta = { name: 'help', description: 'Project workflow named help q58' };\nreturn 'R-help';\n"
+   },
+   {
+    "path": "{ws}/.claude/workflows/init.js",
+    "text": "export const meta = { name: 'init', description: 'Project workflow named init q58' };\nreturn 'R-init';\n"
+   },
+   {
+    "path": "{ws}/.claude/workflows/loop.js",
+    "text": "export const meta = { name: 'loop', description: 'Project workflow named loop q58' };\nreturn 'R-loop';\n"
+   },
+   {
+    "path": "{ws}/.claude/workflows/model.js",
+    "text": "export const meta = { name: 'model', description: 'Project workflow named model q58' };\nreturn 'R-model';\n"
+   },
+   {
+    "path": "{ws}/.claude/workflows/quit.js",
+    "text": "export const meta = { name: 'quit', description: 'Project workflow named quit q58' };\nreturn 'R-quit';\n"
+   }
+  ]
+ },
+ "cases": [
+  {
+   "case": "p-flow",
+   "caseFile": "driver/f12_58_commands.py",
+   "files": "commands",
+   "argv": [
+    "-p",
+    "/flow58   alpha \"beta gamma\"   ",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "queue": [
+    {
+     "text": "Done."
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 1,
+    "slashCommands": [
+     "skill58",
+     "clash58",
+     "cmd58",
+     "own58",
+     "deep-research",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "skills": [
+     "skill58",
+     "deep-research",
+     "clash58",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "listing": [
+     "- skill58: Skill side of a clash",
+     "- clash58: Command side of a clash",
+     "- cmd58: Project command fifty-eight",
+     "- own58: User command fifty-eight",
+     "- dup58: Second duplicate fifty-eight",
+     "- flow58: Sweep the tree for the fifty-eight marker and report every place that holds it, one line each, so that the description has to wrap onto a second row of the menu and then some more words to be cut - Use when the tree needs its marker checked.",
+     "- plain58: Plain marker fifty-eight",
+     "- twin58: Project twin fifty-eight",
+     "- two words58: Spaced name fifty-eight",
+     "- user58: User marker fifty-eight",
+     "- workflow-authoring: Reference for writing a Workflow tool script (script API and gotchas, resume, quality patterns, worked examples). Load before authoring a script for a workflow the user already opted into; it does not itself authorize running one."
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "carries": [
+       {
+        "text": "<command-message>flow58</command-message>\n<command-name>/flow58</command-name>\n<command-args>alpha \"beta gamma\"</command-args>\n"
+       },
+       {
+        "text": "Run the \"flow58\" workflow.\n\nSweep the tree for the fifty-eight marker and report every place that holds it, one line each, so that the description has to wrap onto a second row of the menu and then some more words to be cut\n\nUse when the tree needs its marker checked.\n\nPhases:\n- Find: search the tree\n- Check\n\nInvoke: Workflow({ name: \"flow58\", args: \"alpha \\\"beta gamma\\\"\" })\n\nIf the user asks you to modify this workflow or write a new script, load the `workflow-authoring` skill first."
+       }
+      ]
+     }
+    ],
+    "permissionDenials": [],
+    "result": "Done."
+   }
+  },
+  {
+   "case": "p-plain",
+   "caseFile": "driver/f12_58_commands.py",
+   "files": "commands",
+   "argv": [
+    "-p",
+    "/plain58",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "queue": [
+    {
+     "text": "Done."
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 1,
+    "slashCommands": [
+     "skill58",
+     "clash58",
+     "cmd58",
+     "own58",
+     "deep-research",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "skills": [
+     "skill58",
+     "deep-research",
+     "clash58",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "listing": [
+     "- skill58: Skill side of a clash",
+     "- clash58: Command side of a clash",
+     "- cmd58: Project command fifty-eight",
+     "- own58: User command fifty-eight",
+     "- dup58: Second duplicate fifty-eight",
+     "- flow58: Sweep the tree for the fifty-eight marker and report every place that holds it, one line each, so that the description has to wrap onto a second row of the menu and then some more words to be cut - Use when the tree needs its marker checked.",
+     "- plain58: Plain marker fifty-eight",
+     "- twin58: Project twin fifty-eight",
+     "- two words58: Spaced name fifty-eight",
+     "- user58: User marker fifty-eight",
+     "- workflow-authoring: Reference for writing a Workflow tool script (script API and gotchas, resume, quality patterns, worked examples). Load before authoring a script for a workflow the user already opted into; it does not itself authorize running one."
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "carries": [
+       {
+        "text": "<command-message>plain58</command-message>\n<command-name>/plain58</command-name>\n"
+       },
+       {
+        "text": "Run the \"plain58\" workflow.\n\nPlain marker fifty-eight\n\nInvoke: Workflow({ name: \"plain58\" })\n\nIf the user asks you to modify this workflow or write a new script, load the `workflow-authoring` skill first."
+       }
+      ]
+     }
+    ],
+    "permissionDenials": [],
+    "result": "Done."
+   }
+  },
+  {
+   "case": "p-blank",
+   "caseFile": "driver/f12_58_commands.py",
+   "files": "commands",
+   "argv": [
+    "-p",
+    "/plain58     ",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "queue": [
+    {
+     "text": "Done."
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 1,
+    "slashCommands": [
+     "skill58",
+     "clash58",
+     "cmd58",
+     "own58",
+     "deep-research",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "skills": [
+     "skill58",
+     "deep-research",
+     "clash58",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "listing": [
+     "- skill58: Skill side of a clash",
+     "- clash58: Command side of a clash",
+     "- cmd58: Project command fifty-eight",
+     "- own58: User command fifty-eight",
+     "- dup58: Second duplicate fifty-eight",
+     "- flow58: Sweep the tree for the fifty-eight marker and report every place that holds it, one line each, so that the description has to wrap onto a second row of the menu and then some more words to be cut - Use when the tree needs its marker checked.",
+     "- plain58: Plain marker fifty-eight",
+     "- twin58: Project twin fifty-eight",
+     "- two words58: Spaced name fifty-eight",
+     "- user58: User marker fifty-eight",
+     "- workflow-authoring: Reference for writing a Workflow tool script (script API and gotchas, resume, quality patterns, worked examples). Load before authoring a script for a workflow the user already opted into; it does not itself authorize running one."
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "carries": [
+       {
+        "text": "<command-message>plain58</command-message>\n<command-name>/plain58</command-name>\n"
+       },
+       {
+        "text": "Run the \"plain58\" workflow.\n\nPlain marker fifty-eight\n\nInvoke: Workflow({ name: \"plain58\" })\n\nIf the user asks you to modify this workflow or write a new script, load the `workflow-authoring` skill first."
+       }
+      ]
+     }
+    ],
+    "permissionDenials": [],
+    "result": "Done."
+   }
+  },
+  {
+   "case": "p-twin",
+   "caseFile": "driver/f12_58_commands.py",
+   "files": "commands",
+   "argv": [
+    "-p",
+    "/twin58 x",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "queue": [
+    {
+     "text": "Done."
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 1,
+    "slashCommands": [
+     "skill58",
+     "clash58",
+     "cmd58",
+     "own58",
+     "deep-research",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "skills": [
+     "skill58",
+     "deep-research",
+     "clash58",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "listing": [
+     "- skill58: Skill side of a clash",
+     "- clash58: Command side of a clash",
+     "- cmd58: Project command fifty-eight",
+     "- own58: User command fifty-eight",
+     "- dup58: Second duplicate fifty-eight",
+     "- flow58: Sweep the tree for the fifty-eight marker and report every place that holds it, one line each, so that the description has to wrap onto a second row of the menu and then some more words to be cut - Use when the tree needs its marker checked.",
+     "- plain58: Plain marker fifty-eight",
+     "- twin58: Project twin fifty-eight",
+     "- two words58: Spaced name fifty-eight",
+     "- user58: User marker fifty-eight",
+     "- workflow-authoring: Reference for writing a Workflow tool script (script API and gotchas, resume, quality patterns, worked examples). Load before authoring a script for a workflow the user already opted into; it does not itself authorize running one."
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "carries": [
+       {
+        "text": "<command-message>twin58</command-message>\n<command-name>/twin58</command-name>\n<command-args>x</command-args>\n"
+       },
+       {
+        "text": "Run the \"twin58\" workflow.\n\nProject twin fifty-eight\n\nInvoke: Workflow({ name: \"twin58\", args: \"x\" })\n\nIf the user asks you to modify this workflow or write a new script, load the `workflow-authoring` skill first."
+       }
+      ]
+     }
+    ],
+    "permissionDenials": [],
+    "result": "Done."
+   }
+  },
+  {
+   "case": "p-clash",
+   "caseFile": "driver/f12_58_commands.py",
+   "files": "commands",
+   "argv": [
+    "-p",
+    "/clash58 x",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "queue": [
+    {
+     "text": "Done."
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 1,
+    "slashCommands": [
+     "skill58",
+     "clash58",
+     "cmd58",
+     "own58",
+     "deep-research",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "skills": [
+     "skill58",
+     "deep-research",
+     "clash58",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "listing": [
+     "- skill58: Skill side of a clash",
+     "- clash58: Command side of a clash",
+     "- cmd58: Project command fifty-eight",
+     "- own58: User command fifty-eight",
+     "- dup58: Second duplicate fifty-eight",
+     "- flow58: Sweep the tree for the fifty-eight marker and report every place that holds it, one line each, so that the description has to wrap onto a second row of the menu and then some more words to be cut - Use when the tree needs its marker checked.",
+     "- plain58: Plain marker fifty-eight",
+     "- twin58: Project twin fifty-eight",
+     "- two words58: Spaced name fifty-eight",
+     "- user58: User marker fifty-eight",
+     "- workflow-authoring: Reference for writing a Workflow tool script (script API and gotchas, resume, quality patterns, worked examples). Load before authoring a script for a workflow the user already opted into; it does not itself authorize running one."
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "carries": [
+       {
+        "text": "<command-message>clash58</command-message>\n<command-name>/clash58</command-name>\n<command-args>x</command-args>\n"
+       },
+       {
+        "text": "CLASH-COMMAND-BODY x\n"
+       }
+      ]
+     }
+    ],
+    "permissionDenials": [],
+    "result": "Done."
+   }
+  },
+  {
+   "case": "p-help",
+   "caseFile": "driver/f12_58_commands.py",
+   "files": "commands",
+   "argv": [
+    "-p",
+    "/help x",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "queue": [
+    {
+     "text": "Done."
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 0,
+    "slashCommands": [
+     "skill58",
+     "clash58",
+     "cmd58",
+     "own58",
+     "deep-research",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "skills": [
+     "skill58",
+     "deep-research",
+     "clash58",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "listing": [],
+    "requests": [],
+    "permissionDenials": [],
+    "result": "/help isn't available in this environment."
+   }
+  },
+  {
+   "case": "p-words",
+   "caseFile": "driver/f12_58_commands.py",
+   "files": "commands",
+   "argv": [
+    "-p",
+    "/two words58",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "queue": [
+    {
+     "text": "Done."
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 1,
+    "slashCommands": [
+     "skill58",
+     "clash58",
+     "cmd58",
+     "own58",
+     "deep-research",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "skills": [
+     "skill58",
+     "deep-research",
+     "clash58",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "listing": [
+     "- skill58: Skill side of a clash",
+     "- clash58: Command side of a clash",
+     "- cmd58: Project command fifty-eight",
+     "- own58: User command fifty-eight",
+     "- dup58: Second duplicate fifty-eight",
+     "- flow58: Sweep the tree for the fifty-eight marker and report every place that holds it, one line each, so that the description has to wrap onto a second row of the menu and then some more words to be cut - Use when the tree needs its marker checked.",
+     "- plain58: Plain marker fifty-eight",
+     "- twin58: Project twin fifty-eight",
+     "- two words58: Spaced name fifty-eight",
+     "- user58: User marker fifty-eight",
+     "- workflow-authoring: Reference for writing a Workflow tool script (script API and gotchas, resume, quality patterns, worked examples). Load before authoring a script for a workflow the user already opted into; it does not itself authorize running one."
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "carries": [
+       {
+        "text": "{reminder that no command has the name; the reference's prose}"
+       },
+       {
+        "text": "/two words58"
+       }
+      ]
+     }
+    ],
+    "permissionDenials": [],
+    "result": "Done."
+   }
+  },
+  {
+   "case": "p-newline",
+   "caseFile": "driver/f12_58_commands.py",
+   "files": "commands",
+   "argv": [
+    "-p",
+    "/plain58\nsecond line",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "queue": [
+    {
+     "text": "Done."
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 1,
+    "slashCommands": [
+     "skill58",
+     "clash58",
+     "cmd58",
+     "own58",
+     "deep-research",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "skills": [
+     "skill58",
+     "deep-research",
+     "clash58",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "listing": [
+     "- skill58: Skill side of a clash",
+     "- clash58: Command side of a clash",
+     "- cmd58: Project command fifty-eight",
+     "- own58: User command fifty-eight",
+     "- dup58: Second duplicate fifty-eight",
+     "- flow58: Sweep the tree for the fifty-eight marker and report every place that holds it, one line each, so that the description has to wrap onto a second row of the menu and then some more words to be cut - Use when the tree needs its marker checked.",
+     "- plain58: Plain marker fifty-eight",
+     "- twin58: Project twin fifty-eight",
+     "- two words58: Spaced name fifty-eight",
+     "- user58: User marker fifty-eight",
+     "- workflow-authoring: Reference for writing a Workflow tool script (script API and gotchas, resume, quality patterns, worked examples). Load before authoring a script for a workflow the user already opted into; it does not itself authorize running one."
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "carries": [
+       {
+        "text": "<command-message>plain58</command-message>\n<command-name>/plain58</command-name>\n<command-args>second line</command-args>\n"
+       },
+       {
+        "text": "Run the \"plain58\" workflow.\n\nPlain marker fifty-eight\n\nInvoke: Workflow({ name: \"plain58\", args: \"second line\" })\n\nIf the user asks you to modify this workflow or write a new script, load the `workflow-authoring` skill first."
+       }
+      ]
+     }
+    ],
+    "permissionDenials": [],
+    "result": "Done."
+   }
+  },
+  {
+   "case": "p-mid",
+   "caseFile": "driver/f12_58_commands.py",
+   "files": "commands",
+   "argv": [
+    "-p",
+    "please run /plain58",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "queue": [
+    {
+     "text": "Done."
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 1,
+    "slashCommands": [
+     "skill58",
+     "clash58",
+     "cmd58",
+     "own58",
+     "deep-research",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "skills": [
+     "skill58",
+     "deep-research",
+     "clash58",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "listing": [
+     "- skill58: Skill side of a clash",
+     "- clash58: Command side of a clash",
+     "- cmd58: Project command fifty-eight",
+     "- own58: User command fifty-eight",
+     "- dup58: Second duplicate fifty-eight",
+     "- flow58: Sweep the tree for the fifty-eight marker and report every place that holds it, one line each, so that the description has to wrap onto a second row of the menu and then some more words to be cut - Use when the tree needs its marker checked.",
+     "- plain58: Plain marker fifty-eight",
+     "- twin58: Project twin fifty-eight",
+     "- two words58: Spaced name fifty-eight",
+     "- user58: User marker fifty-eight",
+     "- workflow-authoring: Reference for writing a Workflow tool script (script API and gotchas, resume, quality patterns, worked examples). Load before authoring a script for a workflow the user already opted into; it does not itself authorize running one."
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "carries": [
+       {
+        "text": "please run /plain58"
+       }
+      ]
+     }
+    ],
+    "permissionDenials": [],
+    "result": "Done."
+   }
+  },
+  {
+   "case": "p-bad",
+   "caseFile": "driver/f12_58_commands.py",
+   "files": "commands",
+   "argv": [
+    "-p",
+    "/noname58 x",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "queue": [
+    {
+     "text": "Done."
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 1,
+    "slashCommands": [
+     "skill58",
+     "clash58",
+     "cmd58",
+     "own58",
+     "deep-research",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "skills": [
+     "skill58",
+     "deep-research",
+     "clash58",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "listing": [
+     "- skill58: Skill side of a clash",
+     "- clash58: Command side of a clash",
+     "- cmd58: Project command fifty-eight",
+     "- own58: User command fifty-eight",
+     "- dup58: Second duplicate fifty-eight",
+     "- flow58: Sweep the tree for the fifty-eight marker and report every place that holds it, one line each, so that the description has to wrap onto a second row of the menu and then some more words to be cut - Use when the tree needs its marker checked.",
+     "- plain58: Plain marker fifty-eight",
+     "- twin58: Project twin fifty-eight",
+     "- two words58: Spaced name fifty-eight",
+     "- user58: User marker fifty-eight",
+     "- workflow-authoring: Reference for writing a Workflow tool script (script API and gotchas, resume, quality patterns, worked examples). Load before authoring a script for a workflow the user already opted into; it does not itself authorize running one."
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "carries": [
+       {
+        "text": "{reminder that no command has the name; the reference's prose}"
+       },
+       {
+        "text": "/noname58 x"
+       }
+      ]
+     }
+    ],
+    "permissionDenials": [],
+    "result": "Done."
+   }
+  },
+  {
+   "case": "p-call",
+   "caseFile": "driver/f12_58_commands.py",
+   "files": "commands",
+   "argv": [
+    "-p",
+    "/flow58 alpha",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "queue": [
+    {
+     "tool": "Workflow",
+     "id": "toolu_pc58",
+     "input": {
+      "name": "flow58",
+      "args": "alpha"
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "slashCommands": [
+     "skill58",
+     "clash58",
+     "cmd58",
+     "own58",
+     "deep-research",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "skills": [
+     "skill58",
+     "deep-research",
+     "clash58",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "listing": [
+     "- skill58: Skill side of a clash",
+     "- clash58: Command side of a clash",
+     "- cmd58: Project command fifty-eight",
+     "- own58: User command fifty-eight",
+     "- dup58: Second duplicate fifty-eight",
+     "- flow58: Sweep the tree for the fifty-eight marker and report every place that holds it, one line each, so that the description has to wrap onto a second row of the menu and then some more words to be cut - Use when the tree needs its marker checked.",
+     "- plain58: Plain marker fifty-eight",
+     "- twin58: Project twin fifty-eight",
+     "- two words58: Spaced name fifty-eight",
+     "- user58: User marker fifty-eight",
+     "- workflow-authoring: Reference for writing a Workflow tool script (script API and gotchas, resume, quality patterns, worked examples). Load before authoring a script for a workflow the user already opted into; it does not itself authorize running one."
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "carries": [
+       {
+        "text": "<command-message>flow58</command-message>\n<command-name>/flow58</command-name>\n<command-args>alpha</command-args>\n"
+       },
+       {
+        "text": "Run the \"flow58\" workflow.\n\nSweep the tree for the fifty-eight marker and report every place that holds it, one line each, so that the description has to wrap onto a second row of the menu and then some more words to be cut\n\nUse when the tree needs its marker checked.\n\nPhases:\n- Find: search the tree\n- Check\n\nInvoke: Workflow({ name: \"flow58\", args: \"alpha\" })\n\nIf the user asks you to modify this workflow or write a new script, load the `workflow-authoring` skill first."
+       }
+      ]
+     },
+     {
+      "n": 2,
+      "carries": [
+       {
+        "toolResult": "toolu_pc58",
+        "isError": true,
+        "content": "Review dynamic workflow before running"
+       }
+      ]
+     }
+    ],
+    "permissionDenials": [
+     {
+      "tool_name": "Workflow",
+      "tool_use_id": "toolu_pc58",
+      "tool_input": {
+       "name": "flow58",
+       "args": "alpha"
+      }
+     }
+    ],
+    "result": "Done."
+   }
+  },
+  {
+   "case": "p-skill",
+   "caseFile": "driver/f12_58_commands.py",
+   "files": "commands",
+   "argv": [
+    "-p",
+    "Load it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "queue": [
+    {
+     "tool": "Skill",
+     "id": "toolu_sk58",
+     "input": {
+      "skill": "flow58",
+      "args": "  alpha  "
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "slashCommands": [
+     "skill58",
+     "clash58",
+     "cmd58",
+     "own58",
+     "deep-research",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "skills": [
+     "skill58",
+     "deep-research",
+     "clash58",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "listing": [
+     "- skill58: Skill side of a clash",
+     "- clash58: Command side of a clash",
+     "- cmd58: Project command fifty-eight",
+     "- own58: User command fifty-eight",
+     "- dup58: Second duplicate fifty-eight",
+     "- flow58: Sweep the tree for the fifty-eight marker and report every place that holds it, one line each, so that the description has to wrap onto a second row of the menu and then some more words to be cut - Use when the tree needs its marker checked.",
+     "- plain58: Plain marker fifty-eight",
+     "- twin58: Project twin fifty-eight",
+     "- two words58: Spaced name fifty-eight",
+     "- user58: User marker fifty-eight",
+     "- workflow-authoring: Reference for writing a Workflow tool script (script API and gotchas, resume, quality patterns, worked examples). Load before authoring a script for a workflow the user already opted into; it does not itself authorize running one."
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "carries": [
+       {
+        "text": "Load it."
+       }
+      ]
+     },
+     {
+      "n": 2,
+      "carries": [
+       {
+        "toolResult": "toolu_sk58",
+        "isError": true,
+        "content": "Execute skill: flow58. The user can add the allow rule Skill(flow58) to .claude/settings.local.json to let it run without asking."
+       }
+      ]
+     }
+    ],
+    "permissionDenials": [
+     {
+      "tool_name": "Skill",
+      "tool_use_id": "toolu_sk58",
+      "tool_input": {
+       "skill": "flow58",
+       "args": "  alpha  "
+      }
+     }
+    ],
+    "result": "Done."
+   }
+  },
+  {
+   "case": "p-skill-noargs",
+   "caseFile": "driver/f12_58_commands.py",
+   "files": "commands",
+   "argv": [
+    "-p",
+    "Load it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "queue": [
+    {
+     "tool": "Skill",
+     "id": "toolu_sk58",
+     "input": {
+      "skill": "plain58"
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "slashCommands": [
+     "skill58",
+     "clash58",
+     "cmd58",
+     "own58",
+     "deep-research",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "skills": [
+     "skill58",
+     "deep-research",
+     "clash58",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "listing": [
+     "- skill58: Skill side of a clash",
+     "- clash58: Command side of a clash",
+     "- cmd58: Project command fifty-eight",
+     "- own58: User command fifty-eight",
+     "- dup58: Second duplicate fifty-eight",
+     "- flow58: Sweep the tree for the fifty-eight marker and report every place that holds it, one line each, so that the description has to wrap onto a second row of the menu and then some more words to be cut - Use when the tree needs its marker checked.",
+     "- plain58: Plain marker fifty-eight",
+     "- twin58: Project twin fifty-eight",
+     "- two words58: Spaced name fifty-eight",
+     "- user58: User marker fifty-eight",
+     "- workflow-authoring: Reference for writing a Workflow tool script (script API and gotchas, resume, quality patterns, worked examples). Load before authoring a script for a workflow the user already opted into; it does not itself authorize running one."
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "carries": [
+       {
+        "text": "Load it."
+       }
+      ]
+     },
+     {
+      "n": 2,
+      "carries": [
+       {
+        "toolResult": "toolu_sk58",
+        "isError": true,
+        "content": "Execute skill: plain58. The user can add the allow rule Skill(plain58) to .claude/settings.local.json to let it run without asking."
+       }
+      ]
+     }
+    ],
+    "permissionDenials": [
+     {
+      "tool_name": "Skill",
+      "tool_use_id": "toolu_sk58",
+      "tool_input": {
+       "skill": "plain58"
+      }
+     }
+    ],
+    "result": "Done."
+   }
+  },
+  {
+   "case": "p-skill-slash",
+   "caseFile": "driver/f12_58_commands.py",
+   "files": "commands",
+   "argv": [
+    "-p",
+    "Load it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "queue": [
+    {
+     "tool": "Skill",
+     "id": "toolu_sk58",
+     "input": {
+      "skill": "/plain58",
+      "args": "x"
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "slashCommands": [
+     "skill58",
+     "clash58",
+     "cmd58",
+     "own58",
+     "deep-research",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "skills": [
+     "skill58",
+     "deep-research",
+     "clash58",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "listing": [
+     "- skill58: Skill side of a clash",
+     "- clash58: Command side of a clash",
+     "- cmd58: Project command fifty-eight",
+     "- own58: User command fifty-eight",
+     "- dup58: Second duplicate fifty-eight",
+     "- flow58: Sweep the tree for the fifty-eight marker and report every place that holds it, one line each, so that the description has to wrap onto a second row of the menu and then some more words to be cut - Use when the tree needs its marker checked.",
+     "- plain58: Plain marker fifty-eight",
+     "- twin58: Project twin fifty-eight",
+     "- two words58: Spaced name fifty-eight",
+     "- user58: User marker fifty-eight",
+     "- workflow-authoring: Reference for writing a Workflow tool script (script API and gotchas, resume, quality patterns, worked examples). Load before authoring a script for a workflow the user already opted into; it does not itself authorize running one."
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "carries": [
+       {
+        "text": "Load it."
+       }
+      ]
+     },
+     {
+      "n": 2,
+      "carries": [
+       {
+        "toolResult": "toolu_sk58",
+        "isError": true,
+        "content": "Execute skill: plain58. The user can add the allow rule Skill(plain58) to .claude/settings.local.json to let it run without asking."
+       }
+      ]
+     }
+    ],
+    "permissionDenials": [
+     {
+      "tool_name": "Skill",
+      "tool_use_id": "toolu_sk58",
+      "tool_input": {
+       "skill": "plain58",
+       "args": "x"
+      }
+     }
+    ],
+    "result": "Done."
+   }
+  },
+  {
+   "case": "p-skill-blank",
+   "caseFile": "driver/f12_58_commands.py",
+   "files": "commands",
+   "argv": [
+    "-p",
+    "Load it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "queue": [
+    {
+     "tool": "Skill",
+     "id": "toolu_sk58",
+     "input": {
+      "skill": "plain58",
+      "args": "   "
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "slashCommands": [
+     "skill58",
+     "clash58",
+     "cmd58",
+     "own58",
+     "deep-research",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "skills": [
+     "skill58",
+     "deep-research",
+     "clash58",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "listing": [
+     "- skill58: Skill side of a clash",
+     "- clash58: Command side of a clash",
+     "- cmd58: Project command fifty-eight",
+     "- own58: User command fifty-eight",
+     "- dup58: Second duplicate fifty-eight",
+     "- flow58: Sweep the tree for the fifty-eight marker and report every place that holds it, one line each, so that the description has to wrap onto a second row of the menu and then some more words to be cut - Use when the tree needs its marker checked.",
+     "- plain58: Plain marker fifty-eight",
+     "- twin58: Project twin fifty-eight",
+     "- two words58: Spaced name fifty-eight",
+     "- user58: User marker fifty-eight",
+     "- workflow-authoring: Reference for writing a Workflow tool script (script API and gotchas, resume, quality patterns, worked examples). Load before authoring a script for a workflow the user already opted into; it does not itself authorize running one."
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "carries": [
+       {
+        "text": "Load it."
+       }
+      ]
+     },
+     {
+      "n": 2,
+      "carries": [
+       {
+        "toolResult": "toolu_sk58",
+        "isError": true,
+        "content": "Execute skill: plain58. The user can add the allow rule Skill(plain58) to .claude/settings.local.json to let it run without asking."
+       }
+      ]
+     }
+    ],
+    "permissionDenials": [
+     {
+      "tool_name": "Skill",
+      "tool_use_id": "toolu_sk58",
+      "tool_input": {
+       "skill": "plain58",
+       "args": "   "
+      }
+     }
+    ],
+    "result": "Done."
+   }
+  },
+  {
+   "case": "p-skill-words",
+   "caseFile": "driver/f12_58_commands.py",
+   "files": "commands",
+   "argv": [
+    "-p",
+    "Load it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "queue": [
+    {
+     "tool": "Skill",
+     "id": "toolu_sk58",
+     "input": {
+      "skill": "two words58"
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "slashCommands": [
+     "skill58",
+     "clash58",
+     "cmd58",
+     "own58",
+     "deep-research",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "skills": [
+     "skill58",
+     "deep-research",
+     "clash58",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "listing": [
+     "- skill58: Skill side of a clash",
+     "- clash58: Command side of a clash",
+     "- cmd58: Project command fifty-eight",
+     "- own58: User command fifty-eight",
+     "- dup58: Second duplicate fifty-eight",
+     "- flow58: Sweep the tree for the fifty-eight marker and report every place that holds it, one line each, so that the description has to wrap onto a second row of the menu and then some more words to be cut - Use when the tree needs its marker checked.",
+     "- plain58: Plain marker fifty-eight",
+     "- twin58: Project twin fifty-eight",
+     "- two words58: Spaced name fifty-eight",
+     "- user58: User marker fifty-eight",
+     "- workflow-authoring: Reference for writing a Workflow tool script (script API and gotchas, resume, quality patterns, worked examples). Load before authoring a script for a workflow the user already opted into; it does not itself authorize running one."
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "carries": [
+       {
+        "text": "Load it."
+       }
+      ]
+     },
+     {
+      "n": 2,
+      "carries": [
+       {
+        "toolResult": "toolu_sk58",
+        "isError": true,
+        "content": "Execute skill: two words58"
+       }
+      ]
+     }
+    ],
+    "permissionDenials": [
+     {
+      "tool_name": "Skill",
+      "tool_use_id": "toolu_sk58",
+      "tool_input": {
+       "skill": "two words58"
+      }
+     }
+    ],
+    "result": "Done."
+   }
+  },
+  {
+   "case": "p-skill-deep",
+   "caseFile": "driver/f12_58_commands.py",
+   "files": "commands",
+   "argv": [
+    "-p",
+    "Load it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "queue": [
+    {
+     "tool": "Skill",
+     "id": "toolu_sk58",
+     "input": {
+      "skill": "deep-research",
+      "args": "q58"
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "slashCommands": [
+     "skill58",
+     "clash58",
+     "cmd58",
+     "own58",
+     "deep-research",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "skills": [
+     "skill58",
+     "deep-research",
+     "clash58",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "listing": [
+     "- skill58: Skill side of a clash",
+     "- clash58: Command side of a clash",
+     "- cmd58: Project command fifty-eight",
+     "- own58: User command fifty-eight",
+     "- dup58: Second duplicate fifty-eight",
+     "- flow58: Sweep the tree for the fifty-eight marker and report every place that holds it, one line each, so that the description has to wrap onto a second row of the menu and then some more words to be cut - Use when the tree needs its marker checked.",
+     "- plain58: Plain marker fifty-eight",
+     "- twin58: Project twin fifty-eight",
+     "- two words58: Spaced name fifty-eight",
+     "- user58: User marker fifty-eight",
+     "- workflow-authoring: Reference for writing a Workflow tool script (script API and gotchas, resume, quality patterns, worked examples). Load before authoring a script for a workflow the user already opted into; it does not itself authorize running one."
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "carries": [
+       {
+        "text": "Load it."
+       }
+      ]
+     },
+     {
+      "n": 2,
+      "carries": [
+       {
+        "toolResult": "toolu_sk58",
+        "isError": true,
+        "content": "<tool_use_error>Skill deep-research cannot be used with Skill tool due to disable-model-invocation. Ask the user to run /deep-research themselves — it cannot be invoked via the Skill tool. Do not replicate this skill's workflow by other means — it is reserved for explicit user invocation.</tool_use_error>"
+       }
+      ]
+     }
+    ],
+    "permissionDenials": [],
+    "result": "Done."
+   }
+  },
+  {
+   "case": "p-skill-deny",
+   "caseFile": "driver/f12_58_commands.py",
+   "files": "commands",
+   "argv": [
+    "-p",
+    "Load it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "queue": [
+    {
+     "tool": "Skill",
+     "id": "toolu_sk58",
+     "input": {
+      "skill": "flow58"
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "localSettings": {
+    "permissions": {
+     "deny": [
+      "Skill(flow58)"
+     ]
+    }
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "slashCommands": [
+     "skill58",
+     "clash58",
+     "cmd58",
+     "own58",
+     "deep-research",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "skills": [
+     "skill58",
+     "deep-research",
+     "clash58",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "listing": [
+     "- skill58: Skill side of a clash",
+     "- clash58: Command side of a clash",
+     "- cmd58: Project command fifty-eight",
+     "- own58: User command fifty-eight",
+     "- dup58: Second duplicate fifty-eight",
+     "- flow58: Sweep the tree for the fifty-eight marker and report every place that holds it, one line each, so that the description has to wrap onto a second row of the menu and then some more words to be cut - Use when the tree needs its marker checked.",
+     "- plain58: Plain marker fifty-eight",
+     "- twin58: Project twin fifty-eight",
+     "- two words58: Spaced name fifty-eight",
+     "- user58: User marker fifty-eight",
+     "- workflow-authoring: Reference for writing a Workflow tool script (script API and gotchas, resume, quality patterns, worked examples). Load before authoring a script for a workflow the user already opted into; it does not itself authorize running one."
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "carries": [
+       {
+        "text": "Load it."
+       }
+      ]
+     },
+     {
+      "n": 2,
+      "carries": [
+       {
+        "toolResult": "toolu_sk58",
+        "isError": true,
+        "content": "Skill execution blocked by permission rules"
+       }
+      ]
+     }
+    ],
+    "permissionDenials": [
+     {
+      "tool_name": "Skill",
+      "tool_use_id": "toolu_sk58",
+      "tool_input": {
+       "skill": "flow58"
+      }
+     }
+    ],
+    "result": "Done."
+   }
+  },
+  {
+   "case": "p-skill-ask",
+   "caseFile": "driver/f12_58_commands.py",
+   "files": "commands",
+   "argv": [
+    "-p",
+    "Load it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "queue": [
+    {
+     "tool": "Skill",
+     "id": "toolu_sk58",
+     "input": {
+      "skill": "flow58"
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "localSettings": {
+    "permissions": {
+     "ask": [
+      "Skill(flow58)"
+     ]
+    }
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "slashCommands": [
+     "skill58",
+     "clash58",
+     "cmd58",
+     "own58",
+     "deep-research",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "skills": [
+     "skill58",
+     "deep-research",
+     "clash58",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "listing": [
+     "- skill58: Skill side of a clash",
+     "- clash58: Command side of a clash",
+     "- cmd58: Project command fifty-eight",
+     "- own58: User command fifty-eight",
+     "- dup58: Second duplicate fifty-eight",
+     "- flow58: Sweep the tree for the fifty-eight marker and report every place that holds it, one line each, so that the description has to wrap onto a second row of the menu and then some more words to be cut - Use when the tree needs its marker checked.",
+     "- plain58: Plain marker fifty-eight",
+     "- twin58: Project twin fifty-eight",
+     "- two words58: Spaced name fifty-eight",
+     "- user58: User marker fifty-eight",
+     "- workflow-authoring: Reference for writing a Workflow tool script (script API and gotchas, resume, quality patterns, worked examples). Load before authoring a script for a workflow the user already opted into; it does not itself authorize running one."
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "carries": [
+       {
+        "text": "Load it."
+       }
+      ]
+     },
+     {
+      "n": 2,
+      "carries": [
+       {
+        "toolResult": "toolu_sk58",
+        "isError": true,
+        "content": "Execute skill: flow58"
+       }
+      ]
+     }
+    ],
+    "permissionDenials": [
+     {
+      "tool_name": "Skill",
+      "tool_use_id": "toolu_sk58",
+      "tool_input": {
+       "skill": "flow58"
+      }
+     }
+    ],
+    "result": "Done."
+   }
+  },
+  {
+   "case": "p-skill-off",
+   "caseFile": "driver/f12_58_commands.py",
+   "files": "commands",
+   "argv": [
+    "-p",
+    "Load it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "queue": [
+    {
+     "tool": "Skill",
+     "id": "toolu_sk58",
+     "input": {
+      "skill": "flow58"
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "environment": {
+    "CLAUDE_CODE_DISABLE_WORKFLOWS": "1"
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "slashCommands": [
+     "skill58",
+     "clash58",
+     "cmd58",
+     "own58"
+    ],
+    "skills": [
+     "skill58"
+    ],
+    "listing": [
+     "- skill58: Skill side of a clash",
+     "- clash58: Command side of a clash",
+     "- cmd58: Project command fifty-eight",
+     "- own58: User command fifty-eight"
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "carries": [
+       {
+        "text": "Load it."
+       }
+      ]
+     },
+     {
+      "n": 2,
+      "carries": [
+       {
+        "toolResult": "toolu_sk58",
+        "isError": true,
+        "content": "<tool_use_error>Unknown skill: flow58</tool_use_error>"
+       }
+      ]
+     }
+    ],
+    "permissionDenials": [],
+    "result": "Done."
+   }
+  },
+  {
+   "case": "p-flow-off",
+   "caseFile": "driver/f12_58_commands.py",
+   "files": "commands",
+   "argv": [
+    "-p",
+    "/flow58 x",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "queue": [
+    {
+     "text": "Done."
+    }
+   ],
+   "environment": {
+    "CLAUDE_CODE_DISABLE_WORKFLOWS": "1"
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 1,
+    "slashCommands": [
+     "skill58",
+     "clash58",
+     "cmd58",
+     "own58"
+    ],
+    "skills": [
+     "skill58"
+    ],
+    "listing": [
+     "- skill58: Skill side of a clash",
+     "- clash58: Command side of a clash",
+     "- cmd58: Project command fifty-eight",
+     "- own58: User command fifty-eight"
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "carries": [
+       {
+        "text": "{reminder that no command has the name; the reference's prose}"
+       },
+       {
+        "text": "/flow58 x"
+       }
+      ]
+     }
+    ],
+    "permissionDenials": [],
+    "result": "Done."
+   }
+  },
+  {
+   "case": "p-skill-allow",
+   "caseFile": "driver/f12_58_commands.py",
+   "files": "commands",
+   "argv": [
+    "-p",
+    "Load it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "queue": [
+    {
+     "tool": "Skill",
+     "id": "toolu_sk58",
+     "input": {
+      "skill": "flow58",
+      "args": "  alpha  "
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Skill(flow58)"
+     ]
+    }
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "slashCommands": [
+     "skill58",
+     "clash58",
+     "cmd58",
+     "own58",
+     "deep-research",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "skills": [
+     "skill58",
+     "deep-research",
+     "clash58",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "listing": [
+     "- skill58: Skill side of a clash",
+     "- clash58: Command side of a clash",
+     "- cmd58: Project command fifty-eight",
+     "- own58: User command fifty-eight",
+     "- dup58: Second duplicate fifty-eight",
+     "- flow58: Sweep the tree for the fifty-eight marker and report every place that holds it, one line each, so that the description has to wrap onto a second row of the menu and then some more words to be cut - Use when the tree needs its marker checked.",
+     "- plain58: Plain marker fifty-eight",
+     "- twin58: Project twin fifty-eight",
+     "- two words58: Spaced name fifty-eight",
+     "- user58: User marker fifty-eight",
+     "- workflow-authoring: Reference for writing a Workflow tool script (script API and gotchas, resume, quality patterns, worked examples). Load before authoring a script for a workflow the user already opted into; it does not itself authorize running one."
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "carries": [
+       {
+        "text": "Load it."
+       }
+      ]
+     },
+     {
+      "n": 2,
+      "carries": [
+       {
+        "toolResult": "toolu_sk58",
+        "isError": false,
+        "content": "Launching skill: flow58"
+       },
+       {
+        "text": "Run the \"flow58\" workflow.\n\nSweep the tree for the fifty-eight marker and report every place that holds it, one line each, so that the description has to wrap onto a second row of the menu and then some more words to be cut\n\nUse when the tree needs its marker checked.\n\nPhases:\n- Find: search the tree\n- Check\n\nInvoke: Workflow({ name: \"flow58\", args: \"alpha\" })\n\nIf the user asks you to modify this workflow or write a new script, load the `workflow-authoring` skill first."
+       }
+      ]
+     }
+    ],
+    "permissionDenials": [],
+    "result": "Done."
+   }
+  },
+  {
+   "case": "p-skill-allow-blank",
+   "caseFile": "driver/f12_58_commands.py",
+   "files": "commands",
+   "argv": [
+    "-p",
+    "Load it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "queue": [
+    {
+     "tool": "Skill",
+     "id": "toolu_sk58",
+     "input": {
+      "skill": "plain58",
+      "args": "   "
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Skill(plain58)"
+     ]
+    }
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "slashCommands": [
+     "skill58",
+     "clash58",
+     "cmd58",
+     "own58",
+     "deep-research",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "skills": [
+     "skill58",
+     "deep-research",
+     "clash58",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "listing": [
+     "- skill58: Skill side of a clash",
+     "- clash58: Command side of a clash",
+     "- cmd58: Project command fifty-eight",
+     "- own58: User command fifty-eight",
+     "- dup58: Second duplicate fifty-eight",
+     "- flow58: Sweep the tree for the fifty-eight marker and report every place that holds it, one line each, so that the description has to wrap onto a second row of the menu and then some more words to be cut - Use when the tree needs its marker checked.",
+     "- plain58: Plain marker fifty-eight",
+     "- twin58: Project twin fifty-eight",
+     "- two words58: Spaced name fifty-eight",
+     "- user58: User marker fifty-eight",
+     "- workflow-authoring: Reference for writing a Workflow tool script (script API and gotchas, resume, quality patterns, worked examples). Load before authoring a script for a workflow the user already opted into; it does not itself authorize running one."
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "carries": [
+       {
+        "text": "Load it."
+       }
+      ]
+     },
+     {
+      "n": 2,
+      "carries": [
+       {
+        "toolResult": "toolu_sk58",
+        "isError": false,
+        "content": "Launching skill: plain58"
+       },
+       {
+        "text": "Run the \"plain58\" workflow.\n\nPlain marker fifty-eight\n\nInvoke: Workflow({ name: \"plain58\" })\n\nIf the user asks you to modify this workflow or write a new script, load the `workflow-authoring` skill first."
+       }
+      ]
+     }
+    ],
+    "permissionDenials": [],
+    "result": "Done."
+   }
+  },
+  {
+   "case": "p-skill-allow-slash",
+   "caseFile": "driver/f12_58_commands.py",
+   "files": "commands",
+   "argv": [
+    "-p",
+    "Load it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "queue": [
+    {
+     "tool": "Skill",
+     "id": "toolu_sk58",
+     "input": {
+      "skill": "/plain58"
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Skill(plain58)"
+     ]
+    }
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "slashCommands": [
+     "skill58",
+     "clash58",
+     "cmd58",
+     "own58",
+     "deep-research",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "skills": [
+     "skill58",
+     "deep-research",
+     "clash58",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "listing": [
+     "- skill58: Skill side of a clash",
+     "- clash58: Command side of a clash",
+     "- cmd58: Project command fifty-eight",
+     "- own58: User command fifty-eight",
+     "- dup58: Second duplicate fifty-eight",
+     "- flow58: Sweep the tree for the fifty-eight marker and report every place that holds it, one line each, so that the description has to wrap onto a second row of the menu and then some more words to be cut - Use when the tree needs its marker checked.",
+     "- plain58: Plain marker fifty-eight",
+     "- twin58: Project twin fifty-eight",
+     "- two words58: Spaced name fifty-eight",
+     "- user58: User marker fifty-eight",
+     "- workflow-authoring: Reference for writing a Workflow tool script (script API and gotchas, resume, quality patterns, worked examples). Load before authoring a script for a workflow the user already opted into; it does not itself authorize running one."
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "carries": [
+       {
+        "text": "Load it."
+       }
+      ]
+     },
+     {
+      "n": 2,
+      "carries": [
+       {
+        "toolResult": "toolu_sk58",
+        "isError": false,
+        "content": "Launching skill: plain58"
+       },
+       {
+        "text": "Run the \"plain58\" workflow.\n\nPlain marker fifty-eight\n\nInvoke: Workflow({ name: \"plain58\" })\n\nIf the user asks you to modify this workflow or write a new script, load the `workflow-authoring` skill first."
+       }
+      ]
+     }
+    ],
+    "permissionDenials": [],
+    "result": "Done."
+   }
+  },
+  {
+   "case": "p-skill-allow-call",
+   "caseFile": "driver/f12_58_commands.py",
+   "files": "commands",
+   "argv": [
+    "-p",
+    "Load it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "queue": [
+    {
+     "tool": "Skill",
+     "id": "toolu_sk58",
+     "input": {
+      "skill": "flow58",
+      "args": "alpha"
+     }
+    },
+    {
+     "tool": "Workflow",
+     "id": "toolu_wf58",
+     "input": {
+      "name": "flow58",
+      "args": "alpha"
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Skill(flow58)"
+     ]
+    }
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 3,
+    "slashCommands": [
+     "skill58",
+     "clash58",
+     "cmd58",
+     "own58",
+     "deep-research",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "skills": [
+     "skill58",
+     "deep-research",
+     "clash58",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "listing": [
+     "- skill58: Skill side of a clash",
+     "- clash58: Command side of a clash",
+     "- cmd58: Project command fifty-eight",
+     "- own58: User command fifty-eight",
+     "- dup58: Second duplicate fifty-eight",
+     "- flow58: Sweep the tree for the fifty-eight marker and report every place that holds it, one line each, so that the description has to wrap onto a second row of the menu and then some more words to be cut - Use when the tree needs its marker checked.",
+     "- plain58: Plain marker fifty-eight",
+     "- twin58: Project twin fifty-eight",
+     "- two words58: Spaced name fifty-eight",
+     "- user58: User marker fifty-eight",
+     "- workflow-authoring: Reference for writing a Workflow tool script (script API and gotchas, resume, quality patterns, worked examples). Load before authoring a script for a workflow the user already opted into; it does not itself authorize running one."
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "carries": [
+       {
+        "text": "Load it."
+       }
+      ]
+     },
+     {
+      "n": 2,
+      "carries": [
+       {
+        "toolResult": "toolu_sk58",
+        "isError": false,
+        "content": "Launching skill: flow58"
+       },
+       {
+        "text": "Run the \"flow58\" workflow.\n\nSweep the tree for the fifty-eight marker and report every place that holds it, one line each, so that the description has to wrap onto a second row of the menu and then some more words to be cut\n\nUse when the tree needs its marker checked.\n\nPhases:\n- Find: search the tree\n- Check\n\nInvoke: Workflow({ name: \"flow58\", args: \"alpha\" })\n\nIf the user asks you to modify this workflow or write a new script, load the `workflow-authoring` skill first."
+       }
+      ]
+     },
+     {
+      "n": 3,
+      "carries": [
+       {
+        "toolResult": "toolu_wf58",
+        "isError": true,
+        "content": "Review dynamic workflow before running"
+       }
+      ]
+     }
+    ],
+    "permissionDenials": [
+     {
+      "tool_name": "Workflow",
+      "tool_use_id": "toolu_wf58",
+      "tool_input": {
+       "name": "flow58",
+       "args": "alpha"
+      }
+     }
+    ],
+    "result": "Done."
+   }
+  },
+  {
+   "case": "p-skill-allow-all",
+   "caseFile": "driver/f12_58_commands.py",
+   "files": "commands",
+   "argv": [
+    "-p",
+    "Load it.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "queue": [
+    {
+     "tool": "Skill",
+     "id": "toolu_sk58",
+     "input": {
+      "skill": "plain58"
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "localSettings": {
+    "permissions": {
+     "allow": [
+      "Skill"
+     ]
+    }
+   },
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 2,
+    "slashCommands": [
+     "skill58",
+     "clash58",
+     "cmd58",
+     "own58",
+     "deep-research",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "skills": [
+     "skill58",
+     "deep-research",
+     "clash58",
+     "dup58",
+     "flow58",
+     "plain58",
+     "twin58",
+     "user58"
+    ],
+    "listing": [
+     "- skill58: Skill side of a clash",
+     "- clash58: Command side of a clash",
+     "- cmd58: Project command fifty-eight",
+     "- own58: User command fifty-eight",
+     "- dup58: Second duplicate fifty-eight",
+     "- flow58: Sweep the tree for the fifty-eight marker and report every place that holds it, one line each, so that the description has to wrap onto a second row of the menu and then some more words to be cut - Use when the tree needs its marker checked.",
+     "- plain58: Plain marker fifty-eight",
+     "- twin58: Project twin fifty-eight",
+     "- two words58: Spaced name fifty-eight",
+     "- user58: User marker fifty-eight",
+     "- workflow-authoring: Reference for writing a Workflow tool script (script API and gotchas, resume, quality patterns, worked examples). Load before authoring a script for a workflow the user already opted into; it does not itself authorize running one."
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "carries": [
+       {
+        "text": "Load it."
+       }
+      ]
+     },
+     {
+      "n": 2,
+      "carries": [
+       {
+        "toolResult": "toolu_sk58",
+        "isError": false,
+        "content": "Launching skill: plain58"
+       },
+       {
+        "text": "Run the \"plain58\" workflow.\n\nPlain marker fifty-eight\n\nInvoke: Workflow({ name: \"plain58\" })\n\nIf the user asks you to modify this workflow or write a new script, load the `workflow-authoring` skill first."
+       }
+      ]
+     }
+    ],
+    "permissionDenials": [],
+    "result": "Done."
+   }
+  },
+  {
+   "case": "p-names",
+   "caseFile": "driver/f12_58_commands.py",
+   "files": "names",
+   "argv": [
+    "-p",
+    "hello",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "queue": [
+    {
+     "text": "Done."
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 1,
+    "slashCommands": [
+     "deep-research",
+     "context",
+     "debug",
+     "loop",
+     "status",
+     "init",
+     "model"
+    ],
+    "skills": [
+     "deep-research",
+     "context",
+     "debug",
+     "loop",
+     "status"
+    ],
+    "listing": [
+     "- context: User workflow named context q58",
+     "- debug: Project workflow named debug q58",
+     "- loop: Project workflow named loop q58",
+     "- status: User workflow named status q58",
+     "- workflow-authoring: Reference for writing a Workflow tool script (script API and gotchas, resume, quality patterns, worked examples). Load before authoring a script for a workflow the user already opted into; it does not itself authorize running one."
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "carries": [
+       {
+        "text": "hello"
+       }
+      ]
+     }
+    ],
+    "permissionDenials": [],
+    "result": "Done."
+   }
+  },
+  {
+   "case": "p-names-status",
+   "caseFile": "driver/f12_58_commands.py",
+   "files": "names",
+   "argv": [
+    "-p",
+    "/status x",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "queue": [
+    {
+     "text": "Done."
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 1,
+    "slashCommands": [
+     "deep-research",
+     "context",
+     "debug",
+     "loop",
+     "status",
+     "init",
+     "model"
+    ],
+    "skills": [
+     "deep-research",
+     "context",
+     "debug",
+     "loop",
+     "status"
+    ],
+    "listing": [
+     "- context: User workflow named context q58",
+     "- debug: Project workflow named debug q58",
+     "- loop: Project workflow named loop q58",
+     "- status: User workflow named status q58",
+     "- workflow-authoring: Reference for writing a Workflow tool script (script API and gotchas, resume, quality patterns, worked examples). Load before authoring a script for a workflow the user already opted into; it does not itself authorize running one."
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "carries": [
+       {
+        "text": "<command-message>status</command-message>\n<command-name>/status</command-name>\n<command-args>x</command-args>\n"
+       },
+       {
+        "text": "Run the \"status\" workflow.\n\nUser workflow named status q58\n\nInvoke: Workflow({ name: \"status\", args: \"x\" })\n\nIf the user asks you to modify this workflow or write a new script, load the `workflow-authoring` skill first."
+       }
+      ]
+     }
+    ],
+    "permissionDenials": [],
+    "result": "Done."
+   }
+  },
+  {
+   "case": "p-names-debug",
+   "caseFile": "driver/f12_58_commands.py",
+   "files": "names",
+   "argv": [
+    "-p",
+    "/debug x",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "queue": [
+    {
+     "text": "Done."
+    }
+   ],
+   "expect": {
+    "exitCode": 0,
+    "providerRequests": 1,
+    "slashCommands": [
+     "deep-research",
+     "context",
+     "debug",
+     "loop",
+     "status",
+     "init",
+     "model"
+    ],
+    "skills": [
+     "deep-research",
+     "context",
+     "debug",
+     "loop",
+     "status"
+    ],
+    "listing": [
+     "- context: User workflow named context q58",
+     "- debug: Project workflow named debug q58",
+     "- loop: Project workflow named loop q58",
+     "- status: User workflow named status q58",
+     "- workflow-authoring: Reference for writing a Workflow tool script (script API and gotchas, resume, quality patterns, worked examples). Load before authoring a script for a workflow the user already opted into; it does not itself authorize running one."
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "carries": [
+       {
+        "text": "<command-message>debug</command-message>\n<command-name>/debug</command-name>\n<command-args>x</command-args>\n"
+       },
+       {
+        "text": "Run the \"debug\" workflow.\n\nProject workflow named debug q58\n\nInvoke: Workflow({ name: \"debug\", args: \"x\" })\n\nIf the user asks you to modify this workflow or write a new script, load the `workflow-authoring` skill first."
+       }
+      ]
+     }
+    ],
+    "permissionDenials": [],
+    "result": "Done."
+   }
+  }
+ ]
+}

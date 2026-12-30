@@ -1,0 +1,2271 @@
+{
+  "case": "print-stream-json-thinking-tokens-and-signatures",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "51c71dfe-daf7-47d6-bb02-83575a9cad7d",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under the probe root of its own, on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor (checked before each run); the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on (CLAUDE_CODE_DISABLE_CLAUDE_MDS is not set)",
+    "the environment is built from scratch: SystemRoot, SystemDrive, windir, ComSpec, PATHEXT, OS, PROCESSOR_ARCHITECTURE, NUMBER_OF_PROCESSORS, a minimal PATH (system32, Windows, Wbem, WindowsPowerShell; no git), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05w8AA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_MODEL, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19100 (the node's assigned port) and NO_COLOR=1; ProgramFiles is not set",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND at a probe stub that logs its arguments and exits 255 are set in every run; the stub logged nothing",
+    "127.0.0.1:19100 is owned by the probe for the whole session; it logs and refuses every connection, and it logged none during any print run",
+    "the comparator runs in its own hidden console with Ctrl+C processing enabled, inside a job object that ends it if the driver stops; stdin is piped, carries 'Say hello.' and LF and is then closed; stdout and stderr are piped separately",
+    "the loopback mock is tools/mock-provider as on this branch (main's plans plus --no-request-id and --header), built outside the repository; it applies its --respond plans and --queue-events scripts, in order, to requests for claude-opus-5-5 only. Its default stream is message_start, content_block_start, one text_delta per word of the --reply text, content_block_stop, message_delta (end_turn, output 5) and message_stop, with ids msg_mock_{seq} and request-id req_mock_{seq}",
+    "the mock writes one event every 200 ms (--tick-ms 200) and answers the one targeted request with the variant's script"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}"
+  },
+  "argv": "see variants",
+  "stdinUtf8": "Say hello.\n",
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": "the variant's providerArgs",
+    "scriptPlaceholder": "{script:NAME} is the path of a file holding the script NAME from this fixture's scripts; {{model}} inside a script is replaced by the requested model"
+  },
+  "scripts": {
+    "think-multi": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_c05w8_t\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"{{model}}\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":12,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":1}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"Thinking about \"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"the greeting for \"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"a moment.\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"c2lnbmF0dXJlLWEtYzA1dzg=\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"Second \"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"block.\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"c2lnbmF0dXJlLWItYzA1dzgtbG9uZ2VyLXNpZ25hdHVyZS12YWx1ZQ==\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":2,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello world.\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":2}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":20}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n",
+    "think-c7": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_c05w8_t\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"{{model}}\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":12,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":1}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"x\",\"estimated_tokens\":7}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"y\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"c2lnbmF0dXJlLWEtYzA1dzg=\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello world.\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":20}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n",
+    "think-c70": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_c05w8_t\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"{{model}}\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":12,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":1}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"x\",\"estimated_tokens\":7.0}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"y\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"c2lnbmF0dXJlLWEtYzA1dzg=\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello world.\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":20}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n",
+    "think-c75": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_c05w8_t\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"{{model}}\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":12,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":1}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"x\",\"estimated_tokens\":7.5}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"y\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"c2lnbmF0dXJlLWEtYzA1dzg=\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello world.\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":20}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n",
+    "think-sigs": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_c05w8_t\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"{{model}}\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":12,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":1}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"Pondering.\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"c2lnbmF0dXJlLWEtYzA1dzg=\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"c2lnbmF0dXJlLWItYzA1dzgtbG9uZ2VyLXNpZ25hdHVyZS12YWx1ZQ==\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"c2hvcnQ=\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello world.\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":20}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n"
+  },
+  "scriptFormat": "each script is the exact body the mock streams: SSE events separated by a blank line, each 'event: NAME' then 'data: JSON' on one line",
+  "expected": {
+    "perDelta": "Each thinking_delta writes one system/thinking_tokens record, before the block's assistant record: estimated_tokens_delta is the delta's estimated_tokens when that is a JSON number, else ceil(UTF-16 length of the delta's thinking / 4); estimated_tokens is the running sum for the current block. content_block_start resets the sum to 0, so the second block starts again (2, 4, ...).",
+    "carriedEstimate": "A carried estimated_tokens is used as given: 7 and 7.0 both print as 7, 7.5 prints as 7.5, and the next delta without an estimate adds its own length estimate (8, 8.5).",
+    "signatureReEstimate": "A signature_delta, when the block's sum is above 0, computes ceil(round(signature length x 0.75) / 4); when that is larger than the sum, the sum becomes it and a record is written with the difference as estimated_tokens_delta; otherwise nothing is written. Here: a 56-character signature after a sum of 4 gives (11, 7); a 24-character signature after a sum of 12 or 8 gives nothing; in one block, 24 characters after 3 give (5, 2), 56 after 5 give (11, 6) and 8 after 11 give nothing.",
+    "signatureKept": "With several signature_delta events in one block the assistant record keeps the last one ('c2hvcnQ=' here), not the longest or a concatenation.",
+    "assistantRecords": "Each thinking block gives its own assistant record with content [{type:thinking, thinking: the joined deltas, signature}], stop_reason null, the message_start usage, request_id, thinking_duration_ms ({ms}) and thinking_display 'updates'; the text block follows in a record of its own.",
+    "staticRule": "chunk-nnhbb6n2.js: the per-event estimate (content_block_start resets, thinking_delta adds the carried number or the length estimate, signature_delta re-estimates upward only); chunk-apeq4vjx.js: the length estimate ceil(length / 4) and the signature size round(length x 0.75).",
+    "stderrUtf8": "",
+    "exitCode": 0
+  },
+  "variants": [
+    {
+      "variant": "three-deltas-then-two-deltas-in-two-blocks",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "runs": [
+        "t-multi-1",
+        "t-multi-2"
+      ],
+      "expected": {
+        "stdoutFraming": "one compact JSON record per line, each terminated by LF",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "system/thinking_tokens",
+            "template": {
+              "type": "system",
+              "subtype": "thinking_tokens",
+              "estimated_tokens": 4,
+              "estimated_tokens_delta": 4,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid1}"
+            }
+          },
+          {
+            "record": "system/thinking_tokens",
+            "template": {
+              "type": "system",
+              "subtype": "thinking_tokens",
+              "estimated_tokens": 9,
+              "estimated_tokens_delta": 5,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid2}"
+            }
+          },
+          {
+            "record": "system/thinking_tokens",
+            "template": {
+              "type": "system",
+              "subtype": "thinking_tokens",
+              "estimated_tokens": 12,
+              "estimated_tokens_delta": 3,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid3}"
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "id": "msg_c05w8_t",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "thinking",
+                    "thinking": "Thinking about the greeting for a moment.",
+                    "signature": "c2lnbmF0dXJlLWEtYzA1dzg="
+                  }
+                ],
+                "stop_reason": null,
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 1
+                },
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid4}",
+              "timestamp": "{isoTime}",
+              "request_id": "req_mock_000001",
+              "thinking_duration_ms": "{ms}",
+              "thinking_display": "updates"
+            }
+          },
+          {
+            "record": "system/thinking_tokens",
+            "template": {
+              "type": "system",
+              "subtype": "thinking_tokens",
+              "estimated_tokens": 2,
+              "estimated_tokens_delta": 2,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid5}"
+            }
+          },
+          {
+            "record": "system/thinking_tokens",
+            "template": {
+              "type": "system",
+              "subtype": "thinking_tokens",
+              "estimated_tokens": 4,
+              "estimated_tokens_delta": 2,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid6}"
+            }
+          },
+          {
+            "record": "system/thinking_tokens",
+            "template": {
+              "type": "system",
+              "subtype": "thinking_tokens",
+              "estimated_tokens": 11,
+              "estimated_tokens_delta": 7,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid7}"
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "id": "msg_c05w8_t",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "thinking",
+                    "thinking": "Second block.",
+                    "signature": "c2lnbmF0dXJlLWItYzA1dzgtbG9uZ2VyLXNpZ25hdHVyZS12YWx1ZQ=="
+                  }
+                ],
+                "stop_reason": null,
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 1
+                },
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid8}",
+              "timestamp": "{isoTime}",
+              "request_id": "req_mock_000001",
+              "thinking_duration_ms": "{ms}",
+              "thinking_display": "updates"
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "id": "msg_c05w8_t",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hello world."
+                  }
+                ],
+                "stop_reason": null,
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 1
+                },
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid9}",
+              "timestamp": "{isoTime}",
+              "request_id": "req_mock_000001"
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "end_turn",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0.00044800000000000005,
+              "usage": {
+                "input_tokens": 12,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 20,
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 20,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00044800000000000005,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "Hello world.",
+              "ttft_ms": "{ms}",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid10}",
+              "ttft_stream_ms": "{ms}",
+              "time_to_request_ms": "{ms}",
+              "first_content_frame_ms": "{ms}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 20,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00044800000000000005,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "requests": [
+          {
+            "seq": 1,
+            "stream": true,
+            "maxTokens": 128000,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello.\n"
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 17,
+              "completed": true
+            }
+          }
+        ],
+        "sessionFile": {
+          "recordTypes": [
+            "queue-operation:enqueue",
+            "queue-operation:dequeue",
+            "user",
+            "attachment:environment",
+            "attachment:model",
+            "attachment:deferred_tools_delta",
+            "attachment:agent_listing_delta",
+            "attachment:skill_listing",
+            "attachment:session_context",
+            "attachment:date",
+            "attachment:remote_session_change",
+            "attachment:prompt_snapshot",
+            "api-request-shape",
+            "api-request-blob",
+            "api-request-blob",
+            "api-request",
+            "assistant",
+            "assistant",
+            "assistant",
+            "attachment:prompt_snapshot"
+          ],
+          "metadataTypes": [
+            "api-request-route",
+            "atis-latch",
+            "cost-state",
+            "last-prompt"
+          ],
+          "conversation": [
+            {
+              "parentUuid": null,
+              "promptId": "{uuid11}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Say hello.\n"
+              },
+              "uuid": "{uuid12}",
+              "turnPromptId": "{uuid11}"
+            },
+            {
+              "parentUuid": "{uuid13}",
+              "message": {
+                "id": "msg_c05w8_t",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "thinking",
+                    "thinking": "Thinking about the greeting for a moment.",
+                    "signature": "c2lnbmF0dXJlLWEtYzA1dzg="
+                  }
+                ],
+                "stop_reason": "end_turn",
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 20,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "stop_details": null
+              },
+              "thinkingDurationMs": "{ms}",
+              "thinkingDisplay": "updates",
+              "apiBlockIndex": 0,
+              "requestId": "req_mock_000001",
+              "requestRef": "{uuid14}",
+              "requestedModel": "claude-opus-5-5",
+              "promptCacheRequested": "5m",
+              "type": "assistant",
+              "uuid": "{uuid4}",
+              "effort": "medium",
+              "perTurnEffort": "medium",
+              "madeBy": "model"
+            },
+            {
+              "parentUuid": "{uuid4}",
+              "message": {
+                "id": "msg_c05w8_t",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "thinking",
+                    "thinking": "Second block.",
+                    "signature": "c2lnbmF0dXJlLWItYzA1dzgtbG9uZ2VyLXNpZ25hdHVyZS12YWx1ZQ=="
+                  }
+                ],
+                "stop_reason": "end_turn",
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 20,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "stop_details": null
+              },
+              "thinkingDurationMs": "{ms}",
+              "thinkingDisplay": "updates",
+              "apiBlockIndex": 1,
+              "requestId": "req_mock_000001",
+              "requestRef": "{uuid14}",
+              "requestedModel": "claude-opus-5-5",
+              "promptCacheRequested": "5m",
+              "type": "assistant",
+              "uuid": "{uuid8}",
+              "effort": "medium",
+              "perTurnEffort": "medium",
+              "madeBy": "model"
+            },
+            {
+              "parentUuid": "{uuid8}",
+              "message": {
+                "id": "msg_c05w8_t",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hello world."
+                  }
+                ],
+                "stop_reason": "end_turn",
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 20,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "stop_details": null
+              },
+              "apiBlockIndex": 2,
+              "requestId": "req_mock_000001",
+              "requestRef": "{uuid14}",
+              "requestedModel": "claude-opus-5-5",
+              "promptCacheRequested": "5m",
+              "type": "assistant",
+              "uuid": "{uuid9}",
+              "effort": "medium",
+              "perTurnEffort": "medium",
+              "madeBy": "model"
+            }
+          ]
+        },
+        "observedExitMs": [
+          3979,
+          4029
+        ]
+      },
+      "providerArgs": [
+        "--reply",
+        "Follow-up reply.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--tick-ms",
+        "200",
+        "--queue-events",
+        "{script:think-multi}"
+      ],
+      "stdinUtf8": "Say hello.\n"
+    },
+    {
+      "variant": "carried-estimate-7",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "runs": [
+        "t-c7-1",
+        "t-c7-2"
+      ],
+      "expected": {
+        "stdoutFraming": "one compact JSON record per line, each terminated by LF",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "system/thinking_tokens",
+            "template": {
+              "type": "system",
+              "subtype": "thinking_tokens",
+              "estimated_tokens": 7,
+              "estimated_tokens_delta": 7,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid1}"
+            }
+          },
+          {
+            "record": "system/thinking_tokens",
+            "template": {
+              "type": "system",
+              "subtype": "thinking_tokens",
+              "estimated_tokens": 8,
+              "estimated_tokens_delta": 1,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid2}"
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "id": "msg_c05w8_t",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "thinking",
+                    "thinking": "xy",
+                    "signature": "c2lnbmF0dXJlLWEtYzA1dzg="
+                  }
+                ],
+                "stop_reason": null,
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 1
+                },
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid3}",
+              "timestamp": "{isoTime}",
+              "request_id": "req_mock_000001",
+              "thinking_duration_ms": "{ms}",
+              "thinking_display": "updates"
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "id": "msg_c05w8_t",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hello world."
+                  }
+                ],
+                "stop_reason": null,
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 1
+                },
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid4}",
+              "timestamp": "{isoTime}",
+              "request_id": "req_mock_000001"
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "end_turn",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0.00044800000000000005,
+              "usage": {
+                "input_tokens": 12,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 20,
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 20,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00044800000000000005,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "Hello world.",
+              "ttft_ms": "{ms}",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid5}",
+              "ttft_stream_ms": "{ms}",
+              "time_to_request_ms": "{ms}",
+              "first_content_frame_ms": "{ms}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 20,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00044800000000000005,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "requests": [
+          {
+            "seq": 1,
+            "stream": true,
+            "maxTokens": 128000,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello.\n"
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 11,
+              "completed": true
+            }
+          }
+        ],
+        "sessionFile": {
+          "recordTypes": [
+            "queue-operation:enqueue",
+            "queue-operation:dequeue",
+            "user",
+            "attachment:environment",
+            "attachment:model",
+            "attachment:deferred_tools_delta",
+            "attachment:agent_listing_delta",
+            "attachment:skill_listing",
+            "attachment:session_context",
+            "attachment:date",
+            "attachment:remote_session_change",
+            "attachment:prompt_snapshot",
+            "api-request-shape",
+            "api-request-blob",
+            "api-request-blob",
+            "api-request",
+            "assistant",
+            "assistant",
+            "attachment:prompt_snapshot"
+          ],
+          "metadataTypes": [
+            "api-request-route",
+            "atis-latch",
+            "cost-state",
+            "last-prompt"
+          ],
+          "conversation": [
+            {
+              "parentUuid": null,
+              "promptId": "{uuid6}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Say hello.\n"
+              },
+              "uuid": "{uuid7}",
+              "turnPromptId": "{uuid6}"
+            },
+            {
+              "parentUuid": "{uuid8}",
+              "message": {
+                "id": "msg_c05w8_t",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "thinking",
+                    "thinking": "xy",
+                    "signature": "c2lnbmF0dXJlLWEtYzA1dzg="
+                  }
+                ],
+                "stop_reason": "end_turn",
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 20,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "stop_details": null
+              },
+              "thinkingDurationMs": "{ms}",
+              "thinkingDisplay": "updates",
+              "apiBlockIndex": 0,
+              "requestId": "req_mock_000001",
+              "requestRef": "{uuid9}",
+              "requestedModel": "claude-opus-5-5",
+              "promptCacheRequested": "5m",
+              "type": "assistant",
+              "uuid": "{uuid3}",
+              "effort": "medium",
+              "perTurnEffort": "medium",
+              "madeBy": "model"
+            },
+            {
+              "parentUuid": "{uuid3}",
+              "message": {
+                "id": "msg_c05w8_t",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hello world."
+                  }
+                ],
+                "stop_reason": "end_turn",
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 20,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "stop_details": null
+              },
+              "apiBlockIndex": 1,
+              "requestId": "req_mock_000001",
+              "requestRef": "{uuid9}",
+              "requestedModel": "claude-opus-5-5",
+              "promptCacheRequested": "5m",
+              "type": "assistant",
+              "uuid": "{uuid4}",
+              "effort": "medium",
+              "perTurnEffort": "medium",
+              "madeBy": "model"
+            }
+          ]
+        },
+        "observedExitMs": [
+          2816,
+          2783
+        ]
+      },
+      "providerArgs": [
+        "--reply",
+        "Follow-up reply.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--tick-ms",
+        "200",
+        "--queue-events",
+        "{script:think-c7}"
+      ],
+      "stdinUtf8": "Say hello.\n"
+    },
+    {
+      "variant": "carried-estimate-7.0",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "runs": [
+        "t-c70-1",
+        "t-c70-2"
+      ],
+      "expected": {
+        "stdoutFraming": "one compact JSON record per line, each terminated by LF",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "system/thinking_tokens",
+            "template": {
+              "type": "system",
+              "subtype": "thinking_tokens",
+              "estimated_tokens": 7,
+              "estimated_tokens_delta": 7,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid1}"
+            }
+          },
+          {
+            "record": "system/thinking_tokens",
+            "template": {
+              "type": "system",
+              "subtype": "thinking_tokens",
+              "estimated_tokens": 8,
+              "estimated_tokens_delta": 1,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid2}"
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "id": "msg_c05w8_t",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "thinking",
+                    "thinking": "xy",
+                    "signature": "c2lnbmF0dXJlLWEtYzA1dzg="
+                  }
+                ],
+                "stop_reason": null,
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 1
+                },
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid3}",
+              "timestamp": "{isoTime}",
+              "request_id": "req_mock_000001",
+              "thinking_duration_ms": "{ms}",
+              "thinking_display": "updates"
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "id": "msg_c05w8_t",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hello world."
+                  }
+                ],
+                "stop_reason": null,
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 1
+                },
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid4}",
+              "timestamp": "{isoTime}",
+              "request_id": "req_mock_000001"
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "end_turn",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0.00044800000000000005,
+              "usage": {
+                "input_tokens": 12,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 20,
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 20,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00044800000000000005,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "Hello world.",
+              "ttft_ms": "{ms}",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid5}",
+              "ttft_stream_ms": "{ms}",
+              "time_to_request_ms": "{ms}",
+              "first_content_frame_ms": "{ms}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 20,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00044800000000000005,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "requests": [
+          {
+            "seq": 1,
+            "stream": true,
+            "maxTokens": 128000,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello.\n"
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 11,
+              "completed": true
+            }
+          }
+        ],
+        "sessionFile": {
+          "recordTypes": [
+            "queue-operation:enqueue",
+            "queue-operation:dequeue",
+            "user",
+            "attachment:environment",
+            "attachment:model",
+            "attachment:deferred_tools_delta",
+            "attachment:agent_listing_delta",
+            "attachment:skill_listing",
+            "attachment:session_context",
+            "attachment:date",
+            "attachment:remote_session_change",
+            "attachment:prompt_snapshot",
+            "api-request-shape",
+            "api-request-blob",
+            "api-request-blob",
+            "api-request",
+            "assistant",
+            "assistant",
+            "attachment:prompt_snapshot"
+          ],
+          "metadataTypes": [
+            "api-request-route",
+            "atis-latch",
+            "cost-state",
+            "last-prompt"
+          ],
+          "conversation": [
+            {
+              "parentUuid": null,
+              "promptId": "{uuid6}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Say hello.\n"
+              },
+              "uuid": "{uuid7}",
+              "turnPromptId": "{uuid6}"
+            },
+            {
+              "parentUuid": "{uuid8}",
+              "message": {
+                "id": "msg_c05w8_t",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "thinking",
+                    "thinking": "xy",
+                    "signature": "c2lnbmF0dXJlLWEtYzA1dzg="
+                  }
+                ],
+                "stop_reason": "end_turn",
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 20,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "stop_details": null
+              },
+              "thinkingDurationMs": "{ms}",
+              "thinkingDisplay": "updates",
+              "apiBlockIndex": 0,
+              "requestId": "req_mock_000001",
+              "requestRef": "{uuid9}",
+              "requestedModel": "claude-opus-5-5",
+              "promptCacheRequested": "5m",
+              "type": "assistant",
+              "uuid": "{uuid3}",
+              "effort": "medium",
+              "perTurnEffort": "medium",
+              "madeBy": "model"
+            },
+            {
+              "parentUuid": "{uuid3}",
+              "message": {
+                "id": "msg_c05w8_t",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hello world."
+                  }
+                ],
+                "stop_reason": "end_turn",
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 20,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "stop_details": null
+              },
+              "apiBlockIndex": 1,
+              "requestId": "req_mock_000001",
+              "requestRef": "{uuid9}",
+              "requestedModel": "claude-opus-5-5",
+              "promptCacheRequested": "5m",
+              "type": "assistant",
+              "uuid": "{uuid4}",
+              "effort": "medium",
+              "perTurnEffort": "medium",
+              "madeBy": "model"
+            }
+          ]
+        },
+        "observedExitMs": [
+          2814,
+          2803
+        ]
+      },
+      "providerArgs": [
+        "--reply",
+        "Follow-up reply.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--tick-ms",
+        "200",
+        "--queue-events",
+        "{script:think-c70}"
+      ],
+      "stdinUtf8": "Say hello.\n"
+    },
+    {
+      "variant": "carried-estimate-7.5",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "runs": [
+        "t-c75-1",
+        "t-c75-2"
+      ],
+      "expected": {
+        "stdoutFraming": "one compact JSON record per line, each terminated by LF",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "system/thinking_tokens",
+            "template": {
+              "type": "system",
+              "subtype": "thinking_tokens",
+              "estimated_tokens": 7.5,
+              "estimated_tokens_delta": 7.5,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid1}"
+            }
+          },
+          {
+            "record": "system/thinking_tokens",
+            "template": {
+              "type": "system",
+              "subtype": "thinking_tokens",
+              "estimated_tokens": 8.5,
+              "estimated_tokens_delta": 1,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid2}"
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "id": "msg_c05w8_t",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "thinking",
+                    "thinking": "xy",
+                    "signature": "c2lnbmF0dXJlLWEtYzA1dzg="
+                  }
+                ],
+                "stop_reason": null,
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 1
+                },
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid3}",
+              "timestamp": "{isoTime}",
+              "request_id": "req_mock_000001",
+              "thinking_duration_ms": "{ms}",
+              "thinking_display": "updates"
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "id": "msg_c05w8_t",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hello world."
+                  }
+                ],
+                "stop_reason": null,
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 1
+                },
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid4}",
+              "timestamp": "{isoTime}",
+              "request_id": "req_mock_000001"
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "end_turn",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0.00044800000000000005,
+              "usage": {
+                "input_tokens": 12,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 20,
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 20,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00044800000000000005,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "Hello world.",
+              "ttft_ms": "{ms}",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid5}",
+              "ttft_stream_ms": "{ms}",
+              "time_to_request_ms": "{ms}",
+              "first_content_frame_ms": "{ms}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 20,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00044800000000000005,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "requests": [
+          {
+            "seq": 1,
+            "stream": true,
+            "maxTokens": 128000,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello.\n"
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 11,
+              "completed": true
+            }
+          }
+        ],
+        "sessionFile": {
+          "recordTypes": [
+            "queue-operation:enqueue",
+            "queue-operation:dequeue",
+            "user",
+            "attachment:environment",
+            "attachment:model",
+            "attachment:deferred_tools_delta",
+            "attachment:agent_listing_delta",
+            "attachment:skill_listing",
+            "attachment:session_context",
+            "attachment:date",
+            "attachment:remote_session_change",
+            "attachment:prompt_snapshot",
+            "api-request-shape",
+            "api-request-blob",
+            "api-request-blob",
+            "api-request",
+            "assistant",
+            "assistant",
+            "attachment:prompt_snapshot"
+          ],
+          "metadataTypes": [
+            "api-request-route",
+            "atis-latch",
+            "cost-state",
+            "last-prompt"
+          ],
+          "conversation": [
+            {
+              "parentUuid": null,
+              "promptId": "{uuid6}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Say hello.\n"
+              },
+              "uuid": "{uuid7}",
+              "turnPromptId": "{uuid6}"
+            },
+            {
+              "parentUuid": "{uuid8}",
+              "message": {
+                "id": "msg_c05w8_t",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "thinking",
+                    "thinking": "xy",
+                    "signature": "c2lnbmF0dXJlLWEtYzA1dzg="
+                  }
+                ],
+                "stop_reason": "end_turn",
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 20,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "stop_details": null
+              },
+              "thinkingDurationMs": "{ms}",
+              "thinkingDisplay": "updates",
+              "apiBlockIndex": 0,
+              "requestId": "req_mock_000001",
+              "requestRef": "{uuid9}",
+              "requestedModel": "claude-opus-5-5",
+              "promptCacheRequested": "5m",
+              "type": "assistant",
+              "uuid": "{uuid3}",
+              "effort": "medium",
+              "perTurnEffort": "medium",
+              "madeBy": "model"
+            },
+            {
+              "parentUuid": "{uuid3}",
+              "message": {
+                "id": "msg_c05w8_t",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hello world."
+                  }
+                ],
+                "stop_reason": "end_turn",
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 20,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "stop_details": null
+              },
+              "apiBlockIndex": 1,
+              "requestId": "req_mock_000001",
+              "requestRef": "{uuid9}",
+              "requestedModel": "claude-opus-5-5",
+              "promptCacheRequested": "5m",
+              "type": "assistant",
+              "uuid": "{uuid4}",
+              "effort": "medium",
+              "perTurnEffort": "medium",
+              "madeBy": "model"
+            }
+          ]
+        },
+        "observedExitMs": [
+          2738,
+          2770
+        ]
+      },
+      "providerArgs": [
+        "--reply",
+        "Follow-up reply.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--tick-ms",
+        "200",
+        "--queue-events",
+        "{script:think-c75}"
+      ],
+      "stdinUtf8": "Say hello.\n"
+    },
+    {
+      "variant": "three-signature-deltas-in-one-block",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "runs": [
+        "t-sigs-1",
+        "t-sigs-2"
+      ],
+      "expected": {
+        "stdoutFraming": "one compact JSON record per line, each terminated by LF",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "system/thinking_tokens",
+            "template": {
+              "type": "system",
+              "subtype": "thinking_tokens",
+              "estimated_tokens": 3,
+              "estimated_tokens_delta": 3,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid1}"
+            }
+          },
+          {
+            "record": "system/thinking_tokens",
+            "template": {
+              "type": "system",
+              "subtype": "thinking_tokens",
+              "estimated_tokens": 5,
+              "estimated_tokens_delta": 2,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid2}"
+            }
+          },
+          {
+            "record": "system/thinking_tokens",
+            "template": {
+              "type": "system",
+              "subtype": "thinking_tokens",
+              "estimated_tokens": 11,
+              "estimated_tokens_delta": 6,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid3}"
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "id": "msg_c05w8_t",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "thinking",
+                    "thinking": "Pondering.",
+                    "signature": "c2hvcnQ="
+                  }
+                ],
+                "stop_reason": null,
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 1
+                },
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid4}",
+              "timestamp": "{isoTime}",
+              "request_id": "req_mock_000001",
+              "thinking_duration_ms": "{ms}",
+              "thinking_display": "updates"
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "id": "msg_c05w8_t",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hello world."
+                  }
+                ],
+                "stop_reason": null,
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 1
+                },
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid5}",
+              "timestamp": "{isoTime}",
+              "request_id": "req_mock_000001"
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "end_turn",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0.00044800000000000005,
+              "usage": {
+                "input_tokens": 12,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 20,
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 20,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00044800000000000005,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "Hello world.",
+              "ttft_ms": "{ms}",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid6}",
+              "ttft_stream_ms": "{ms}",
+              "time_to_request_ms": "{ms}",
+              "first_content_frame_ms": "{ms}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 20,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00044800000000000005,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "requests": [
+          {
+            "seq": 1,
+            "stream": true,
+            "maxTokens": 128000,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello.\n"
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 12,
+              "completed": true
+            }
+          }
+        ],
+        "sessionFile": {
+          "recordTypes": [
+            "queue-operation:enqueue",
+            "queue-operation:dequeue",
+            "user",
+            "attachment:environment",
+            "attachment:model",
+            "attachment:deferred_tools_delta",
+            "attachment:agent_listing_delta",
+            "attachment:skill_listing",
+            "attachment:session_context",
+            "attachment:date",
+            "attachment:remote_session_change",
+            "attachment:prompt_snapshot",
+            "api-request-shape",
+            "api-request-blob",
+            "api-request-blob",
+            "api-request",
+            "assistant",
+            "assistant",
+            "attachment:prompt_snapshot"
+          ],
+          "metadataTypes": [
+            "api-request-route",
+            "atis-latch",
+            "cost-state",
+            "last-prompt"
+          ],
+          "conversation": [
+            {
+              "parentUuid": null,
+              "promptId": "{uuid7}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Say hello.\n"
+              },
+              "uuid": "{uuid8}",
+              "turnPromptId": "{uuid7}"
+            },
+            {
+              "parentUuid": "{uuid9}",
+              "message": {
+                "id": "msg_c05w8_t",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "thinking",
+                    "thinking": "Pondering.",
+                    "signature": "c2hvcnQ="
+                  }
+                ],
+                "stop_reason": "end_turn",
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 20,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "stop_details": null
+              },
+              "thinkingDurationMs": "{ms}",
+              "thinkingDisplay": "updates",
+              "apiBlockIndex": 0,
+              "requestId": "req_mock_000001",
+              "requestRef": "{uuid10}",
+              "requestedModel": "claude-opus-5-5",
+              "promptCacheRequested": "5m",
+              "type": "assistant",
+              "uuid": "{uuid4}",
+              "effort": "medium",
+              "perTurnEffort": "medium",
+              "madeBy": "model"
+            },
+            {
+              "parentUuid": "{uuid4}",
+              "message": {
+                "id": "msg_c05w8_t",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hello world."
+                  }
+                ],
+                "stop_reason": "end_turn",
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 20,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "stop_details": null
+              },
+              "apiBlockIndex": 1,
+              "requestId": "req_mock_000001",
+              "requestRef": "{uuid10}",
+              "requestedModel": "claude-opus-5-5",
+              "promptCacheRequested": "5m",
+              "type": "assistant",
+              "uuid": "{uuid5}",
+              "effort": "medium",
+              "perTurnEffort": "medium",
+              "madeBy": "model"
+            }
+          ]
+        },
+        "observedExitMs": [
+          3141,
+          3117
+        ]
+      },
+      "providerArgs": [
+        "--reply",
+        "Follow-up reply.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--tick-ms",
+        "200",
+        "--queue-events",
+        "{script:think-sigs}"
+      ],
+      "stdinUtf8": "Say hello.\n"
+    }
+  ],
+  "files": {
+    "app data (Roaming and Local)": "no entries",
+    "credentialManager": "no target added or removed",
+    "home": "no entries outside the probe directories",
+    "profile": [
+      ".claude.json",
+      "backups/",
+      "backups/.claude.json.backup.{epochMs}",
+      "plugins/",
+      "plugins/store/",
+      "plugins/store/cc-plugin-agents-md_builtin-{hash}.json",
+      "projects/",
+      "projects/{projectKey}/",
+      "projects/{projectKey}/memory/",
+      "projects/{projectKey}/{uuid}.jsonl",
+      "sessions/"
+    ],
+    "temporary directory": [
+      "claude/"
+    ],
+    "workspace": "no entries"
+  },
+  "normalizations": [
+    "{sessionId} is the run's session id. {uuid1}, {uuid2}, ... stand for the UUIDs of a run, numbered by first appearance across stdout and then the session file, so equal labels are equal values within a run.",
+    "{isoTime} is an ISO-8601 UTC time with milliseconds; \"{ms}\" is a duration in milliseconds; {epochMs} is a Unix time in milliseconds; {hash} is a hex digest that depends on the request.",
+    "{mockPort} is the mock's loopback port, chosen per run. {workspace} and {home} are the run's workspace and home directories; {projectKey} is the profile's project folder name for the workspace.",
+    "{packageVersion} is the comparator's version, 2.1.337.",
+    "msg_mock_{seq} and req_mock_{seq} are the mock's own ids; {seq} counts the mock's requests from 1, zero-padded to six digits.",
+    "In request histories, {attributionReminder} is the first user message's leading system-reminder block (commit and pull-request attribution) and {environmentMessage} is the role-system message that follows the first user message (environment, model, deferred tools, agents and skills); both are the same in every request of a run. Every other block is given exactly.",
+    "Session-file conversation records are given without their envelope fields (userType, entrypoint, cwd, sessionId, version, gitBranch, timestamp, isSidechain, permissionMode, promptSource, sentAtMs, rowSource, turnOrigin, turnPosition, slug), which are as in any print run of the same session. sessionFile.recordTypes leaves out the bookkeeping records listed in sessionFile.metadataTypes (last-prompt, atis-latch, api-request-route, cost-state), whose number and position vary with timing.",
+    "Every observed* value is per run, in the order of the variant's runs; observed values are not compared."
+  ],
+  "coverage": "Each variant ran twice in separate fresh profiles with one event every 200 ms; both runs agreed on every record (thinking_duration_ms normalized), the request and the session file. Not covered: CLAUDE_CODE_STREAM_EVENT_HOLD_MS (which merges thinking_tokens records), interleaved thinking after tool use, redacted_thinking blocks, a non-number estimated_tokens and estimates in interactive mode."
+}

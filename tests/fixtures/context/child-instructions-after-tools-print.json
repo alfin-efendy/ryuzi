@@ -1,0 +1,276 @@
+{
+  "case": "child-instructions-after-tools-print",
+  "family": "F07",
+  "status": "characterized",
+  "evidenceId": "f47a69fe-3949-4474-a85f-0f31c43474f3",
+  "platform": "Windows",
+  "host": "none: print mode with piped standard streams",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Each launch ran inside a command sandbox with a fresh home, profile and temporary directory. The working directory was {ws}. The profile backup records hasTrustDialogAccepted true for this workspace.",
+    "The settings below are from {profile}\\settings.json. CLAUDE_CODE_DISABLE_CLAUDE_MDS was unset. PATH contained only the Windows system directories, Wbem and Windows PowerShell.",
+    "The loopback mock had a queue of six-event streams and a fixed 'ok' reply for titles. No title request occurred.",
+    "All six launches used the same layout, including child\\a.txt. The direct Edit started in a fresh workspace without a preceding Read."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{sh}' '{sshStub}'"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"],
+    "argsByCase": {
+      "child-edit": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse", "--queue-events", "queue-3.sse"],
+      "child-read-repeat": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse", "--queue-events", "queue-3.sse"]
+    },
+    "scriptedReplies": {
+      "child-edit": [
+        { "messageId": "msg_toolu_ce_1", "toolUse": { "id": "toolu_ce_1", "name": "Read", "input": { "file_path": "{ws}\\child\\a.txt" } } },
+        { "messageId": "msg_toolu_ce_2", "toolUse": { "id": "toolu_ce_2", "name": "Edit", "input": { "file_path": "{ws}\\child\\a.txt", "old_string": "CHILD_BEFORE", "new_string": "CHILD_AFTER" } } },
+        { "messageId": "msg_ce_3", "text": "EDIT_DONE" }
+      ],
+      "child-edit-direct": [
+        { "messageId": "msg_toolu_ced_1", "toolUse": { "id": "toolu_ced_1", "name": "Edit", "input": { "file_path": "{ws}\\child\\a.txt", "old_string": "CHILD_BEFORE", "new_string": "CHILD_AFTER" } } },
+        { "messageId": "msg_ced_2", "text": "DIRECT_EDIT_DONE" }
+      ],
+      "child-write": [
+        { "messageId": "msg_toolu_cw_1", "toolUse": { "id": "toolu_cw_1", "name": "Write", "input": { "file_path": "{ws}\\child\\new.txt", "content": "CHILD_WRITE\n" } } },
+        { "messageId": "msg_cw_2", "text": "WRITE_DONE" }
+      ],
+      "child-grep": [
+        { "messageId": "msg_toolu_cg_1", "toolUse": { "id": "toolu_cg_1", "name": "Grep", "input": { "pattern": "CHILD_BEFORE", "path": "{ws}\\child", "output_mode": "content" } } },
+        { "messageId": "msg_cg_2", "text": "GREP_DONE" }
+      ],
+      "child-glob": [
+        { "messageId": "msg_toolu_cgl_1", "toolUse": { "id": "toolu_cgl_1", "name": "Glob", "input": { "pattern": "*.txt", "path": "{ws}\\child" } } },
+        { "messageId": "msg_cgl_2", "text": "GLOB_DONE" }
+      ],
+      "child-read-repeat": [
+        { "messageId": "msg_toolu_crr_1", "toolUse": { "id": "toolu_crr_1", "name": "Read", "input": { "file_path": "{ws}\\child\\a.txt" } } },
+        { "messageId": "msg_toolu_crr_2", "toolUse": { "id": "toolu_crr_2", "name": "Read", "input": { "file_path": "{ws}\\child\\a.txt", "offset": 1, "limit": 1 } } },
+        { "messageId": "msg_crr_3", "text": "READ_DONE" }
+      ]
+    }
+  },
+  "settings": { "disableAutoMode": "disable" },
+  "layout": {
+    "{ws}\\CLAUDE.md": "ROOT_RULE\n",
+    "{ws}\\child\\CLAUDE.md": "CHILD_RULE\n",
+    "{ws}\\child\\.claude\\CLAUDE.md": "CHILD_DOT_RULE\n",
+    "{ws}\\child\\CLAUDE.local.md": "CHILD_LOCAL_RULE\n",
+    "{ws}\\child\\.claude\\rules\\plain.md": "CHILD_PLAIN_RULE\n",
+    "{ws}\\child\\.claude\\rules\\scoped.md": "---\npaths: [\"**/*.txt\"]\n---\nCHILD_SCOPED_RULE\n",
+    "{ws}\\child\\a.txt": "CHILD_BEFORE\n"
+  },
+  "requestLayout": {
+    "requestPath": "/v1/messages?beta=true",
+    "systemField": "fixtures/context/system-prompt-options-print.json at systemField. The three blocks are text. system[0] has 74 characters and system[1] has 62.",
+    "messageRoles": "Request 1 follows fixtures/context/instruction-files-print.json at expected.everyCase.messageRoles. The block layout and cache markers follow that fixture at requestLayout and fixtures/context/message-cache-marker-print.json at definitions.",
+    "messages[0]": "Every request has exactly one ROOT_RULE in block 0. The message stays unchanged across requests. The source matches fixtures/context/instruction-files-print.json at cases[0].instructionSources[0] with the layout text and project label. Block 1 holds {attributionReminder}. Block 2 holds argv[1].",
+    "messages[1]": "The environment is block 0 in request 1 and the same text as a string in later requests. textLengths applies to every request in that case.",
+    "followUp": "The first follow-up uses fixtures/context/ancestor-local-user-print.json at cases[1].request2.messageRoles. Each tool reply to request N is replayed as an assistant tool_use in request N+1, followed by the user result. Edit input follows fixtures/authorization/write-over-and-edit-failures-print.json at expected.echoedInput.",
+    "{nestedReminder}": "As in fixtures/context/ancestor-local-user-print.json at placeholders.{nestedReminder}, with no label. Each of the five child markers occurs once in its own block when present. Only the listed rule markers occur in each request. The first four blocks end in LF. The scoped block has no trailing LF and omits the front matter as in fixtures/context/imports-and-rules-print.json at cases[3].request2.messages[3][1]."
+  },
+  "definitions": {
+    "toolsOffered": "fixtures/authorization/bash-default-deny-print.json at expected.toolsOffered, in order. The definitions match fixtures/context/tool-search-select-print.json at cases[0].observed.definitions.ToolSearch, cases[0].observed.definitions.DeferredToolPlaceholder and cases[0].observed.otherDefinitionsSha256.",
+    "descriptionLengths": [3225, 2741, 360, 140, 477, 1433, 790, 574, 3396, 1417, 952, 3496, 83, 240],
+    "propertyDescriptionLengths": [
+      [42, 33, 50, 358, 341, 286, 221],
+      [22, 70, 926, 181, 90],
+      [39, 19, 63, 53],
+      [39, 268],
+      [61, 80, 76, 246, 102, 101, 18, 112, 106, 31, 187, 125, 303, 140, 118],
+      [41, 41, 96],
+      [37, 92, 83, 113, 281],
+      [30, 60],
+      [98, 136, 355, 154, 307],
+      [71, 32],
+      [99, 48],
+      [207, 105, 68, 62, 280, 329, 568],
+      [],
+      [71, 32]
+    ],
+    "tools[7].input_schema.properties.findings.items.properties": { "file": 48, "line": 37, "summary": 23, "short_summary": 96, "failure_scenario": 42, "category": 110, "severity": 166, "verdict": 57, "outcome": 78 },
+    "note": "For every request, descriptionLengths gives tools[i].description in toolsOffered order. Row i of propertyDescriptionLengths gives tools[i].input_schema.properties.*.description in wire order. The findings item descriptions are indexed by property name."
+  },
+  "cases": [
+    {
+      "name": "child-edit",
+      "argv": ["-p", "Measure child context.", "--permission-mode", "acceptEdits", "--output-format", "json", "--model", "claude-opus-5-5"],
+      "files": "layout",
+      "providerRequests": 3,
+      "request1": { "messages[0]": ["ROOT_RULE", "{attributionReminder}", "Measure child context."], "omitted": "all five child markers" },
+      "textLengths": { "system[2]": 7115, "messages[0].content[0]": 379, "messages[1]": 9261 },
+      "request2": {
+        "messages[2]": "provider.scriptedReplies.child-edit[0].toolUse",
+        "messages[3]": [
+          { "tool_use_id": "toolu_ce_1", "type": "tool_result", "content": "1\tCHILD_BEFORE\n2\t" },
+          { "sameAs": "fixtures/context/ancestor-local-user-print.json at $.cases[1].request2[\"messages[3]\"][1] without cache_control", "content": "CHILD_RULE", "length": 143 },
+          { "type": "text", "kind": "{nestedReminder}", "path": "{ws}\\child\\.claude\\CLAUDE.md", "content": "CHILD_DOT_RULE", "length": 155 },
+          { "type": "text", "kind": "{nestedReminder}", "path": "{ws}\\child\\CLAUDE.local.md", "content": "CHILD_LOCAL_RULE", "length": 155 },
+          { "type": "text", "kind": "{nestedReminder}", "path": "{ws}\\child\\.claude\\rules\\plain.md", "content": "CHILD_PLAIN_RULE", "length": 162 },
+          { "type": "text", "kind": "{nestedReminder}", "path": "{ws}\\child\\.claude\\rules\\scoped.md", "content": "CHILD_SCOPED_RULE", "length": 163, "cache_control": "ephemeral" }
+        ]
+      },
+      "request3": {
+        "messages[3]": "The result and all five text blocks remain at blocks 0 through 5 with the same lengths. Each child marker occurs once. Block 5 no longer has cache_control.",
+        "messages[4]": "provider.scriptedReplies.child-edit[1].toolUse with replace_all false first in input",
+        "messages[5]": [
+          {
+            "tool_use_id": "toolu_ce_2",
+            "type": "tool_result",
+            "contentPrefix": "The file {ws}\\child\\a.txt has been updated successfully.",
+            "contentLength": 181,
+            "omittedSuffixLength": 66,
+            "cache_control": "ephemeral"
+          }
+        ],
+        "omitted": "No rule marker in messages[5].",
+        "note": "The update text follows fixtures/authorization/write-over-and-edit-failures-print.json at cases[1].expect.toolResults[0].content with this path."
+      },
+      "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "num_turns": 3, "result": "EDIT_DONE", "permission_denials": [] },
+      "filesAfterExit": { "child\\a.txt": "CHILD_AFTER\n" }
+    },
+    {
+      "name": "child-edit-direct",
+      "argv": ["-p", "Measure child context.", "--permission-mode", "acceptEdits", "--output-format", "json", "--model", "claude-opus-5-5"],
+      "files": "layout",
+      "providerRequests": 2,
+      "request1": { "messages[0]": ["ROOT_RULE", "{attributionReminder}", "Measure child context."], "omitted": "all five child markers" },
+      "textLengths": { "system[2]": 7129, "messages[0].content[0]": 386, "messages[1]": 9268 },
+      "request2": {
+        "messages[2]": "provider.scriptedReplies.child-edit-direct[0].toolUse with replace_all false first in input",
+        "messages[3]": [
+          { "tool_use_id": "toolu_ced_1", "type": "tool_result", "content": "As in fixtures/authorization/edit-write-remaining-print.json at $.cases[1].expect.toolResults[1].content with {ws}\\child\\a.txt", "contentLength": 122 },
+          { "type": "text", "kind": "{nestedReminder}", "path": "{ws}\\child\\CLAUDE.md", "content": "CHILD_RULE", "length": 150 },
+          { "type": "text", "kind": "{nestedReminder}", "path": "{ws}\\child\\.claude\\CLAUDE.md", "content": "CHILD_DOT_RULE", "length": 162 },
+          { "type": "text", "kind": "{nestedReminder}", "path": "{ws}\\child\\CLAUDE.local.md", "content": "CHILD_LOCAL_RULE", "length": 162 },
+          { "type": "text", "kind": "{nestedReminder}", "path": "{ws}\\child\\.claude\\rules\\plain.md", "content": "CHILD_PLAIN_RULE", "length": 169 },
+          { "type": "text", "kind": "{nestedReminder}", "path": "{ws}\\child\\.claude\\rules\\scoped.md", "content": "CHILD_SCOPED_RULE", "length": 170, "cache_control": "ephemeral" }
+        ]
+      },
+      "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "num_turns": 2, "result": "DIRECT_EDIT_DONE", "permission_denials": [] },
+      "filesAfterExit": { "child\\a.txt": "CHILD_AFTER\n" }
+    },
+    {
+      "name": "child-write",
+      "argv": ["-p", "Measure child context.", "--permission-mode", "acceptEdits", "--output-format", "json", "--model", "claude-opus-5-5"],
+      "files": "layout",
+      "providerRequests": 2,
+      "request1": { "messages[0]": ["ROOT_RULE", "{attributionReminder}", "Measure child context."], "omitted": "all five child markers" },
+      "textLengths": { "system[2]": 7117, "messages[0].content[0]": 380, "messages[1]": 9262 },
+      "request2": {
+        "messages[2]": "provider.scriptedReplies.child-write[0].toolUse",
+        "messages[3]": [
+          { "tool_use_id": "toolu_cw_1", "type": "tool_result", "contentPrefix": "Creation notice from fixtures/authorization/write-default-and-accept-edits-print.json at $.cases[1].expect.secondRequestToolResult.content with {ws}\\child\\new.txt", "contentLength": 174, "omittedSuffixLength": 66 },
+          { "type": "text", "kind": "{nestedReminder}", "path": "{ws}\\child\\CLAUDE.md", "content": "CHILD_RULE", "length": 144 },
+          { "type": "text", "kind": "{nestedReminder}", "path": "{ws}\\child\\.claude\\CLAUDE.md", "content": "CHILD_DOT_RULE", "length": 156 },
+          { "type": "text", "kind": "{nestedReminder}", "path": "{ws}\\child\\CLAUDE.local.md", "content": "CHILD_LOCAL_RULE", "length": 156 },
+          { "type": "text", "kind": "{nestedReminder}", "path": "{ws}\\child\\.claude\\rules\\plain.md", "content": "CHILD_PLAIN_RULE", "length": 163 },
+          { "type": "text", "kind": "{nestedReminder}", "path": "{ws}\\child\\.claude\\rules\\scoped.md", "content": "CHILD_SCOPED_RULE", "length": 164, "cache_control": "ephemeral" }
+        ]
+      },
+      "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "num_turns": 2, "result": "WRITE_DONE", "permission_denials": [] },
+      "filesAfterExit": { "child\\a.txt": "CHILD_BEFORE\n", "child\\new.txt": "CHILD_WRITE\n" }
+    },
+    {
+      "name": "child-grep",
+      "argv": ["-p", "Search child context.", "--output-format", "json", "--model", "claude-opus-5-5"],
+      "files": "layout",
+      "providerRequests": 2,
+      "request1": { "messages[0]": ["ROOT_RULE", "{attributionReminder}", "Search child context."], "omitted": "all five child markers" },
+      "textLengths": { "system[2]": 7115, "messages[0].content[0]": 379, "messages[1]": 9261 },
+      "request2": {
+        "messages[2]": "provider.scriptedReplies.child-grep[0].toolUse",
+        "messages[3]": [
+          { "tool_use_id": "toolu_cg_1", "type": "tool_result", "content": "child\\a.txt:1:CHILD_BEFORE", "cache_control": "ephemeral" }
+        ],
+        "omitted": "all five child markers"
+      },
+      "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "num_turns": 2, "result": "GREP_DONE", "permission_denials": [] },
+      "filesAfterExit": { "child\\a.txt": "CHILD_BEFORE\n" }
+    },
+    {
+      "name": "child-glob",
+      "argv": ["-p", "Search child context.", "--output-format", "json", "--model", "claude-opus-5-5"],
+      "files": "layout",
+      "providerRequests": 2,
+      "request1": { "messages[0]": ["ROOT_RULE", "{attributionReminder}", "Search child context."], "omitted": "all five child markers" },
+      "textLengths": { "system[2]": 7115, "messages[0].content[0]": 379, "messages[1]": 9261 },
+      "request2": {
+        "messages[2]": "provider.scriptedReplies.child-glob[0].toolUse",
+        "messages[3]": [
+          { "tool_use_id": "toolu_cgl_1", "type": "tool_result", "content": "child\\a.txt", "cache_control": "ephemeral" }
+        ],
+        "omitted": "all five child markers"
+      },
+      "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "num_turns": 2, "result": "GLOB_DONE", "permission_denials": [] },
+      "filesAfterExit": { "child\\a.txt": "CHILD_BEFORE\n" }
+    },
+    {
+      "name": "child-read-repeat",
+      "argv": ["-p", "Read child context twice.", "--output-format", "json", "--model", "claude-opus-5-5"],
+      "files": "layout",
+      "providerRequests": 3,
+      "request1": { "messages[0]": ["ROOT_RULE", "{attributionReminder}", "Read child context twice."], "omitted": "all five child markers" },
+      "textLengths": { "system[2]": 7129, "messages[0].content[0]": 386, "messages[1]": 9268 },
+      "request2": {
+        "messages[2]": "provider.scriptedReplies.child-read-repeat[0].toolUse",
+        "messages[3]": [
+          { "tool_use_id": "toolu_crr_1", "type": "tool_result", "content": "1\tCHILD_BEFORE\n2\t" },
+          { "sameAs": "fixtures/context/ancestor-local-user-print.json at $.cases[1].request2[\"messages[3]\"][1] without cache_control", "content": "CHILD_RULE", "length": 150 },
+          { "type": "text", "kind": "{nestedReminder}", "path": "{ws}\\child\\.claude\\CLAUDE.md", "content": "CHILD_DOT_RULE", "length": 162 },
+          { "type": "text", "kind": "{nestedReminder}", "path": "{ws}\\child\\CLAUDE.local.md", "content": "CHILD_LOCAL_RULE", "length": 162 },
+          { "type": "text", "kind": "{nestedReminder}", "path": "{ws}\\child\\.claude\\rules\\plain.md", "content": "CHILD_PLAIN_RULE", "length": 169 },
+          { "type": "text", "kind": "{nestedReminder}", "path": "{ws}\\child\\.claude\\rules\\scoped.md", "content": "CHILD_SCOPED_RULE", "length": 170, "cache_control": "ephemeral" }
+        ]
+      },
+      "request3": {
+        "messages[3]": "The result and all five text blocks remain at blocks 0 through 5 with the same lengths. Each child marker occurs once. Block 5 no longer has cache_control.",
+        "messages[4]": "provider.scriptedReplies.child-read-repeat[1].toolUse",
+        "messages[5]": [
+          { "tool_use_id": "toolu_crr_2", "type": "tool_result", "content": "1\tCHILD_BEFORE", "cache_control": "ephemeral" }
+        ],
+        "omitted": "No rule marker in messages[5]."
+      },
+      "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "num_turns": 3, "result": "READ_DONE", "permission_denials": [] },
+      "filesAfterExit": { "child\\a.txt": "CHILD_BEFORE\n" }
+    }
+  ],
+  "expected": { "everyCase": { "stderrUtf8": "", "exitCode": 0, "workspaceAfterExit": "All instruction files retain the layout bytes. filesAfterExit lists the remaining workspace files in UTF-8." } },
+  "negativePath": "Grep and Glob found child\\a.txt without adding any child rules. After Read, neither Edit nor a second Read added another copy.",
+  "ryuziDifference": {
+    "adr": "docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md, docs/adr/0026-read-agents-md-where-the-comparator-reads-claude-md.md and docs/adr/0044-shape-the-system-field-as-the-comparator-does.md",
+    "decided": [
+      "CLAUDE.md, CLAUDE.local.md and .claude appear in the source paths. See fixtures/context/instruction-files-print.json at ryuziDifference and fixtures/context/ancestor-local-user-print.json at ryuziDifference.decided for these names and CLAUDE_CODE_DISABLE_CLAUDE_MDS.",
+      "Claude Code in comparator identifies the measured product. The billing and identity blocks, bundled prompt, attribution reminder, environment and tool descriptions contain product or vendor text. ADR 0025 and ADR 0044 cover that wording."
+    ]
+  },
+  "normalizations": [
+    "{home} is the per-run HOME and USERPROFILE. {profile} is {home}\\profile. {ws} is {home}\\ws, written with backslashes in requests and diagnostics.",
+    "{dummyKey} replaces the credential, {mockPort} the loopback listener port and {proxyPort} the unused loopback proxy port. {sh} and {sshStub} replace the shell and SSH stub paths.",
+    "{attributionReminder} stands for the 580-character attribution reminder in messages[0].content[1] in every request of all six cases.",
+    "Each {nestedReminder} stands for one child instruction block. In child-edit, child-edit-direct, child-write and child-read-repeat these occupy messages[3].content[1:6] in request 2 and remain there in request 3 when present. The blocks give the markers and lengths.",
+    "provider.args gives replay arguments for the recorded queues and title fallback. provider.scriptedReplies is keyed by case name. Its entries correspond to queue-1.sse onward in order. messageId is the scripted message ID. A case listed in argsByCase uses that full argument list in place of args.",
+    "Message and block indices start at zero. Request numbers start at one. Lengths count Unicode characters before path substitution. Only the indicated stdout JSON fields are compared.",
+    "For Edit and Write, contentPrefix stops before the space and parenthetical guidance. The omitted suffix includes that space. cache_control is shown by type as in fixtures/context/ancestor-local-user-print.json at cases[1].request2."
+  ],
+  "coverage": "F07. One run each of child-edit, child-edit-direct, child-write, child-grep, child-glob and child-read-repeat. The two Edit variants both ended with the same file bytes. The first Read, direct Edit and Write attached the same five markers in the same order. Grep and Glob attached none. No variant was repeated, so repeatability is unknown. The launch records show no timeouts, leftover processes or non-loopback endpoints. The saved profiles establish trust only. Completed onboarding is unconfirmed. Interactive mode and title replies were not exercised."
+}

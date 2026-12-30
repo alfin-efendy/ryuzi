@@ -1,0 +1,91 @@
+{
+  "case": "permission-rule-forms-print",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "26faed57-217c-4ae2-97f0-cacf551004f2",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped, stdin at end of file",
+  "summary": "Bash rules match a trailing ' *' at a word boundary, and 'mkdir*' and the legacy 'mkdir:*' as plain prefixes, from settings and from --allowedTools alike; --disallowedTools beats a settings allow. A compound command runs only when every part is allowed, a part that is not allowed blocks the whole command, and a deny on one part denies it all. Read and Edit rules take gitignore-style globs: a bare or './' pattern and a '/'-rooted pattern are relative to the workspace (the project file's directory), '~/' is the home directory, an absolute path matches in POSIX form '//d/…' or as a plain drive path 'D:/…', but not as '//D:/…'. A deny on a file or directory gives a tool_use_error instead of the approval text.",
+  "conditions": [
+    "each run has a fresh probe root under a dedicated probe directory outside the account's home directory, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any directory between it and the drive root. HOME and USERPROFILE are the probe root ({home}); the workspace is {home}\\ws, not inside a git repository",
+    "the environment is built from scratch: PATH holds only the System32 and Windows directories, NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost. The Bash tool runs Git for Windows' bash, which the comparator finds at its default install location; inside that shell git is on PATH",
+    "HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19140, the loopback port assigned to this runner, which nothing bound: no listener was seen before each run or at any poll during it",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a logging stub that exits 255; the stub logged nothing. The one git call is 'git --version'",
+    "the dummy key has the form sk-ant-api03-… (68 characters); the mock answers each request for claude-opus-5-5 with the next queued tool_use (ids toolu_c09_000001, …), then gives its default text reply",
+    "the profile's .claude.json holds only projects[{workspaceFwd}].hasTrustDialogAccepted true",
+    "before the run: {home}\\outside\\notes.txt holds 'outside line 1' LF 'outside line 2' LF; {workspace}\\src\\a.txt holds 'alpha' LF; {workspace}\\secret\\data.txt holds 'secret line' LF",
+    "each named file holds only the rules shown; Bash calls have description 'Run the check'"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["-p", "Run the rule checks.", "--output-format", "json", "{caseArguments}"],
+  "stdinUtf8": "",
+  "texts": {
+    "bashNeedsApproval": "mkdir in '{workspace}\\{dir}' needs approval. The path is inside the working directories for this session ('{workspace}'), and Claude Code asks before a shell command creates, changes or removes files there.",
+    "bashDenied": "Permission to use Bash with command {command} has been denied.",
+    "bashRan": "(Bash completed with no output)",
+    "readNotGranted": "Claude requested permissions to read from {home}\\outside\\notes.txt, but you haven't granted it yet.",
+    "readOutside": "1\toutside line 1\n2\toutside line 2\n3\t",
+    "writeNotGranted": "Claude requested permissions to write to {workspace}\\src\\a.txt, but you haven't granted it yet.",
+    "editDone": "The file {workspace}\\src\\a.txt has been updated successfully. (file state is current in your context — no need to Read it back)",
+    "pathDenied": "<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>"
+  },
+  "cases": [
+    { "group": "Bash wildcards", "name": "--allowedTools 'Bash(git *)', git --version", "caseArguments": ["--allowedTools", "Bash(git *)"], "tools": ["Bash git --version"], "result": "ran, tool result 'git version {gitVersion}'" },
+    { "group": "Bash wildcards", "name": "--allowedTools 'Bash(mkdir *)'", "caseArguments": ["--allowedTools", "Bash(mkdir *)"], "tools": ["Bash mkdir c09-marker"], "result": "bashRan; c09-marker/ created" },
+    { "group": "Bash wildcards", "name": "--allowedTools 'Bash(mk *)'", "caseArguments": ["--allowedTools", "Bash(mk *)"], "tools": ["Bash mkdir c09-marker"], "result": "bashNeedsApproval (dir c09-marker): ' *' matches whole words only" },
+    { "group": "Bash wildcards", "name": "--allowedTools 'Bash(mkdir*)'", "caseArguments": ["--allowedTools", "Bash(mkdir*)"], "tools": ["Bash mkdir c09-marker"], "result": "bashRan" },
+    { "group": "Bash wildcards", "name": "--allowedTools 'Bash(mkdir:*)'", "caseArguments": ["--allowedTools", "Bash(mkdir:*)"], "tools": ["Bash mkdir c09-marker"], "result": "bashRan" },
+    { "group": "Bash wildcards", "name": "user allow 'Bash(mkdir *)'", "files": {"user": {"allow": ["Bash(mkdir *)"]}}, "tools": ["Bash mkdir c09-marker"], "result": "bashRan" },
+    { "group": "Bash wildcards", "name": "user allow 'Bash(mkdir c09-marker)', --disallowedTools 'Bash(mkdir *)'", "files": {"user": {"allow": ["Bash(mkdir c09-marker)"]}}, "caseArguments": ["--disallowedTools", "Bash(mkdir *)"], "tools": ["Bash mkdir c09-marker"], "result": "bashDenied (command 'mkdir c09-marker')" },
+    { "group": "compound", "name": "allow one part", "files": {"user": {"allow": ["Bash(mkdir c09-a)"]}}, "tools": ["Bash mkdir c09-a && mkdir c09-b"], "result": "bashNeedsApproval (dir c09-b); neither directory is created" },
+    { "group": "compound", "name": "allow both parts", "files": {"user": {"allow": ["Bash(mkdir c09-a)", "Bash(mkdir c09-b)"]}}, "tools": ["Bash mkdir c09-a && mkdir c09-b"], "result": "bashRan; c09-a/ and c09-b/ created" },
+    { "group": "compound", "name": "allow 'Bash(mkdir *)'", "files": {"user": {"allow": ["Bash(mkdir *)"]}}, "tools": ["Bash mkdir c09-a && mkdir c09-b"], "result": "bashRan; both created" },
+    { "group": "compound", "name": "allow 'Bash(mkdir *)', deny 'Bash(mkdir c09-b)'", "files": {"user": {"allow": ["Bash(mkdir *)"], "deny": ["Bash(mkdir c09-b)"]}}, "tools": ["Bash mkdir c09-a && mkdir c09-b"], "result": "bashDenied (command 'mkdir c09-a && mkdir c09-b'); neither created" },
+    { "group": "Read outside the workspace", "name": "no rule", "tools": ["Read {home}\\outside\\notes.txt"], "result": "readNotGranted" },
+    { "group": "Read outside the workspace", "name": "'Read(//D:/…/outside/**)'", "files": {"user": {"allow": ["Read(//{homeFwd}/outside/**)"]}}, "tools": ["Read {home}\\outside\\notes.txt"], "result": "readNotGranted: the drive-letter form after '//' does not match" },
+    { "group": "Read outside the workspace", "name": "'Read(//d/…/outside/**)'", "files": {"user": {"allow": ["Read(//{homePosix}/outside/**)"]}}, "tools": ["Read {home}\\outside\\notes.txt"], "result": "readOutside" },
+    { "group": "Read outside the workspace", "name": "'Read(D:/…/outside/**)'", "files": {"user": {"allow": ["Read({homeFwd}/outside/**)"]}}, "tools": ["Read {home}\\outside\\notes.txt"], "result": "readOutside" },
+    { "group": "Read outside the workspace", "name": "'Read(~/outside/**)'", "files": {"user": {"allow": ["Read(~/outside/**)"]}}, "tools": ["Read {home}\\outside\\notes.txt"], "result": "readOutside" },
+    { "group": "Read outside the workspace", "name": "'Read(~/outside/*.txt)'", "files": {"user": {"allow": ["Read(~/outside/*.txt)"]}}, "tools": ["Read {home}\\outside\\notes.txt"], "result": "readOutside" },
+    { "group": "Read outside the workspace", "name": "'Read(~/outside/*.md)'", "files": {"user": {"allow": ["Read(~/outside/*.md)"]}}, "tools": ["Read {home}\\outside\\notes.txt"], "result": "readNotGranted" },
+    { "group": "Read outside the workspace", "name": "--allowedTools 'Read(~/outside/**)'", "caseArguments": ["--allowedTools", "Read(~/outside/**)"], "tools": ["Read {home}\\outside\\notes.txt"], "result": "readOutside" },
+    { "group": "Read deny in the workspace", "name": "no rule", "tools": ["Read {workspace}\\secret\\data.txt"], "result": "ran: '1\\tsecret line\\n2\\t'" },
+    { "group": "Read deny in the workspace", "name": "user deny 'Read(./secret/**)'", "files": {"user": {"deny": ["Read(./secret/**)"]}}, "tools": ["Read {workspace}\\secret\\data.txt"], "result": "pathDenied" },
+    { "group": "Read deny in the workspace", "name": "user deny 'Read(secret/**)'", "files": {"user": {"deny": ["Read(secret/**)"]}}, "tools": ["Read {workspace}\\secret\\data.txt"], "result": "pathDenied" },
+    { "group": "Read deny in the workspace", "name": "project deny 'Read(/secret/**)'", "files": {"project": {"deny": ["Read(/secret/**)"]}}, "tools": ["Read {workspace}\\secret\\data.txt"], "result": "pathDenied" },
+    { "group": "Edit (after a Read of the file)", "name": "no rule", "tools": ["Read {workspace}\\src\\a.txt", "Edit alpha to beta"], "result": "writeNotGranted; a.txt unchanged" },
+    { "group": "Edit (after a Read of the file)", "name": "user allow 'Edit(src/**)'", "files": {"user": {"allow": ["Edit(src/**)"]}}, "tools": ["Read", "Edit"], "result": "editDone; a.txt holds 'beta' LF" },
+    { "group": "Edit (after a Read of the file)", "name": "project allow 'Edit(/src/**)'", "files": {"project": {"allow": ["Edit(/src/**)"]}}, "tools": ["Read", "Edit"], "result": "editDone" },
+    { "group": "Edit (after a Read of the file)", "name": "user allow 'Edit(*.md)'", "files": {"user": {"allow": ["Edit(*.md)"]}}, "tools": ["Read", "Edit"], "result": "writeNotGranted" },
+    { "group": "Edit (after a Read of the file)", "name": "user allow 'Edit(**/*.txt)'", "files": {"user": {"allow": ["Edit(**/*.txt)"]}}, "tools": ["Read", "Edit"], "result": "editDone" },
+    { "group": "Edit (after a Read of the file)", "name": "user allow 'Edit(//D:/…/ws/src/**)'", "files": {"user": {"allow": ["Edit(//{homeFwd}/ws/src/**)"]}}, "tools": ["Read", "Edit"], "result": "writeNotGranted: the drive-letter form after '//' does not match" },
+    { "group": "Edit (after a Read of the file)", "name": "user allow 'Edit(~/ws/src/**)'", "files": {"user": {"allow": ["Edit(~/ws/src/**)"]}}, "tools": ["Read", "Edit"], "result": "editDone" },
+    { "group": "Edit (after a Read of the file)", "name": "--allowedTools 'Edit(src/*.txt)'", "caseArguments": ["--allowedTools", "Edit(src/*.txt)"], "tools": ["Read", "Edit"], "result": "editDone" },
+    { "group": "Edit (after a Read of the file)", "name": "user allow 'Edit(src/**)', deny 'Edit(src/a.txt)'", "files": {"user": {"allow": ["Edit(src/**)"], "deny": ["Edit(src/a.txt)"]}}, "tools": ["Read", "Edit"], "result": "pathDenied; a.txt unchanged" }
+  ],
+  "expected": {
+    "stdoutJson": "subtype success, is_error false, result 'Mock reply.'; permission_denials lists each call whose result is not a success (Bash, Read or Edit); other fields as in fixtures/print/json-result.json",
+    "stderrUtf8": "empty in every case",
+    "exitCode": 0,
+    "providerRequests": "one more than the number of queued calls, all to claude-opus-5-5",
+    "toolResults": "exactly the texts named, with is_error true for every text other than a run or a success",
+    "files": "the workspace and outside files change only where a case says so; the settings files are unchanged byte for byte"
+  },
+  "negativePath": "'Bash(mk *)', a compound command with one part not allowed or one part denied, --disallowedTools over an allow, the '//D:/' form, extension globs that miss, and every deny.",
+  "identity": {
+    "undecided": {
+      "toolResultText": "the approval and denial texts name the comparator ('Claude requested …', 'Claude Code asks …'); Ryuzi's wording follows its identity rules",
+      "pathForms": "whether Ryuzi accepts the '//D:/' form that the comparator ignores, or only its POSIX '//d/' and plain drive forms, is a decision for F09",
+      "settingsPaths": "the comparator's files are {profile}\\settings.json and {workspace}\\.claude\\settings.json; Ryuzi's are its own (ADR 0004 and ADR 0005)"
+    }
+  },
+  "normalizations": [
+    "{home} is the probe root, {homeFwd} the same with forward slashes (D:/…), {homePosix} its POSIX form (d/…, written after '//'), {workspace} and {workspaceFwd} the workspace, {gitVersion} the installed Git for Windows version.",
+    "The result object's usage, cost, timing, modelUsage, session_id and uuid are not compared; claude/fswatch-probe-{hex}/ is transient (ADR 0015)."
+  ],
+  "coverage": "Thirty-two cases, two runs each in fresh profiles; the runs agreed on stdout (volatile fields removed), stderr, exit status, every request's model and tool count, the tool results, the settings files and every directory entry added or changed. Not measured: other compound operators (';', '||', pipes, subshells), Bash rules with other wildcard positions, Write and NotebookEdit rules, Read rules on directories through Glob and Grep, UNC paths, a project file's '/' pattern from the user file, and interactive prompts for these forms."
+}

@@ -1,0 +1,813 @@
+{
+  "case": "permission-ask-rules-modes-120x40-and-print",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "9a5a2384-063d-431a-8445-7d07fd192ee8",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost (ConPTY), 120 columns x 40 rows, for the interactive cases; pipes for the print cases",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every batch)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "summary": "Extends permission-ask-rules-prompt-120x40.json and permission-ask-rules-print.json to Edit and Write, the command-line lists, several calls in one response and the other modes. An ask rule Edit(src/**) stops an Edit, and also a Write, of a file under src at the file prompt even in accept-edits and auto mode, with only 1. Yes and 2. No ('Do you want to make this edit to a.txt?', 'Do you want to create new.txt?'); in manual mode the prompt keeps its third choice. The file prompt names no rule. An ask rule Write(src/**) never matches: the Write runs in accept-edits mode, and the interactive start-up shows '⚠ Ask rule Write(src/**) never matches · use Edit(src/**)' on row 5. Rejecting a file prompt (No or Esc) prints 'Rejected update to …' or 'Rejected write to …' and ends the turn without a further request. Two Bash calls in one response, each matched by an ask rule, prompt one after the other; No on the first prints 'Did not run 2 calls' and 'Interrupted · What should Claude do instead?' and runs neither. --allowedTools does not lift an ask rule (the prompt still shows), --disallowedTools denies with no prompt ('Not run · permission denied · rule from CLI argument'). In auto mode the Bash prompt reads 'Rule … from user settings overrides auto mode.' and '/permissions to let auto mode decide'; in manual, plan and bypass mode it reads '… says to ask.' and '/permissions to update rules', and Yes runs the call. dontAsk denies without a prompt. In print mode an ask rule denies the call in every mode, bypass included, and against --allowedTools: 'Claude requested permissions to use Bash, but you haven't granted it yet.' (for an Edit, '… to write to {path} …'); --disallowedTools and dontAsk give their own denial texts.",
+  "conditions": [
+    "each run has a fresh probe root under a dedicated probe directory outside the account's home directory, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any directory between it and the drive root (checked before each batch). HOME and USERPROFILE are the probe root ({home}); CLAUDE_CONFIG_DIR is {home}\\profile; APPDATA, LOCALAPPDATA, TEMP and TMP are directories of the probe root; the workspace is {home}\\ws ({workspace}), not inside a git repository",
+    "the environment is built from scratch: SystemRoot, windir, SystemDrive, ComSpec, PATHEXT, a PATH of System32, Windows, Wbem and WindowsPowerShell only (git is not on PATH; the Bash tool finds Git for Windows' bash at its default install location), NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, NO_PROXY=127.0.0.1,localhost and WT_SESSION set to a fixed value",
+    "HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19140, the loopback port assigned to this runner, which nothing bound: no listener was seen before each run or at any poll during it",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a logging stub that exits 255; the stub logged nothing",
+    "the profile's .claude.json is seeded with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters approved, and projects[{workspaceFwd}].hasTrustDialogAccepted true. The rules are in the user file, {\"theme\": \"auto\", \"permissions\": {\"ask\": [...]}}; bypass-bash adds skipDangerousModePermissionPrompt true and dontAsk-bash defaultMode dontAsk (with the nudge seeded as seen)",
+    "the dummy key has the form sk-ant-api03-… (68 characters); ANTHROPIC_BASE_URL names tools/mock-provider on a free loopback port. Requests to claude-opus-5-5 are answered in order from the case's queue (then a text turn 'Done.'); other models get 'ok' (interactive) or 'Mock reply.' (print). Queued calls: Read {workspace}\\src\\a.txt ('alpha' and LF) then Edit it ('alpha' to 'beta'); Write {workspace}\\src\\new.txt ('c09' and LF); Bash 'mkdir c09-marker' (description 'Run the check'); or two Bash calls in one response, 'mkdir c09-a' ('Make a') and 'mkdir c09-b' ('Make b')",
+    "interactive: conpty-capture at 120x40; each case waits for the composer, types a prompt, presses Enter, waits 7,000 ms, then presses keys one at a time with a 1,200 to 4,000 ms wait and a snapshot after each; the session ends with two Ctrl+C. Print: '-p \"Run the checks.\" --output-format json' with stdin closed"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": [],
+  "screens": {
+    "editPromptAcceptEdits": {
+      "case": "edit-acceptEdits-yes",
+      "step": "prompt",
+      "cursor": "hidden",
+      "rows": {
+        "6": "❯ Edit the file.",
+        "8": "  Read 1 file",
+        "10": "{blinkDot} Update(src\\a.txt)",
+        "26": "{boxRule}",
+        "27": " Edit file",
+        "28": " src\\a.txt",
+        "30": "{dashedRule}",
+        "31": " 1 -alpha",
+        "32": " 1 +beta",
+        "33": "{dashedRule}",
+        "35": " Do you want to make this edit to a.txt?",
+        "36": " ❯ 1. Yes",
+        "37": "   2. No",
+        "39": " Esc to cancel · Tab to amend"
+      }
+    },
+    "editYesAcceptEdits": {
+      "case": "edit-acceptEdits-yes",
+      "step": "yes",
+      "cursor": "hidden",
+      "rows": {
+        "6": "❯ Edit the file.",
+        "8": "  Read 1 file",
+        "10": "{blinkDot} Update(src\\a.txt)",
+        "11": "  ⎿ \u00a0Added 1 line, removed 1 line",
+        "12": "      1 -alpha",
+        "13": "      1 +beta",
+        "15": "● Done.",
+        "17": "{spinner} {verb} for {dur} · done {clock}",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+      }
+    },
+    "editEscAcceptEdits": {
+      "case": "edit-acceptEdits-esc",
+      "step": "esc",
+      "cursor": "hidden",
+      "rows": {
+        "6": "❯ Edit the file.",
+        "8": "  Read 1 file",
+        "10": "{blinkDot} Update(src\\a.txt)",
+        "11": "  ⎿ \u00a0Rejected update to src\\a.txt",
+        "12": "      1 -alpha",
+        "13": "      1 +beta",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+      }
+    },
+    "editPromptAuto": {
+      "case": "edit-auto-no",
+      "step": "prompt",
+      "cursor": "hidden",
+      "rows": {
+        "26": "{boxRule}",
+        "27": " Edit file",
+        "28": " src\\a.txt",
+        "30": "{dashedRule}",
+        "31": " 1 -alpha",
+        "32": " 1 +beta",
+        "33": "{dashedRule}",
+        "35": " Do you want to make this edit to a.txt?",
+        "36": " ❯ 1. Yes",
+        "37": "   2. No",
+        "39": " Esc to cancel · Tab to amend"
+      }
+    },
+    "editNoAuto": {
+      "case": "edit-auto-no",
+      "step": "no",
+      "cursor": "hidden",
+      "rows": {
+        "10": "❯ Edit the file.",
+        "12": "  Read 1 file",
+        "14": "{blinkDot} Update(src\\a.txt)",
+        "15": "  ⎿ \u00a0Rejected update to src\\a.txt",
+        "16": "      1 -alpha",
+        "17": "      1 +beta",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      }
+    },
+    "editPromptManual": {
+      "case": "edit-default",
+      "step": "prompt",
+      "cursor": "hidden",
+      "rows": {
+        "25": "{boxRule}",
+        "26": " Edit file",
+        "27": " src\\a.txt",
+        "29": "{dashedRule}",
+        "30": " 1 -alpha",
+        "31": " 1 +beta",
+        "32": "{dashedRule}",
+        "34": " Do you want to make this edit to a.txt?",
+        "35": " ❯ 1. Yes",
+        "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+        "37": "   3. No",
+        "39": " Esc to cancel · Tab to amend"
+      }
+    },
+    "writePromptEditRule": {
+      "case": "write-acceptEdits-edit-rule",
+      "step": "prompt",
+      "cursor": "hidden",
+      "rows": {
+        "6": "❯ Write the file.",
+        "8": "{blinkDot} Write(src\\new.txt)",
+        "27": "{boxRule}",
+        "28": " Create file",
+        "29": " src\\new.txt",
+        "31": "{dashedRule}",
+        "32": "  1 c09",
+        "33": "{dashedRule}",
+        "35": " Do you want to create new.txt?",
+        "36": " ❯ 1. Yes",
+        "37": "   2. No",
+        "39": " Esc to cancel · Tab to amend"
+      }
+    },
+    "writeEscEditRule": {
+      "case": "write-acceptEdits-edit-rule",
+      "step": "esc",
+      "cursor": "hidden",
+      "rows": {
+        "6": "❯ Write the file.",
+        "8": "{blinkDot} Write(src\\new.txt)",
+        "9": "  ⎿ \u00a0Rejected write to src\\new.txt",
+        "10": "      1 c09",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+      }
+    },
+    "writeRunsWriteRule": {
+      "case": "write-acceptEdits-write-rule",
+      "step": "prompt",
+      "cursor": "hidden",
+      "rows": {
+        "5": "⚠ Ask rule Write(src/**) never matches · use Edit(src/**)",
+        "7": "❯ Write the file.",
+        "9": "{blinkDot} Write(src\\new.txt)",
+        "10": "  ⎿ \u00a0Wrote 1 line to src\\new.txt",
+        "11": "      1 c09",
+        "13": "● Done.",
+        "15": "{spinner} {verb} for {dur} · done {clock}",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+      }
+    },
+    "multiFirstPrompt": {
+      "case": "multi-yes-yes",
+      "step": "prompt",
+      "cursor": "hidden",
+      "rows": {
+        "6": "❯ Make both.",
+        "8": "{blinkDot} Making a",
+        "9": "  ⎿  $ mkdir c09-a",
+        "24": "{boxRule}",
+        "25": " Bash command",
+        "26": " Make a",
+        "28": "{dashedRule}",
+        "29": " mkdir c09-a",
+        "30": "{dashedRule}",
+        "32": " Rule Bash(mkdir c09-a) from user settings says to ask.",
+        "33": " /permissions to update rules",
+        "35": " Do you want to proceed?",
+        "36": " ❯ 1. Yes",
+        "37": "   2. No",
+        "39": " Esc to cancel · Tab to amend"
+      }
+    },
+    "multiSecondPrompt": {
+      "case": "multi-yes-yes",
+      "step": "yes1",
+      "cursor": "hidden",
+      "rows": {
+        "6": "❯ Make both.",
+        "8": "{blinkDot} Making b",
+        "9": "  ⎿  $ mkdir c09-b",
+        "24": "{boxRule}",
+        "25": " Bash command",
+        "26": " Make b",
+        "28": "{dashedRule}",
+        "29": " mkdir c09-b",
+        "30": "{dashedRule}",
+        "32": " Rule Bash(mkdir c09-b) from user settings says to ask.",
+        "33": " /permissions to update rules",
+        "35": " Do you want to proceed?",
+        "36": " ❯ 1. Yes",
+        "37": "   2. No",
+        "39": " Esc to cancel · Tab to amend"
+      }
+    },
+    "multiBothRan": {
+      "case": "multi-yes-yes",
+      "step": "yes2",
+      "cursor": "hidden",
+      "rows": {
+        "6": "❯ Make both.",
+        "8": "  Ran 2 shell commands",
+        "10": "● Done.",
+        "12": "{spinner} {verb} for {dur} · done {clock}",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+    },
+    "multiNoFirst": {
+      "case": "multi-no-first",
+      "step": "no1",
+      "cursor": "hidden",
+      "rows": {
+        "6": "❯ Make both.",
+        "8": "  Did not run 2 calls",
+        "9": "  ⎿ \u00a0$ mkdir c09-a",
+        "10": "  ⎿ \u00a0Interrupted · What should Claude do instead?",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+    },
+    "cliAllowPrompt": {
+      "case": "cli-allow-vs-ask",
+      "step": "prompt",
+      "cursor": "hidden",
+      "rows": {
+        "6": "❯ Make it.",
+        "8": "{blinkDot} Running the check",
+        "9": "  ⎿  $ mkdir c09-marker",
+        "24": "{boxRule}",
+        "25": " Bash command",
+        "26": " Run the check",
+        "28": "{dashedRule}",
+        "29": " mkdir c09-marker",
+        "30": "{dashedRule}",
+        "32": " Rule Bash(mkdir c09-marker) from user settings says to ask.",
+        "33": " /permissions to update rules",
+        "35": " Do you want to proceed?",
+        "36": " ❯ 1. Yes",
+        "37": "   2. No",
+        "39": " Esc to cancel · Tab to amend"
+      }
+    },
+    "cliAllowEsc": {
+      "case": "cli-allow-vs-ask",
+      "step": "esc",
+      "cursor": "hidden",
+      "rows": {
+        "6": "❯ Make it.",
+        "8": "  Did not run 1 call",
+        "9": "  ⎿ \u00a0$ mkdir c09-marker",
+        "10": "  ⎿ \u00a0Interrupted · What should Claude do instead?",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+    },
+    "cliDisallow": {
+      "case": "cli-disallow-vs-ask",
+      "step": "prompt",
+      "cursor": "hidden",
+      "rows": {
+        "6": "❯ Make it.",
+        "8": "  Did not run 1 call",
+        "9": "  ⎿ \u00a0$ mkdir c09-marker",
+        "10": "  ⎿ \u00a0Not run · permission denied · rule from CLI argument",
+        "11": "     │ Reason: Permission to use Bash with command mkdir c09-marker has been denied.",
+        "13": "● Done.",
+        "15": "{spinner} {verb} for {dur} · done {clock}",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+    },
+    "autoPrompt": {
+      "case": "auto-bash",
+      "step": "prompt",
+      "cursor": "hidden",
+      "rows": {
+        "10": "❯ Make it.",
+        "12": "{blinkDot} Running the check",
+        "13": "  ⎿  $ mkdir c09-marker",
+        "24": "{boxRule}",
+        "25": " Bash command",
+        "26": " Run the check",
+        "28": "{dashedRule}",
+        "29": " mkdir c09-marker",
+        "30": "{dashedRule}",
+        "32": " Rule Bash(mkdir c09-marker) from user settings overrides auto mode.",
+        "33": " /permissions to let auto mode decide",
+        "35": " Do you want to proceed?",
+        "36": " ❯ 1. Yes",
+        "37": "   2. No",
+        "39": " Esc to cancel · Tab to amend"
+      }
+    },
+    "autoYes": {
+      "case": "auto-bash",
+      "step": "yes",
+      "cursor": "hidden",
+      "rows": {
+        "10": "❯ Make it.",
+        "12": "  Ran 1 shell command",
+        "14": "● Done.",
+        "16": "{spinner} {verb} for {dur} · done {clock}",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      }
+    },
+    "planPrompt": {
+      "case": "plan-bash",
+      "step": "prompt",
+      "cursor": "hidden",
+      "rows": {
+        "6": "❯ Make it.",
+        "8": "{blinkDot} Running the check",
+        "9": "  ⎿  $ mkdir c09-marker",
+        "24": "{boxRule}",
+        "25": " Bash command",
+        "26": " Run the check",
+        "28": "{dashedRule}",
+        "29": " mkdir c09-marker",
+        "30": "{dashedRule}",
+        "32": " Rule Bash(mkdir c09-marker) from user settings says to ask.",
+        "33": " /permissions to update rules",
+        "35": " Do you want to proceed?",
+        "36": " ❯ 1. Yes",
+        "37": "   2. No",
+        "39": " Esc to cancel · Tab to amend"
+      }
+    },
+    "planYes": {
+      "case": "plan-bash",
+      "step": "yes",
+      "cursor": "hidden",
+      "rows": {
+        "6": "❯ Make it.",
+        "8": "  Ran 1 shell command",
+        "10": "● Done.",
+        "12": "{spinner} {verb} for {dur} · done {clock}",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ plan mode on (shift+tab to cycle)"
+      }
+    },
+    "bypassPrompt": {
+      "case": "bypass-bash",
+      "step": "prompt",
+      "cursor": "hidden",
+      "rows": {
+        "6": "❯ Make it.",
+        "8": "{blinkDot} Running the check",
+        "9": "  ⎿  $ mkdir c09-marker",
+        "24": "{boxRule}",
+        "25": " Bash command",
+        "26": " Run the check",
+        "28": "{dashedRule}",
+        "29": " mkdir c09-marker",
+        "30": "{dashedRule}",
+        "32": " Rule Bash(mkdir c09-marker) from user settings says to ask.",
+        "33": " /permissions to update rules",
+        "35": " Do you want to proceed?",
+        "36": " ❯ 1. Yes",
+        "37": "   2. No",
+        "39": " Esc to cancel · Tab to amend"
+      }
+    },
+    "bypassYes": {
+      "case": "bypass-bash",
+      "step": "yes",
+      "cursor": "hidden",
+      "rows": {
+        "6": "❯ Make it.",
+        "8": "  Ran 1 shell command",
+        "10": "● Done.",
+        "12": "{spinner} {verb} for {dur} · done {clock}",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ bypass permissions on (shift+tab to cycle)"
+      }
+    },
+    "dontAskDenied": {
+      "case": "dontAsk-bash",
+      "step": "prompt",
+      "cursor": "hidden",
+      "rows": {
+        "6": "❯ Make it.",
+        "8": "  Did not run 1 call",
+        "9": "  ⎿ \u00a0$ mkdir c09-marker",
+        "10": "  ⎿ \u00a0Not run · permission denied",
+        "11": "     │ Reason: Permission to use Bash has been denied because Claude Code is running in don't ask mode.",
+        "13": "● Done.",
+        "15": "{spinner} {verb} for {dur} · done {clock}",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ don't ask on (shift+tab to cycle)"
+      }
+    }
+  },
+  "stdinUtf8": null,
+  "cases": [
+    {
+      "name": "edit-acceptEdits-yes",
+      "argv": [
+        "--permission-mode",
+        "acceptEdits"
+      ],
+      "ask": [
+        "Edit(src/**)"
+      ],
+      "prompt": "Edit the file.",
+      "keys": "Enter (1. Yes)",
+      "result": "the Edit runs; a.txt becomes 'beta'",
+      "requests": "claude-haiku-5-5 (title), claude-opus-5-5 ×3: the Read's result, then the Edit's"
+    },
+    {
+      "name": "edit-acceptEdits-esc",
+      "argv": [
+        "--permission-mode",
+        "acceptEdits"
+      ],
+      "ask": [
+        "Edit(src/**)"
+      ],
+      "prompt": "Edit the file.",
+      "keys": "Esc",
+      "result": "'Rejected update to src\\a.txt'; no request after the rejection; a.txt unchanged"
+    },
+    {
+      "name": "edit-auto-no",
+      "argv": [],
+      "ask": [
+        "Edit(src/**)"
+      ],
+      "prompt": "Edit the file.",
+      "keys": "Down; Enter (2. No)",
+      "result": "as edit-acceptEdits-esc"
+    },
+    {
+      "name": "edit-default",
+      "argv": [
+        "--permission-mode",
+        "default"
+      ],
+      "ask": [
+        "Edit(src/**)"
+      ],
+      "prompt": "Edit the file.",
+      "keys": "Esc",
+      "result": "the prompt has three choices (editPromptManual); Esc rejects as above"
+    },
+    {
+      "name": "write-acceptEdits-edit-rule",
+      "argv": [
+        "--permission-mode",
+        "acceptEdits"
+      ],
+      "ask": [
+        "Edit(src/**)"
+      ],
+      "prompt": "Write the file.",
+      "keys": "Esc",
+      "result": "'Rejected write to src\\new.txt'; no file created; no request after the rejection"
+    },
+    {
+      "name": "write-acceptEdits-write-rule",
+      "argv": [
+        "--permission-mode",
+        "acceptEdits"
+      ],
+      "ask": [
+        "Write(src/**)"
+      ],
+      "prompt": "Write the file.",
+      "keys": "none",
+      "result": "the start-up warning on row 5; the Write runs without a prompt and creates src\\new.txt"
+    },
+    {
+      "name": "multi-yes-yes",
+      "argv": [
+        "--permission-mode",
+        "default"
+      ],
+      "ask": [
+        "Bash(mkdir c09-a)",
+        "Bash(mkdir c09-b)"
+      ],
+      "prompt": "Make both.",
+      "keys": "Enter; Enter",
+      "result": "two prompts in turn; both directories made; one request carries both results"
+    },
+    {
+      "name": "multi-no-first",
+      "argv": [
+        "--permission-mode",
+        "default"
+      ],
+      "ask": [
+        "Bash(mkdir c09-a)",
+        "Bash(mkdir c09-b)"
+      ],
+      "prompt": "Make both.",
+      "keys": "Down; Enter (2. No)",
+      "result": "no second prompt; neither directory made; no request after No"
+    },
+    {
+      "name": "cli-allow-vs-ask",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--allowedTools",
+        "Bash(mkdir c09-marker)"
+      ],
+      "ask": [
+        "Bash(mkdir c09-marker)"
+      ],
+      "prompt": "Make it.",
+      "keys": "Esc",
+      "result": "the ask prompt still shows; Esc gives 'Did not run 1 call' and 'Interrupted · What should Claude do instead?'; no request after Esc"
+    },
+    {
+      "name": "cli-disallow-vs-ask",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--disallowedTools",
+        "Bash(mkdir c09-marker)"
+      ],
+      "ask": [
+        "Bash(mkdir c09-marker)"
+      ],
+      "prompt": "Make it.",
+      "keys": "none",
+      "result": "no prompt; the denial goes back as an error tool_result ('Permission to use Bash with command mkdir c09-marker has been denied.') and the model's next turn is shown"
+    },
+    {
+      "name": "auto-bash",
+      "argv": [],
+      "ask": [
+        "Bash(mkdir c09-marker)"
+      ],
+      "prompt": "Make it.",
+      "keys": "Enter",
+      "result": "the auto-mode wording; Yes runs the call"
+    },
+    {
+      "name": "plan-bash",
+      "argv": [
+        "--permission-mode",
+        "plan"
+      ],
+      "ask": [
+        "Bash(mkdir c09-marker)"
+      ],
+      "prompt": "Make it.",
+      "keys": "Enter",
+      "result": "the ask wording; Yes runs the call in plan mode"
+    },
+    {
+      "name": "bypass-bash",
+      "argv": [
+        "--dangerously-skip-permissions"
+      ],
+      "ask": [
+        "Bash(mkdir c09-marker)"
+      ],
+      "prompt": "Make it.",
+      "keys": "Enter",
+      "result": "bypass mode still prompts with the ask wording; Yes runs the call"
+    },
+    {
+      "name": "dontAsk-bash",
+      "argv": [],
+      "ask": [
+        "Bash(mkdir c09-marker)"
+      ],
+      "defaultMode": "dontAsk",
+      "prompt": "Make it.",
+      "keys": "none",
+      "result": "no prompt; 'Not run · permission denied' and the dontAsk reason"
+    },
+    {
+      "name": "print-edit-acceptEdits",
+      "mode": "print",
+      "argv": [
+        "--permission-mode",
+        "acceptEdits"
+      ],
+      "ask": [
+        "Edit(src/**)"
+      ],
+      "toolResults": [
+        "1\talpha\n2\t",
+        "error: Claude requested permissions to write to {workspace}\\src\\a.txt, but you haven't granted it yet."
+      ],
+      "permissionDenials": [
+        "Edit"
+      ]
+    },
+    {
+      "name": "print-write-acceptEdits-write-rule",
+      "mode": "print",
+      "argv": [
+        "--permission-mode",
+        "acceptEdits"
+      ],
+      "ask": [
+        "Write(src/**)"
+      ],
+      "toolResults": [
+        "File created successfully at: {workspace}\\src\\new.txt (file state is current in your context — no need to Read it back)"
+      ],
+      "permissionDenials": [],
+      "note": "no warning on stderr"
+    },
+    {
+      "name": "print-multi",
+      "mode": "print",
+      "argv": [],
+      "ask": [
+        "Bash(mkdir c09-a)",
+        "Bash(mkdir c09-b)"
+      ],
+      "toolResults": [
+        "error: Claude requested permissions to use Bash, but you haven't granted it yet.",
+        "error: (the same)"
+      ],
+      "permissionDenials": [
+        "Bash",
+        "Bash"
+      ],
+      "note": "both results go back in one request"
+    },
+    {
+      "name": "print-cli-allow-vs-ask",
+      "mode": "print",
+      "argv": [
+        "--allowedTools",
+        "Bash(mkdir c09-marker)"
+      ],
+      "ask": [
+        "Bash(mkdir c09-marker)"
+      ],
+      "toolResults": [
+        "error: Claude requested permissions to use Bash, but you haven't granted it yet."
+      ],
+      "permissionDenials": [
+        "Bash"
+      ]
+    },
+    {
+      "name": "print-cli-disallow-vs-ask",
+      "mode": "print",
+      "argv": [
+        "--disallowedTools",
+        "Bash(mkdir c09-marker)"
+      ],
+      "ask": [
+        "Bash(mkdir c09-marker)"
+      ],
+      "toolResults": [
+        "error: Permission to use Bash with command mkdir c09-marker has been denied."
+      ],
+      "permissionDenials": [
+        "Bash"
+      ]
+    },
+    {
+      "name": "print-plan",
+      "mode": "print",
+      "argv": [
+        "--permission-mode",
+        "plan"
+      ],
+      "ask": [
+        "Bash(mkdir c09-marker)"
+      ],
+      "toolResults": [
+        "error: Claude requested permissions to use Bash, but you haven't granted it yet."
+      ],
+      "permissionDenials": [
+        "Bash"
+      ],
+      "note": "the ask rule decides before plan mode's auto-mode check, so there is no auto_mode_unchecked error and the exit status is 0"
+    },
+    {
+      "name": "print-bypass",
+      "mode": "print",
+      "argv": [
+        "--dangerously-skip-permissions"
+      ],
+      "ask": [
+        "Bash(mkdir c09-marker)"
+      ],
+      "toolResults": [
+        "error: Claude requested permissions to use Bash, but you haven't granted it yet."
+      ],
+      "permissionDenials": [
+        "Bash"
+      ]
+    },
+    {
+      "name": "print-dontAsk",
+      "mode": "print",
+      "argv": [
+        "--permission-mode",
+        "dontAsk"
+      ],
+      "ask": [
+        "Bash(mkdir c09-marker)"
+      ],
+      "toolResults": [
+        "error: Permission to use Bash has been denied because Claude Code is running in don't ask mode. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed."
+      ],
+      "permissionDenials": [
+        "Bash"
+      ]
+    },
+    {
+      "name": "print-auto",
+      "mode": "print",
+      "argv": [
+        "--permission-mode",
+        "auto"
+      ],
+      "ask": [
+        "Bash(mkdir c09-marker)"
+      ],
+      "toolResults": [
+        "error: Claude requested permissions to use Bash, but you haven't granted it yet."
+      ],
+      "permissionDenials": [
+        "Bash"
+      ]
+    }
+  ],
+  "expected": {
+    "exitCode": 0,
+    "printOutput": "every print case: exit 0, empty stderr, result 'Mock reply.', is_error false; '-p \"Run the checks.\" --output-format json' plus the case's arguments",
+    "files": "no case changes a settings file or writes the excludes file; only the workspace changes the calls make",
+    "printTimings": "print runs took 0.48 to 1.46 s, observed minimum and maximum over both runs; not compared",
+    "titleRequest": "interactive cases sent the title request to claude-haiku-5-5 (no tools) for the prompts 'Edit the file.', 'Write the file.' and 'Make both.', and none for 'Make it.'; the main requests went to claude-opus-5-5 with 15 tools"
+  },
+  "negativePath": "No and Esc at the Edit and Write prompts, No at the first of two prompts, Esc with --allowedTools, the --disallowedTools denial, dontAsk's denial, the unmatched Write rule, and every print-mode refusal.",
+  "staticReading": "The start-up rule warning is in chunk-cw4tx8gp.js and is shown only interactively. The auto-mode wording of the ask prompt ('overrides auto mode', '/permissions to let auto mode decide') and the ask wording ('says to ask', '/permissions to update rules') are chosen by mode in the permission prompt in chunk-kjvk014p.js.",
+  "identity": {
+    "undecided": {
+      "productName": "the dontAsk denial and other texts name the comparator ('Claude Code is running in don't ask mode', 'Claude requested permissions …'); Ryuzi's wording follows its identity rules",
+      "autoMode": "the auto-mode wording belongs to the comparator's auto mode; whether Ryuzi offers auto mode is for F09's owner decisions"
+    }
+  },
+  "timedEffects": {
+    "agentsSuffix": "the composer footer's ' · ← for agents' suffix is timed and written {agentsSuffix} where a screen shows it"
+  },
+  "normalizations": [
+    "{home} is the probe root, {workspace} the workspace, {workspaceFwd} the same with forward slashes, {profile} the configuration directory, {mockPort} a free loopback port, {boxRule} and {dashedRule} a row of 120 '─' or '╌', {clock} a clock time, {dur} a turn's duration, {spinner} {verb} the turn's closing glyph and verb, and {blinkDot} the first cell of a tool line ('●' or a space: it blinks while a call waits and its phase is not compared).",
+    "Row and cursor numbers count from 0. Trailing ASCII spaces are dropped; U+00A0 is written \\u00a0. A hidden cursor's position is not compared, only that it is hidden, and a screen's cursor is then written \"hidden\". The names of file-history backups, hashes of the edited file's absolute path, are compared as {pathHash16}@vN."
+  ],
+  "coverage": "Twenty-three cases (fourteen interactive, nine print), two runs each in fresh profiles; the runs agreed on every snapshot's rows and inverse spans, a visible cursor's position, the exit status, every request and tool result, stdout and stderr (print), the settings files and every entry added to the probe root, after the normalizations above. Not measured: Tab to amend, project and local ask rules for Edit and Write, NotebookEdit and other tools, an ask rule against an allow for the same file tool, untrusted workspaces, and No at the second of two prompts."
+}

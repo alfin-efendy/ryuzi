@@ -1,0 +1,101 @@
+//! The console input mode, in its Windows and other-platform versions.
+
+#[cfg(not(windows))]
+pub(super) use other::{resume_raw, Saved};
+#[cfg(windows)]
+pub(super) use windows::{resume_raw, Saved};
+
+#[cfg(all(windows, test))]
+mod tests;
+
+#[cfg(windows)]
+mod windows {
+    use std::ffi::c_void;
+    use std::io;
+    use std::os::windows::io::AsRawHandle;
+
+    /// Window input and virtual-terminal input: no processed input, line input or echo.
+    const RAW: u32 = 0x0208;
+    /// Processed input, line input and echo.
+    const COOKED: u32 = 0x0007;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetConsoleMode(console: *mut c_void, mode: *mut u32) -> i32;
+        fn SetConsoleMode(console: *mut c_void, mode: u32) -> i32;
+    }
+
+    /// The input mode the shell started with, while the shell has set another.
+    pub struct Saved {
+        original: u32,
+        restored: bool,
+    }
+
+    impl Saved {
+        #[cfg(test)]
+        pub(in super::super) fn restored() -> Self {
+            Self {
+                original: 0,
+                restored: true,
+            }
+        }
+
+        pub fn raw() -> io::Result<Saved> {
+            let mut original = 0;
+            // SAFETY: the handle is this process's stdin, and `original` is valid for writes.
+            if unsafe { GetConsoleMode(io::stdin().as_raw_handle(), &mut original) } == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            resume_raw()?;
+            Ok(Saved {
+                original,
+                restored: false,
+            })
+        }
+
+        pub fn cooked(&self) {
+            let _ = set(COOKED);
+        }
+
+        pub fn restore(&mut self) {
+            if !self.restored {
+                self.restored = true;
+                let _ = set(self.original);
+            }
+        }
+    }
+
+    pub fn resume_raw() -> io::Result<()> {
+        set(RAW)
+    }
+
+    fn set(mode: u32) -> io::Result<()> {
+        // SAFETY: the handle is this process's stdin, a console; the mode is a plain value.
+        match unsafe { SetConsoleMode(io::stdin().as_raw_handle(), mode) } {
+            0 => Err(io::Error::last_os_error()),
+            _ => Ok(()),
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod other {
+    use std::io;
+
+    pub struct Saved;
+
+    pub use crossterm::terminal::enable_raw_mode as resume_raw;
+
+    impl Saved {
+        pub fn raw() -> io::Result<Saved> {
+            crossterm::terminal::enable_raw_mode()?;
+            Ok(Saved)
+        }
+
+        pub fn cooked(&self) {
+            let _ = crossterm::terminal::disable_raw_mode();
+        }
+
+        pub fn restore(&mut self) {}
+    }
+}

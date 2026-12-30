@@ -1,0 +1,239 @@
+{
+  "case": "grep-glob-default-mode-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "30d0590c-392b-42b3-a6ec-d24241988c17",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--permission-mode", "default"],
+  "stdinUtf8": null,
+  "conditions": [
+    "Fresh home, profile and temporary folders per case, dummy key, loopback mock, dead proxy, telemetry off and no permission rules.",
+    "The working directory is {ws}. Each of {ws}\\inside\\a.txt, {ws}\\inside\\b.md and {home}\\outside\\a.txt holds the same content.",
+    "Type the text if present, press the key, then wait for the stated text or let the selection settle. Exit with Ctrl+C twice."
+  ],
+  "settings": { "theme": "auto", "disableAutoMode": "disable" },
+  "content": "one\nneedle\nthree\n",
+  "provider": { "tool": "tools/mock-provider", "model": "claude-opus-5-5" },
+  "cases": [
+    {
+      "name": "inside",
+      "homeLength": 53,
+      "provider": { "scripts": [
+        {"tool": "Grep", "id": "toolu_m1_in_1", "input": {"pattern": "needle"}},
+        {"tool": "Glob", "id": "toolu_m1_in_2", "input": {"pattern": "**/*.txt"}},
+        {"text": "INSIDE-DONE"}
+      ] },
+      "scenario": "Both calls run without a question in one Turn.",
+      "steps": [
+        {"label": "in-turn", "type": "Search inside.", "key": "Enter", "waitFor": "INSIDE-DONE", "cursor": {"row": 39, "col": 119, "visible": false}, "rows": {"6": "❯ Search inside.", "8": "  Searched for 2 patterns", "10": "● INSIDE-DONE"} }
+      ],
+      "expect": { "requests": 3, "results": [
+        {"request": 2, "id": "toolu_m1_in_1", "content": "Found 2 files\ninside\\a.txt\ninside\\b.md"},
+        {"request": 3, "id": "toolu_m1_in_2", "content": "inside\\a.txt"}
+      ] }
+    },
+    {
+      "name": "grep-yes-glob-no",
+      "homeLength": 63,
+      "provider": { "scripts": [
+        {"tool": "Grep", "id": "toolu_m1_gygn_1", "input": {"pattern": "needle", "path": "{home}\\outside"}},
+        {"text": "GREP-DONE"},
+        {"tool": "Glob", "id": "toolu_m1_gygn_2", "input": {"pattern": "*.txt", "path": "{home}\\outside"}},
+        {"text": "GLOB-DONE"},
+        {"text": "AFTER-DONE"}
+      ] },
+      "scenario": "Enter allows Grep once. Glob still asks. No stops the Turn and Say after. receives GLOB-DONE. AFTER-DONE remains queued.",
+      "steps": [
+        {"label": "p1-q", "type": "Run outside grep.", "key": "Enter", "waitFor": "Do you want to proceed?", "cursor": {"row": 8, "col": 1, "visible": false}, "rows": {
+          "6": "❯ Run outside grep.",
+          "8": "  Searching for needle",
+          "9": "  ⎿  \"needle\"",
+          "26": "{ruleFullWidth}",
+          "27": " Read file",
+          "29": "{dashedRuleFullWidth}",
+          "30": " │ Search(pattern: \"needle\", path: \"{home}\\outside\")",
+          "31": "{dashedRuleFullWidth}",
+          "33": " Do you want to proceed?",
+          "34": " ❯ 1. Yes",
+          "35": "   2. Yes, allow reading from {homePosix}/outside during this",
+          "36": "      session",
+          "37": "   3. No",
+          "39": " Esc to cancel · Tab to amend"
+        } },
+        {"label": "p1-done", "key": "Enter", "waitFor": "GREP-DONE", "cursor": {"row": 39, "col": 119, "visible": false}, "rows": {"6": "❯ Run outside grep.", "8": "  Searched for 1 pattern", "10": "● GREP-DONE"} },
+        {"label": "p2-q", "type": "Run outside glob.", "key": "Enter", "waitFor": "Do you want to proceed?", "cursor": {"row": 16, "col": 1, "visible": false}, "rows": {
+          "6": "❯ Run outside grep.",
+          "8": "  Searched for 1 pattern",
+          "10": "● GREP-DONE",
+          "14": "❯ Run outside glob.",
+          "16": "  Finding *.txt",
+          "17": "  ⎿  \"*.txt\"",
+          "26": "{ruleFullWidth}",
+          "27": " Read file",
+          "29": "{dashedRuleFullWidth}",
+          "30": " │ Search(pattern: \"*.txt\", path: \"{home}\\outside\")",
+          "31": "{dashedRuleFullWidth}",
+          "33": " Do you want to proceed?",
+          "34": " ❯ 1. Yes",
+          "35": "   2. Yes, allow reading from {homePosix}/outside during this",
+          "36": "      session",
+          "37": "   3. No",
+          "39": " Esc to cancel · Tab to amend"
+        } },
+        {"label": "p2-down-1", "key": "Down", "cursor": {"row": 16, "col": 1, "visible": false}, "rows": {"34": "   1. Yes", "35": " ❯ 2. Yes, allow reading from {homePosix}/outside during this", "36": "      session", "37": "   3. No", "39": " Esc to cancel"} },
+        {"label": "p2-down-2", "key": "Down", "cursor": {"row": 16, "col": 1, "visible": false}, "rows": {"34": "   1. Yes", "35": "   2. Yes, allow reading from {homePosix}/outside during this", "36": "      session", "37": " ❯ 3. No", "39": " Esc to cancel · Tab to amend"} },
+        {"label": "p2-settle", "key": "Enter", "waitFor": "Interrupted · What should", "cursor": {"row": 39, "col": 36, "visible": false}, "rows": {"6": "❯ Run outside grep.", "8": "  Searched for 1 pattern", "10": "● GREP-DONE", "14": "❯ Run outside glob.", "16": "  Searched for 1 pattern", "17": "  ⎿  Interrupted · What should {assistantName} do instead?"} },
+        {"label": "p3-after", "type": "Say after.", "key": "Enter", "waitFor": "GLOB-DONE", "cursor": {"row": 39, "col": 119, "visible": false}, "rows": {"6": "❯ Run outside grep.", "8": "  Searched for 1 pattern", "10": "● GREP-DONE", "14": "❯ Run outside glob.", "16": "  Searched for 1 pattern", "17": "  ⎿  Interrupted · What should {assistantName} do instead?", "19": "❯ Say after.", "21": "● GLOB-DONE"} }
+      ],
+      "expect": { "requests": 4, "results": [
+        {"request": 2, "id": "toolu_m1_gygn_1", "content": "Found 1 file\n{home}\\outside\\a.txt"},
+        {"request": 4, "id": "toolu_m1_gygn_2", "rejected": true, "next": "Say after."}
+      ] }
+    },
+    {
+      "name": "grep-no-glob-yes",
+      "homeLength": 63,
+      "provider": { "scripts": [
+        {"tool": "Grep", "id": "toolu_m1_gngy_1", "input": {"pattern": "needle", "path": "{home}\\outside"}},
+        {"tool": "Glob", "id": "toolu_m1_gngy_2", "input": {"pattern": "*.txt", "path": "{home}\\outside"}},
+        {"text": "GLOB-DONE"}
+      ] },
+      "scenario": "No stops the Turn. The next prompt carries the rejection, then Glob asks and runs once.",
+      "steps": [
+        {"label": "p1-q", "type": "Run outside grep.", "key": "Enter", "waitFor": "Do you want to proceed?", "cursor": {"row": 8, "col": 1, "visible": false}, "rows": {
+          "6": "❯ Run outside grep.",
+          "8": "● Searching for needle",
+          "9": "  ⎿  \"needle\"",
+          "26": "{ruleFullWidth}",
+          "27": " Read file",
+          "29": "{dashedRuleFullWidth}",
+          "30": " │ Search(pattern: \"needle\", path: \"{home}\\outside\")",
+          "31": "{dashedRuleFullWidth}",
+          "33": " Do you want to proceed?",
+          "34": " ❯ 1. Yes",
+          "35": "   2. Yes, allow reading from {homePosix}/outside during this",
+          "36": "      session",
+          "37": "   3. No",
+          "39": " Esc to cancel · Tab to amend"
+        } },
+        {"label": "p1-down-1", "key": "Down", "cursor": {"row": 8, "col": 1, "visible": false}, "rows": {"34": "   1. Yes", "35": " ❯ 2. Yes, allow reading from {homePosix}/outside during this", "36": "      session", "37": "   3. No", "39": " Esc to cancel"} },
+        {"label": "p1-down-2", "key": "Down", "cursor": {"row": 8, "col": 1, "visible": false}, "rows": {"34": "   1. Yes", "35": "   2. Yes, allow reading from {homePosix}/outside during this", "36": "      session", "37": " ❯ 3. No", "39": " Esc to cancel · Tab to amend"} },
+        {"label": "p1-settle", "key": "Enter", "waitFor": "Interrupted · What should", "cursor": {"row": 39, "col": 36, "visible": false}, "rows": {"6": "❯ Run outside grep.", "8": "  Searched for 1 pattern", "9": "  ⎿  Interrupted · What should {assistantName} do instead?"} },
+        {"label": "p2-q", "type": "Run outside glob.", "key": "Enter", "waitFor": "Do you want to proceed?", "cursor": {"row": 13, "col": 1, "visible": false}, "rows": {
+          "6": "❯ Run outside grep.",
+          "8": "  Searched for 1 pattern",
+          "9": "  ⎿  Interrupted · What should {assistantName} do instead?",
+          "11": "❯ Run outside glob.",
+          "13": "● Finding *.txt",
+          "14": "  ⎿  \"*.txt\"",
+          "26": "{ruleFullWidth}",
+          "27": " Read file",
+          "29": "{dashedRuleFullWidth}",
+          "30": " │ Search(pattern: \"*.txt\", path: \"{home}\\outside\")",
+          "31": "{dashedRuleFullWidth}",
+          "33": " Do you want to proceed?",
+          "34": " ❯ 1. Yes",
+          "35": "   2. Yes, allow reading from {homePosix}/outside during this",
+          "36": "      session",
+          "37": "   3. No",
+          "39": " Esc to cancel · Tab to amend"
+        } },
+        {"label": "p2-done", "key": "Enter", "waitFor": "GLOB-DONE", "cursor": {"row": 39, "col": 119, "visible": false}, "rows": {"6": "❯ Run outside grep.", "8": "  Searched for 1 pattern", "9": "  ⎿  Interrupted · What should {assistantName} do instead?", "11": "❯ Run outside glob.", "13": "  Searched for 1 pattern", "15": "● GLOB-DONE"} }
+      ],
+      "expect": { "requests": 3, "results": [
+        {"request": 2, "id": "toolu_m1_gngy_1", "rejected": true, "next": "Run outside glob."},
+        {"request": 3, "id": "toolu_m1_gngy_2", "content": "{home}\\outside\\a.txt"}
+      ] }
+    },
+    {
+      "name": "remember",
+      "homeLength": 55,
+      "provider": { "scripts": [
+        {"tool": "Grep", "id": "toolu_m1_rem_1", "input": {"pattern": "needle", "path": "{home}\\outside"}},
+        {"text": "P1-DONE"},
+        {"tool": "Grep", "id": "toolu_m1_rem_2", "input": {"pattern": "needle", "path": "{home}\\outside"}},
+        {"text": "P2-DONE"},
+        {"tool": "Glob", "id": "toolu_m1_rem_3", "input": {"pattern": "*.txt", "path": "{home}\\outside"}},
+        {"text": "P3-DONE"},
+        {"tool": "Read", "id": "toolu_m1_rem_4", "input": {"file_path": "{home}\\outside\\a.txt"}},
+        {"text": "P4-DONE"}
+      ] },
+      "scenario": "Only Grep asks, once. Choice 2 covers the second Grep, Glob and Read. No environment update, no workspace settings created and no permission added to the profile.",
+      "steps": [
+        {"label": "p1-q", "type": "First outside grep.", "key": "Enter", "waitFor": "Do you want to proceed?", "cursor": {"row": 8, "col": 1, "visible": false}, "rows": {
+          "6": "❯ First outside grep.",
+          "8": "● Searching for needle",
+          "9": "  ⎿  \"needle\"",
+          "27": "{ruleFullWidth}",
+          "28": " Read file",
+          "30": "{dashedRuleFullWidth}",
+          "31": " │ Search(pattern: \"needle\", path: \"{home}\\outside\")",
+          "32": "{dashedRuleFullWidth}",
+          "34": " Do you want to proceed?",
+          "35": " ❯ 1. Yes",
+          "36": "   2. Yes, allow reading from {homePosix}/outside during this session",
+          "37": "   3. No",
+          "39": " Esc to cancel · Tab to amend"
+        } },
+        {"label": "p1-down", "key": "Down", "cursor": {"row": 8, "col": 1, "visible": false}, "rows": {"34": " Do you want to proceed?", "35": "   1. Yes", "36": " ❯ 2. Yes, allow reading from {homePosix}/outside during this session", "37": "   3. No", "39": " Esc to cancel"} },
+        {"label": "p1-done", "key": "Enter", "waitFor": "P1-DONE", "cursor": {"row": 39, "col": 119, "visible": false}, "rows": {"6": "❯ First outside grep.", "8": "  Searched for 1 pattern", "10": "● P1-DONE"} },
+        {"label": "p2-res", "type": "Second outside grep.", "key": "Enter", "waitFor": "P2-DONE", "cursor": {"row": 39, "col": 119, "visible": false}, "rows": {"6": "❯ First outside grep.", "8": "  Searched for 1 pattern", "10": "● P1-DONE", "14": "❯ Second outside grep.", "16": "  Searched for 1 pattern", "18": "● P2-DONE"} },
+        {"label": "p3-res", "type": "Outside glob.", "key": "Enter", "waitFor": "P3-DONE", "cursor": {"row": 39, "col": 119, "visible": false}, "rows": {"6": "❯ First outside grep.", "8": "  Searched for 1 pattern", "10": "● P1-DONE", "14": "❯ Second outside grep.", "16": "  Searched for 1 pattern", "18": "● P2-DONE", "22": "❯ Outside glob.", "24": "  Searched for 1 pattern", "26": "● P3-DONE"} },
+        {"label": "p4-res", "type": "Outside read.", "key": "Enter", "waitFor": "P4-DONE", "cursor": {"row": 39, "col": 119, "visible": false}, "rows": {"4": "❯ First outside grep.", "6": "  Searched for 1 pattern", "8": "● P1-DONE", "12": "❯ Second outside grep.", "14": "  Searched for 1 pattern", "16": "● P2-DONE", "20": "❯ Outside glob.", "22": "  Searched for 1 pattern", "24": "● P3-DONE", "28": "❯ Outside read.", "30": "  Read 1 file", "32": "● P4-DONE"} }
+      ],
+      "expect": { "requests": 8, "results": [
+        {"request": 2, "id": "toolu_m1_rem_1", "content": "Found 1 file\n{home}\\outside\\a.txt"},
+        {"request": 4, "id": "toolu_m1_rem_2", "content": "Found 1 file\n{home}\\outside\\a.txt"},
+        {"request": 6, "id": "toolu_m1_rem_3", "content": "{home}\\outside\\a.txt"},
+        {"request": 8, "id": "toolu_m1_rem_4", "content": "1\tone\n2\tneedle\n3\tthree\n4\t"}
+      ] }
+    },
+    {
+      "name": "escape",
+      "homeLength": 53,
+      "provider": { "scripts": [
+        {"tool": "Grep", "id": "toolu_m1_esc_1", "input": {"pattern": "needle", "path": "{home}\\outside"}},
+        {"text": "AFTER-DONE"}
+      ] },
+      "scenario": "Escape stops the Turn exactly like No.",
+      "steps": [
+        {"label": "p1-q", "type": "Run outside grep.", "key": "Enter", "waitFor": "Do you want to proceed?", "cursor": {"row": 8, "col": 1, "visible": false}, "rows": {
+          "6": "❯ Run outside grep.",
+          "8": "● Searching for needle",
+          "9": "  ⎿  \"needle\"",
+          "27": "{ruleFullWidth}",
+          "28": " Read file",
+          "30": "{dashedRuleFullWidth}",
+          "31": " │ Search(pattern: \"needle\", path: \"{home}\\outside\")",
+          "32": "{dashedRuleFullWidth}",
+          "34": " Do you want to proceed?",
+          "35": " ❯ 1. Yes",
+          "36": "   2. Yes, allow reading from {homePosix}/outside during this session",
+          "37": "   3. No",
+          "39": " Esc to cancel · Tab to amend"
+        } },
+        {"label": "p1-esc", "key": "Escape", "waitFor": "Interrupted · What should", "cursor": {"row": 39, "col": 119, "visible": false}, "rows": {"6": "❯ Run outside grep.", "8": "  Searched for 1 pattern", "9": "  ⎿  Interrupted · What should {assistantName} do instead?"} },
+        {"label": "p2-after", "type": "Say after.", "key": "Enter", "waitFor": "AFTER-DONE", "cursor": {"row": 39, "col": 119, "visible": false}, "rows": {"6": "❯ Run outside grep.", "8": "  Searched for 1 pattern", "9": "  ⎿  Interrupted · What should {assistantName} do instead?", "11": "❯ Say after.", "13": "● AFTER-DONE"} }
+      ],
+      "expect": { "requests": 2, "results": [
+        {"request": 2, "id": "toolu_m1_esc_1", "rejected": true, "next": "Say after."}
+      ] }
+    }
+  ],
+  "expected": {
+    "rule": "An outside search asks as Read. Yes runs once. Choice 2 allows reading the searched folder during this Session. No and Escape interrupt the Turn with no request until the next prompt.",
+    "rejection": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.",
+    "marker": "[Request interrupted by user for tool use]\n",
+    "exit": 0
+  },
+  "identity": { "decided": { "assistantName": "Claude becomes Ryuzi under ADR 0025" } },
+  "normalizations": [
+    "{home} replaces the run root (HOME and USERPROFILE) of homeLength characters, {ws} is {home}\\ws and {homePosix} is the same root in /d/... form. The call and results use Windows paths.",
+    "Zero-based rows and hidden cursor from settled steps.jsonl frames. Full-width rules use ─ and ╌. Down steps list the choice rows only. The leading ● on a running group blinks. Omit unchanged chrome, timed completion and footer rows.",
+    "Count main model requests from 1 in mock.jsonl. Results end the stated requests with is_error absent. A rejected result has is_error true and the rejection text, followed in the same user message by the marker and next prompt."
+  ],
+  "coverage": "One run per case. No Grep or Glob settings rule, other mode, print mode, indirect path, or grant initiated by Glob was measured."
+}

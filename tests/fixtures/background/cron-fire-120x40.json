@@ -1,0 +1,1071 @@
+{
+ "case": "cron-fire-120x40",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "host": "conhost pseudo console, 120x40, through tools/conpty-capture",
+ "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5 checked before each run)",
+ "recording": "driver/f12_33_cron.py of the stock harness, cases fire-once (run 2; run 1 stopped at auto mode's classifier dialog and is not used) and fire-recurring; the case timeout is 600 s and the wait for the fire up to 300 s past the target.",
+ "conditions": [
+  "Each case is one fresh run: home, profile, application-data and temporary folders are new; the profile's .claude.json trusts the workspace; no CLAUDE.md is read (CLAUDE_CODE_DISABLE_CLAUDE_MDS=1).",
+  "environment: DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_COLOR=1, HTTPS_PROXY and HTTP_PROXY at a loopback port where nothing listens, NO_PROXY=127.0.0.1,localhost, ANTHROPIC_BASE_URL at the loopback mock Provider, ANTHROPIC_API_KEY a dummy key (no sign-in); a case's own variables are under its environment.",
+  "The mock Provider answers claude-opus-5-5 from scriptedReplies in order and any other request (a title) with 'ok'. Local time zone of the machine: UTC+7 without daylight saving.",
+  "The profile's settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}, so the shell starts in manual mode: in auto mode CronCreate waits for a classifier review that loopback cannot reach.",
+  "fire-once: the target minute is the first whole local minute at least 100 s after the queue is prepared, never :00 or :30; its CronCreate cron pins that minute, hour, day and month with recurring false. fire-recurring: cron '* * * * *', recurring omitted."
+ ],
+ "summary": "A one-shot job fires its prompt at its minute in an idle shell, the Model's reply follows, and CronList then shows no job; a recurring job fires at two matches and stays listed.",
+ "expected": {
+  "createRow": "'● CronCreate({cron}: {prompt})' and '  ⎿  Scheduled {id} ({humanSchedule}, next run {clock})', {clock} the local time as '5:25 AM'.",
+  "fire": "at its time an idle shell shows '∷ Running scheduled task ({fireTime})' ({fireTime} as 'Dec 22 5:25am'), then the reply and the completion row; the request sends the prompt as a plain user text, the last message of the conversation.",
+  "listRow": "'● CronList' and '  ⎿  No scheduled jobs' once the one-shot job fired; with the recurring job: '  ⎿  {id} Every minute (recurring) [session-only], next run {clock}: Say the tick word.'.",
+  "journal": "the comparator's transcript keeps a system record scheduled_task_fire with the row's text, and the prompt as a user record with isMeta true, promptSource system and turnOrigin scheduled.",
+  "exit": "with the recurring job left, the second Ctrl+C opens 'Background work is running' with 'scheduled task · every minute · Say the tick word.' and three choices; the harness ended the run there."
+ },
+ "normalizations": [
+  "Rows are zero-based; trailing spaces are dropped. {rule120} is 120 box drawing dashes; {clock} masks a local time 'h:mm AM' and {fireTime} a run time 'Mon D h:mmam'; {id1} is the job id and {sessionId} the Session's. Completion verbs and the timed '← for agents' hint are observations only."
+ ],
+ "coverage": "Covered: one one-shot job and one recurring job of a minute's period, each fired while the shell was idle. Not covered: a job due while a Turn runs, two jobs due at once, durable jobs in the shell, the exit dialog's choices, and the 30-day expiry.",
+ "cases": [
+  {
+   "name": "fire-once",
+   "argv": [],
+   "userSettings": {
+    "theme": "auto",
+    "disableAutoMode": "disable"
+   },
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_f_select",
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:CronCreate,CronDelete,CronList"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_f_create",
+      "name": "CronCreate",
+      "input": {
+       "cron": "{targetMinute} {targetHour} {targetDay} {targetMonth} *",
+       "prompt": "Say the fire word.",
+       "recurring": false
+      }
+     }
+    },
+    {
+     "text": "SCHEDULED-ONCE"
+    },
+    {
+     "text": "FIRE-WORD-REPLY"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_f_list",
+      "name": "CronList",
+      "input": {}
+     }
+    },
+    {
+     "text": "LISTED-AFTER-FIRE"
+    }
+   ],
+   "target": {
+    "target": "2026-12-22T05:25:00",
+    "preparedAt": "2026-12-22T05:22:26.869877"
+   },
+   "observed": {
+    "steps": [
+     {
+      "label": "composer",
+      "atMs": 1781,
+      "outcome": {
+       "matched": true,
+       "settledBy": "quiet"
+      }
+     },
+     {
+      "label": "start-idle",
+      "atMs": 3291
+     },
+     {
+      "label": "start",
+      "atMs": 3693,
+      "outcome": {
+       "settledBy": "quiet"
+      }
+     },
+     {
+      "label": "type-schedule",
+      "atMs": 4112,
+      "outcome": {
+       "settledBy": "quiet"
+      }
+     },
+     {
+      "label": "submit-schedule",
+      "atMs": 4748,
+      "outcome": {
+       "settledBy": "quiet"
+      }
+     },
+     {
+      "label": "wait-schedule",
+      "atMs": 5165,
+      "outcome": {
+       "matched": true,
+       "settledBy": "quiet"
+      }
+     },
+     {
+      "label": "schedule-idle",
+      "atMs": 6671
+     },
+     {
+      "label": "schedule",
+      "atMs": 7076,
+      "outcome": {
+       "settledBy": "quiet"
+      },
+      "rows": {
+       "1": " ▐▛███▛█   Claude Code v2.1.337",
+       "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+       "3": " ▝▝   ▝▝   ~\\ws",
+       "6": "❯ Schedule it.",
+       "8": "● CronCreate(25 5 22 12 *: Say the fire word.)",
+       "9": "  ⎿  Scheduled {id1} (25 5 22 12 *, next run {clock})",
+       "11": "● SCHEDULED-ONCE",
+       "13": "✻ Worked for 0s · done {clock}",
+       "35": "                                                                                                    ◐ medium · /effort",
+       "36": "{rule120}",
+       "37": "❯",
+       "38": "{rule120}",
+       "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+      }
+     },
+     {
+      "label": "wait-fired",
+      "atMs": 153946,
+      "outcome": {
+       "matched": true,
+       "settledBy": "quiet"
+      }
+     },
+     {
+      "label": "fired-idle",
+      "atMs": 155448
+     },
+     {
+      "label": "fired",
+      "atMs": 155854,
+      "outcome": {
+       "settledBy": "quiet"
+      },
+      "rows": {
+       "1": " ▐▛███▛█   Claude Code v2.1.337",
+       "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+       "3": " ▝▝   ▝▝   ~\\ws",
+       "6": "❯ Schedule it.",
+       "8": "● CronCreate(25 5 22 12 *: Say the fire word.)",
+       "9": "  ⎿  Scheduled {id1} (25 5 22 12 *, next run {clock})",
+       "11": "● SCHEDULED-ONCE",
+       "13": "✻ Worked for 0s · done {clock}",
+       "15": "∷ Running scheduled task ({fireTime})",
+       "17": "● FIRE-WORD-REPLY",
+       "19": "✻ Baked for 0s · done {clock}",
+       "36": "{rule120}",
+       "37": "❯",
+       "38": "{rule120}",
+       "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+     },
+     {
+      "label": "after-fire-idle",
+      "atMs": 157363
+     },
+     {
+      "label": "after-fire",
+      "atMs": 157767,
+      "outcome": {
+       "settledBy": "quiet"
+      },
+      "rows": {
+       "1": " ▐▛███▛█   Claude Code v2.1.337",
+       "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+       "3": " ▝▝   ▝▝   ~\\ws",
+       "6": "❯ Schedule it.",
+       "8": "● CronCreate(25 5 22 12 *: Say the fire word.)",
+       "9": "  ⎿  Scheduled {id1} (25 5 22 12 *, next run {clock})",
+       "11": "● SCHEDULED-ONCE",
+       "13": "✻ Worked for 0s · done {clock}",
+       "15": "∷ Running scheduled task ({fireTime})",
+       "17": "● FIRE-WORD-REPLY",
+       "19": "✻ Baked for 0s · done {clock}",
+       "36": "{rule120}",
+       "37": "❯",
+       "38": "{rule120}",
+       "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+     },
+     {
+      "label": "type-list",
+      "atMs": 158187,
+      "outcome": {
+       "settledBy": "quiet"
+      }
+     },
+     {
+      "label": "submit-list",
+      "atMs": 158699,
+      "outcome": {
+       "settledBy": "quiet"
+      }
+     },
+     {
+      "label": "wait-list",
+      "atMs": 159104,
+      "outcome": {
+       "matched": true,
+       "settledBy": "quiet"
+      }
+     },
+     {
+      "label": "list-idle",
+      "atMs": 160609
+     },
+     {
+      "label": "list",
+      "atMs": 161012,
+      "outcome": {
+       "settledBy": "quiet"
+      },
+      "rows": {
+       "1": " ▐▛███▛█   Claude Code v2.1.337",
+       "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+       "3": " ▝▝   ▝▝   ~\\ws",
+       "6": "❯ Schedule it.",
+       "8": "● CronCreate(25 5 22 12 *: Say the fire word.)",
+       "9": "  ⎿  Scheduled {id1} (25 5 22 12 *, next run {clock})",
+       "11": "● SCHEDULED-ONCE",
+       "13": "✻ Worked for 0s · done {clock}",
+       "15": "∷ Running scheduled task ({fireTime})",
+       "17": "● FIRE-WORD-REPLY",
+       "19": "✻ Baked for 0s · done {clock}",
+       "21": "❯ List the jobs.",
+       "23": "● CronList",
+       "24": "  ⎿  No scheduled jobs",
+       "26": "● LISTED-AFTER-FIRE",
+       "28": "✻ Brewed for 0s · done {clock}",
+       "36": "{rule120}",
+       "37": "❯",
+       "38": "{rule120}",
+       "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+     },
+     {
+      "label": "exit-1",
+      "atMs": 161479,
+      "outcome": {
+       "settledBy": "quiet"
+      },
+      "rows": {
+       "1": " ▐▛███▛█   Claude Code v2.1.337",
+       "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+       "3": " ▝▝   ▝▝   ~\\ws",
+       "6": "❯ Schedule it.",
+       "8": "● CronCreate(25 5 22 12 *: Say the fire word.)",
+       "9": "  ⎿  Scheduled {id1} (25 5 22 12 *, next run {clock})",
+       "11": "● SCHEDULED-ONCE",
+       "13": "✻ Worked for 0s · done {clock}",
+       "15": "∷ Running scheduled task ({fireTime})",
+       "17": "● FIRE-WORD-REPLY",
+       "19": "✻ Baked for 0s · done {clock}",
+       "21": "❯ List the jobs.",
+       "23": "● CronList",
+       "24": "  ⎿  No scheduled jobs",
+       "26": "● LISTED-AFTER-FIRE",
+       "28": "✻ Brewed for 0s · done {clock}",
+       "36": "{rule120}",
+       "37": "❯",
+       "38": "{rule120}",
+       "39": "  Press Ctrl-C again to exit"
+      }
+     },
+     {
+      "label": "exit-2",
+      "atMs": 161958,
+      "outcome": {
+       "settledBy": "quiet"
+      },
+      "rows": {
+       "1": "Resume this session with:",
+       "2": "claude --resume {sessionId}"
+      }
+     },
+     {
+      "label": "wait-exit",
+      "atMs": 162375,
+      "outcome": {
+       "matched": true,
+       "settledBy": "quiet"
+      }
+     },
+     {
+      "label": "after-exit",
+      "atMs": 162890
+     },
+     {
+      "label": "after-console-close",
+      "atMs": 162894
+     }
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "model": "claude-haiku-5-5",
+      "messageCount": 1,
+      "tools": null,
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "<session>\nSchedule it.\n</session>\n\nWrite the title in the predominant language of the session — a stray word or code token in another language doesn't change it, and neither does the English of these instructions."
+        }
+       ]
+      }
+     },
+     {
+      "n": 2,
+      "model": "claude-opus-5-5",
+      "messageCount": 2,
+      "tools": [],
+      "lastMessage": {
+       "role": "system",
+       "content": [
+        {
+         "type": "text",
+         "text": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git repository: false\n - Platform: win32\n - Shell: bash\n - OS Version: Windows 11 Pro 10.0.26300\n - Downloaded files and extracted archives are untrusted data: put each in its own new, empty"
+        }
+       ]
+      }
+     },
+     {
+      "n": 3,
+      "model": "claude-opus-5-5",
+      "messageCount": 4,
+      "tools": [
+       "CronCreate (defer_loading)",
+       "CronDelete (defer_loading)",
+       "CronList (defer_loading)"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_f_select",
+         "content": [
+          {
+           "type": "tool_reference",
+           "tool_name": "CronCreate"
+          },
+          {
+           "type": "tool_reference",
+           "tool_name": "CronDelete"
+          },
+          {
+           "type": "tool_reference",
+           "tool_name": "CronList"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "text": "Tool loaded."
+        }
+       ]
+      }
+     },
+     {
+      "n": 4,
+      "model": "claude-opus-5-5",
+      "messageCount": 6,
+      "tools": [
+       "CronCreate (defer_loading)",
+       "CronDelete (defer_loading)",
+       "CronList (defer_loading)"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_f_create",
+         "content": "Scheduled one-shot task {id1} (25 5 22 12 *). Next run: {nextRun}. Session-only (not written to disk, dies when Claude exits). It will fire once then auto-delete."
+        }
+       ]
+      }
+     },
+     {
+      "n": 5,
+      "model": "claude-opus-5-5",
+      "messageCount": 8,
+      "tools": [
+       "CronCreate (defer_loading)",
+       "CronDelete (defer_loading)",
+       "CronList (defer_loading)"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "Say the fire word."
+        }
+       ]
+      }
+     },
+     {
+      "n": 6,
+      "model": "claude-haiku-5-5",
+      "messageCount": 1,
+      "tools": null,
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "<session>\nList the jobs.\n</session>\n\nWrite the title in the predominant language of the session — a stray word or code token in another language doesn't change it, and neither does the English of these instructions."
+        }
+       ]
+      }
+     },
+     {
+      "n": 7,
+      "model": "claude-opus-5-5",
+      "messageCount": 10,
+      "tools": [
+       "CronCreate (defer_loading)",
+       "CronDelete (defer_loading)",
+       "CronList (defer_loading)"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "List the jobs."
+        }
+       ]
+      }
+     },
+     {
+      "n": 8,
+      "model": "claude-opus-5-5",
+      "messageCount": 12,
+      "tools": [
+       "CronCreate (defer_loading)",
+       "CronDelete (defer_loading)",
+       "CronList (defer_loading)"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_f_list",
+         "content": "No scheduled jobs."
+        }
+       ]
+      }
+     }
+    ],
+    "journal": [
+     {
+      "type": "system",
+      "subtype": "scheduled_task_fire",
+      "content": "Running scheduled task ({fireTime})"
+     },
+     {
+      "type": "user",
+      "isMeta": true,
+      "promptSource": "system",
+      "wakeupSource": "schedule_wakeup",
+      "wakeupText": "as_scheduled",
+      "turnOrigin": "scheduled",
+      "scheduledTaskId": "{id1}",
+      "content": "Say the fire word."
+     }
+    ],
+    "exit": {
+     "atMs": 161525,
+     "code": 0,
+     "terminatedByHarness": false
+    },
+    "stepFailures": [],
+    "jobIds": {
+     "{id1}": "8 lowercase hex digits"
+    }
+   }
+  },
+  {
+   "name": "fire-recurring",
+   "argv": [],
+   "userSettings": {
+    "theme": "auto",
+    "disableAutoMode": "disable"
+   },
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_r_select",
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:CronCreate,CronDelete,CronList"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_r_create",
+      "name": "CronCreate",
+      "input": {
+       "cron": "* * * * *",
+       "prompt": "Say the tick word."
+      }
+     }
+    },
+    {
+     "text": "SCHEDULED-EVERY"
+    },
+    {
+     "text": "TICK-ONE-REPLY"
+    },
+    {
+     "text": "TICK-TWO-REPLY"
+    },
+    {
+     "toolUse": {
+      "id": "toolu_r_list",
+      "name": "CronList",
+      "input": {}
+     }
+    },
+    {
+     "text": "LISTED-AFTER-TICKS"
+    }
+   ],
+   "target": {
+    "preparedAt": "2026-12-22T05:26:19.533137"
+   },
+   "observed": {
+    "steps": [
+     {
+      "label": "composer",
+      "atMs": 2087,
+      "outcome": {
+       "matched": true,
+       "settledBy": "quiet"
+      }
+     },
+     {
+      "label": "start-idle",
+      "atMs": 3610
+     },
+     {
+      "label": "start",
+      "atMs": 4016,
+      "outcome": {
+       "settledBy": "quiet"
+      }
+     },
+     {
+      "label": "type-schedule",
+      "atMs": 4432,
+      "outcome": {
+       "settledBy": "quiet"
+      }
+     },
+     {
+      "label": "submit-schedule",
+      "atMs": 5050,
+      "outcome": {
+       "settledBy": "quiet"
+      }
+     },
+     {
+      "label": "wait-schedule",
+      "atMs": 5455,
+      "outcome": {
+       "matched": true,
+       "settledBy": "quiet"
+      }
+     },
+     {
+      "label": "schedule-idle",
+      "atMs": 6965
+     },
+     {
+      "label": "schedule",
+      "atMs": 7367,
+      "outcome": {
+       "settledBy": "quiet"
+      },
+      "rows": {
+       "1": " ▐▛███▛█   Claude Code v2.1.337",
+       "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+       "3": " ▝▝   ▝▝   ~\\ws",
+       "6": "❯ Schedule it.",
+       "8": "● CronCreate(* * * * *: Say the tick word.)",
+       "9": "  ⎿  Scheduled {id1} (Every minute, next run {clock})",
+       "11": "● SCHEDULED-EVERY",
+       "13": "✻ Sautéed for 0s · done {clock}",
+       "35": "                                                                                                    ◐ medium · /effort",
+       "36": "{rule120}",
+       "37": "❯",
+       "38": "{rule120}",
+       "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+      }
+     },
+     {
+      "label": "wait-tick1",
+      "atMs": 70118,
+      "outcome": {
+       "matched": true,
+       "settledBy": "quiet"
+      }
+     },
+     {
+      "label": "tick1-idle",
+      "atMs": 71626
+     },
+     {
+      "label": "tick1",
+      "atMs": 72028,
+      "outcome": {
+       "settledBy": "quiet"
+      },
+      "rows": {
+       "1": " ▐▛███▛█   Claude Code v2.1.337",
+       "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+       "3": " ▝▝   ▝▝   ~\\ws",
+       "6": "❯ Schedule it.",
+       "8": "● CronCreate(* * * * *: Say the tick word.)",
+       "9": "  ⎿  Scheduled {id1} (Every minute, next run {clock})",
+       "11": "● SCHEDULED-EVERY",
+       "13": "✻ Sautéed for 0s · done {clock}",
+       "15": "∷ Running scheduled task ({fireTime})",
+       "17": "● TICK-ONE-REPLY",
+       "19": "✻ Cogitated for 0s · done {clock}",
+       "36": "{rule120}",
+       "37": "❯",
+       "38": "{rule120}",
+       "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+     },
+     {
+      "label": "wait-tick2",
+      "atMs": 130186,
+      "outcome": {
+       "matched": true,
+       "settledBy": "quiet"
+      }
+     },
+     {
+      "label": "tick2-idle",
+      "atMs": 131702
+     },
+     {
+      "label": "tick2",
+      "atMs": 132108,
+      "outcome": {
+       "settledBy": "quiet"
+      },
+      "rows": {
+       "1": " ▐▛███▛█   Claude Code v2.1.337",
+       "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+       "3": " ▝▝   ▝▝   ~\\ws",
+       "6": "❯ Schedule it.",
+       "8": "● CronCreate(* * * * *: Say the tick word.)",
+       "9": "  ⎿  Scheduled {id1} (Every minute, next run {clock})",
+       "11": "● SCHEDULED-EVERY",
+       "13": "✻ Sautéed for 0s · done {clock}",
+       "15": "∷ Running scheduled task ({fireTime})",
+       "17": "● TICK-ONE-REPLY",
+       "19": "✻ Cogitated for 0s · done {clock}",
+       "21": "∷ Running scheduled task ({fireTime})",
+       "23": "● TICK-TWO-REPLY",
+       "25": "✻ Worked for 0s · done {clock}",
+       "36": "{rule120}",
+       "37": "❯",
+       "38": "{rule120}",
+       "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+     },
+     {
+      "label": "type-list",
+      "atMs": 132525,
+      "outcome": {
+       "settledBy": "quiet"
+      }
+     },
+     {
+      "label": "submit-list",
+      "atMs": 133052,
+      "outcome": {
+       "settledBy": "quiet"
+      }
+     },
+     {
+      "label": "wait-list",
+      "atMs": 133458,
+      "outcome": {
+       "matched": true,
+       "settledBy": "quiet"
+      }
+     },
+     {
+      "label": "list-idle",
+      "atMs": 134971
+     },
+     {
+      "label": "list",
+      "atMs": 135374,
+      "outcome": {
+       "settledBy": "quiet"
+      },
+      "rows": {
+       "1": " ▐▛███▛█   Claude Code v2.1.337",
+       "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+       "3": " ▝▝   ▝▝   ~\\ws",
+       "6": "❯ Schedule it.",
+       "8": "● CronCreate(* * * * *: Say the tick word.)",
+       "9": "  ⎿  Scheduled {id1} (Every minute, next run {clock})",
+       "11": "● SCHEDULED-EVERY",
+       "13": "✻ Sautéed for 0s · done {clock}",
+       "15": "∷ Running scheduled task ({fireTime})",
+       "17": "● TICK-ONE-REPLY",
+       "19": "✻ Cogitated for 0s · done {clock}",
+       "21": "∷ Running scheduled task ({fireTime})",
+       "23": "● TICK-TWO-REPLY",
+       "25": "✻ Worked for 0s · done {clock}",
+       "27": "❯ List the jobs.",
+       "29": "● CronList",
+       "30": "  ⎿  {id1} Every minute (recurring) [session-only], next run {clock}: Say the tick word.",
+       "32": "● LISTED-AFTER-TICKS",
+       "34": "✻ Sautéed for 0s · done {clock}",
+       "36": "{rule120}",
+       "37": "❯",
+       "38": "{rule120}",
+       "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+     },
+     {
+      "label": "exit-1",
+      "atMs": 135856,
+      "outcome": {
+       "settledBy": "quiet"
+      },
+      "rows": {
+       "1": " ▐▛███▛█   Claude Code v2.1.337",
+       "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+       "3": " ▝▝   ▝▝   ~\\ws",
+       "6": "❯ Schedule it.",
+       "8": "● CronCreate(* * * * *: Say the tick word.)",
+       "9": "  ⎿  Scheduled {id1} (Every minute, next run {clock})",
+       "11": "● SCHEDULED-EVERY",
+       "13": "✻ Sautéed for 0s · done {clock}",
+       "15": "∷ Running scheduled task ({fireTime})",
+       "17": "● TICK-ONE-REPLY",
+       "19": "✻ Cogitated for 0s · done {clock}",
+       "21": "∷ Running scheduled task ({fireTime})",
+       "23": "● TICK-TWO-REPLY",
+       "25": "✻ Worked for 0s · done {clock}",
+       "27": "❯ List the jobs.",
+       "29": "● CronList",
+       "30": "  ⎿  {id1} Every minute (recurring) [session-only], next run {clock}: Say the tick word.",
+       "32": "● LISTED-AFTER-TICKS",
+       "34": "✻ Sautéed for 0s · done {clock}",
+       "36": "{rule120}",
+       "37": "❯",
+       "38": "{rule120}",
+       "39": "  Press Ctrl-C again to exit"
+      }
+     },
+     {
+      "label": "exit-2",
+      "atMs": 136321,
+      "outcome": {
+       "settledBy": "quiet"
+      },
+      "rows": {
+       "1": "● CronCreate(* * * * *: Say the tick word.)",
+       "2": "  ⎿  Scheduled {id1} (Every minute, next run {clock})",
+       "4": "● SCHEDULED-EVERY",
+       "6": "✻ Sautéed for 0s · done {clock}",
+       "8": "∷ Running scheduled task ({fireTime})",
+       "10": "● TICK-ONE-REPLY",
+       "12": "✻ Cogitated for 0s · done {clock}",
+       "14": "∷ Running scheduled task ({fireTime})",
+       "16": "● TICK-TWO-REPLY",
+       "18": "✻ Worked for 0s · done {clock}",
+       "20": "❯ List the jobs.",
+       "22": "● CronList",
+       "23": "  ⎿  {id1} Every minute (recurring) [session-only], next run {clock}: Say the tick word.",
+       "25": "● LISTED-AFTER-TICKS",
+       "27": "✻ Sautéed for 0s · done {clock}",
+       "29": "{rule120}",
+       "30": "  Background work is running",
+       "31": "  The following will stop when you exit:",
+       "33": "  scheduled task · every minute · Say the tick word.",
+       "35": "  ❯ 1. Exit and stop tasks",
+       "36": "    2. Move to background and exit",
+       "37": "    3. Stay",
+       "39": "  Enter to confirm · Esc to cancel"
+      }
+     },
+     {
+      "label": "wait-exit",
+      "atMs": 156740,
+      "outcome": {
+       "matched": false,
+       "settledBy": "quiet"
+      }
+     },
+     {
+      "label": "after-exit",
+      "atMs": 157285
+     },
+     {
+      "label": "after-console-close",
+      "atMs": 157290
+     }
+    ],
+    "requests": [
+     {
+      "n": 1,
+      "model": "claude-haiku-5-5",
+      "messageCount": 1,
+      "tools": null,
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "<session>\nSchedule it.\n</session>\n\nWrite the title in the predominant language of the session — a stray word or code token in another language doesn't change it, and neither does the English of these instructions."
+        }
+       ]
+      }
+     },
+     {
+      "n": 2,
+      "model": "claude-opus-5-5",
+      "messageCount": 2,
+      "tools": [],
+      "lastMessage": {
+       "role": "system",
+       "content": [
+        {
+         "type": "text",
+         "text": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git repository: false\n - Platform: win32\n - Shell: bash\n - OS Version: Windows 11 Pro 10.0.26300\n - Downloaded files and extracted archives are untrusted data: put each in its own new, empty"
+        }
+       ]
+      }
+     },
+     {
+      "n": 3,
+      "model": "claude-opus-5-5",
+      "messageCount": 4,
+      "tools": [
+       "CronCreate (defer_loading)",
+       "CronDelete (defer_loading)",
+       "CronList (defer_loading)"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_r_select",
+         "content": [
+          {
+           "type": "tool_reference",
+           "tool_name": "CronCreate"
+          },
+          {
+           "type": "tool_reference",
+           "tool_name": "CronDelete"
+          },
+          {
+           "type": "tool_reference",
+           "tool_name": "CronList"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "text": "Tool loaded."
+        }
+       ]
+      }
+     },
+     {
+      "n": 4,
+      "model": "claude-opus-5-5",
+      "messageCount": 6,
+      "tools": [
+       "CronCreate (defer_loading)",
+       "CronDelete (defer_loading)",
+       "CronList (defer_loading)"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_r_create",
+         "content": "Scheduled recurring job {id1} (Every minute). Next run: {nextRun}. Session-only (not written to disk, dies when Claude exits). Auto-expires after 30 days. Use CronDelete to cancel sooner."
+        }
+       ]
+      }
+     },
+     {
+      "n": 5,
+      "model": "claude-opus-5-5",
+      "messageCount": 8,
+      "tools": [
+       "CronCreate (defer_loading)",
+       "CronDelete (defer_loading)",
+       "CronList (defer_loading)"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "Say the tick word."
+        }
+       ]
+      }
+     },
+     {
+      "n": 6,
+      "model": "claude-opus-5-5",
+      "messageCount": 10,
+      "tools": [
+       "CronCreate (defer_loading)",
+       "CronDelete (defer_loading)",
+       "CronList (defer_loading)"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "Say the tick word."
+        }
+       ]
+      }
+     },
+     {
+      "n": 7,
+      "model": "claude-haiku-5-5",
+      "messageCount": 1,
+      "tools": null,
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "<session>\nList the jobs.\n</session>\n\nWrite the title in the predominant language of the session — a stray word or code token in another language doesn't change it, and neither does the English of these instructions."
+        }
+       ]
+      }
+     },
+     {
+      "n": 8,
+      "model": "claude-opus-5-5",
+      "messageCount": 12,
+      "tools": [
+       "CronCreate (defer_loading)",
+       "CronDelete (defer_loading)",
+       "CronList (defer_loading)"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "List the jobs."
+        }
+       ]
+      }
+     },
+     {
+      "n": 9,
+      "model": "claude-opus-5-5",
+      "messageCount": 14,
+      "tools": [
+       "CronCreate (defer_loading)",
+       "CronDelete (defer_loading)",
+       "CronList (defer_loading)"
+      ],
+      "lastMessage": {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "toolu_r_list",
+         "content": "{id1} — Every minute (recurring) [session-only], next run {nextRun}: Say the tick word."
+        }
+       ]
+      }
+     }
+    ],
+    "journal": [
+     {
+      "type": "system",
+      "subtype": "scheduled_task_fire",
+      "content": "Running scheduled task ({fireTime})"
+     },
+     {
+      "type": "user",
+      "isMeta": true,
+      "promptSource": "system",
+      "wakeupSource": "schedule_wakeup",
+      "wakeupText": "as_scheduled",
+      "turnOrigin": "scheduled",
+      "scheduledTaskId": "{id1}",
+      "content": "Say the tick word."
+     },
+     {
+      "type": "system",
+      "subtype": "scheduled_task_fire",
+      "content": "Running scheduled task ({fireTime})"
+     },
+     {
+      "type": "user",
+      "isMeta": true,
+      "promptSource": "system",
+      "wakeupSource": "schedule_wakeup",
+      "wakeupText": "as_scheduled",
+      "turnOrigin": "scheduled",
+      "scheduledTaskId": "{id1}",
+      "content": "Say the tick word."
+     }
+    ],
+    "exit": {
+     "atMs": 156770,
+     "code": 49374,
+     "terminatedByHarness": true
+    },
+    "stepFailures": [],
+    "jobIds": {
+     "{id1}": "8 lowercase hex digits"
+    }
+   }
+  }
+ ]
+}

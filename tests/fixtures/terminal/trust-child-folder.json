@@ -1,0 +1,104 @@
+{
+  "case": "trust-child-folder",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "9ed1c787-2660-4a41-a26d-bb4337f80bc8",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "environment, seeded onboarding and instruction-file conditions as in invalid-project-settings-dialog.json, except that no folder is trusted at the start and the proxy is 127.0.0.1:19100, a loopback port that refused connections (nothing had listened there for 5 s before each launch, and no listener appeared at any poll during it)",
+    "the probe root lies in a dedicated probe directory on another drive than the account's home directory; no directory between it and the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git",
+    "the workspace ws and its empty child folder ws\\child are under the fresh home directory; neither is inside a git repository, and git is not on PATH. User settings hold only {\"theme\": \"auto\"}; there are no project files",
+    "the three launches run in order in one profile: ws, ws\\child, then ws\\child again"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "launches": [
+    {
+      "name": "accept trust in ws",
+      "cwd": "ws",
+      "keys": ["Down", "Enter"],
+      "expect": {
+        "firstFrame": "the trust dialog of trust-two-workspaces.json, rows 1 to 16, with ws's path on row 4",
+        "afterAccept": "the alternate-screen composer: rows 1 to 3 hold the logo, '{activeModelLabel} · {billingLabel}' and '~\\ws', rows 5 to 8 the auto-mode notice (first composer in this profile)",
+        "then": ["Ctrl+C", "Ctrl+C"],
+        "exitCode": 0,
+        "afterExit": "main screen empty, cursor visible at row 0, column 0",
+        "providerRequests": 0,
+        "profileProjects": { "{workspaceFwd}": { "hasTrustDialogAccepted": true, "lastGracefulShutdown": true } }
+      }
+    },
+    {
+      "name": "launch in the child folder",
+      "cwd": "ws\\child",
+      "keys": [],
+      "expect": {
+        "firstFrame": "the composer directly, on the alternate screen, with no trust dialog: the child inherits the trust accepted for its parent",
+        "rows": {
+          "1": "{logo} {productName} v{version}",
+          "2": "{logo} {activeModelLabel} · {billingLabel}",
+          "3": "{logo} ~\\ws\\child",
+          "35": "{padTo118}◐ medium · /effort",
+          "36-38": "the empty composer, as in first-run-120x40.json",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+        },
+        "rowsAt": "the first frame and 1.5 s later; rows 35 and 39 are timed as in trust-two-workspaces.json (relaunch)",
+        "noAutoModeNotice": "rows 5 to 8 are blank: the notice was shown once in this profile",
+        "then": ["Ctrl+C", "Ctrl+C"],
+        "exitCode": 0,
+        "afterExit": "main screen empty, cursor visible at row 0, column 0",
+        "providerRequests": 0,
+        "files": {
+          "profile": ["modified .claude.json by the first frame and again at exit", "sessions/{pid}.{hash}.key and sessions/{pid}.json added by the first frame and removed at exit"],
+          "temporary directory": "net unchanged; transient: claude/fswatch-probe-{hex12}/ and its file probe, about 0.1 s after the composer's first frame (temporaryTransient)",
+          "workspaces": "unchanged"
+        },
+        "profileProjects": {
+          "{workspaceFwd}": { "hasTrustDialogAccepted": true, "lastGracefulShutdown": true },
+          "{workspaceFwd}/child": { "hasTrustDialogAccepted": false, "lastGracefulShutdown": true }
+        }
+      }
+    },
+    {
+      "name": "relaunch in the child folder",
+      "cwd": "ws\\child",
+      "keys": [],
+      "expect": {
+        "firstFrame": "the composer directly, rows as in the previous launch: the child's own entry with hasTrustDialogAccepted false does not block the inherited trust",
+        "then": ["Ctrl+C", "Ctrl+C"],
+        "exitCode": 0,
+        "providerRequests": 0,
+        "files": "as in the previous launch, including the transient file-watch probe in the temporary directory",
+        "profileProjects": "unchanged from the previous launch"
+      }
+    }
+  ],
+  "profileAfterAllLaunches": {
+    "projects": "two keys, both absolute paths with forward slashes: ws with hasTrustDialogAccepted true, and ws/child with hasTrustDialogAccepted false. The child's entry is written by the launch in the child (session statistics such as lastGracefulShutdown, lastSessionId and lastVersionBase, with the default entry fields of trust-two-workspaces.json); it records no trust decision",
+    "persistedForChild": "nothing grants trust to the child itself: its trust comes from the parent's entry at every launch",
+    "leftInProbeRoot": "profile: .claude.json, backups/.claude.json.backup.{epochMs}, an empty sessions/ and the seeded settings.json; temporary directory: an empty claude/; the workspaces, app data and home directory otherwise unchanged"
+  },
+  "temporaryTransient": {
+    "evidenceId": "2d6f5f95-bc35-4970-9c5b-cfa763b4b22f",
+    "entry": "claude/fswatch-probe-{hex12}/ and its file probe in the temporary directory",
+    "rule": "every launch that reaches the composer creates the probe about 0.1 s after the composer's first frame and removes it about 0.3 s later; none is created while the trust dialog is shown",
+    "observed": "two fresh-profile runs of the three launches, with the temporary directory listed every 10 ms on the harness's clock. First sighting after the composer's first frame: accepting launch 104 and 125 ms (the dialog had been shown 1.5 s before Down and Enter, with no sighting), child launches 94 to 101 ms; seen for 277 to 295 ms each time, and gone well before exit, so the net change is none. The composer's first frame came 0.40 to 0.45 s after launch in the child launches",
+    "measurement": "the composer's first frame is the arrival time of the output chunk that completes the composer's footer row; a first sighting is up to about 12 ms after creation (10 ms poll, start alignment within about 2 ms)",
+    "compared": "not compared: under ADR 0015 (docs/adr/0015-compare-persistent-files-not-transient-ones.md) the transient file and its timing are a deliberate difference; only the net temporary-directory state after exit is compared",
+    "correction": "the earlier version counted from launch ('about 0.5 s after launch' in the child launches, 'about 3.5 to 3.8 s' in the accepting launch, evidence 8222dcf0-1514-4100-a1d5-0f71f6554fe1, 50 ms poll). Those times depend on how long the dialog stays and when the composer is drawn; from the composer's first frame they agree with these"
+  },
+  "staticReading": "the trust check looks for an entry with hasTrustDialogAccepted true at the launch folder and then at each ancestor; outside a git repository the walk continues to the drive root. Inside a repository it stops at the repository root (trust-git-subfolder-and-home.json)",
+  "negativePath": "A sibling of the trusted folder gets the dialog (trust-two-workspaces.json). A folder above the trusted one is not covered: in trust-git-subfolder-and-home.json the parent of a trusted repository shows the dialog.",
+  "identity": {
+    "undecided": {
+      "activeModelLabel": "the comparator's built-in default model label (Opus 5.5) for an API key",
+      "profileFormat": "trust is stored in the comparator's .claude.json; Ryuzi stores it in its own global state file ~/.ryuzi.json, in its own format (ADR 0004, docs/adr/0004-own-profile-and-environment-namespace.md)"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/first-run-120x40.json; {workspaceFwd} is ws's absolute path with forward slashes. Row 3 shows the folder relative to the home directory because the probe's home directory is ws's parent.",
+    "The hidden cursor position, byte sequences, timing and the statistics values are not compared. Under ADR 0015 the transient session files (sessions/{pid}.{hash}.key, sessions/{pid}.json) and the file-watch probe are timed effects that are not compared; the profile entries left after exit are, with Ryuzi's own paths (ADR 0004)."
+  ],
+  "coverage": "Two runs in separate fresh profiles (runs 1 and 2), and an earlier run under the same driver (run 0), agreed on every step, row, mode set, exit code, profile entry and file change after normalizing paths, process IDs and hashes. The wave 4 timing runs (evidence 2d6f5f95-bc35-4970-9c5b-cfa763b4b22f, two fresh profiles, proxy 127.0.0.1:19110 refusing) agreed with them on the stated rows, exit codes, request counts and profile entries. Not measured: a grandchild, a child that has its own project settings, print mode in a child folder, and a child reached through a link."
+}

@@ -1,0 +1,1163 @@
+{
+  "case": "error-placeholder-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "904b7727-fc71-4a48-a7c2-e533f4e9caf7",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself. Rows are the harness's screen model of conhost's output",
+  "comparator": {
+    "product": "Claude Code",
+    "version": "2.1.337",
+    "sha256": "22c67de30d21ccd540329b9c81d045f023338be79ebfbce700be8656bae44a9a"
+  },
+  "summary": "The composer's placeholder after a Turn that ends on an error status, at 120x40. The error rows replace the spinner row under the prompt, the Turn ends with no completion row, and the empty composer shows a placeholder by the error's class, with the drawn cursor on its first cell: 'Once fixed, resend your message' after a 403 (two requests) and a 404 (a streaming request, then a non-streaming one); 'Run /rewind to go back' after a 413 (one request); 'Resend your message to try again' after a 408 or a 409 (retried to attempt 10/10, 11 requests), a 422 (eight requests sent at once, as for a 400), a 429 without unified headers on every attempt (11 requests) and three 529s (three requests, the opus family's limit). A 429 that carries anthropic-ratelimit-unified-overage-disabled-reason ends after one request, and a 429 whose error names enforced_spend_limit_reached or contract_spend_limit_reached after 11; all three draw '∷ API Error: Request rejected (429) · mock-provider: rate limited' with no placeholder.",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "tools/mock-provider"
+  },
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under the node's probe root on a drive other than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor (checked before each run and each batch); the workspace, home, profile and temp directories are siblings in the run's directory; instruction-file discovery is left on",
+    "the environment is built from scratch: SystemRoot, windir, SystemDrive, ComSpec, PATHEXT, OS, PROCESSOR_ARCHITECTURE and NUMBER_OF_PROCESSORS passed through, a minimal PATH (System32, Windows, Wbem, WindowsPowerShell; no git), HOME and USERPROFILE at the run's home, APPDATA and LOCALAPPDATA under it, TEMP and TMP at the run's temp directory, CLAUDE_CONFIG_DIR at the run's profile, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05wXAA in ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19100 (the node's assigned port), WT_SESSION and NO_COLOR=1; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_MODEL, ANTHROPIC_SMALL_FAST_MODEL, ANTHROPIC_DEFAULT_HAIKU_MODEL and ProgramFiles are not set",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND at a probe stub that logs its arguments and exits 255; the stub logged nothing",
+    "127.0.0.1:19100 is held by the probe's logger for each batch; it resets every connection. Each launch made one connection to it, a CONNECT to downloads.claude.ai:443 (or no bytes within the logger's 0.5 s read), and none other; no request reached any other address than the mock",
+    "the profile is seeded before the launch instead of an onboarding launch: .claude.json with hasCompletedOnboarding and hasSeenAutoDefaultNotice true, lastOnboardingVersion 2.1.337, the key's last 20 characters approved in customApiKeyResponses and the workspace trusted (hasTrustDialogAccepted), and settings.json {\"theme\": \"auto\"}",
+    "conpty-capture at 120x40, 2000 lines of scrollback, no answers to terminal queries, the default renderer (alternate screen) and no arguments",
+    "steps: wait for the composer's '❯'; 2.5 s; snapshot 'idle'; type 'Say hello.' (one key press per character); 300 ms; Enter; then a snapshot every 2 s (10 for a 20 s wait, 30 for 60 s, 110 for 220 s); 1.5 s; snapshot 'final'; Ctrl+C, 300 ms, Ctrl+C; wait for the exit",
+    "the loopback mock is tools/mock-provider from this branch (main's plus the status plan's error_code=CODE, which writes details.error_code into the error object), built outside the repository, started per run as `--reply 'Hello world.' --target-model claude-opus-5-5` and one `--respond` plan per main request (providerArgs): the Nth main request (claude-opus-5-5) gets the Nth plan, an error status with the mock's API-style body before any streaming; requests after the plans get the reply; the session-title request (claude-haiku-5-5) gets the reply at once",
+    "error bodies: 403 permission_error 'mock-provider: permission denied', 404 not_found_error 'mock-provider: not found', 429 rate_limit_error 'mock-provider: rate limited', 529 overloaded_error 'Overloaded', and for 408, 409, 413 and 422 api_error 'Internal server error'; no retry-after, retry-after-ms or x-should-retry header unless a plan names one"
+  ],
+  "variants": [
+    {
+      "variant": "status-403",
+      "case": "ph-403",
+      "runs": [
+        "ph-403/r1",
+        "ph-403/r2"
+      ],
+      "description": "403 (permission_error) on every attempt",
+      "providerArgs": [
+        "--reply",
+        "Hello world.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--respond",
+        "status:403",
+        "--respond",
+        "status:403",
+        "--respond",
+        "status:403",
+        "--respond",
+        "status:403",
+        "--respond",
+        "status:403",
+        "--respond",
+        "status:403",
+        "--respond",
+        "status:403",
+        "--respond",
+        "status:403",
+        "--respond",
+        "status:403",
+        "--respond",
+        "status:403",
+        "--respond",
+        "status:403",
+        "--respond",
+        "status:403"
+      ],
+      "expected": {
+        "finalRows": {
+          "6": "❯ Say hello.",
+          "8": "∷ Please run /login · API Error: 403 mock-provider: permission denied",
+          "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "37": "❯ Once fixed, resend your message",
+          "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+        },
+        "drawnCursor": {
+          "row": 37,
+          "column": 2
+        },
+        "mainRequests": [
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 403
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 10,
+            "status": 403
+          }
+        ],
+        "titleRequests": [
+          "claude-haiku-5-5 200"
+        ],
+        "exitCode": 0,
+        "observedTurnEndMsAfterEnter": [
+          2020,
+          2025
+        ]
+      }
+    },
+    {
+      "variant": "status-404",
+      "case": "ph-404",
+      "runs": [
+        "ph-404/r1",
+        "ph-404/r2"
+      ],
+      "description": "404 (not_found_error) on every attempt",
+      "providerArgs": [
+        "--reply",
+        "Hello world.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--respond",
+        "status:404",
+        "--respond",
+        "status:404",
+        "--respond",
+        "status:404",
+        "--respond",
+        "status:404",
+        "--respond",
+        "status:404",
+        "--respond",
+        "status:404",
+        "--respond",
+        "status:404",
+        "--respond",
+        "status:404",
+        "--respond",
+        "status:404",
+        "--respond",
+        "status:404",
+        "--respond",
+        "status:404",
+        "--respond",
+        "status:404"
+      ],
+      "expected": {
+        "finalRows": {
+          "6": "❯ Say hello.",
+          "8": "∷ There's an issue with the selected model (claude-opus-5-5). It may not exist or you may not have access to it.",
+          "9": "  Run /model to pick a different model.",
+          "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "37": "❯ Once fixed, resend your message",
+          "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+        },
+        "drawnCursor": {
+          "row": 37,
+          "column": 2
+        },
+        "mainRequests": [
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 404
+          },
+          {
+            "stream": false,
+            "maxTokens": 64000,
+            "betaValues": 11,
+            "status": 404
+          }
+        ],
+        "titleRequests": [
+          "claude-haiku-5-5 200"
+        ],
+        "exitCode": 0,
+        "observedTurnEndMsAfterEnter": [
+          2026,
+          2019
+        ]
+      }
+    },
+    {
+      "variant": "status-408",
+      "case": "ph-408",
+      "runs": [
+        "ph-408/r1",
+        "ph-408/r2"
+      ],
+      "description": "408 (api_error body) on every attempt",
+      "providerArgs": [
+        "--reply",
+        "Hello world.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--respond",
+        "status:408",
+        "--respond",
+        "status:408",
+        "--respond",
+        "status:408",
+        "--respond",
+        "status:408",
+        "--respond",
+        "status:408",
+        "--respond",
+        "status:408",
+        "--respond",
+        "status:408",
+        "--respond",
+        "status:408",
+        "--respond",
+        "status:408",
+        "--respond",
+        "status:408",
+        "--respond",
+        "status:408",
+        "--respond",
+        "status:408"
+      ],
+      "expected": {
+        "finalRows": {
+          "6": "❯ Say hello.",
+          "8": "∷ API Error: 408 Internal server error",
+          "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "37": "❯ Resend your message to try again",
+          "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+        },
+        "drawnCursor": {
+          "row": 37,
+          "column": 2
+        },
+        "mainRequests": [
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 408
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 408
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 408
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 408
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 408
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 408
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 408
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 408
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 408
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 408
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 408
+          }
+        ],
+        "titleRequests": [
+          "claude-haiku-5-5 200"
+        ],
+        "exitCode": 0,
+        "observedTurnEndMsAfterEnter": [
+          181869,
+          192605
+        ]
+      }
+    },
+    {
+      "variant": "status-409",
+      "case": "ph-409",
+      "runs": [
+        "ph-409/r1",
+        "ph-409/r2"
+      ],
+      "description": "409 (api_error body) on every attempt",
+      "providerArgs": [
+        "--reply",
+        "Hello world.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--respond",
+        "status:409",
+        "--respond",
+        "status:409",
+        "--respond",
+        "status:409",
+        "--respond",
+        "status:409",
+        "--respond",
+        "status:409",
+        "--respond",
+        "status:409",
+        "--respond",
+        "status:409",
+        "--respond",
+        "status:409",
+        "--respond",
+        "status:409",
+        "--respond",
+        "status:409",
+        "--respond",
+        "status:409",
+        "--respond",
+        "status:409"
+      ],
+      "expected": {
+        "finalRows": {
+          "6": "❯ Say hello.",
+          "8": "∷ API Error: 409 Internal server error",
+          "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "37": "❯ Resend your message to try again",
+          "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+        },
+        "drawnCursor": {
+          "row": 37,
+          "column": 2
+        },
+        "mainRequests": [
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 409
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 409
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 409
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 409
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 409
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 409
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 409
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 409
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 409
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 409
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 409
+          }
+        ],
+        "titleRequests": [
+          "claude-haiku-5-5 200"
+        ],
+        "exitCode": 0,
+        "observedTurnEndMsAfterEnter": [
+          177859,
+          194296
+        ]
+      }
+    },
+    {
+      "variant": "status-413",
+      "case": "ph-413",
+      "runs": [
+        "ph-413/r1",
+        "ph-413/r2"
+      ],
+      "description": "413 (api_error body) on every attempt",
+      "providerArgs": [
+        "--reply",
+        "Hello world.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--respond",
+        "status:413",
+        "--respond",
+        "status:413",
+        "--respond",
+        "status:413",
+        "--respond",
+        "status:413",
+        "--respond",
+        "status:413",
+        "--respond",
+        "status:413",
+        "--respond",
+        "status:413",
+        "--respond",
+        "status:413",
+        "--respond",
+        "status:413",
+        "--respond",
+        "status:413",
+        "--respond",
+        "status:413",
+        "--respond",
+        "status:413"
+      ],
+      "expected": {
+        "finalRows": {
+          "6": "❯ Say hello.",
+          "8": "∷ Request too large (max 32MB). Accumulated images and attachments in the conversation pushed the request over",
+          "9": "  the limit. Run /compact, or double press esc to go back and remove attachments.",
+          "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "37": "❯ Run /rewind to go back",
+          "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+        },
+        "drawnCursor": {
+          "row": 37,
+          "column": 2
+        },
+        "mainRequests": [
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 413
+          }
+        ],
+        "titleRequests": [
+          "claude-haiku-5-5 200"
+        ],
+        "exitCode": 0,
+        "observedTurnEndMsAfterEnter": [
+          2025,
+          2014
+        ]
+      }
+    },
+    {
+      "variant": "status-422",
+      "case": "ph-422",
+      "runs": [
+        "ph-422/r1",
+        "ph-422/r2"
+      ],
+      "description": "422 (api_error body) on every attempt",
+      "providerArgs": [
+        "--reply",
+        "Hello world.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--respond",
+        "status:422",
+        "--respond",
+        "status:422",
+        "--respond",
+        "status:422",
+        "--respond",
+        "status:422",
+        "--respond",
+        "status:422",
+        "--respond",
+        "status:422",
+        "--respond",
+        "status:422",
+        "--respond",
+        "status:422",
+        "--respond",
+        "status:422",
+        "--respond",
+        "status:422",
+        "--respond",
+        "status:422",
+        "--respond",
+        "status:422"
+      ],
+      "expected": {
+        "finalRows": {
+          "6": "❯ Say hello.",
+          "8": "∷ API Error: 422 Internal server error",
+          "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "37": "❯ Resend your message to try again",
+          "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+        },
+        "drawnCursor": {
+          "row": 37,
+          "column": 2
+        },
+        "mainRequests": [
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 422
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 10,
+            "status": 422
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 10,
+            "status": 422
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 9,
+            "status": 422
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 10,
+            "status": 422
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 9,
+            "status": 422
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 9,
+            "status": 422
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 8,
+            "status": 422
+          }
+        ],
+        "titleRequests": [
+          "claude-haiku-5-5 200"
+        ],
+        "exitCode": 0,
+        "observedTurnEndMsAfterEnter": [
+          2014,
+          2012
+        ]
+      }
+    },
+    {
+      "variant": "rate-limit-overage-disabled",
+      "case": "ph-429-overage",
+      "runs": [
+        "ph-429-overage/r1",
+        "ph-429-overage/r2"
+      ],
+      "description": "429 with anthropic-ratelimit-unified-overage-disabled-reason: out_of_credits on every attempt",
+      "providerArgs": [
+        "--reply",
+        "Hello world.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--respond",
+        "status:429;anthropic-ratelimit-unified-overage-disabled-reason=out_of_credits",
+        "--respond",
+        "status:429;anthropic-ratelimit-unified-overage-disabled-reason=out_of_credits",
+        "--respond",
+        "status:429;anthropic-ratelimit-unified-overage-disabled-reason=out_of_credits",
+        "--respond",
+        "status:429;anthropic-ratelimit-unified-overage-disabled-reason=out_of_credits",
+        "--respond",
+        "status:429;anthropic-ratelimit-unified-overage-disabled-reason=out_of_credits",
+        "--respond",
+        "status:429;anthropic-ratelimit-unified-overage-disabled-reason=out_of_credits",
+        "--respond",
+        "status:429;anthropic-ratelimit-unified-overage-disabled-reason=out_of_credits",
+        "--respond",
+        "status:429;anthropic-ratelimit-unified-overage-disabled-reason=out_of_credits",
+        "--respond",
+        "status:429;anthropic-ratelimit-unified-overage-disabled-reason=out_of_credits",
+        "--respond",
+        "status:429;anthropic-ratelimit-unified-overage-disabled-reason=out_of_credits",
+        "--respond",
+        "status:429;anthropic-ratelimit-unified-overage-disabled-reason=out_of_credits",
+        "--respond",
+        "status:429;anthropic-ratelimit-unified-overage-disabled-reason=out_of_credits"
+      ],
+      "expected": {
+        "finalRows": {
+          "6": "❯ Say hello.",
+          "8": "∷ API Error: Request rejected (429) · mock-provider: rate limited",
+          "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "37": "❯ ",
+          "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+        },
+        "drawnCursor": {
+          "row": 37,
+          "column": 2
+        },
+        "mainRequests": [
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          }
+        ],
+        "titleRequests": [
+          "claude-haiku-5-5 200"
+        ],
+        "exitCode": 0,
+        "observedTurnEndMsAfterEnter": [
+          2023,
+          2031
+        ]
+      }
+    },
+    {
+      "variant": "rate-limit-enforced-spend-limit",
+      "case": "ph-429-enforced",
+      "runs": [
+        "ph-429-enforced/r1",
+        "ph-429-enforced/r2"
+      ],
+      "description": "429 whose error carries details.error_code enforced_spend_limit_reached, on every attempt",
+      "providerArgs": [
+        "--reply",
+        "Hello world.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--respond",
+        "status:429;error_code=enforced_spend_limit_reached",
+        "--respond",
+        "status:429;error_code=enforced_spend_limit_reached",
+        "--respond",
+        "status:429;error_code=enforced_spend_limit_reached",
+        "--respond",
+        "status:429;error_code=enforced_spend_limit_reached",
+        "--respond",
+        "status:429;error_code=enforced_spend_limit_reached",
+        "--respond",
+        "status:429;error_code=enforced_spend_limit_reached",
+        "--respond",
+        "status:429;error_code=enforced_spend_limit_reached",
+        "--respond",
+        "status:429;error_code=enforced_spend_limit_reached",
+        "--respond",
+        "status:429;error_code=enforced_spend_limit_reached",
+        "--respond",
+        "status:429;error_code=enforced_spend_limit_reached",
+        "--respond",
+        "status:429;error_code=enforced_spend_limit_reached",
+        "--respond",
+        "status:429;error_code=enforced_spend_limit_reached"
+      ],
+      "expected": {
+        "finalRows": {
+          "6": "❯ Say hello.",
+          "8": "∷ API Error: Request rejected (429) · mock-provider: rate limited",
+          "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "37": "❯ ",
+          "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+        },
+        "drawnCursor": {
+          "row": 37,
+          "column": 2
+        },
+        "mainRequests": [
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          }
+        ],
+        "titleRequests": [
+          "claude-haiku-5-5 200"
+        ],
+        "exitCode": 0,
+        "observedTurnEndMsAfterEnter": [
+          175944,
+          175564
+        ]
+      }
+    },
+    {
+      "variant": "rate-limit-contract-spend-limit",
+      "case": "ph-429-contract",
+      "runs": [
+        "ph-429-contract/r1",
+        "ph-429-contract/r2"
+      ],
+      "description": "429 whose error carries details.error_code contract_spend_limit_reached, on every attempt",
+      "providerArgs": [
+        "--reply",
+        "Hello world.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--respond",
+        "status:429;error_code=contract_spend_limit_reached",
+        "--respond",
+        "status:429;error_code=contract_spend_limit_reached",
+        "--respond",
+        "status:429;error_code=contract_spend_limit_reached",
+        "--respond",
+        "status:429;error_code=contract_spend_limit_reached",
+        "--respond",
+        "status:429;error_code=contract_spend_limit_reached",
+        "--respond",
+        "status:429;error_code=contract_spend_limit_reached",
+        "--respond",
+        "status:429;error_code=contract_spend_limit_reached",
+        "--respond",
+        "status:429;error_code=contract_spend_limit_reached",
+        "--respond",
+        "status:429;error_code=contract_spend_limit_reached",
+        "--respond",
+        "status:429;error_code=contract_spend_limit_reached",
+        "--respond",
+        "status:429;error_code=contract_spend_limit_reached",
+        "--respond",
+        "status:429;error_code=contract_spend_limit_reached"
+      ],
+      "expected": {
+        "finalRows": {
+          "6": "❯ Say hello.",
+          "8": "∷ API Error: Request rejected (429) · mock-provider: rate limited",
+          "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "37": "❯ ",
+          "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+        },
+        "drawnCursor": {
+          "row": 37,
+          "column": 2
+        },
+        "mainRequests": [
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          }
+        ],
+        "titleRequests": [
+          "claude-haiku-5-5 200"
+        ],
+        "exitCode": 0,
+        "observedTurnEndMsAfterEnter": [
+          181997,
+          177548
+        ]
+      }
+    },
+    {
+      "variant": "rate-limit-persistent",
+      "case": "ph-429-persistent",
+      "runs": [
+        "ph-429-persistent/r1",
+        "ph-429-persistent/r2"
+      ],
+      "description": "429 without unified headers on every attempt",
+      "providerArgs": [
+        "--reply",
+        "Hello world.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429"
+      ],
+      "expected": {
+        "finalRows": {
+          "6": "❯ Say hello.",
+          "8": "∷ API Error: Request rejected (429) · mock-provider: rate limited",
+          "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "37": "❯ Resend your message to try again",
+          "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+        },
+        "drawnCursor": {
+          "row": 37,
+          "column": 2
+        },
+        "mainRequests": [
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 429
+          }
+        ],
+        "titleRequests": [
+          "claude-haiku-5-5 200"
+        ],
+        "exitCode": 0,
+        "observedTurnEndMsAfterEnter": [
+          178053,
+          173519
+        ]
+      }
+    },
+    {
+      "variant": "overloaded-three-times",
+      "case": "ph-529x3",
+      "runs": [
+        "ph-529x3/r1",
+        "ph-529x3/r2"
+      ],
+      "description": "529 three times, then the default reply for any later request",
+      "providerArgs": [
+        "--reply",
+        "Hello world.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--respond",
+        "status:529",
+        "--respond",
+        "status:529",
+        "--respond",
+        "status:529"
+      ],
+      "expected": {
+        "finalRows": {
+          "6": "❯ Say hello.",
+          "8": "∷ API Error: Repeated 529 Overloaded errors. The API is at capacity — this is usually temporary. Try again in a",
+          "9": "  moment. If it persists, check your inference gateway (127.0.0.1:{mockPort}).",
+          "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "37": "❯ Resend your message to try again",
+          "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+        },
+        "drawnCursor": {
+          "row": 37,
+          "column": 2
+        },
+        "mainRequests": [
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 529
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 529
+          },
+          {
+            "stream": true,
+            "maxTokens": 128000,
+            "betaValues": 11,
+            "status": 529
+          }
+        ],
+        "titleRequests": [
+          "claude-haiku-5-5 200"
+        ],
+        "exitCode": 0,
+        "observedTurnEndMsAfterEnter": [
+          2023,
+          4048
+        ]
+      }
+    }
+  ],
+  "expected": {
+    "exitCode": 0,
+    "terminatedByHarness": false,
+    "placeholderRow": "row 37 holds '❯ ' and the placeholder, or '❯ ' alone when there is none; the drawn cursor is the inverse cell at row 37, column 2 in every variant",
+    "retryRows": "the 408, 409 and 429 variants that retry draw the retry row of rate-limit-429-120x40 ('✻ API error · retrying… · attempt 2/10' was caught once; '✻ {status} {message} · retrying in {n}s · attempt {k}/10' from attempt 3 to 10/10); the snapshots every 2 s miss most of attempts 1 and 2 and every wait of the 529 variant, so retry rows are not compared",
+    "requests": "mainRequests lists each main request in the mock's order with its status, stream, max_tokens and the number of comma-separated anthropic-beta values; titleRequests the session-title request's model and status. In the 422 variant the eight requests carry 11, 10, 10, 9, 10, 9, 9 and 8 beta values, the counts of the interactive 400 fallback cascade (error-400-120x40, fallbackCascade); its request bodies were not compared field by field. In the 403 variant the second request has one beta value fewer (11, then 10); in the 404 variant the second request is the non-streaming one (stream false, max_tokens 64000) with all 11",
+    "negativePath": "a 429 that carries none of the three marks gets 'Resend your message to try again' after the same 11 requests as the error-code variants (rate-limit-persistent), so the empty composer after the error-code variants comes from the code, not from the retries",
+    "static": "chunk-7efwbsvy.js: aRo classifies the failed Turn, lRo maps the class to the placeholder (try_again 'Resend your message to try again'; fix_setup, switch_model and make_room 'Once fixed, resend your message'; edit_message 'Run /rewind to go back'; wait and blocked none). An apiError other than request_too_large maps through rRo, and try_again becomes wait under an account limit; quotaLimits or an account limit gives wait; a 413 gives edit_message; otherwise sRo maps the error kind (authentication_failed and invalid_request to fix_setup, model_not_found to switch_model, rate_limit, overloaded, server_error and unknown to try_again). chunk-apeq4vjx.js Mjs marks an account limit for an overage-disabled reason other than fetch_error and unknown, x-should-retry false, or error_code enforced_spend_limit_reached or contract_spend_limit_reached (Iqn reads error.error.details.error_code, which must match ^[a-z][a-z0-9_]{0,63}$, chunk-1b4j8rqh.js). Which error kind each of 403, 404, 408, 409 and 422 gets was read from the screens, not traced"
+  },
+  "normalizations": [
+    "finalRows are rows 5-39 of the 'final' snapshot with trailing blank cells removed and blank rows left out; rows 0-4 (the logo, the version and the workspace path) are not recorded",
+    "the effort row 35 ('◐ medium · /effort') and the footer's ' · ← for agents' are left out: both go about 10 s after launch, whatever the Turn does",
+    "the mock's port in an error row is {mockPort}",
+    "drawnCursor is the composer's inverse cell (the terminal cursor itself is hidden)",
+    "observedTurnEndMsAfterEnter is the first 2 s snapshot whose footer no longer has ' · esc to interrupt' (observed values per run, not compared)"
+  ],
+  "coverage": "120x40, conhost, the default renderer, NO_COLOR, an API key, claude-opus-5-5 and no --fallback-model. Not covered: a draft in the composer when the Turn ends, other values of the overage header (fetch_error and unknown are excluded by static reading), x-should-retry false with these statuses, a 429 with unified rate-limit headers other than the overage reason, subscription logins, 5xx other than 529, and print mode"
+}

@@ -1,0 +1,110 @@
+{
+  "case": "write-over-and-edit-failures-print",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "5150200f-dd63-4e4c-ae4a-ebdb1788d502",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "conditions": [
+    "the conditions of authorization/dont-ask-and-bypass-print.json (fresh directories, environment, git egress guard, refusing logger on the node's assigned port 127.0.0.1:19110, trusted workspace, no settings file, stdin at end of file), with the prompt 'Change the files.'",
+    "the workspace holds three files before the run, each written with LF line ends: unread.txt 'unread original\\n', existing.txt 'old line\\n' and multi.txt 'x = 1\\nx = 1\\n'",
+    "the mock (tools/mock-provider with seven --queue-events scripts) answers the first seven requests with one six-event tool_use turn each, in this order: (1) Write {ws}\\unread.txt 'unread replaced\\n' with no earlier Read (toolu_c08_080601); (2) Read {ws}\\existing.txt (toolu_c08_080602); (3) Write {ws}\\existing.txt 'new line\\n' (toolu_c08_080603); (4) Read {ws}\\multi.txt (toolu_c08_080604); (5) Edit multi.txt, old_string 'absent text', new_string 'y = 2' (toolu_c08_080605); (6) Edit multi.txt, old_string 'x = 1', new_string 'x = 2' (toolu_c08_080606); (7) the same Edit with replace_all true (toolu_c08_080607). Every later request gets 'Mock reply.'"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse", "--queue-events", "queue-3.sse", "--queue-events", "queue-4.sse", "--queue-events", "queue-5.sse", "--queue-events", "queue-6.sse", "--queue-events", "queue-7.sse"]
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["-p", "Change the files.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "default mode",
+      "argv": ["-p", "Change the files.", "--output-format", "json"],
+      "expect": {
+        "toolResults": [
+          { "type": "tool_result", "content": "{assistantName} requested permissions to write to {ws}\\unread.txt, but you haven't granted it yet.", "is_error": true, "tool_use_id": "toolu_c08_080601" },
+          { "tool_use_id": "toolu_c08_080602", "type": "tool_result", "content": "1\told line\n2\t" },
+          { "type": "tool_result", "content": "{assistantName} requested permissions to write to {ws}\\existing.txt, but you haven't granted it yet.", "is_error": true, "tool_use_id": "toolu_c08_080603" },
+          { "tool_use_id": "toolu_c08_080604", "type": "tool_result", "content": "1\tx = 1\n2\tx = 1\n3\t" },
+          { "type": "tool_result", "content": "<tool_use_error>String to replace not found in file.\nString: absent text</tool_use_error>", "is_error": true, "tool_use_id": "toolu_c08_080605" },
+          { "type": "tool_result", "content": "<tool_use_error>Found 2 matches of the string to replace, but replace_all is false. To replace all occurrences, set replace_all to true. To replace only one occurrence, please provide more context to uniquely identify the instance.\nString: x = 1</tool_use_error>", "is_error": true, "tool_use_id": "toolu_c08_080606" },
+          { "type": "tool_result", "content": "{assistantName} requested permissions to write to {ws}\\multi.txt, but you haven't granted it yet.", "is_error": true, "tool_use_id": "toolu_c08_080607" }
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 8,
+          "result": "Mock reply.",
+          "permission_denials": [
+            { "tool_name": "Write", "tool_use_id": "toolu_c08_080601", "tool_input": { "file_path": "{ws}\\unread.txt", "content": "unread replaced\n" } },
+            { "tool_name": "Write", "tool_use_id": "toolu_c08_080603", "tool_input": { "file_path": "{ws}\\existing.txt", "content": "new line\n" } },
+            { "tool_name": "Edit", "tool_use_id": "toolu_c08_080607", "tool_input": { "file_path": "{ws}\\multi.txt", "old_string": "x = 1", "new_string": "x = 2", "replace_all": true } }
+          ]
+        },
+        "filesAfterExit": { "unread.txt": "unread original\n", "existing.txt": "old line\n", "multi.txt": "x = 1\nx = 1\n" },
+        "profileAfterExit": "the entries of print/json-result.json; no file-history/ entry",
+        "temporaryDirectoryAfterExit": ["claude/"],
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "--permission-mode acceptEdits",
+      "argv": ["-p", "Change the files.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "expect": {
+        "toolResults": [
+          { "tool_use_id": "toolu_c08_080601", "type": "tool_result", "content": "The file {ws}\\unread.txt has been updated successfully. (file state is current in your context — no need to Read it back)" },
+          { "tool_use_id": "toolu_c08_080602", "type": "tool_result", "content": "1\told line\n2\t" },
+          { "tool_use_id": "toolu_c08_080603", "type": "tool_result", "content": "The file {ws}\\existing.txt has been updated successfully. (file state is current in your context — no need to Read it back)" },
+          { "tool_use_id": "toolu_c08_080604", "type": "tool_result", "content": "1\tx = 1\n2\tx = 1\n3\t" },
+          { "type": "tool_result", "content": "<tool_use_error>String to replace not found in file.\nString: absent text</tool_use_error>", "is_error": true, "tool_use_id": "toolu_c08_080605" },
+          { "type": "tool_result", "content": "<tool_use_error>Found 2 matches of the string to replace, but replace_all is false. To replace all occurrences, set replace_all to true. To replace only one occurrence, please provide more context to uniquely identify the instance.\nString: x = 1</tool_use_error>", "is_error": true, "tool_use_id": "toolu_c08_080606" },
+          { "tool_use_id": "toolu_c08_080607", "type": "tool_result", "content": "The file {ws}\\multi.txt has been updated. All occurrences were successfully replaced. (file state is current in your context — no need to Read it back)" }
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 8,
+          "result": "Mock reply.",
+          "permission_denials": []
+        },
+        "filesAfterExit": { "unread.txt": "unread replaced\n", "existing.txt": "new line\n", "multi.txt": "x = 2\nx = 2\n" },
+        "profileAfterExit": "the entries of print/json-result.json; no file-history/ entry",
+        "temporaryDirectoryAfterExit": ["claude/"],
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "rule": "Edit's input checks run before the permission check: a missing old_string and a non-unique old_string without replace_all fail the same way in both modes, as a <tool_use_error> with is_error true, are not listed in permission_denials and change nothing. Calls that pass the checks are denied in the default mode and run in acceptEdits.",
+    "writeOverExisting": "in acceptEdits, a Write that replaces an existing workspace file runs whether or not the file was read first in the session, and the result says 'has been updated successfully' (a new file says 'File created successfully at:', authorization/write-default-and-accept-edits-print.json). The bytes are written exactly as given, LF kept",
+    "replaceAll": "replace_all true replaces every occurrence; the result says 'has been updated. All occurrences were successfully replaced.' and names no count",
+    "echoedInput": "in the requests that follow an Edit, the assistant's tool_use block for each Edit carries its input with replace_all first: false added when the model left it out, and true moved to the front when given. permission_denials keeps the input as sent",
+    "nudge": "the sixth request, after five tool calls in a row with no text, adds one system message after the fifth tool_result that nudges the model to keep the user updated (bundled prose, not recorded); later requests keep it in place and add no other",
+    "providerRequests": "8 per run, all to claude-opus-5-5, each offering the 14 tool names of authorization/bash-default-deny-print.json and no safeguards member",
+    "toolResultKeyOrder": "type, content, is_error, tool_use_id for denials and errors; tool_use_id, type, content for a result that read or wrote, with no is_error member; cache_control follows",
+    "fileHistory": "print mode keeps no file-history/ backup in either mode (the interactive Edit in authorization/edit-prompt-120x40.json does)",
+    "credentialManager": "no target added or removed",
+    "staticReading": "chunk-znap43pv.js holds the Edit messages 'String to replace not found in file.', 'Found {n} matches of the string to replace, but replace_all is false. …' (each followed by a line 'String: {old_string}'), 'No changes to make: old_string and new_string are exactly the same.' and 'File has not been read yet. Read it first before writing to it.'; the last two did not occur here"
+  },
+  "identity": {
+    "substitutions": [
+      "{assistantName}: the comparator's assistant name in the write denial becomes Ryuzi's (ADR 0025, ADR 0003)."
+    ]
+  },
+  "normalizations": [
+    "{ws} is the workspace's absolute path with backslashes.",
+    "The tool_result object is compared without its cache_control member. Usage, cost, timing and ID fields of the result object are not compared.",
+    "toolResults lists the tool_result each request carries last, for requests 2 to 8."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout (volatile fields removed), stderr, exit status, all eight requests and every directory entry. Not covered: an Edit before any Read of the file, old_string equal to new_string, a file changed on disk after the Read, a Write over a file outside the workspace, MultiEdit, notebooks, and the interactive previews (authorization/write-over-and-edit-failures-120x40.json)."
+}

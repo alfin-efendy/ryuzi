@@ -1,0 +1,63 @@
+{
+  "case": "auth-status-text",
+  "family": "F04",
+  "status": "characterized",
+  "evidenceId": "fe3849e1-2c18-4d6c-8f56-cbca48d7e7d1",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "directories, environment and proxy guard as in auth-status-no-key.json; HTTPS_PROXY and HTTP_PROXY are set, which adds the Proxy line",
+    "case 'no key': no provider key; case 'env key': a fresh dummy key in ANTHROPIC_API_KEY as in auth-status-env-key.json",
+    "piped stdin at EOF, stdout and stderr"
+  ],
+  "argv": ["auth", "status", "--text"],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "no key",
+      "expected": {
+        "stdoutUtf8": "Proxy: http://127.0.0.1:9\nNot logged in. Run {command} auth login to authenticate.\n",
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "proxyRequests": 0
+      }
+    },
+    {
+      "name": "env key",
+      "comparatorEnvironment": { "ANTHROPIC_API_KEY": "{dummyKey}" },
+      "expected": {
+        "stdoutUtf8": "API key: ANTHROPIC_API_KEY\nProxy: http://127.0.0.1:9\n",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "keyEchoed": false,
+        "proxyRequests": "2 and 3 CONNECT api.anthropic.com:443 in the two runs, answered 403 by the guard; as in auth-status-env-key.json, the count races process exit and is not contractual"
+      }
+    }
+  ],
+  "commonExpected": {
+    "providerRequests": 0,
+    "nonLoopbackConnections": 0,
+    "entriesAfterExit": {
+      "profile": [".claude.json", "backups/", "backups/.claude.json.backup.{epochMs}"]
+    },
+    "stillEmptyAfterExit": [
+      "workspace", "home (excluding the probe directories inside it)", "local app data", "roaming app data",
+      "temporary directory"
+    ],
+    "credentialStore": "no Windows Credential Manager entry whose target starts with this profile's service name"
+  },
+  "format": "One 'Label: value' line per applicable property, each ending in LF, with no color under NO_COLOR and no terminal control sequences when stdout is a pipe. With a key the source is named, not the key. Without any credential a final sentence tells the user how to sign in. The exit status follows the same loggedIn rule as the JSON form.",
+  "negativePath": "The 'no key' case. Both runs printed the Proxy line before the sign-in sentence.",
+  "staticOnly": "The property list is shared with the comparator's status view; other lines (base URL, account, organization and sign-in notices) appear only when their source is set and were not measured. An unset proxy drops the Proxy line.",
+  "multiProvider": "As in auth-status-no-key.json: one provider, one source.",
+  "identity": {
+    "undecided": {
+      "command": "'claude auth login' names the comparator's command; substitute Ryuzi's {command}",
+      "apiKeySource": "the environment variable name (D2)"
+    }
+  },
+  "normalizations": [
+    "{command} is the executable name; {dummyKey} is per run. All other bytes are compared, including the proxy URL taken from the environment."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout, stderr, exit status and directory listings; only the count of CONNECT attempts differed (2 and 3)."
+}

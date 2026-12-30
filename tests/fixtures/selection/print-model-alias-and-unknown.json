@@ -1,0 +1,118 @@
+{
+  "case": "print-model-alias-and-unknown",
+  "family": "F04",
+  "status": "characterized",
+  "evidenceId": "57e29576-c1f7-425c-9407-66ed6c0a918f",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "directories, environment, mock, proxy guard, endpoint sampling and credential check as in print-model-full-id.json",
+    "cases 'unknown ID, mock 404' use the mock's --target-model no-such-model-c04 with --respond status:404 plans: one plan for the first, twenty for the persistent case. A 404 plan answers with an API-style body {\"type\":\"error\",\"error\":{\"type\":\"not_found_error\",\"message\":\"mock-provider: not found\"}} before any streaming",
+    "no settings file and no ANTHROPIC_MODEL or ANTHROPIC_DEFAULT_*_MODEL variable; the workspace is not trusted; piped stdin at EOF"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argvTemplate": ["-p", "--model", "{value}", "Reply with one line."],
+  "stdinUtf8": "",
+  "aliases": {
+    "commonExpected": {
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "providerRequests": "exactly 1, the main turn",
+      "max_tokens": 128000,
+      "output_config": { "effort": "medium" },
+      "anthropic-beta": "claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24"
+    },
+    "cases": [
+      { "value": "sonnet", "requestModel": "claude-sonnet-5-5", "systemNames": "Sonnet 5.5" },
+      { "value": "opus", "requestModel": "claude-opus-5-5", "systemNames": "Opus 5.5" },
+      {
+        "value": "haiku",
+        "requestModel": "claude-haiku-5-5",
+        "systemNames": "Haiku 5.5",
+        "anthropic-beta": "interleaved-thinking-2025-05-14,context-management-2025-06-27,claude-code-20250219,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24",
+        "note": "the same betas as the others in a different order"
+      },
+      { "value": "fable", "requestModel": "claude-fable-5-2", "systemNames": "Fable 5.2" },
+      { "value": "best", "requestModel": "claude-opus-5-5", "systemNames": "Opus 5.5" },
+      { "value": "sonnet[1m]", "requestModel": "claude-sonnet-5-5", "note": "identical to 'sonnet' in every recorded header and body field, the system text included; the suffix is not sent and adds no beta" },
+      { "value": "opus[1m]", "requestModel": "claude-opus-5-5", "note": "identical to 'opus' in the same sense" },
+      { "value": "fable[1m]", "requestModel": "claude-fable-5-2", "note": "identical to 'fable' in the same sense" },
+      { "value": "opusplan", "requestModel": "claude-sonnet-5-5", "systemNames": "Sonnet 5.5", "note": "outside plan mode opusplan uses the Sonnet entry; plan mode was not entered" }
+    ],
+    "systemNamesNote": "systemNames is the display label that a system-role message in the request names, together with the request ID, for the resolved catalog entry; the alias is not named. The message is bundled text and its wording is not recorded",
+    "settingsWritten": "none"
+  },
+  "unknownId": {
+    "value": "no-such-model-c04",
+    "stderrUtf8": "{productName} doesn't recognize the model \"no-such-model-c04\", so it assumes a context window of 1m tokens. Update {productName}, or see {modelConfigDocsUrl} to set the window.\n[claude-code:unrecognized_model] {\"model\":\"no-such-model-c04\",\"query_source\":\"sdk\"}\n",
+    "request": {
+      "model": "no-such-model-c04",
+      "max_tokens": 32000,
+      "output_config": { "effort": "high" },
+      "anthropic-beta": "claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,mid-conversation-tool-changes-2026-07-01,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24",
+      "systemNames": "the system-role message names only the ID, with no display label (bundled text, wording not recorded)"
+    },
+    "cases": [
+      {
+        "name": "unknown ID, mock accepts it",
+        "expected": {
+          "stdoutUtf8": "Mock reply.\n",
+          "exitCode": 0,
+          "requests": ["streamed main turn, answered 200"]
+        },
+        "note": "the ID is not checked against any list before sending; only the stderr warning is added"
+      },
+      {
+        "name": "unknown ID, mock 404 once",
+        "expected": {
+          "stdoutUtf8": "Mock reply.\n",
+          "exitCode": 0,
+          "requests": ["streamed main turn, answered 404", "the same request with stream false, X-Stainless-Retry-Count 0, answered 200 with a complete message"]
+        },
+        "note": "a 404 before streaming is not retried as such: the client falls back to one non-streaming request to the same destination and model"
+      },
+      {
+        "name": "unknown ID, mock 404 persistent",
+        "expected": {
+          "stdoutUtf8": "There's an issue with the selected model (no-such-model-c04). It may not exist or you may not have access to it. Run --model to pick a different model.\n",
+          "exitCode": 1,
+          "requests": ["streamed main turn, answered 404", "the same request with stream false, answered 404"],
+          "elapsed": "about 0.5 s; no further retry"
+        },
+        "note": "the error goes to stdout, not stderr; stderr holds only the recognition warning"
+      }
+    ],
+    "settingsWritten": "none"
+  },
+  "commonExpected": {
+    "proxyRequests": 0,
+    "nonLoopbackConnections": 0,
+    "credentialStore": "no Windows Credential Manager entry whose target starts with this profile's service name",
+    "entriesAfterExit": "as in print-model-full-id.json for every case, the failed one included. The temporary directory is compared as claude/ only; the claude/fswatch-probe-{hex}/ entries are timed under that fixture's rule and are not compared. All 24 runs here left them"
+  },
+  "negativePath": "The unknown-ID cases. An ID is never refused before sending: the comparator warns on stderr, sends it, and reports failure only from the provider's 404, with exit 1.",
+  "staticOnly": "The warning has a second form, 'doesn't recognize the model \"{id}\". Did you mean \"{suggestion}\"?', for IDs close to a catalog entry; ANTHROPIC_DEFAULT_{SONNET,OPUS,HAIKU,FABLE}_MODEL remap the aliases; organization settings can restrict available models; opusplan uses the Opus entry in plan mode. None was measured.",
+  "multiProvider": "ADR 0001 has no built-in list, so these alias resolutions (sonnet, opus, haiku, fable, best, opusplan, the [1m] suffix) are the comparator's catalog behavior and an intentional difference; whether Ryuzi offers aliases at all, and their wording, is open under D1. Ryuzi sends the selected ID unchanged, as the comparator does for an unknown ID. The unknown-ID path (send, then report the provider's not-found as 'an issue with the selected model', exit 1) is the reference for an unavailable Model; Ryuzi's message must name the Provider as well as the ID. The context-window warning comes from the built-in catalog and has no counterpart without one.",
+  "identity": {
+    "undecided": {
+      "aliasTargets": "claude-sonnet-5-5, claude-opus-5-5, claude-haiku-5-5 and claude-fable-5-2 and their display labels come from the comparator's catalog",
+      "warningTag": "'[claude-code:unrecognized_model]' carries the comparator's name",
+      "modelConfigDocsUrl": "the comparator's documentation link"
+    }
+  },
+  "keyForm": {
+    "dummyKey": "sk-ant-api03-{hex80}-{tag}: 'api' at characters 7-9 in every run",
+    "haikuOccurrences": "the 'haiku' case's request to claude-haiku-5-5 is the selected model, not a helper request: print mode makes no helper request, and '-p --model haiku' sends the same single request with sk-ant-dummy- and sk-dummy- keys (session-naming-key-form-120x40.json, evidence 200bc685-57b2-4436-95ad-1cba6ef1e8b8). claude-haiku-5-5 in identity.aliasTargets is a catalog entry"
+  },
+  "normalizations": [
+    "{dummyKey}, {mockPort} and the per-run directory names are per run. {productName} and {modelConfigDocsUrl} follow fixtures/terminal/first-run-120x40.json.",
+    "Only the request fields listed are compared; system prompt, tool definitions, reminders and the model-naming system message are bundled assets and are not recorded (systemNames records only the label and ID it names). Headers other than anthropic-beta follow fixtures/print/json-result.json. For the [1m] and best cases the whole request was compared with its plain counterpart after the per-run paths were replaced.",
+    "claude/fswatch-probe-{hex}/ and its probe file are the comparator's file-watch probe, removed once the probe settles and left by a process that exits first (static reading; rule and timings in print-model-full-id.json). Compare the temporary directory without them."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles (nine aliases, and the unknown ID under three mock behaviors) agreed on stdout, stderr, exit status, every request's model, stream flag, tool count, max_tokens, thinking, output_config and anthropic-beta, the directory listings after normalization, the proxy log and the credential check."
+}

@@ -1,0 +1,291 @@
+{
+  "case": "bash-notification-folder-grant-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "efd8254a-b215-4818-b81d-731f6279ed83",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--permission-mode",
+    "default",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "conditions": [
+    "Run 1 was inside a command sandbox. Run 2 used the same offline harness outside it. Each launch has a fresh home, profile, AppData, temporary directory and trusted workspace.",
+    "{profile}\\.claude.json sets hasCompletedOnboarding true, lastOnboardingVersion 2.1.337 and customApiKeyResponses.approved for the dummy key suffix. The workspace entry sets hasTrustDialogAccepted true. {profile}\\settings.json contains {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "PATH contains Windows system directories, Wbem and Windows PowerShell. The mock and dead HTTP_PROXY and HTTPS_PROXY are on loopback. NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1.",
+    "ANTHROPIC_API_KEY={dummyKey}, ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}, CLAUDE_CONFIG_DIR={profile}, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND={sshStub} and WT_SESSION={dummyGuid}.",
+    "Wait up to 90000 ms for the composer and pause 1500 ms. All waitFor steps matched. The start snapshot matches fixtures/terminal/composer-shell-mode-120x40.json $.expected.before for rows 35 to 38 and fixtures/terminal/model-origin-display.json $.cases[0].composer.rows[39] for the footer.",
+    "{ws}\\.claude\\settings.local.json contains {\"permissions\":{\"allow\":[\"Bash(sleep 3)\",\"Bash(echo BG_GRANT)\"]}}.",
+    "Create the empty sibling directory {home}\\outside before launch. The workspace path has 78 characters."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse",
+      "--queue-events",
+      "queue-4.sse"
+    ]
+  },
+  "queues": {
+    "notification-folder-grant": [
+      {
+        "id": "toolu_nfg_1",
+        "tool": "Bash",
+        "input": {
+          "command": "sleep 3; echo BG_GRANT",
+          "description": "BG_GRANT",
+          "run_in_background": true
+        },
+        "messageId": "msg_toolu_nfg_1",
+        "request": 1
+      },
+      {
+        "id": "toolu_nfg_2",
+        "tool": "Bash",
+        "input": {
+          "command": "mkdir ../outside/granted",
+          "description": "GRANT_TARGET"
+        },
+        "messageId": "msg_toolu_nfg_2",
+        "request": 2
+      },
+      {
+        "text": "GRANT_DONE",
+        "messageId": "msg_nfg_done",
+        "request": 3
+      },
+      {
+        "text": "GRANT_NOTICE",
+        "messageId": "msg_nfg_notice",
+        "unused": true
+      }
+    ]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "SHOW_BG_ORDER",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": [
+          "Do you want",
+          "outside"
+        ],
+        "timeoutMs": 20000,
+        "sleepMs": 500
+      },
+      "rows": {
+        "6": "❯ SHOW_BG_ORDER",
+        "8": "  GRANT_TARGET",
+        "9": "  ⎿  $ mkdir ../outside/granted",
+        "27": " GRANT_TARGET",
+        "30": " mkdir ../outside/granted",
+        "35": "   2. Yes, and always allow access to",
+        "36": "      {home}\\outside from this project"
+      },
+      "note": "GRANT_ASK. Rows 25, 26, 29, 31, 33, 34, 37 and 39 match fixtures/authorization/bash-shapes-follow-ups-120x40.json $.cases[3].question. There is no task count in the question."
+    },
+    {
+      "input": {
+        "sleepMs": 4000
+      }
+    },
+    {
+      "input": {
+        "keys": [
+          "2"
+        ],
+        "sleepMs": 1500
+      },
+      "rows": {
+        "10": "● Background command \"BG_GRANT\" completed (exit code 0)",
+        "12": "● GRANT_DONE",
+        "14": "✻ {pastVerb} for 1s · done {clock}"
+      },
+      "note": "GRANT_ANSWER. Row 8 matches fixtures/authorization/plan-mode-120x40.json $.steps[5].rows[8]. The footer matches fixtures/authorization/bash-failures-120x40.json $.steps[6].rows for rows 35 and 39 and fixtures/terminal/composer-shell-mode-120x40.json $.expected.before.rows for rows 36 to 38."
+    },
+    {
+      "input": {
+        "waitFor": [
+          "GRANT_NOTICE",
+          "GRANT_DONE"
+        ],
+        "timeoutMs": 20000,
+        "sleepMs": 2000
+      },
+      "note": "GRANT_SETTLED. All rows match GRANT_ANSWER. GRANT_NOTICE remains unused."
+    },
+    {
+      "input": {
+        "keys": [
+          "Ctrl+C",
+          "Ctrl+C"
+        ]
+      },
+      "exitCode": 0
+    }
+  ],
+  "expected": {
+    "rule": "Choice 2 ran mkdir. The result has no cache marker. One marked system text block follows it, with the background notice first and the directory update second. No separate notification turn followed.",
+    "providerRequests": 3,
+    "titleRequest": "Before main request 1, one title as in fixtures/selection/session-naming-key-form-120x40.json $.cases[0].steps[1].requestsByKeyForm.api03[0] for model, tools, roles and outputConfig. It gets ok without consuming a queued reply.",
+    "requestElapsedMs": [
+      0,
+      725,
+      7283
+    ],
+    "textLengths": {
+      "title": {
+        "system": [
+          70,
+          57,
+          3059
+        ],
+        "messages[0].content[0].text": 214,
+        "marker": "SHOW_BG_ORDER"
+      },
+      "allMainRequests": {
+        "system": [
+          70,
+          57,
+          7404
+        ],
+        "messages[0].content[0].text": 580,
+        "messages[1].content[0].text in request 1, messages[1].content thereafter": 10376
+      }
+    },
+    "toolResults": [
+      {
+        "tool_use_id": "toolu_nfg_1",
+        "type": "tool_result",
+        "content": "Functional opening through the output path and period as in fixtures/authorization/bash-process-control-120x40.json $.expected.toolResults.startedInBackground.content with {taskId}.",
+        "is_error": false
+      },
+      {
+        "tool_use_id": "toolu_nfg_2",
+        "type": "tool_result",
+        "content": "fixtures/authorization/bash-allowed-tools-print.json $.expected.secondRequestToolResult.content",
+        "is_error": false
+      }
+    ],
+    "toolResultPositions": [
+      {
+        "request": 2,
+        "message": 3,
+        "characters": 473,
+        "cache_control": {
+          "type": "ephemeral"
+        },
+        "guidanceOffset": 244,
+        "guidanceCharacters": 229,
+        "taskId": "{taskId}",
+        "outputFile": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output"
+      },
+      {
+        "request": 3,
+        "message": 5,
+        "characters": 31
+      }
+    ],
+    "notificationBlocks": [
+      {
+        "request": 3,
+        "message": 6,
+        "role": "system",
+        "block": 0,
+        "type": "text",
+        "characters": 1045,
+        "cache_control": {
+          "type": "ephemeral"
+        },
+        "systemReminder": false,
+        "notifications": [
+          {
+            "systemNotificationOffset": 0,
+            "taskNotificationOffset": 494,
+            "task-id": "{taskId}",
+            "tool-use-id": "toolu_nfg_1",
+            "output-file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+            "status": "completed",
+            "summary": "Background command \"BG_GRANT\" completed (exit code 0)",
+            "markerOffsets": {
+              "BG_GRANT": 830
+            }
+          }
+        ],
+        "environmentUpdate": {
+          "offset": 896,
+          "characters": 149,
+          "text": "fixtures/authorization/grant-update-request-120x40.json $.expected.requestAfterChoice2.messagesAppended[2].content[0].text with {home}\\outside as the added directory."
+        }
+      }
+    ],
+    "outputFiles": {
+      "{taskId}": {
+        "content": "BG_GRANT\n\n[exited with code 0]\n",
+        "markerOffsets": {
+          "BG_GRANT": 0
+        }
+      }
+    },
+    "transcriptDecisions": [
+      {
+        "decision": "accept",
+        "source": "config",
+        "reasonType": "subcommandResults"
+      },
+      "fixtures/authorization/bash-repeat-approval-120x40.json $.cases[0].transcriptDecisions[1]"
+    ],
+    "environmentAttachment": "As in fixtures/authorization/grant-update-request-120x40.json $.expected.transcript with {home}\\outside in place of {ws} in the snapshot and the added list.",
+    "files": {
+      "outside": [
+        "granted/"
+      ],
+      "workspace": [
+        ".claude/settings.local.json"
+      ],
+      "localSettings": "The permissions.allow list is unchanged. No key was added or removed."
+    },
+    "processesLeft": [],
+    "request": "Main request 1 has the prompt at messages[0].content[1]. For each toolResultPositions entry the user tool_result is block 0. The preceding assistant message replays the previous reply at block 0. Positions and toolResults correspond in order. An omitted cache_control means no marker on that result.",
+    "toolsOffered": "fixtures/authorization/plan-mode-questions-120x40.json $.provider.tools",
+    "inputTypes": "fixtures/terminal/composer-shell-mode-120x40.json $.expected.tools in offered order.",
+    "descriptionLengths": "fixtures/authorization/subagent-bash-prompt-120x40.json $.expected.descriptionLengths for tools[i].description and the descriptions under tools[i].input_schema.properties in all main requests.",
+    "providerRequestsNote": "providerRequests counts main requests only.",
+    "notificationLayout": "Each listed message has one text block. Offsets locate the system notification marker and <task-notification> in that block. Child tags follow the order in fixtures/authorization/bash-failures-print.json $.cases[3].expect.thirdRequest. Each outputFiles entry gives the file at the matching output-file path after exit."
+  },
+  "identity": {
+    "undecided": {
+      "provider": "Claude Code, the model identifiers, .claude.json and the provider environment names identify the measured launch.",
+      "outputPath": "The claude component of the task output path is captured literally.",
+      "settingsPath": ".claude/settings.local.json is the local permission file."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE. {ws} and {profile} are its ws and profile directories. {dummyKey} is the disposable credential, {mockPort} the loopback mock port and {sshStub} the Git shell command for the local SSH stub. {dummyGuid} stands for WT_SESSION.",
+    "Provider arguments describe replay. Each queue starts at queue-1.sse. Request numbers start at 1 and count only main requests. A queue entry names the request it answers. Message, block and character offsets start at 0. A marker offset of -1 means absent. Lengths count Unicode characters before substitutions. The system arrays give system[i].text lengths.",
+    "requestElapsedMs measures arrivals from the first main request. Elapsed times and text lengths are observations only. Compare only listed fields.",
+    "{temp} is the temporary directory under {home}. {hex16} and {sessionId} stand for the directory identifiers. {taskId} is the background command identifier. Paths use backslashes. Guidance offsets start after the functional opening and separating space. The result stays at the same position in later requests without the cache marker.",
+    "Rows are zero-based and settled. Only listed and referenced rows are compared. Retain U+00A0 inside rows and ignore trailing spaces. {pastVerb} is the activity verb and {clock} the displayed time. Elapsed counters are observed values. Rewrap the folder label after path substitution.",
+    "Referenced full-width rules use 120 copies of ─ or ╌. The effort notice starts after 100 spaces."
+  ],
+  "coverage": "Two runs. Run 1 inside a command sandbox and run 2 outside it agreed on arguments, first prompt, queued replies and exit code. Only run 2 supplies shell outcomes. Both runs showed the folder choice and placed the notification before the update in request 3. Other completion timings and permission choices are not covered."
+}

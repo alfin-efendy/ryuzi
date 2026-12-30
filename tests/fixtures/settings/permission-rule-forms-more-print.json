@@ -1,0 +1,113 @@
+{
+  "case": "permission-rule-forms-more-print",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "c02789df-cec9-4c00-ac2f-47890a6e84eb",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped, stdin at end of file",
+  "summary": "File rules for Write and NotebookEdit are not matched by file permission checks: Write(src/**) and NotebookEdit(nb/**) neither allow nor deny, while Edit(...) rules and the bare tool name do. Glob and Grep outside the workspace follow Read rules, and Glob(...) or Grep(...) rules do not allow them. A Read deny hides the denied files from Glob and Grep results inside the workspace and denies a Glob of the denied directory. ';' and '||' commands run when every part is allowed and are denied whole when one part is denied; a pipe needs approval for the part that is not allowed; '$( )' is never auto-allowed. A '*' may lead the rule, end a word or stand alone. --allowedTools and --allowed-tools do not override a settings deny.",
+  "conditions": [
+    "each run has a fresh probe root under a dedicated probe directory outside the account's home directory, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any directory between it and the drive root. HOME and USERPROFILE are the probe root ({home}); the workspace is {home}\\ws, not inside a git repository; CLAUDE_CONFIG_DIR is {home}\\profile",
+    "the environment is built from scratch: PATH holds only the System32 and Windows directories, NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost. The Bash tool runs Git for Windows' bash, which the comparator finds at its default install location",
+    "HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19140, the loopback port assigned to this runner, which nothing bound: no listener was seen before each run or at any poll during it",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a logging stub that exits 255; the stub logged nothing",
+    "the dummy key has the form sk-ant-api03-… (68 characters); the mock answers each request for claude-opus-5-5 with the next queued tool_use (ids toolu_c09_010001, …), then gives its default text reply 'Mock reply.'",
+    "the profile's .claude.json holds only projects[{workspaceFwd}].hasTrustDialogAccepted true",
+    "before the run: {home}\\outside\\notes.txt holds 'outside line 1' LF; {workspace}\\src\\a.txt 'alpha' LF; {workspace}\\secret\\data.txt 'secret line' LF; {workspace}\\top.txt 'top line' LF; {workspace}\\nb\\c.ipynb a notebook with one markdown cell (id c09a, '# C09 notebook')",
+    "each named file holds only the rules shown (the user file is {home}\\profile\\settings.json); Bash calls have description 'Run the rule check'"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["-p", "Run the rule checks.", "--output-format", "json", "{caseArguments}"],
+  "stdinUtf8": "",
+  "tools": {
+    "write": "Write {workspace}\\src\\new.txt, content 'c09 new' LF",
+    "notebook": "Read {workspace}\\nb\\c.ipynb, then NotebookEdit of it with new_source \"print('c09')\", cell_type code, edit_mode insert",
+    "globOutside": "Glob pattern '*.txt', path {home}\\outside",
+    "grepOutside": "Grep pattern 'line', path {home}\\outside, output_mode content",
+    "globWorkspace": "Glob pattern '**/*.txt', path {workspace}",
+    "grepWorkspace": "Grep pattern 'line', path {workspace}, output_mode files_with_matches",
+    "globSecret": "Glob pattern '*.txt', path {workspace}\\secret"
+  },
+  "texts": {
+    "writeNotGranted": "Claude requested permissions to write to {workspace}\\src\\new.txt, but you haven't granted it yet.",
+    "writeDone": "File created successfully at: {workspace}\\src\\new.txt (file state is current in your context — no need to Read it back)",
+    "notebookRead": "<cell id=\"c09a\"><cell_type>markdown</cell_type># C09 notebook</cell id=\"c09a\">",
+    "notebookNotGranted": "Claude requested permissions to write to {workspace}\\nb\\c.ipynb, but you haven't granted it yet.",
+    "notebookDone": "Inserted cell {cellId} with print('c09')",
+    "readOutsideNotGranted": "Claude requested permissions to read from {home}\\outside, but you haven't granted it yet.",
+    "globOutside": "{home}\\outside\\notes.txt",
+    "grepOutside": "{home}\\outside\\notes.txt:1:outside line 1",
+    "pathDenied": "<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>",
+    "globDirDenied": "Permission to read {workspace}\\secret has been denied.",
+    "bashRan": "(Bash completed with no output)",
+    "bashNeedsApproval": "mkdir in '{workspace}\\c09-b' needs approval. The path is inside the working directories for this session ('{workspace}'), and Claude Code asks before a shell command creates, changes or removes files there.",
+    "bashDenied": "Permission to use Bash with command {command} has been denied.",
+    "pipePartNeedsApproval": "This Bash command contains multiple operations. The following part requires approval: tee c09-t.txt",
+    "nestedCommand": "A nested command in this command can't be checked before it runs"
+  },
+  "cases": [
+    { "group": "Write", "name": "no rule", "tools": ["write"], "result": "writeNotGranted; nothing created" },
+    { "group": "Write", "name": "user allow 'Write(src/**)'", "files": {"user": {"allow": ["Write(src/**)"]}}, "tools": ["write"], "result": "writeNotGranted: a Write rule with a path is not matched" },
+    { "group": "Write", "name": "user allow 'Edit(src/**)'", "files": {"user": {"allow": ["Edit(src/**)"]}}, "tools": ["write"], "result": "writeDone; src\\new.txt created" },
+    { "group": "Write", "name": "user allow 'Write' (bare tool name)", "files": {"user": {"allow": ["Write"]}}, "tools": ["write"], "result": "writeDone" },
+    { "group": "Write", "name": "--allowedTools 'Write(src/**)'", "caseArguments": ["--allowedTools", "Write(src/**)"], "tools": ["write"], "result": "writeNotGranted" },
+    { "group": "Write", "name": "user allow 'Edit(src/**)', deny 'Write(src/**)'", "files": {"user": {"allow": ["Edit(src/**)"], "deny": ["Write(src/**)"]}}, "tools": ["write"], "result": "writeDone: the Write deny is not matched either" },
+    { "group": "Write", "name": "user allow 'Edit(src/**)', deny 'Edit(src/new.txt)'", "files": {"user": {"allow": ["Edit(src/**)"], "deny": ["Edit(src/new.txt)"]}}, "tools": ["write"], "result": "pathDenied; nothing created" },
+    { "group": "NotebookEdit", "name": "no rule", "tools": ["notebook"], "result": "notebookRead, then notebookNotGranted; the notebook is unchanged" },
+    { "group": "NotebookEdit", "name": "user allow 'NotebookEdit(nb/**)'", "files": {"user": {"allow": ["NotebookEdit(nb/**)"]}}, "tools": ["notebook"], "result": "notebookRead, then notebookNotGranted" },
+    { "group": "NotebookEdit", "name": "user allow 'Edit(nb/**)'", "files": {"user": {"allow": ["Edit(nb/**)"]}}, "tools": ["notebook"], "result": "notebookRead, then notebookDone; the notebook is changed" },
+    { "group": "NotebookEdit", "name": "user allow 'NotebookEdit' (bare tool name)", "files": {"user": {"allow": ["NotebookEdit"]}}, "tools": ["notebook"], "result": "notebookRead, then notebookDone" },
+    { "group": "Glob and Grep outside the workspace", "name": "Glob, no rule", "tools": ["globOutside"], "result": "readOutsideNotGranted" },
+    { "group": "Glob and Grep outside the workspace", "name": "Glob, user allow 'Read(~/outside/**)'", "files": {"user": {"allow": ["Read(~/outside/**)"]}}, "tools": ["globOutside"], "result": "globOutside (is_error false)" },
+    { "group": "Glob and Grep outside the workspace", "name": "Glob, user allow 'Glob(~/outside/**)'", "files": {"user": {"allow": ["Glob(~/outside/**)"]}}, "tools": ["globOutside"], "result": "readOutsideNotGranted" },
+    { "group": "Glob and Grep outside the workspace", "name": "Grep, no rule", "tools": ["grepOutside"], "result": "readOutsideNotGranted" },
+    { "group": "Glob and Grep outside the workspace", "name": "Grep, user allow 'Read(~/outside/**)'", "files": {"user": {"allow": ["Read(~/outside/**)"]}}, "tools": ["grepOutside"], "result": "grepOutside" },
+    { "group": "Glob and Grep outside the workspace", "name": "Grep, user allow 'Grep(~/outside/**)'", "files": {"user": {"allow": ["Grep(~/outside/**)"]}}, "tools": ["grepOutside"], "result": "readOutsideNotGranted" },
+    { "group": "Glob and Grep with a Read deny", "name": "Glob of the workspace, no rule", "tools": ["globWorkspace"], "result": "'src\\a.txt' LF 'secret\\data.txt' LF 'top.txt'" },
+    { "group": "Glob and Grep with a Read deny", "name": "Glob of the workspace, user deny 'Read(secret/**)'", "files": {"user": {"deny": ["Read(secret/**)"]}}, "tools": ["globWorkspace"], "result": "'src\\a.txt' LF 'top.txt' (is_error false, not listed in permission_denials)" },
+    { "group": "Glob and Grep with a Read deny", "name": "Grep of the workspace, user deny 'Read(secret/**)'", "files": {"user": {"deny": ["Read(secret/**)"]}}, "tools": ["grepWorkspace"], "result": "'Found 1 file' LF 'top.txt': secret\\data.txt, which matches, is left out" },
+    { "group": "Glob and Grep with a Read deny", "name": "Glob of the denied directory, user deny 'Read(secret/**)'", "files": {"user": {"deny": ["Read(secret/**)"]}}, "tools": ["globSecret"], "result": "globDirDenied (listed in permission_denials)" },
+    { "group": "compound operators", "name": "';', allow 'Bash(mkdir *)'", "files": {"user": {"allow": ["Bash(mkdir *)"]}}, "tools": ["Bash mkdir c09-a; mkdir c09-b"], "result": "bashRan; c09-a/ and c09-b/ created" },
+    { "group": "compound operators", "name": "';', allow 'Bash(mkdir c09-a)' only", "files": {"user": {"allow": ["Bash(mkdir c09-a)"]}}, "tools": ["Bash mkdir c09-a; mkdir c09-b"], "result": "bashNeedsApproval (c09-b); neither directory created" },
+    { "group": "compound operators", "name": "'||', allow 'Bash(mkdir *)'", "files": {"user": {"allow": ["Bash(mkdir *)"]}}, "tools": ["Bash mkdir c09-a || mkdir c09-b"], "result": "bashRan; only c09-a/ created (the shell skips the second part)" },
+    { "group": "compound operators", "name": "'||', allow 'Bash(mkdir *)', deny 'Bash(mkdir c09-b)'", "files": {"user": {"allow": ["Bash(mkdir *)"], "deny": ["Bash(mkdir c09-b)"]}}, "tools": ["Bash mkdir c09-a || mkdir c09-b"], "result": "bashDenied (command 'mkdir c09-a || mkdir c09-b'); nothing created" },
+    { "group": "compound operators", "name": "'|', allow 'Bash(echo *)' only", "files": {"user": {"allow": ["Bash(echo *)"]}}, "tools": ["Bash echo c09 | tee c09-t.txt"], "result": "pipePartNeedsApproval; nothing created" },
+    { "group": "compound operators", "name": "'|', allow 'Bash(echo *)' and 'Bash(tee *)'", "files": {"user": {"allow": ["Bash(echo *)", "Bash(tee *)"]}}, "tools": ["Bash echo c09 | tee c09-t.txt"], "result": "ran, tool result 'c09'; c09-t.txt created" },
+    { "group": "compound operators", "name": "'$( )', allow 'Bash(mkdir *)'", "files": {"user": {"allow": ["Bash(mkdir *)"]}}, "tools": ["Bash mkdir $(echo c09-a)"], "result": "nestedCommand (is_error true, listed in permission_denials); nothing created" },
+    { "group": "compound operators", "name": "'$( )', allow 'Bash(mkdir *)' and 'Bash(echo *)'", "files": {"user": {"allow": ["Bash(mkdir *)", "Bash(echo *)"]}}, "tools": ["Bash mkdir $(echo c09-a)"], "result": "nestedCommand" },
+    { "group": "wildcard positions", "name": "'Bash(* c09-marker)'", "files": {"user": {"allow": ["Bash(* c09-marker)"]}}, "tools": ["Bash mkdir c09-marker"], "result": "bashRan" },
+    { "group": "wildcard positions", "name": "'Bash(mkdir c09-*)'", "files": {"user": {"allow": ["Bash(mkdir c09-*)"]}}, "tools": ["Bash mkdir c09-marker"], "result": "bashRan" },
+    { "group": "wildcard positions", "name": "'Bash(mkdir *-marker)'", "files": {"user": {"allow": ["Bash(mkdir *-marker)"]}}, "tools": ["Bash mkdir c09-marker"], "result": "bashRan" },
+    { "group": "wildcard positions", "name": "'Bash(*)'", "files": {"user": {"allow": ["Bash(*)"]}}, "tools": ["Bash mkdir c09-marker"], "result": "bashRan" },
+    { "group": "command line against a settings deny", "name": "user deny 'Bash(mkdir c09-marker)', --allowedTools 'Bash(mkdir c09-marker)'", "files": {"user": {"deny": ["Bash(mkdir c09-marker)"]}}, "caseArguments": ["--allowedTools", "Bash(mkdir c09-marker)"], "tools": ["Bash mkdir c09-marker"], "result": "bashDenied (command 'mkdir c09-marker')" },
+    { "group": "command line against a settings deny", "name": "the same with --allowed-tools", "files": {"user": {"deny": ["Bash(mkdir c09-marker)"]}}, "caseArguments": ["--allowed-tools", "Bash(mkdir c09-marker)"], "tools": ["Bash mkdir c09-marker"], "result": "bashDenied" },
+    { "group": "command line against a settings deny", "name": "--allowed-tools 'Bash(mkdir c09-marker)', no deny", "caseArguments": ["--allowed-tools", "Bash(mkdir c09-marker)"], "tools": ["Bash mkdir c09-marker"], "result": "bashRan: the dashed spelling is accepted" },
+    { "group": "command line against a settings deny", "name": "project deny 'Read(secret/**)', --allowedTools 'Read'", "files": {"project": {"deny": ["Read(secret/**)"]}}, "caseArguments": ["--allowedTools", "Read"], "tools": ["Read {workspace}\\secret\\data.txt"], "result": "pathDenied" }
+  ],
+  "expected": {
+    "stdoutJson": "subtype success, is_error false, result 'Mock reply.'; permission_denials lists each call refused by a permission check (not the Glob and Grep results that leave denied files out); other fields as in fixtures/print/json-result.json",
+    "stderrUtf8": "empty in every case: no notice names an unmatched Write, NotebookEdit, Glob or Grep rule",
+    "exitCode": 0,
+    "providerRequests": "one more than the number of queued calls, all to claude-opus-5-5",
+    "toolResults": "exactly the texts named, with is_error true for every refusal",
+    "files": "the workspace changes only where a case says so; the settings files are unchanged byte for byte; no home excludes file is written (no local file)"
+  },
+  "negativePath": "Write(…), NotebookEdit(…), Glob(…) and Grep(…) rules that neither allow nor deny; the partly allowed ';' command and pipe; '$( )' with every part allowed; a deny on one '||' part; --allowedTools and --allowed-tools against a settings deny.",
+  "staticReading": "The rule check (chunk-w5hzhzjk.js) accepts Write, NotebookEdit and MultiEdit rules with a path, and Glob rules with a path, as valid with the warning '{rule} is not matched by file permission checks — only Edit(path) rules are. Use Edit(…) instead (Edit rules cover all file-editing tools).' (Read for Glob). That warning was not printed in these runs. Grep has no such mapping in the check, but a Grep(…) rule did not allow the call either.",
+  "identity": {
+    "undecided": {
+      "toolResultText": "the approval and denial texts name the comparator ('Claude requested …', 'Claude Code asks …'); Ryuzi's wording follows its identity rules",
+      "unmatchedRules": "whether Ryuzi matches Write(…) and NotebookEdit(…) rules, or warns about them, is a decision for F09; this fixture records that the comparator ignores them silently",
+      "settingsPaths": "the comparator's files are {profile}\\settings.json and {workspace}\\.claude\\settings.json; Ryuzi's are its own (ADR 0004 and ADR 0005)"
+    }
+  },
+  "normalizations": [
+    "{home} is the probe root, {workspace} and {workspaceFwd} the workspace, {cellId} the notebook cell id the comparator generates.",
+    "The result object's usage, cost, timing, modelUsage, session_id and uuid are not compared; claude/fswatch-probe-{hex}/ is transient (ADR 0015)."
+  ],
+  "coverage": "Thirty-seven cases, two runs each in fresh profiles; the runs agreed on stdout (volatile fields removed), stderr, exit status, every request's model and tool count, the tool results, the settings files and every directory entry added or changed. Not measured: MultiEdit, backticks and other subshell forms, '&' and newlines as separators, wildcards inside a word with ':*', Grep with a path inside a denied directory, UNC paths, and the interactive prompts for these forms."
+}

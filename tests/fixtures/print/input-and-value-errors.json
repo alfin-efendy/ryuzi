@@ -1,0 +1,171 @@
+{
+  "case": "print-input-and-value-errors",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "9efadcd5-35fa-4611-ac3b-5d813259bb81",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "fresh profile, workspace, home and temporary directories per run under a probe root on another drive than the account's home; the home directory is the workspace's parent and also holds the profile, app data and temporary directories. No directory from the probe root up to the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git",
+    "project instruction-file discovery disabled so no directory above the probe root can contribute",
+    "the loopback recording mock (tools/mock-provider) runs in every case, answering every Messages request with a streamed one-line reply; ANTHROPIC_MODEL=claude-opus-5-5. Unless a case says otherwise, ANTHROPIC_API_KEY holds a dummy key and ANTHROPIC_BASE_URL names the mock",
+    "environment built from scratch: system variables and a minimal PATH; TEMP and TMP name the same per-run directory; telemetry, nonessential traffic and updates disabled",
+    "HTTPS_PROXY and HTTP_PROXY at a refusing logger on the node's assigned loopback port; NO_PROXY=127.0.0.1,localhost. The logger recorded no connection in any run",
+    "color disabled",
+    "piped stdin, stdout and stderr unless a case says otherwise; stdin is written as stated, then closed",
+    "the process shares the harness's console: no creation flag gives it a console of its own",
+    "the process starts suspended inside a job object, so every process that joins its job is counted"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "ANTHROPIC_MODEL": "claude-opus-5-5",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "reply": "Mock reply.",
+    "usage": { "input_tokens": 12, "output_tokens": 5 }
+  },
+  "cases": [
+    {
+      "argv": ["-p", ""],
+      "stdinUtf8": "",
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "exitCode": 1,
+        "entries": "initialized"
+      },
+      "note": "an empty prompt argument counts as no argument: the message and effects of fixtures/print/no-input.json"
+    },
+    {
+      "argv": ["-p", " \t ", "--output-format", "json"],
+      "stdinUtf8": "",
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "Error: Input contained only whitespace. Provide a prompt with text through stdin or as a prompt argument when using --print\n",
+        "exitCode": 1,
+        "entries": "initialized"
+      },
+      "note": "the input error is plain text on stderr even with JSON output: no JSON result is written (fixtures/print/whitespace-only-input.json)"
+    },
+    {
+      "argv": ["-p", "--output-format"],
+      "stdinUtf8": "",
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "error: option '--output-format <format>' argument missing\n",
+        "exitCode": 1,
+        "entries": "none"
+      },
+      "note": "the same bytes as without -p (fixtures/cli/missing-output-format-value.json)"
+    },
+    {
+      "argv": ["-p", "--input-format"],
+      "stdinUtf8": "",
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "error: option '--input-format <format>' argument missing\n",
+        "exitCode": 1,
+        "entries": "none"
+      }
+    },
+    {
+      "argv": ["-p", "--output-format", "stream-json"],
+      "stdinUtf8": "Reply with one line.\n",
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "Error: When using --print, --output-format=stream-json requires --verbose\n",
+        "exitCode": 1,
+        "entries": "initialized"
+      },
+      "note": "checked after the input is read and the session is set up, so the profile and temporary-directory effects are those of no input; no request is sent"
+    },
+    {
+      "argv": ["-p", "--output-format", "stream-json"],
+      "stdinUtf8": "",
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "exitCode": 1,
+        "entries": "initialized"
+      },
+      "note": "with no input the empty-input error comes first"
+    },
+    {
+      "argv": ["-p", "--input-format", "stream-json"],
+      "stdinUtf8": "Reply with one line.\n",
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "Error: --input-format=stream-json requires output-format=stream-json.\n",
+        "exitCode": 1,
+        "entries": {
+          "configuration": [".claude.json", "backups/", "backups/.claude.json.backup.{ms}"],
+          "others": "none: no sessions/ in the profile and nothing in the temporary directory"
+        }
+      },
+      "note": "checked during start-up, before the session is set up (no sessions/ and no claude/), and by static reading before stdin is read"
+    },
+    {
+      "environment": "ANTHROPIC_API_KEY unset; ANTHROPIC_BASE_URL still names the mock",
+      "argv": ["-p"],
+      "stdinUtf8": "Reply with one line.\n",
+      "expect": {
+        "stdoutUtf8": "Not logged in · Please run /login\n",
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "entries": "answered"
+      },
+      "note": "the turn's result is the authentication message, so text output prints it on stdout with LF, as for the final 401 message of fixtures/print/invalid-key-401.json; stderr stays empty. The mock received nothing and the logger no connection. The profile gets the full print initialization, session file included"
+    },
+    {
+      "environment": "ANTHROPIC_BASE_URL=ftp://127.0.0.1:{mockPort} with the dummy key",
+      "argv": ["-p"],
+      "stdinUtf8": "Reply with one line.\n",
+      "expect": {
+        "stdoutUtf8": "API Error: Unable to connect to API (ERR_INVALID_ARG_VALUE)\n",
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "entries": {
+          "configuration": "the profile entries of fixtures/print/stdin-text.json expected.entriesAfterExit, plus .last-cleanup",
+          "temporary directory": ["claude/"]
+        }
+      },
+      "note": "a non-http base URL is not rejected at start-up. Each attempt fails inside the client before any connection (no request reached the mock, no connection the logger), and the failure is retried like a refused connection (fixtures/print/connection-error-before-response.json): the session file records 11 requests and 10 retry errors with maxRetries 10. The final message is the turn's result on stdout. Both runs took 174107-190467 ms (evidence 9efadcd5-35fa-4611-ac3b-5d813259bb81); times are not compared. The profile's .last-cleanup marker appeared only in these long runs and the file-watch probe was gone; both are timing effects"
+    },
+    {
+      "stderr": "the read end of stderr is closed before the process is created",
+      "argv": ["-p"],
+      "stdinUtf8": "",
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrDelivered": "nothing",
+        "exitCode": 1,
+        "entries": "initialized"
+      },
+      "note": "the same status and effects as fixtures/print/no-input.json with stderr read; there is no other diagnostic and no crash (compare fixtures/cli/parser-error-stderr-closed.json)"
+    }
+  ],
+  "expected": {
+    "providerRequests": 0,
+    "processes": { "created": 1, "runningAfterExit": 0 },
+    "entriesNone": "none in the workspace, home, profile, local app data, roaming app data or temporary directory",
+    "entriesInitialized": {
+      "configuration": [".claude.json", "backups/", "backups/.claude.json.backup.{ms}", "sessions/"],
+      "temporary directory": ["claude/"],
+      "others": "none: the workspace, home, local app data and roaming app data stay empty (fixtures/print/no-input.json)"
+    },
+    "entriesAnswered": "fixtures/print/stdin-text.json expected.entriesAfterExit (profile and temporary directory), the file-watch probe under the timed rule of fixtures/print/file-watch-probe-timing.json",
+    "stillEmptyAfterExit": ["workspace", "home (excluding the probe directories inside it)", "local app data", "roaming app data"]
+  },
+  "staticReading": "Order of checks: the parser first (missing values, invalid choices); then, during start-up, --input-format=stream-json without --output-format=stream-json; then the reading of stdin and the session set-up; then the empty-input and whitespace-only checks on the joined input; then --output-format=stream-json without --verbose; then the turn.",
+  "identity": "'Not logged in · Please run /login' names the comparator's /login command. Ryuzi's own wording for a missing credential follows ADR 0002 and its M2 entries; this fixture records the comparator's stream, status and effects for that case, not Ryuzi's words. 'API Error: Unable to connect to API (...)' names no product.",
+  "normalizations": [
+    "{mockPort} and {dummyKey} are per-run; {ms} in a backup file name is a millisecond timestamp. The middle dot in the not-logged-in message is U+00B7, encoded as UTF-8 C2 B7.",
+    "Profile entries are the comparator's own layout under its configuration directory; they are recorded, not prescribed. The temporary directory's file-watch probe is transient (ADR 0015) and its claude/ is compared as Ryuzi's empty ryuzi/ (ADR 0019)."
+  ],
+  "coverage": "Ten argument lists or conditions, twice each in fresh profiles. Not covered: stream-json with --verbose, an ANTHROPIC_BASE_URL that is not a URL at all, an https base URL, an auth token instead of a key, and stderr closed for the other input errors."
+}

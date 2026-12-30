@@ -1,0 +1,374 @@
+{
+  "case": "pretooluse-conflicting-decisions-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "7c41ba0c-308a-4570-9c76-8737f37a5d65",
+  "platform": "Windows",
+  "host": "none: print with captured stdout and stderr",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Each run used a fresh home, profile, app data, temporary directory and workspace. Run 1 was inside a command sandbox. Run 2 was outside it with the same offline harness.",
+    "The backup of {profileDir}\\.claude.json contains only the workspace entry in projects with hasTrustDialogAccepted true. User settings are in {profileDir}\\settings.json.",
+    "PATH contains System32, Windows, Wbem and WindowsPowerShell. The mock Provider is on loopback. Both proxies point to a dead loopback port.",
+    "The top-level argv is the first case's. Only hook-conflict-3 loads the deny hook from a plugin. The queue is the same in all three cases.",
+    "The prompt follows -p. stdinUtf8 denotes no scripted input.",
+    "Provider args describe replay of the captured six-event streams. The original mock command line is absent."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse"
+    ],
+    "scripts": "queue-1 (msg_hc-write) Write tool_use hc-write {\"file_path\": \"{ws}\\\\hook.txt\", \"content\": \"HOOK_WRITE\"}. queue-2 (msg_hc_done) text 'HOOK_DONE'"
+  },
+  "contributions": {
+    "{home}/hook_conflict.py": "Reads JSON stdin, waits the configured delay in milliseconds and prints one hookSpecificOutput object with hookEventName, permissionDecision and permissionDecisionReason. Appends the label, PID, start and finish times, delay, decision, reason, event, tool-use ID and sorted stdin keys to {home}/hook-log.jsonl.",
+    "hook-conflict-1": {
+      "userSettings": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_conflict.py {homeFwd} allow-0ms 0 allow HOOK_ALLOW\"\n          }\n        ],\n        \"matcher\": \"Write\"\n      },\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_conflict.py {homeFwd} deny-300ms 300 deny HOOK_DENY\"\n          }\n        ],\n        \"matcher\": \"Write\"\n      }\n    ]\n  }\n}"
+    },
+    "hook-conflict-2": {
+      "userSettings": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_conflict.py {homeFwd} allow-300ms 300 allow HOOK_ALLOW\"\n          }\n        ],\n        \"matcher\": \"Write\"\n      },\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_conflict.py {homeFwd} deny-0ms 0 deny HOOK_DENY\"\n          }\n        ],\n        \"matcher\": \"Write\"\n      }\n    ]\n  }\n}"
+    },
+    "hook-conflict-3": {
+      "userSettings": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_conflict.py {homeFwd} allow-0ms 0 allow HOOK_ALLOW\"\n          }\n        ],\n        \"matcher\": \"Write\"\n      }\n    ]\n  }\n}",
+      "{home}/hook-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"hook-probe\"\n}",
+      "{home}/hook-plugin/hooks/hooks.json": "{\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_conflict.py {homeFwd} deny-300ms 300 deny HOOK_DENY\"\n          }\n        ],\n        \"matcher\": \"Write\"\n      }\n    ]\n  }\n}"
+    }
+  },
+  "argv": [
+    "-p",
+    "HOOK_CONFLICT",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--include-hook-events"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "hook-conflict-1",
+      "contributions": "hook-conflict-1",
+      "action": "allow immediately, deny after 300 ms",
+      "argv": [
+        "-p",
+        "HOOK_CONFLICT",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-hook-events"
+      ],
+      "expect": {
+        "hookRuns": [
+          {
+            "event": "PreToolUse",
+            "label": "allow-0ms",
+            "tool_use_id": "hc-write",
+            "observedMs": {
+              "start": 0.5,
+              "finish": 0.6
+            },
+            "exitCode": 0
+          },
+          {
+            "event": "PreToolUse",
+            "label": "deny-300ms",
+            "tool_use_id": "hc-write",
+            "observedMs": {
+              "start": 0,
+              "finish": 300.6
+            },
+            "exitCode": 0
+          }
+        ],
+        "records": [
+          "system/init with plugins as in fixtures/extensions/plugin-dir-print.json cases[1].expect.init.plugins[1..4]",
+          "assistant tool_use hc-write from queue-1",
+          {
+            "type": "system",
+            "subtype": "hook_started",
+            "hook_id": "{hookId1}",
+            "hook_name": "PreToolUse:Write",
+            "hook_event": "PreToolUse"
+          },
+          {
+            "type": "system",
+            "subtype": "hook_started",
+            "hook_id": "{hookId2}",
+            "hook_name": "PreToolUse:Write",
+            "hook_event": "PreToolUse"
+          },
+          {
+            "type": "system",
+            "subtype": "hook_response",
+            "hook_id": "{hookId1}",
+            "hook_name": "PreToolUse:Write",
+            "hook_event": "PreToolUse",
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"allow\", \"permissionDecisionReason\": \"HOOK_ALLOW\"}}\r\n",
+            "exit_code": 0,
+            "outcome": "success"
+          },
+          {
+            "type": "system",
+            "subtype": "hook_response",
+            "hook_id": "{hookId2}",
+            "hook_name": "PreToolUse:Write",
+            "hook_event": "PreToolUse",
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"HOOK_DENY\"}}\r\n",
+            "exit_code": 0,
+            "outcome": "success"
+          },
+          "user tool_result as in expected.secondRequestToolResult without cache_control",
+          "assistant text HOOK_DONE from queue-2",
+          "result as in expected.stdoutJson"
+        ]
+      }
+    },
+    {
+      "name": "hook-conflict-2",
+      "contributions": "hook-conflict-2",
+      "action": "allow after 300 ms, deny immediately",
+      "argv": [
+        "-p",
+        "HOOK_CONFLICT",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-hook-events"
+      ],
+      "expect": {
+        "hookRuns": [
+          {
+            "event": "PreToolUse",
+            "label": "deny-0ms",
+            "tool_use_id": "hc-write",
+            "observedMs": {
+              "start": 5.8,
+              "finish": 5.9
+            },
+            "exitCode": 0
+          },
+          {
+            "event": "PreToolUse",
+            "label": "allow-300ms",
+            "tool_use_id": "hc-write",
+            "observedMs": {
+              "start": 0,
+              "finish": 300.6
+            },
+            "exitCode": 0
+          }
+        ],
+        "records": [
+          "system/init with plugins as in fixtures/extensions/plugin-dir-print.json cases[1].expect.init.plugins[1..4]",
+          "assistant tool_use hc-write from queue-1",
+          {
+            "type": "system",
+            "subtype": "hook_started",
+            "hook_id": "{hookId1}",
+            "hook_name": "PreToolUse:Write",
+            "hook_event": "PreToolUse"
+          },
+          {
+            "type": "system",
+            "subtype": "hook_started",
+            "hook_id": "{hookId2}",
+            "hook_name": "PreToolUse:Write",
+            "hook_event": "PreToolUse"
+          },
+          {
+            "type": "system",
+            "subtype": "hook_response",
+            "hook_id": "{hookId2}",
+            "hook_name": "PreToolUse:Write",
+            "hook_event": "PreToolUse",
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"HOOK_DENY\"}}\r\n",
+            "exit_code": 0,
+            "outcome": "success"
+          },
+          {
+            "type": "system",
+            "subtype": "hook_response",
+            "hook_id": "{hookId1}",
+            "hook_name": "PreToolUse:Write",
+            "hook_event": "PreToolUse",
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"allow\", \"permissionDecisionReason\": \"HOOK_ALLOW\"}}\r\n",
+            "exit_code": 0,
+            "outcome": "success"
+          },
+          "user tool_result as in expected.secondRequestToolResult without cache_control",
+          "assistant text HOOK_DONE from queue-2",
+          "result as in expected.stdoutJson"
+        ]
+      }
+    },
+    {
+      "name": "hook-conflict-3",
+      "contributions": "hook-conflict-3",
+      "action": "user allow immediately, plugin deny after 300 ms",
+      "argv": [
+        "-p",
+        "HOOK_CONFLICT",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-hook-events",
+        "--plugin-dir",
+        "../hook-plugin"
+      ],
+      "expect": {
+        "hookRuns": [
+          {
+            "event": "PreToolUse",
+            "label": "allow-0ms",
+            "tool_use_id": "hc-write",
+            "observedMs": {
+              "start": 0,
+              "finish": 0
+            },
+            "exitCode": 0
+          },
+          {
+            "event": "PreToolUse",
+            "label": "deny-300ms",
+            "tool_use_id": "hc-write",
+            "observedMs": {
+              "start": 3.5,
+              "finish": 303.9
+            },
+            "exitCode": 0
+          }
+        ],
+        "init": {
+          "plugins": [
+            {
+              "name": "hook-probe",
+              "path": "{home}\\hook-plugin",
+              "source": "hook-probe@inline"
+            },
+            "Then fixtures/extensions/plugin-dir-print.json cases[1].expect.init.plugins[1..4]."
+          ]
+        },
+        "note": "The plugin hook starts at record 3, after hc-write at record 1. Its response at record 5 has the same hook_id.",
+        "records": [
+          "system/init with this case's init.plugins",
+          "assistant tool_use hc-write from queue-1",
+          {
+            "type": "system",
+            "subtype": "hook_started",
+            "hook_id": "{hookId1}",
+            "hook_name": "PreToolUse:Write",
+            "hook_event": "PreToolUse"
+          },
+          {
+            "type": "system",
+            "subtype": "hook_started",
+            "hook_id": "{hookId2}",
+            "hook_name": "PreToolUse:Write",
+            "hook_event": "PreToolUse"
+          },
+          {
+            "type": "system",
+            "subtype": "hook_response",
+            "hook_id": "{hookId1}",
+            "hook_name": "PreToolUse:Write",
+            "hook_event": "PreToolUse",
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"allow\", \"permissionDecisionReason\": \"HOOK_ALLOW\"}}\r\n",
+            "exit_code": 0,
+            "outcome": "success"
+          },
+          {
+            "type": "system",
+            "subtype": "hook_response",
+            "hook_id": "{hookId2}",
+            "hook_name": "PreToolUse:Write",
+            "hook_event": "PreToolUse",
+            "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"HOOK_DENY\"}}\r\n",
+            "exit_code": 0,
+            "outcome": "success"
+          },
+          "user tool_result as in expected.secondRequestToolResult without cache_control",
+          "assistant text HOOK_DONE from queue-2",
+          "result as in expected.stdoutJson"
+        ]
+      }
+    }
+  ],
+  "expected": {
+    "providerRequests": 2,
+    "requestModel": "claude-opus-5-5",
+    "requests": "Request 1 gets queue-1. Request 2 replays its assistant tool_use at messages[2].content[0] with HOOK_WRITE in input.content. The 38-character HOOK_DENY error is in user messages[3].content[0].content. HOOK_ALLOW occurs in neither request. Request 2 gets queue-2.",
+    "request": {
+      "main": "Requests 1, 2. system[0..2].text lengths 74, 62, 7125. User messages[0].content[0].text is the 580-character attribution reminder and block 1 is HOOK_CONFLICT. The system message has 9266 characters in messages[1].content[0].text with cache_control in request 1 and in messages[1].content as a string thereafter.",
+      "toolsOffered": "fixtures/extensions/pretooluse-allow-and-updated-input-print.json expected.request for the tool order, input types and description lengths in every request."
+    },
+    "secondRequestToolResult": "As in fixtures/extensions/pretooluse-hook-bounds-and-json-print.json $.cases[6].expect.toolResult with tool Write, reason HOOK_DENY, tool_use_id hc-write and ephemeral cache_control.",
+    "hookRuns": "Both commands logged hook_event_name PreToolUse and tool_use_id hc-write. The sorted stdin key set matches fixtures/extensions/tool-use-hooks-print.json expected.hookRuns[0].stdinJson. No other stdin values were logged.",
+    "recordsNote": "system/init with the keys of fixtures/print/stream-json-two-deltas.json expected.records[0].template and permissionMode default. Hook record keys follow fixtures/extensions/tool-use-hooks-print.json cases[1].expect.records[2..3]. Each response has output equal to stdout, empty stderr, exit_code 0 and outcome success. The user record's tool_result_meta matches fixtures/extensions/tool-use-hooks-print.json cases[3].expect.records[4].tool_result_meta with id hc-write. tool_use_result is the same error text prefixed by 'Error: '.",
+    "journal": "Line 24 is the sole hook_success attachment for hc-write. Its outer and inner keys match fixtures/extensions/user-tool-hook-inputs-and-matchers-print.json cases[3].expect.journalAttachment, with hookName PreToolUse:Write and stdout from the HOOK_ALLOW response. Line 25 has the keys and denial of fixtures/extensions/user-tool-hook-inputs-and-matchers-print.json cases[1].expect.journal.",
+    "stdoutJson": {
+      "type": "result",
+      "subtype": "success",
+      "is_error": false,
+      "num_turns": 2,
+      "result": "HOOK_DONE",
+      "permission_denials": [
+        {
+          "tool_name": "Write",
+          "tool_use_id": "hc-write",
+          "tool_input": {
+            "file_path": "{ws}\\hook.txt",
+            "content": "HOOK_WRITE"
+          }
+        }
+      ]
+    },
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "workspaceGains": "nothing. hook.txt is absent after all three launches."
+  },
+  "identity": {
+    "substitutions": {
+      "productName": "Claude Code in the comparator version.",
+      "paths": "The .claude.json profile file and CLAUDE_* variables follow ADR 0004. The .claude-plugin manifest path follows ADR 0046."
+    },
+    "parity": "Hook event names, matchers, stdin members and output keys follow ADR 0046. Model IDs in argv and requests are Provider values.",
+    "undecided": {
+      "hookText": "The PreToolUse:Write hook error prefix is recorded as sent."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE, {homeFwd} its forward-slash form, {ws} is {home}\\ws and {profileDir} is {home}\\profile. {python} is the forward-slash path of the helper interpreter.",
+    "{dummyKey} masks the API key, {mockPort} and {proxyPort} mask the loopback ports and {sshStub} replaces the git SSH command.",
+    "Requests and journal lines count from 1. Message, block, record and character indices start at 0. Lengths count Unicode characters before path substitution unless stated otherwise. Tool and input descriptions use the referenced character counts.",
+    "{hookId1} and {hookId2} replace distinct hook_id values in hook_started order within each run. Each hook_response retains its start's ID. Only the listed fields are compared. Stream identifiers, timestamps, usage and cost are omitted.",
+    "hookRuns follows log file order. Start and finish are milliseconds from the earliest logged start in that case, rounded to tenths. The offsets describe this capture only."
+  ],
+  "coverage": "Two runs each of hook-conflict-1, hook-conflict-2 and hook-conflict-3. Run 1 inside a command sandbox and run 2 outside it agreed on argv, user settings, queued replies, request count, empty stderr, exit status 0, no non-loopback endpoint and no leftover process. Hook observations and results are from run 2 alone. Neither response order produced hook.txt. The plugin case covers only a delayed deny against an immediate user allow."
+}

@@ -1,0 +1,599 @@
+{
+  "case": "read-ask-transition-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "83b31049-e93b-48cc-a1f3-4ff1cdc73388",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--permission-mode",
+    "default",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "conditions": [
+    "Inside a command sandbox. Each run has a fresh home, profile, AppData and temporary directory. The workspace is {ws}. The profile's .claude.json seeds projects[{wsForward}].hasTrustDialogAccepted true, hasCompletedOnboarding true, lastOnboardingVersion 2.1.337 and approval of the last 20 characters of the dummy key.",
+    "Minimal Windows PATH without Git. Loopback mock, dead loopback HTTP_PROXY and HTTPS_PROXY, NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1.",
+    "ANTHROPIC_API_KEY={dummyKey}, ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}, CLAUDE_CONFIG_DIR={profile}, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND={sshStub}, WT_SESSION={dummyGuid}.",
+    "User settings.json contains {\"theme\":\"auto\",\"disableAutoMode\":\"disable\",\"permissions\":{\"ask\":[\"Read(ask/**)\"]}}. No other permission rule.",
+    "{ws}\\ask\\note.txt holds ASK_CONTENT followed by LF. Wait 1500 ms after the composer. Type each prompt, wait 300 ms and press Enter. The two delayed queues hold their first reply for 700 ms."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse"
+    ]
+  },
+  "queues": {
+    "read-ask-def-imm": [
+      {
+        "id": "toolu_rat_di_1",
+        "tool": "Read",
+        "input": {
+          "file_path": "{ws}\\ask\\note.txt"
+        },
+        "messageId": "msg_toolu_rat_di_1",
+        "request": 2
+      },
+      {
+        "text": "READ_TIMING_DONE",
+        "messageId": "msg_rat_di_done",
+        "request": 3
+      }
+    ],
+    "read-ask-def-700": [
+      {
+        "id": "toolu_rat_d7_1",
+        "tool": "Read",
+        "input": {
+          "file_path": "{ws}\\ask\\note.txt"
+        },
+        "messageId": "msg_toolu_rat_d7_1",
+        "delayMs": 700,
+        "request": 2
+      },
+      {
+        "text": "READ_TIMING_DONE",
+        "messageId": "msg_rat_d7_done",
+        "request": 3
+      }
+    ],
+    "read-ask-acc-imm": [
+      {
+        "id": "toolu_rat_ai_1",
+        "tool": "Read",
+        "input": {
+          "file_path": "{ws}\\ask\\note.txt"
+        },
+        "messageId": "msg_toolu_rat_ai_1",
+        "request": 2
+      },
+      {
+        "text": "READ_TIMING_DONE",
+        "messageId": "msg_rat_ai_done",
+        "request": 3
+      }
+    ],
+    "read-ask-acc-700": [
+      {
+        "id": "toolu_rat_a7_1",
+        "tool": "Read",
+        "input": {
+          "file_path": "{ws}\\ask\\note.txt"
+        },
+        "messageId": "msg_toolu_rat_a7_1",
+        "delayMs": 700,
+        "request": 2
+      },
+      {
+        "text": "READ_TIMING_DONE",
+        "messageId": "msg_rat_a7_done",
+        "request": 3
+      }
+    ]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "ASK_TIMING",
+        "keys": [
+          "Enter"
+        ]
+      },
+      "then": "key-enter, then READ_ENTER. Follow with 15 polls, each after a 150 ms sleep. Wait for the question and snapshot READ_ASK."
+    },
+    {
+      "input": {
+        "keys": [
+          "Enter"
+        ]
+      },
+      "then": "Wait for READ_TIMING_DONE, then 1000 ms before READ_ANSWER."
+    },
+    {
+      "input": {
+        "keys": [
+          "Ctrl+C",
+          "Ctrl+C"
+        ]
+      },
+      "exitCode": 0
+    }
+  ],
+  "screens": {
+    "default": {
+      "rows": {
+        "6": "❯ ASK_TIMING",
+        "8": "  Reading ask\\note.txt",
+        "9": "  ⎿  ask\\note.txt",
+        "31": " Read({ws}\\ask\\note.txt)"
+      },
+      "note": "fixtures/settings/webfetch-read-ask-prompt-120x40.json screens.readAskRulePrompt.rows for the remaining question rows. Yes on row 35, switch to accept edits on 36 and No on 37."
+    },
+    "acceptEdits": {
+      "rows": {
+        "32": " Read({ws}\\ask\\note.txt)"
+      },
+      "note": "Rows 6, 8 and 9 as in default. fixtures/settings/webfetch-read-ask-prompt-120x40.json screens.readAskRulePrompt.afterAcceptEdits.rows except row 32. Yes on row 36 and No on 37."
+    },
+    "answer": {
+      "rows": {
+        "8": "  Read 1 file",
+        "10": "● READ_TIMING_DONE"
+      }
+    }
+  },
+  "cases": [
+    {
+      "name": "read-ask-def-imm",
+      "homeLength": 66,
+      "enterMs": 6094,
+      "releaseMs": 6282,
+      "steps": [
+        {
+          "label": "key-enter",
+          "atMs": 7516,
+          "cursor": {
+            "row": 8,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.default",
+          "afterEnterMs": 1422,
+          "afterReleaseMs": 1234
+        },
+        {
+          "label": "READ_ENTER",
+          "atMs": 8130,
+          "cursor": {
+            "row": 8,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.default",
+          "afterEnterMs": 2036,
+          "afterReleaseMs": 1848
+        },
+        {
+          "label": "READ_ASK",
+          "atMs": 18453,
+          "cursor": {
+            "row": 8,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.default",
+          "afterEnterMs": 12359,
+          "afterReleaseMs": 12171
+        },
+        {
+          "label": "READ_ANSWER",
+          "atMs": 20917,
+          "cursor": {
+            "row": 39,
+            "col": 119,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.answer",
+          "afterEnterMs": 14823,
+          "afterReleaseMs": 14635
+        }
+      ],
+      "expect": {
+        "providerRequests": 3,
+        "results": [
+          {
+            "request": 3,
+            "assistant": "messages[2].content[0]",
+            "user": "messages[3].content[0]",
+            "toolResult": {
+              "tool_use_id": "toolu_rat_di_1",
+              "type": "tool_result",
+              "content": "1\tASK_CONTENT\n2\t"
+            },
+            "length": 16,
+            "marker": "ASK_CONTENT",
+            "offset": 2
+          }
+        ],
+        "textLengths": {
+          "title request 1 messages[0].content[0].text": {
+            "length": 211,
+            "marker": "ASK_TIMING"
+          },
+          "main requests 2, 3": {
+            "system": [
+              70,
+              57,
+              7386
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content thereafter": 10367
+          }
+        }
+      }
+    },
+    {
+      "name": "read-ask-def-700",
+      "homeLength": 66,
+      "enterMs": 5782,
+      "releaseMs": 6645,
+      "steps": [
+        {
+          "label": "key-enter",
+          "atMs": 7097,
+          "cursor": {
+            "row": 9,
+            "col": 17,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.default",
+          "afterEnterMs": 1315,
+          "afterReleaseMs": 452
+        },
+        {
+          "label": "READ_ENTER",
+          "atMs": 7520,
+          "cursor": {
+            "row": 8,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.default",
+          "afterEnterMs": 1738,
+          "afterReleaseMs": 875
+        },
+        {
+          "label": "READ_ASK",
+          "atMs": 17853,
+          "cursor": {
+            "row": 8,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.default",
+          "afterEnterMs": 12071,
+          "afterReleaseMs": 11208
+        },
+        {
+          "label": "READ_ANSWER",
+          "atMs": 20333,
+          "cursor": {
+            "row": 39,
+            "col": 119,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.answer",
+          "afterEnterMs": 14551,
+          "afterReleaseMs": 13688
+        }
+      ],
+      "expect": {
+        "providerRequests": 3,
+        "results": [
+          {
+            "request": 3,
+            "assistant": "messages[2].content[0]",
+            "user": "messages[3].content[0]",
+            "toolResult": {
+              "tool_use_id": "toolu_rat_d7_1",
+              "type": "tool_result",
+              "content": "1\tASK_CONTENT\n2\t"
+            },
+            "length": 16,
+            "marker": "ASK_CONTENT",
+            "offset": 2
+          }
+        ],
+        "textLengths": {
+          "title request 1 messages[0].content[0].text": {
+            "length": 211,
+            "marker": "ASK_TIMING"
+          },
+          "main requests 2, 3": {
+            "system": [
+              70,
+              57,
+              7386
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content thereafter": 10367
+          }
+        }
+      }
+    },
+    {
+      "name": "read-ask-acc-imm",
+      "homeLength": 66,
+      "argv": [
+        "--permission-mode",
+        "acceptEdits",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "enterMs": 5773,
+      "releaseMs": 5930,
+      "steps": [
+        {
+          "label": "key-enter",
+          "atMs": 6357,
+          "cursor": {
+            "row": 35,
+            "col": 119,
+            "visible": false
+          },
+          "rows": {
+            "6": "❯ ASK_TIMING",
+            "8": "  Reading ask\\note.txt",
+            "9": "  ⎿  ask\\note.txt",
+            "33": "{effortNotice}",
+            "35": "  Waiting for permission…",
+            "36": "{ruleFullWidth}",
+            "37": "❯\u00a0",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · esc to interrupt · ← for agents"
+          },
+          "note": "Only settled frame showing ‘Waiting for permission…’. The inverse cursor is at row 37 column 2.",
+          "afterEnterMs": 584,
+          "afterReleaseMs": 427,
+          "drawnCursor": {
+            "row": 37,
+            "column": 2,
+            "style": "inverse"
+          }
+        },
+        {
+          "label": "READ_ENTER",
+          "atMs": 6910,
+          "cursor": {
+            "row": 8,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.acceptEdits",
+          "afterEnterMs": 1137,
+          "afterReleaseMs": 980
+        },
+        {
+          "label": "READ_ASK",
+          "atMs": 17254,
+          "cursor": {
+            "row": 8,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.acceptEdits",
+          "afterEnterMs": 11481,
+          "afterReleaseMs": 11324
+        },
+        {
+          "label": "READ_ANSWER",
+          "atMs": 19710,
+          "cursor": {
+            "row": 39,
+            "col": 119,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.answer",
+          "afterEnterMs": 13937,
+          "afterReleaseMs": 13780
+        }
+      ],
+      "expect": {
+        "providerRequests": 3,
+        "results": [
+          {
+            "request": 3,
+            "assistant": "messages[2].content[0]",
+            "user": "messages[3].content[0]",
+            "toolResult": {
+              "tool_use_id": "toolu_rat_ai_1",
+              "type": "tool_result",
+              "content": "1\tASK_CONTENT\n2\t"
+            },
+            "length": 16,
+            "marker": "ASK_CONTENT",
+            "offset": 2
+          }
+        ],
+        "textLengths": {
+          "title request 1 messages[0].content[0].text": {
+            "length": 211,
+            "marker": "ASK_TIMING"
+          },
+          "main requests 2, 3": {
+            "system": [
+              70,
+              57,
+              7386
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content thereafter": 10367
+          }
+        }
+      }
+    },
+    {
+      "name": "read-ask-acc-700",
+      "homeLength": 66,
+      "argv": [
+        "--permission-mode",
+        "acceptEdits",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "enterMs": 5328,
+      "releaseMs": 6224,
+      "steps": [
+        {
+          "label": "key-enter",
+          "atMs": 5906,
+          "cursor": {
+            "row": 34,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {
+            "6": "❯ ASK_TIMING",
+            "34": "· Computing…",
+            "35": "{effortNotice}",
+            "36": "{ruleFullWidth}",
+            "37": "❯\u00a0",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · esc to interrupt · ← for agents"
+          },
+          "note": "Composer before release.",
+          "afterEnterMs": 578,
+          "afterReleaseMs": -318
+        },
+        {
+          "label": "READ_ENTER",
+          "atMs": 6950,
+          "cursor": {
+            "row": 8,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.acceptEdits",
+          "afterEnterMs": 1622,
+          "afterReleaseMs": 726
+        },
+        {
+          "label": "READ_ASK",
+          "atMs": 17279,
+          "cursor": {
+            "row": 8,
+            "col": 1,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.acceptEdits",
+          "afterEnterMs": 11951,
+          "afterReleaseMs": 11055
+        },
+        {
+          "label": "READ_ANSWER",
+          "atMs": 19762,
+          "cursor": {
+            "row": 39,
+            "col": 119,
+            "visible": false
+          },
+          "rows": {},
+          "note": "screens.answer",
+          "afterEnterMs": 14434,
+          "afterReleaseMs": 13538
+        }
+      ],
+      "expect": {
+        "providerRequests": 3,
+        "results": [
+          {
+            "request": 3,
+            "assistant": "messages[2].content[0]",
+            "user": "messages[3].content[0]",
+            "toolResult": {
+              "tool_use_id": "toolu_rat_a7_1",
+              "type": "tool_result",
+              "content": "1\tASK_CONTENT\n2\t"
+            },
+            "length": 16,
+            "marker": "ASK_CONTENT",
+            "offset": 2
+          }
+        ],
+        "textLengths": {
+          "title request 1 messages[0].content[0].text": {
+            "length": 211,
+            "marker": "ASK_TIMING"
+          },
+          "main requests 2, 3": {
+            "system": [
+              70,
+              57,
+              7386
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content thereafter": 10367
+          }
+        }
+      }
+    }
+  ],
+  "expected": {
+    "rule": "Only read-ask-acc-imm caught Waiting for permission… at key-enter. The Read question was already visible at key-enter in both default runs and at READ_ENTER in all four. Enter approved once.",
+    "request": "Request 3 is the second main request. It carries the result with ASK_CONTENT at character 2 and an ephemeral cache marker. The successful Read omits is_error.",
+    "transcriptDecision": {
+      "decision": "accept",
+      "source": "user_temporary",
+      "ruleSource": "userSettings",
+      "grantScope": "once",
+      "reasonCode": "rule:userSettings"
+    },
+    "files": "The seeded note and ask rule remain unchanged.",
+    "titleRequest": "Requests without a queued reply are title requests. Use fixtures/terminal/title-model-120x40.json expected.titleRequest for the format and system lengths. Each gets ok without consuming a script. The case markers and user block lengths are listed under textLengths.",
+    "toolsOffered": "fixtures/authorization/plan-mode-questions-120x40.json provider.tools on main requests",
+    "descriptionLengths": "fixtures/authorization/subagent-bash-prompt-120x40.json expected.descriptionLengths for every main request, including nested input descriptions. No case markers.",
+    "inputTypes": "fixtures/terminal/composer-shell-exit-code-120x40.json expected.toolsOffered.inputTypes.Read"
+  },
+  "identity": {
+    "undecided": {
+      "provider": "The comparator name, model identifiers and provider environment names belong to the measured launch."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE, {ws} is {home}\\ws and {profile} is {home}\\profile. Paths use backslashes. {wsForward} uses forward slashes with the drive prefix. {dummyKey} replaces the dummy credential, {mockPort} the loopback port and {sshStub} the Git shell command for the SSH stub. {dummyGuid} replaces WT_SESSION.",
+    "Provider arguments describe replay. One six-event script per queue entry in order. Requests count from 1 including titles. Each request in a queue is the request answered. The assistant and user locations in results give the first replay of that call and its correlated result. Message and block indices start at zero. All queued tool input values are strings.",
+    "Lengths and offsets count Unicode characters before substitution. system lists lengths of system[i].text. Lengths are observations only. Compare the listed fields, omitting volatile identifiers, cost, usage and unlisted cache markers.",
+    "Settled rows and cursor coordinates start at zero. Only listed and referenced rows are compared. Keep nonbreaking spaces. Ignore the blinking progress dot, clock and activity lines. atMs is elapsed capture time in milliseconds, for observation only.",
+    "enterMs is the first Enter input timestamp. releaseMs is the response record for request 2 on the mock clock. Differences are arithmetic offsets between recorded timestamps, not latency guarantees.",
+    "{ruleFullWidth} is 120 copies of ─.",
+    "{effortNotice} is the right-aligned notice in fixtures/authorization/read-outside-prompt-120x40.json cases[1].rows['after the prompt'][35], here 100 spaces then ◐ medium · /effort."
+  ],
+  "coverage": "One run per mode and delay combination inside a command sandbox. The samples do not establish the duration of the waiting state or whether it appeared between snapshots in the other runs."
+}

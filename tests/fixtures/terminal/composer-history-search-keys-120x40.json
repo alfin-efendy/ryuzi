@@ -1,0 +1,684 @@
+{
+  "case": "composer-history-search-keys-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "comparator": "build 2.1.337 (pin 22c67de30d21ccd5)",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set",
+  "conditions": [
+    "Pin 22c67de30d21ccd5. Each case is one launch with a fresh home, onboarded profile, app data and temporary directory. The trusted workspace {ws} starts empty. User settings in {profile}/settings.json are {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}.",
+    "Fullscreen with a loopback mock Provider, dead loopback proxy and telemetry off. No non-loopback connections or leftover processes recorded. Run on the host, not inside a command sandbox.",
+    "HOME and USERPROFILE point to {home}, CLAUDE_CONFIG_DIR to {profile}, TEMP and TMP to {temp}, APPDATA to {home}\\AppData\\Roaming and LOCALAPPDATA to {home}\\AppData\\Local. WT_SESSION={wtSession} and NO_COLOR=1.",
+    "ANTHROPIC_API_KEY={dummyKey} and ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}. HTTP_PROXY and HTTPS_PROXY point to http://127.0.0.1:{proxyPort} with NO_PROXY=127.0.0.1,localhost.",
+    "DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND='{sh}' '{sshStub}'.",
+    "After the composer appeared, a 1500 ms wait preceded the start snapshot. Initial footer as in fixtures/selection/model-command-result-rows-120x40.json cases[0].steps[0].rows.39. Keys use win32-input-mode records. After the last snapshot send Ctrl+C twice and wait for exit.",
+    "Each case first submits alpha one, beta two and gamma three, waiting for each reply marker and then 1500 ms. Wait 1000 ms after Ctrl+R and after each later key, and 1500 ms after typing the draft of draft-esc."
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse",
+      "--queue-events",
+      "queue-4.sse"
+    ]
+  },
+  "scripts": [
+    {
+      "id": "msg_f0207_1",
+      "text": "ALPHA_REPLY",
+      "request": 1
+    },
+    {
+      "id": "msg_f0207_2",
+      "text": "BETA_REPLY",
+      "request": 2
+    },
+    {
+      "id": "msg_f0207_3",
+      "text": "GAMMA_REPLY",
+      "request": 3
+    },
+    {
+      "id": "msg_f0207_4",
+      "text": "PANEL_EXTRA",
+      "request": null
+    }
+  ],
+  "cases": [
+    {
+      "name": "nav",
+      "steps": [
+        {
+          "input": {
+            "text": "alpha one",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "6": "❯ alpha one",
+            "8": "● ALPHA_REPLY"
+          }
+        },
+        {
+          "input": {
+            "text": "beta two",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "12": "❯ beta two",
+            "14": "● BETA_REPLY"
+          }
+        },
+        {
+          "input": {
+            "text": "gamma three",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "18": "❯ gamma three",
+            "20": "● GAMMA_REPLY"
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+R"
+            ]
+          },
+          "rows": {
+            "27": "{ruleFullWidth}",
+            "28": "  Search prompts · everywhere",
+            "29": "{padTo26}╭{boxRule90}╮",
+            "30": "{padTo26}│ gamma three{padTo117}│",
+            "31": "{padTo26}│{padTo117}│",
+            "32": "{padTo26}│{padTo117}│",
+            "33": "{padTo26}│{padTo117}│",
+            "34": "    9s ago   alpha one{padTo26}│{padTo117}│",
+            "35": "    6s ago   beta two{padTo26}│{padTo117}│",
+            "36": "  ❯ 2s ago   gamma three{padTo26}╰{boxRule90}╯",
+            "37": "  ⌕ Filter history…",
+            "38": "",
+            "39": "  ↑/↓ to navigate · ctrl+s to change scope · Enter to use · Esc to cancel"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 4
+          },
+          "note": "The newest prompt is selected and previewed; the oldest is on the highest row."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+R"
+            ]
+          },
+          "rows": {
+            "27": "{ruleFullWidth}",
+            "28": "  Search prompts · everywhere",
+            "29": "{padTo26}╭{boxRule90}╮",
+            "30": "{padTo26}│ beta two{padTo117}│",
+            "31": "{padTo26}│{padTo117}│",
+            "32": "{padTo26}│{padTo117}│",
+            "33": "{padTo26}│{padTo117}│",
+            "34": "    11s ago  alpha one{padTo26}│{padTo117}│",
+            "35": "  ❯ 8s ago   beta two{padTo26}│{padTo117}│",
+            "36": "    4s ago   gamma three{padTo26}╰{boxRule90}╯",
+            "37": "  ⌕ Filter history…",
+            "38": "",
+            "39": "  ↑/↓ to navigate · ctrl+s to change scope · Enter to use · Esc to cancel"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 4
+          },
+          "note": "Ctrl+R again selects the next older prompt and previews it."
+        },
+        {
+          "input": {
+            "keys": [
+              "Down"
+            ]
+          },
+          "rows": {
+            "27": "{ruleFullWidth}",
+            "28": "  Search prompts · everywhere",
+            "29": "{padTo26}╭{boxRule90}╮",
+            "30": "{padTo26}│ gamma three{padTo117}│",
+            "31": "{padTo26}│{padTo117}│",
+            "32": "{padTo26}│{padTo117}│",
+            "33": "{padTo26}│{padTo117}│",
+            "34": "    13s ago  alpha one{padTo26}│{padTo117}│",
+            "35": "    10s ago  beta two{padTo26}│{padTo117}│",
+            "36": "  ❯ 6s ago   gamma three{padTo26}╰{boxRule90}╯",
+            "37": "  ⌕ Filter history…",
+            "38": "",
+            "39": "  ↑/↓ to navigate · ctrl+s to change scope · Enter to use · Esc to cancel"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 4
+          },
+          "note": "Down selects the next newer prompt."
+        },
+        {
+          "input": {
+            "keys": [
+              "Up"
+            ]
+          },
+          "rows": {
+            "27": "{ruleFullWidth}",
+            "28": "  Search prompts · everywhere",
+            "29": "{padTo26}╭{boxRule90}╮",
+            "30": "{padTo26}│ beta two{padTo117}│",
+            "31": "{padTo26}│{padTo117}│",
+            "32": "{padTo26}│{padTo117}│",
+            "33": "{padTo26}│{padTo117}│",
+            "34": "    15s ago  alpha one{padTo26}│{padTo117}│",
+            "35": "  ❯ 12s ago  beta two{padTo26}│{padTo117}│",
+            "36": "    8s ago   gamma three{padTo26}╰{boxRule90}╯",
+            "37": "  ⌕ Filter history…",
+            "38": "",
+            "39": "  ↑/↓ to navigate · ctrl+s to change scope · Enter to use · Esc to cancel"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 4
+          },
+          "note": "Up selects the next older prompt."
+        },
+        {
+          "input": {
+            "keys": [
+              "Up"
+            ]
+          },
+          "rows": {
+            "27": "{ruleFullWidth}",
+            "28": "  Search prompts · everywhere",
+            "29": "{padTo26}╭{boxRule90}╮",
+            "30": "{padTo26}│ alpha one{padTo117}│",
+            "31": "{padTo26}│{padTo117}│",
+            "32": "{padTo26}│{padTo117}│",
+            "33": "{padTo26}│{padTo117}│",
+            "34": "  ❯ 17s ago  alpha one{padTo26}│{padTo117}│",
+            "35": "    13s ago  beta two{padTo26}│{padTo117}│",
+            "36": "    10s ago  gamma three{padTo26}╰{boxRule90}╯",
+            "37": "  ⌕ Filter history…",
+            "38": "",
+            "39": "  ↑/↓ to navigate · ctrl+s to change scope · Enter to use · Esc to cancel"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 4
+          },
+          "note": "Up again reaches the oldest prompt."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+S"
+            ]
+          },
+          "rows": {
+            "27": "{ruleFullWidth}",
+            "28": "  Search prompts · session",
+            "29": "{padTo26}╭{boxRule90}╮",
+            "30": "{padTo26}│ gamma three{padTo117}│",
+            "31": "{padTo26}│{padTo117}│",
+            "32": "{padTo26}│{padTo117}│",
+            "33": "{padTo26}│{padTo117}│",
+            "34": "    19s ago  alpha one{padTo26}│{padTo117}│",
+            "35": "    15s ago  beta two{padTo26}│{padTo117}│",
+            "36": "  ❯ 12s ago  gamma three{padTo26}╰{boxRule90}╯",
+            "37": "  ⌕ Filter history…",
+            "38": "",
+            "39": "  ↑/↓ to navigate · ctrl+s to change scope · Enter to use · Esc to cancel"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 4
+          },
+          "note": "Ctrl+S changes the scope to session and selects the newest prompt again."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+S"
+            ]
+          },
+          "rows": {
+            "27": "{ruleFullWidth}",
+            "28": "  Search prompts · project",
+            "29": "{padTo26}╭{boxRule90}╮",
+            "30": "{padTo26}│ gamma three{padTo117}│",
+            "31": "{padTo26}│{padTo117}│",
+            "32": "{padTo26}│{padTo117}│",
+            "33": "{padTo26}│{padTo117}│",
+            "34": "    21s ago  alpha one{padTo26}│{padTo117}│",
+            "35": "    17s ago  beta two{padTo26}│{padTo117}│",
+            "36": "  ❯ 14s ago  gamma three{padTo26}╰{boxRule90}╯",
+            "37": "  ⌕ Filter history…",
+            "38": "",
+            "39": "  ↑/↓ to navigate · ctrl+s to change scope · Enter to use · Esc to cancel"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 4
+          },
+          "note": "Ctrl+S again changes the scope to project."
+        },
+        {
+          "input": {
+            "keys": [
+              "Escape"
+            ]
+          },
+          "rows": {
+            "37": "❯",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "note": "Esc closes the panel and leaves the draft as it was before Ctrl+R (empty); the selected prompt is not used. No request is sent."
+        }
+      ]
+    },
+    {
+      "name": "tab",
+      "steps": [
+        {
+          "input": {
+            "text": "alpha one",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "6": "❯ alpha one",
+            "8": "● ALPHA_REPLY"
+          }
+        },
+        {
+          "input": {
+            "text": "beta two",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "12": "❯ beta two",
+            "14": "● BETA_REPLY"
+          }
+        },
+        {
+          "input": {
+            "text": "gamma three",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "18": "❯ gamma three",
+            "20": "● GAMMA_REPLY"
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+R"
+            ]
+          },
+          "rows": {
+            "27": "{ruleFullWidth}",
+            "28": "  Search prompts · everywhere",
+            "29": "{padTo26}╭{boxRule90}╮",
+            "30": "{padTo26}│ gamma three{padTo117}│",
+            "31": "{padTo26}│{padTo117}│",
+            "32": "{padTo26}│{padTo117}│",
+            "33": "{padTo26}│{padTo117}│",
+            "34": "    9s ago   alpha one{padTo26}│{padTo117}│",
+            "35": "    6s ago   beta two{padTo26}│{padTo117}│",
+            "36": "  ❯ 2s ago   gamma three{padTo26}╰{boxRule90}╯",
+            "37": "  ⌕ Filter history…",
+            "38": "",
+            "39": "  ↑/↓ to navigate · ctrl+s to change scope · Enter to use · Esc to cancel"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 4
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Down"
+            ]
+          },
+          "rows": {
+            "27": "{ruleFullWidth}",
+            "28": "  Search prompts · everywhere",
+            "29": "{padTo26}╭{boxRule90}╮",
+            "30": "{padTo26}│ gamma three{padTo117}│",
+            "31": "{padTo26}│{padTo117}│",
+            "32": "{padTo26}│{padTo117}│",
+            "33": "{padTo26}│{padTo117}│",
+            "34": "    9s ago   alpha one{padTo26}│{padTo117}│",
+            "35": "    6s ago   beta two{padTo26}│{padTo117}│",
+            "36": "  ❯ 2s ago   gamma three{padTo26}╰{boxRule90}╯",
+            "37": "  ⌕ Filter history…",
+            "38": "",
+            "39": "  ↑/↓ to navigate · ctrl+s to change scope · Enter to use · Esc to cancel"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 4
+          },
+          "note": "Down on the newest prompt keeps it selected."
+        },
+        {
+          "input": {
+            "keys": [
+              "Tab"
+            ]
+          },
+          "rows": {
+            "37": "❯ gamma three",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 13
+          },
+          "note": "Tab closes the panel and puts the selected prompt in the draft with the cursor at its end. No request is sent."
+        }
+      ]
+    },
+    {
+      "name": "ctrlc",
+      "steps": [
+        {
+          "input": {
+            "text": "alpha one",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "6": "❯ alpha one",
+            "8": "● ALPHA_REPLY"
+          }
+        },
+        {
+          "input": {
+            "text": "beta two",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "12": "❯ beta two",
+            "14": "● BETA_REPLY"
+          }
+        },
+        {
+          "input": {
+            "text": "gamma three",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "18": "❯ gamma three",
+            "20": "● GAMMA_REPLY"
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+R"
+            ]
+          },
+          "rows": {
+            "27": "{ruleFullWidth}",
+            "28": "  Search prompts · everywhere",
+            "29": "{padTo26}╭{boxRule90}╮",
+            "30": "{padTo26}│ gamma three{padTo117}│",
+            "31": "{padTo26}│{padTo117}│",
+            "32": "{padTo26}│{padTo117}│",
+            "33": "{padTo26}│{padTo117}│",
+            "34": "    9s ago   alpha one{padTo26}│{padTo117}│",
+            "35": "    6s ago   beta two{padTo26}│{padTo117}│",
+            "36": "  ❯ 2s ago   gamma three{padTo26}╰{boxRule90}╯",
+            "37": "  ⌕ Filter history…",
+            "38": "",
+            "39": "  ↑/↓ to navigate · ctrl+s to change scope · Enter to use · Esc to cancel"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 4
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Down"
+            ]
+          },
+          "rows": {
+            "27": "{ruleFullWidth}",
+            "28": "  Search prompts · everywhere",
+            "29": "{padTo26}╭{boxRule90}╮",
+            "30": "{padTo26}│ gamma three{padTo117}│",
+            "31": "{padTo26}│{padTo117}│",
+            "32": "{padTo26}│{padTo117}│",
+            "33": "{padTo26}│{padTo117}│",
+            "34": "    9s ago   alpha one{padTo26}│{padTo117}│",
+            "35": "    6s ago   beta two{padTo26}│{padTo117}│",
+            "36": "  ❯ 2s ago   gamma three{padTo26}╰{boxRule90}╯",
+            "37": "  ⌕ Filter history…",
+            "38": "",
+            "39": "  ↑/↓ to navigate · ctrl+s to change scope · Enter to use · Esc to cancel"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 4
+          },
+          "note": "Down on the newest prompt keeps it selected."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "rows": {
+            "37": "❯",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "note": "Ctrl+C closes the panel and leaves the draft empty. It does not arm the exit: row 39 is the empty composer's footer."
+        }
+      ]
+    },
+    {
+      "name": "draft-esc",
+      "steps": [
+        {
+          "input": {
+            "text": "alpha one",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "6": "❯ alpha one",
+            "8": "● ALPHA_REPLY"
+          }
+        },
+        {
+          "input": {
+            "text": "beta two",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "12": "❯ beta two",
+            "14": "● BETA_REPLY"
+          }
+        },
+        {
+          "input": {
+            "text": "gamma three",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "18": "❯ gamma three",
+            "20": "● GAMMA_REPLY"
+          }
+        },
+        {
+          "input": {
+            "text": "zeta"
+          },
+          "rows": {
+            "37": "❯ zeta",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 6
+          },
+          "note": "A draft typed before Ctrl+R."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+R"
+            ]
+          },
+          "rows": {
+            "27": "{ruleFullWidth}",
+            "28": "  Search prompts · everywhere",
+            "29": "  No prompts match \"zeta\"",
+            "30": "",
+            "31": "",
+            "32": "",
+            "33": "",
+            "34": "",
+            "35": "",
+            "36": "",
+            "37": "  ⌕ zeta",
+            "38": "",
+            "39": "  ctrl+s to change scope · Esc to cancel"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 8
+          },
+          "note": "The draft is the panel's query. No prompt matches it: no list and no preview, and a shorter hint."
+        },
+        {
+          "input": {
+            "keys": [
+              "Down"
+            ]
+          },
+          "rows": {
+            "27": "{ruleFullWidth}",
+            "28": "  Search prompts · everywhere",
+            "29": "  No prompts match \"zeta\"",
+            "30": "",
+            "31": "",
+            "32": "",
+            "33": "",
+            "34": "",
+            "35": "",
+            "36": "",
+            "37": "  ⌕ zeta",
+            "38": "",
+            "39": "  ctrl+s to change scope · Esc to cancel"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 8
+          },
+          "note": "Down with no match changes nothing."
+        },
+        {
+          "input": {
+            "keys": [
+              "Escape"
+            ]
+          },
+          "rows": {
+            "37": "❯ zeta",
+            "39": "  ⏸ manual mode on"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 6
+          },
+          "note": "Esc closes the panel with the draft as it was."
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "providerRequests": 3,
+    "requestTexts": [
+      "alpha one",
+      "beta two",
+      "gamma three"
+    ],
+    "rule": "In every case the main requests are the three prompts only: no panel key sends a request.",
+    "exitCode": 0,
+    "files": {
+      "workspace": "No entries.",
+      "history": [
+        "alpha one",
+        "beta two",
+        "gamma three"
+      ],
+      "profile": "The display values of history.jsonl are listed in file order, the same in every case. Other fields as in fixtures/sessions/resume-picker-and-continue-120x40.json launches[0].expected.files.added[0]."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws subdirectory, {profile} its profile subdirectory and {temp} its temp subdirectory. {dummyKey}, {mockPort}, {proxyPort} and {wtSession} replace the API key, loopback ports and terminal identifier. {sh} and {sshStub} stand for the shell and the probe’s SSH stub, both with forward slashes.",
+    "Rows, columns, messages and blocks start at zero. Requests start at one. Only the named rows are compared. U+00A0 is a space and trailing spaces are trimmed. drawnCursor is the inverse cell. {padToN} pads to column N and {ruleFullWidth} is 120 horizontal strokes.",
+    "scripts lists the queued text replies in file order. A null request means the reply was unused. systemCharacters counts Unicode characters in each main request’s system blocks before substitution. Waits are configured pauses unless identified as capture times.",
+    "{boxRuleN} is N horizontal strokes. The ages are the readings at these snapshots and vary with elapsed time. Rows 27 to 39 are listed while the panel is open, rows 37 and 39 once it is closed."
+  ],
+  "coverage": "c2-search-keys — One run of each of four cases, each with three prompts from the same Session and project: nav (Ctrl+R, Ctrl+R again, Down, Up, Up, Ctrl+S, Ctrl+S, Esc), tab (Ctrl+R, Down, Tab), ctrlc (Ctrl+R, Down, Ctrl+C) and draft-esc (a draft, Ctrl+R, Down, Esc). Not measured: a third Ctrl+S (the cycle back to everywhere), Up or Ctrl+R on the oldest prompt, Ctrl+C or Tab with a draft before Ctrl+R, Esc after the query was edited, prompts from other Sessions or projects, more prompts than the list shows, a prompt of more than one line, ages of a minute or more, and cell colours (NO_COLOR)."
+}

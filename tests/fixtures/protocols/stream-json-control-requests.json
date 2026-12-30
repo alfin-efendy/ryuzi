@@ -1,0 +1,236 @@
+{
+  "case": "stream-json-control-requests",
+  "family": "F11",
+  "status": "characterized",
+  "evidenceId": "b4a83257-f97a-4622-8390-8cb0633d4e1a",
+  "earlierEvidence": {
+    "197d434b-4695-4aec-b541-a7f732f0e729": "the first measurement, two runs of each case with the same driver. Its raw records hold the commands, agents and models key sets and the interrupted result stated here, which this fixture misdescribed at commit b45a821. Both runs of every case of the re-measurement (evidenceId) agree with its run 1 on every transcript line, provider request, exit status and listing compared in coverage"
+  },
+  "relatedEvidence": {
+    "independentCheck": "474c95e8-e0f7-468b-803e-27a5b73d860f: the independent check of commit b45a821. It reproduced all nine cases and found the four descriptions corrected here (initializeResponse.values.commands, agents and models, and the interrupted result)"
+  },
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "conditions": [
+    "the directories and scrubbed environment of protocols/mcp-client-lifecycle-print.json: a dummy key, ANTHROPIC_BASE_URL at the loopback mock, the refusing logger on 127.0.0.1:19170, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, a trusted workspace with no settings file and no rule, and no MCP server",
+    "a scripted client writes one JSON line at a time, each ending with LF. After a control_request it waits for the control_response with the same request_id; after a user message it reads for 0.3 s. Every stdin, stdout and stderr line is timestamped on one clock",
+    "user messages are {\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":<text>},\"parent_tool_use_id\":null,\"session_id\":\"\"}",
+    "held cases: the mock runs with --manual-ticks --target-model claude-opus-5-5 --respond reply:Hello world. The first reply's seven events are released only by the client's ticks; later replies are 'Mock reply.' (released by a tick of 7)",
+    "Write and Bash cases: the mock runs with one --queue-events script, a six-event tool_use turn (Write of {ws}\\note.txt with 'c11 note\\n', or the Bash call mkdir marker of F08), and answers later requests with 'Mock reply.'"
+  ],
+  "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
+  "stdinUtf8": "the lines of each case",
+  "envelopes": {
+    "request": "{\"type\":\"control_request\",\"request_id\":<string>,\"request\":{\"subtype\":<string>, ...}}",
+    "success": "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":<the request's id>,\"response\":<object>}}",
+    "error": "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":<the request's id>,\"error\":<text>,\"error_code\":<code>}}",
+    "correlation": "every control_request got exactly one control_response carrying its request_id (the client waited for each before writing the next). The interrupt written during a held stream was answered before that turn's remaining records"
+  },
+  "cases": [
+    {
+      "name": "initialize, set_permission_mode, an unknown subtype, and interrupts idle and during a held stream",
+      "mock": ["--manual-ticks", "--target-model", "claude-opus-5-5", "--respond", "reply:Hello world."],
+      "sequence": [
+        { "in": "{\"type\":\"control_request\",\"request_id\":\"req-init-1\",\"request\":{\"subtype\":\"initialize\"}}",
+          "out": ["control_response success, request_id req-init-1: the initialize response below, with pending_permission_requests [] and pending_user_dialog_requests [] after response"] },
+        { "in": "{\"type\":\"control_request\",\"request_id\":\"req-init-2\",\"request\":{\"subtype\":\"initialize\"}}",
+          "out": ["control_response success, request_id req-init-2: the same initialize response; a second initialize is not refused"] },
+        { "in": "{\"type\":\"control_request\",\"request_id\":\"req-mode-1\",\"request\":{\"subtype\":\"set_permission_mode\",\"mode\":\"acceptEdits\"}}",
+          "out": ["{\"type\":\"system\",\"subtype\":\"background_tasks_changed\",\"tasks\":[],\"uuid\":…,\"session_id\":…,\"written_at\":…}",
+                  "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"req-mode-1\",\"response\":{\"mode\":\"acceptEdits\"}}}",
+                  "{\"type\":\"system\",\"subtype\":\"status\",\"status\":null,\"permissionMode\":\"acceptEdits\",…}"] },
+        { "in": "{\"type\":\"control_request\",\"request_id\":\"req-mode-2\",\"request\":{\"subtype\":\"set_permission_mode\",\"mode\":\"nope\"}}",
+          "out": ["{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"req-mode-2\",\"error\":\"Cannot set permission mode: must be one of acceptEdits, auto, bypassPermissions, default, dontAsk, plan\",\"error_code\":\"invalid_mode\"}}"] },
+        { "in": "{\"type\":\"control_request\",\"request_id\":\"req-unknown-1\",\"request\":{\"subtype\":\"no_such_subtype\"}}",
+          "out": ["{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"req-unknown-1\",\"error\":\"Unsupported control request subtype: no_such_subtype\",\"error_code\":\"unsupported_request\"}}"] },
+        { "in": "{\"type\":\"control_request\",\"request_id\":\"req-int-idle\",\"request\":{\"subtype\":\"interrupt\"}}",
+          "out": ["{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"req-int-idle\",\"response\":{\"still_queued\":[]}}}"] },
+        { "in": "user message 'Say hello.'",
+          "out": ["system/init with permissionMode acceptEdits and mcp_servers []: the first system/init comes only now, after the first user message"] },
+        { "in": "(the client releases 3 of the reply's 7 events: message_start, content_block_start and the delta 'Hello ', then waits 1 s)", "out": [] },
+        { "in": "{\"type\":\"control_request\",\"request_id\":\"req-int-1\",\"request\":{\"subtype\":\"interrupt\"}}",
+          "out": ["{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"req-int-1\",\"response\":{\"still_queued\":[]}}}",
+                  "assistant record with content [{\"type\":\"text\",\"text\":\"Hello \"}] and \"aborted\": true",
+                  "user record with content [{\"type\":\"text\",\"text\":\"[Request interrupted by user]\"}]",
+                  "result record without a result member: subtype error_during_execution, is_error true, terminal_reason aborted_streaming, stop_reason present and null, num_turns 2, errors [\"[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null\"]. Beside result, it lacks the success result's api_error_status, ttft_ms, ttft_stream_ms, time_to_request_ms and first_content_frame_ms, and it adds errors"],
+          "note": "the control_response comes before the partial assistant record. The comparator closes its connection to the mock after the 3 released events" },
+        { "in": "end of file", "out": ["end of file on stdout and stderr; exit 1"] }
+      ]
+    },
+    {
+      "name": "interrupt, then a second user message",
+      "mock": ["--manual-ticks", "--target-model", "claude-opus-5-5", "--respond", "reply:Hello world."],
+      "expect": {
+        "first": "initialize, 'Say hello.', 3 events, interrupt: the same records as above, with permissionMode default",
+        "second": "'Say hello again.' starts a new turn: system/init again, then the reply 'Mock reply.' and result success (num_turns 1)",
+        "secondRequestMessages": "user [the comparator's reminder text, 'Say hello.'], system, assistant [text 'Hello '], user [text '[Request interrupted by user]\\n', text 'Say hello again.']",
+        "exitCode": 0,
+        "rule": "after stdin closes, the exit status follows the last result: 1 after an error result, 0 after a success"
+      }
+    },
+    {
+      "name": "set_permission_mode acceptEdits before the first message",
+      "mock": ["--queue-events", "queue-1.sse (Write)"],
+      "expect": {
+        "records": ["control_response (initialize)", "control_response {\"mode\":\"acceptEdits\"}", "system/status permissionMode acceptEdits", "system/init permissionMode acceptEdits", "assistant (Write tool_use)", "user (tool_result)", "assistant", "result/success"],
+        "toolResult": "File created successfully at: {ws}\\note.txt (file state is current in your context — no need to Read it back)",
+        "tool_result_meta": [{ "id": "toolu_c11_write1", "permission_decision": { "decision": "accept", "source": "config", "reason_type": "mode" } }],
+        "workspaceAfter": ["note.txt"],
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "control: the same Write in the default mode",
+      "mock": ["--queue-events", "queue-1.sse (Write)"],
+      "expect": {
+        "records": ["control_response (initialize)", "system/init permissionMode default", "assistant (Write tool_use)", "system/permission_denied", "user (error tool_result)", "assistant", "result/success"],
+        "toolResult": "Claude requested permissions to write to {ws}\\note.txt, but you haven't granted it yet.",
+        "permissionDenials": 1,
+        "workspaceAfter": [],
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "control requests without initialize",
+      "mock": ["--queue-events", "queue-1.sse (Write)"],
+      "expect": {
+        "sequence": "the unknown subtype is answered with the unsupported_request error, and set_permission_mode acceptEdits succeeds; then the Write runs as in the acceptEdits case",
+        "rule": "initialize is not required before other control requests",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "can_use_tool with --permission-prompt-tool stdio: allow",
+      "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-prompt-tool", "stdio"],
+      "mock": ["--queue-events", "queue-1.sse (Bash mkdir marker)"],
+      "expect": {
+        "comparatorRequest": "{\"type\":\"control_request\",\"request_id\":\"{uuid}\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"Bash\",\"display_name\":\"Bash\",\"input\":{\"command\":\"mkdir marker\",\"description\":\"Create a marker directory\"},\"description\":\"Create a marker directory\",\"permission_suggestions\":[{\"type\":\"addRules\",\"rules\":[{\"toolName\":\"Bash\",\"ruleContent\":\"mkdir marker *\"}],\"behavior\":\"allow\",\"destination\":\"localSettings\"},{\"type\":\"addDirectories\",\"directories\":[\"{ws}\"],\"destination\":\"session\"},{\"type\":\"setMode\",\"mode\":\"acceptEdits\",\"destination\":\"session\"}],\"blocked_path\":\"{ws}\\\\marker\",\"tool_use_id\":\"toolu_c11_bash01\"}}",
+        "clientReply": "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"{uuid}\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"command\":\"mkdir marker\",\"description\":\"Create a marker directory\"}}}}",
+        "toolResult": "(Bash completed with no output), is_error false",
+        "tool_result_meta": [{ "id": "toolu_c11_bash01", "permission_decision": { "decision": "accept", "source": "user_temporary" } }],
+        "workspaceAfter": ["marker/"],
+        "toolsOffered": "the 15 tools of protocols/permission-prompt-tool-print.json (AskUserQuestion added)",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "can_use_tool: deny",
+      "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-prompt-tool", "stdio"],
+      "expect": {
+        "clientReply": "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"{uuid}\",\"response\":{\"behavior\":\"deny\",\"message\":\"Denied by the c11 client.\"}}}",
+        "toolResult": { "type": "tool_result", "content": "Denied by the c11 client.", "is_error": true, "tool_use_id": "toolu_c11_bash01" },
+        "tool_result_meta": [{ "id": "toolu_c11_bash01", "non_execution_kind": "permission-rule", "permission_decision": { "decision": "reject", "source": "user_reject" } }],
+        "result": { "subtype": "success", "permission_denials": "the Bash call" },
+        "afterResult": "the process stays idle with no output until stdin closes, then exits 0. The idle time is a driver wait: the result arrived during the client's 0.3 s read after its reply, so its wait for a result timed out after 30 s. Observed, not compared: stdin closed 30617.1 to 30627.5 ms after the result in the runs of evidenceId, 30646.0 to 30707.9 ms in those of earlierEvidence",
+        "workspaceAfter": [],
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "can_use_tool: a reply with an unknown request_id, then the right one 1.5 s later",
+      "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-prompt-tool", "stdio"],
+      "expect": {
+        "wrongReply": "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c11-wrong-request-id\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{...}}}}",
+        "afterWrongReply": "nothing on stdout or stderr; the permission request stays pending",
+        "afterRightReply": "the Bash call runs and the turn completes as in allow",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "can_use_tool: stdin closed while the request is pending",
+      "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-prompt-tool", "stdio"],
+      "expect": {
+        "toolResult": { "type": "tool_result", "content": "Tool permission request failed: AbortError: Tool permission stream closed before response received", "is_error": true, "tool_use_id": "toolu_c11_bash01" },
+        "tool_result_meta": [{ "id": "toolu_c11_bash01", "non_execution_kind": "permission-rule", "permission_decision": { "decision": "reject", "source": "config", "reason_type": "other" } }],
+        "rule": "the turn still completes: the second provider request is sent with that error, the reply 'Mock reply.' is written and the result is success, with the call in permission_denials",
+        "workspaceAfter": [],
+        "exitCode": 0
+      }
+    }
+  ],
+  "initializeResponse": {
+    "keys": ["commands", "agents", "output_style", "available_output_styles", "user_output_styles_dir", "models", "account", "pid", "claude_code_version", "current_permission_mode", "hook_on_failure_supported", "hooks_when_unanswered_kept", "other_hook_ask_outranks_host", "feedback_mode", "analytics_disabled", "sandbox_enabled", "remote_control_auto_enable", "remote_control_auto_connect_default", "remote_control_available", "remote_control_auto_on_by_default", "ide_rc_auto_enable_gate", "fast_mode_state", "fast_mode_disabled_reason", "session_state", "capabilities"],
+    "values": {
+      "commands": {
+        "entries": 44,
+        "names": "the bundled commands and skills of system/init's slash_commands, in the same order (bundled assets: names, descriptions and other texts are not recorded)",
+        "everyEntry": ["name", "description", "argumentHint", "builtin"],
+        "keySets": [
+          { "entries": 20, "keys": ["name", "description", "argumentHint", "builtin"] },
+          { "entries": 12, "keys": ["name", "description", "argumentHint", "builtin", "menuDescription"] },
+          { "entries": 3, "keys": ["name", "description", "argumentHint", "aliases", "builtin", "menuDescription"] },
+          { "entries": 5, "keys": ["name", "description", "argumentHint", "aliases", "builtin"] },
+          { "entries": 3, "keys": ["name", "description", "argumentHint", "builtin", "hostLineRunsOwn"] },
+          { "entries": 1, "keys": ["name", "description", "argumentHint", "builtin", "descriptionEnding"] }
+        ],
+        "values": "builtin is true in every entry and hostLineRunsOwn true wherever present"
+      },
+      "agents": [
+        { "name": "claude", "keys": ["name", "description"] },
+        { "name": "Explore", "keys": ["name", "description", "model"], "model": "inherit" },
+        { "name": "general-purpose", "keys": ["name", "description"] },
+        { "name": "Plan", "keys": ["name", "description", "model"], "model": "inherit" },
+        { "name": "statusline-setup", "keys": ["name", "description", "model"], "model": "sonnet" }
+      ],
+      "output_style": "default",
+      "available_output_styles": ["default", "Proactive", "Concise", "Explanatory", "Learning"],
+      "user_output_styles_dir": "{profile}\\output-styles",
+      "models": {
+        "entries": [
+          { "value": "default", "keys": ["value", "resolvedModel", "displayName", "description", "supportsEffort", "supportedEffortLevels", "supportsAdaptiveThinking", "supportsFastMode", "supportsAutoMode", "supportsThinkingOff"] },
+          { "value": "opus", "keys": ["value", "resolvedModel", "displayName", "description", "supportsEffort", "supportedEffortLevels", "supportsAdaptiveThinking", "supportsFastMode", "supportsAutoMode", "supportsThinkingOff"] },
+          { "value": "fable", "keys": ["value", "resolvedModel", "displayName", "description", "supportsEffort", "supportedEffortLevels", "supportsAdaptiveThinking", "supportsFastMode", "supportsAutoMode", "supportsThinkingOff"] },
+          { "value": "sonnet", "keys": ["value", "resolvedModel", "displayName", "description", "supportsEffort", "supportedEffortLevels", "supportsAdaptiveThinking", "supportsAutoMode", "supportsThinkingOff"] },
+          { "value": "haiku", "keys": ["value", "resolvedModel", "displayName", "description", "supportsEffort", "supportedEffortLevels", "supportsAdaptiveThinking", "supportsAutoMode", "supportsThinkingOff"] }
+        ],
+        "values": "supportsFastMode is true in default, opus and fable; sonnet and haiku have no supportsFastMode member. The other values describe the comparator's model catalog and are not recorded"
+      },
+      "account": { "tokenSource": "none", "apiKeySource": "ANTHROPIC_API_KEY", "apiProvider": "firstParty" },
+      "pid": "the comparator's process ID",
+      "claude_code_version": "2.1.337",
+      "current_permission_mode": "default",
+      "hook_on_failure_supported": true,
+      "hooks_when_unanswered_kept": 0,
+      "other_hook_ask_outranks_host": true,
+      "feedback_mode": { "kind": "disabled" },
+      "analytics_disabled": true,
+      "sandbox_enabled": false,
+      "remote_control_auto_enable": false,
+      "remote_control_auto_connect_default": false,
+      "remote_control_available": false,
+      "remote_control_auto_on_by_default": false,
+      "ide_rc_auto_enable_gate": false,
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "session_state": "idle",
+      "capabilities": ["ui_surface_v1", "mcp_call_result_not_for_model_v1", "mcp_call_soft_error_result_v1", "mcp_call_check_permissions_v1", "voice_call_talk_line_v1", "ui_pane_widget_v1", "reload_plugins_refuse_if_busy_v1", "get_usage_detached_v1"]
+    }
+  },
+  "expected": {
+    "rule": "In stream-json print mode, stdin carries user messages and control_request records and stdout carries the stream records and control_response records, one JSON text and LF each. Each request gets one response with its request_id: success with a response object, or error with error and error_code. initialize can be sent more than once or not at all. interrupt answers at once (still_queued []), and during a stream it ends the turn with an aborted partial assistant record, the interruption marker and an error_during_execution result. With --permission-prompt-tool stdio the comparator asks the client with can_use_tool and waits; a reply with an unknown request_id is ignored, and closing stdin denies the pending call.",
+    "stderrUtf8": "",
+    "systemInit": "written once per user message, before that turn's first assistant record; never before the first user message",
+    "providerRequests": "one per turn step; the held cases close the first stream after 3 of 7 events",
+    "entriesAfterExit": "the profile entries of protocols/mcp-client-lifecycle-print.json; local and roaming app data stay empty, and the temporary directory holds only claude/. The Bash cases that ran the command add session-env/, shell-snapshots/login-path-{hex32}.sh and the temporary claude/{hex16}/{sessionId}/ tree (started/ and tasks/)",
+    "credentialManager": "no target added or removed",
+    "network": "no connection beyond loopback; none to the proxy logger",
+    "staticReading": "'Unsupported control request subtype' is in ten chunks, among them chunk-19h2agpx.js; 'Cannot set permission mode' in chunk-bprm9jar.js, chunk-cw4tx8gp.js and chunk-mz6s318q.js; the can_use_tool request, with blocked_path, in chunk-26f9amwd.js; the stream-closed abort text in chunk-mq4kdwa6.js"
+  },
+  "identity": {
+    "undecided": {
+      "initializeResponse": "most initialize keys describe comparator features (remote control, hooks, fast mode, feedback, models of the comparator's catalog); which of them Ryuzi reports is not decided",
+      "permissionModes": "the invalid-mode message lists auto, which Ryuzi does not offer (ADR 0025); how Ryuzi's message lists its modes is not decided",
+      "controlTexts": "the control protocol's error texts and error codes, the can_use_tool request shape and the AbortError text are the comparator's SDK contract; whether Ryuzi keeps them is not decided"
+    },
+    "settled": {
+      "resultTexts": "the interruption marker and the permission-denied text sent to the model are result texts: under ADR 0025 they change only their identity spans (the assistant's name in the permission-denied text)"
+    }
+  },
+  "normalizations": [
+    "{ws}, {profile}, {uuid}, {sessionId}, {hex16} and {hex32} as in the other protocols fixtures; {uuid} in can_use_tool is the comparator's request_id, which the client echoes.",
+    "uuid, session_id, timestamp and written_at members of records are not compared; usage, cost and timing fields of results are not compared.",
+    "The relative order of end of file on stdout and stderr is not compared. The profile's .last-cleanup comes from the 5000 ms housekeeping timer and appears only in runs that lived long enough (both deny runs of evidenceId; both deny runs and wrong-id run 1 of earlierEvidence); it is not compared (F05)."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles agreed on every stdin, stdout and stderr line in order (parsed records without volatile keys), exit status, each provider request's model, tool names, roles and tool_results, and every directory entry except the transient and timing-dependent files named above; both runs of each case also agreed so with run 1 of earlierEvidence. The key sets of initializeResponse held in all 18 initialize responses of the 16 runs that send initialize. Not covered: other control subtypes (set_model, mcp_status, mcp_message, hook callbacks, rewind_files and the rest), control_cancel_request, a control_response of subtype error to can_use_tool, updatedInput that differs from the input, updatedPermissions, malformed stdin lines, --replay-user-messages, an interrupt during a tool call, and the comparator's behavior when stdout is closed."
+}

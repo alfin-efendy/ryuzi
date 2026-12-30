@@ -1,0 +1,165 @@
+{
+  "case": "print-create-record-layouts",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "12fa24c4-f9b0-49fc-aaf7-5af90bd70ace",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Offline harness inside a command sandbox. Each run has a fresh {home} containing its profile, app data, temporary directory and empty workspace {ws}. The working directory is {ws}.",
+    "The seeded .claude.json holds only projects[{ws}].hasTrustDialogAccepted true. User settings.json holds {\"disableAutoMode\":\"disable\"}. No workspace files are seeded.",
+    "Minimal Windows PATH without git, dead loopback HTTP and HTTPS proxy, NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 and DISABLE_AUTOUPDATER=1. ANTHROPIC_AUTH_TOKEN is unset and no apiKeyHelper is configured.",
+    "Git egress guard with GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND set to the harness SSH stub.",
+    "One loopback mock per run. Title requests would receive ok. None was recorded.",
+    "create-record-layouts samples independent fresh profiles, up to 20 runs with a 100 s budget."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse"],
+    "queue": [{"file": "queue-1.sse", "id": "msg_c1_create", "text": "CREATE_REPLY"}],
+    "events": "Each queue file streams message_start (assistant, requested model, input_tokens 12, output_tokens 1, cache_creation_input_tokens and cache_read_input_tokens 0), content_block_start (empty text at index 0), one text_delta in content_block_delta, content_block_stop, message_delta (end_turn, output_tokens 5), message_stop."
+  },
+  "argv": ["-p", "CREATE_INPUT", "--output-format", "json", "--model", "claude-opus-5-5"],
+  "stdinUtf8": "",
+  "workingDirectory": "{ws}",
+  "expected": {
+    "exitCode": 0,
+    "stderrUtf8": "",
+    "stdout": {
+      "type": "result",
+      "subtype": "success",
+      "session_id": "{sessionId}",
+      "num_turns": 1,
+      "is_error": false,
+      "result": "CREATE_REPLY"
+    },
+    "providerRequests": 1,
+    "requestMessages": "Request 1 follows fixtures/sessions/print-create.json#/expected/requestMessages with CREATE_INPUT in messages[0].content[1]. The reminder at [0][0] has 580 characters. The system message at [1][0] has 9272 in runs 1–9 and 9273 in runs 10–16. The top-level system[0..2] lengths are 74, 62 and respectively 7137 or 7139.",
+    "requestTools": {
+      "order": "Request 1 tools in fixtures/authorization/bash-default-deny-print.json#/expected/toolsOffered order.",
+      "descriptionLengths": [3225, 2741, 360, 140, 477, 1433, 790, 574, 3396, 1417, 952, 3496, 83, 240],
+      "inputDescriptions": "For each input_schema.properties entry below, the number after the JSON type counts characters in its description. Parentheses give items.properties. Workflow.args has no type member.",
+      "inputs": {
+        "Agent": "description string 42, prompt string 33, subagent_type string 50, model string 358, effort string 341, run_in_background boolean 286, isolation string 221",
+        "Bash": "command string 22, timeout number 70, description string 926, run_in_background boolean 181, dangerouslyDisableSandbox boolean 90",
+        "Edit": "file_path string 39, old_string string 19, new_string string 63, replace_all boolean 53",
+        "Glob": "pattern string 39, path string 268",
+        "Grep": "pattern string 61, path string 80, glob string 76, output_mode string 246, -B number 102, -A number 101, -C number 18, context number 112, -n boolean 106, -i boolean 31, -o boolean 187, type string 125, head_limit number 303, offset number 140, multiline boolean 118",
+        "ListAgents": "channel string 41, q string 41, cursor string 96",
+        "Read": "file_path string 37, offset integer 92, limit integer 83, pages string 113, allow_large boolean 281",
+        "ReportFindings": "level string 30, findings array 60 (file string 48, line integer 37, summary string 23, short_summary string 96, failure_scenario string 42, category string 110, severity string 166, verdict string 57, outcome string 78)",
+        "ScheduleWakeup": "delaySeconds number 98, reason string 136, prompt string 355, stop boolean 154, noop boolean 307",
+        "Skill": "skill string 71, args string 32",
+        "Workflow": "script string 207, name string 105, description string 68, title string 62, args untyped 280, scriptPath string 329, resumeFromRunId string 568",
+        "Write": "file_path string 71, content string 32"
+      },
+      "otherInputs": "ToolSearch and DeferredToolPlaceholder input_schema as in fixtures/authorization/ask-user-question-print.json#/cases/0/observed/definitions. ToolSearch query and max_results descriptions have 99 and 48 characters."
+    },
+    "identity": "The equality in fixtures/sessions/print-create.json#/expected/identity holds for {sessionId} in all 16 runs.",
+    "sessionFile": {
+      "path": "{profile}/projects/{projectKey}/{sessionId}.jsonl",
+      "records": "Base type sequence and attachment types from fixtures/sessions/print-create.json#/expected/sessionFile/records with CREATE_INPUT and CREATE_REPLY. The extra three records, where present, are last-prompt, atis-latch and api-request-route in that order. The 27-record variation also appears in fixtures/sessions/print-reopen-environment-update.json#/cases/envmove/steps/3/expected/sessionFile.",
+      "fields": "Every api-request-route has provider customEndpoint and credential key. Each atis-latch has a string atis. Each last-prompt has lastPrompt CREATE_INPUT. leafUuid below gives the matching record indexes in last-prompt order. Where the links differ, the inner arrays follow the order of runs. The final one always names the attachment after assistant.",
+      "ancestry": "As in fixtures/sessions/print-create.json#/expected/sessionFile/ancestry, with each system retry record also in the chain. retryAttempt runs from 1 through 4 or 5 in file order. Each retry record has error.message \"Request timed out.\" Only one request reached the mock even in those runs.",
+      "layouts": [
+        {
+          "runs": [1, 2, 3, 5, 6, 7, 8, 12, 13, 14, 15],
+          "count": 11,
+          "uuidCount": 12,
+          "assistantIndex": 18,
+          "records": "The base sequence with the count in fixtures/sessions/print-create.json#/expected/sessionFile/recordCount.",
+          "relativeToAssistant": {
+            "api-request-route": [-18, 4],
+            "atis-latch": [-9, 3],
+            "last-prompt": [2]
+          },
+          "leafUuid": [19]
+        },
+        {
+          "runs": [9, 11],
+          "count": 2,
+          "recordCount": 27,
+          "uuidCount": 12,
+          "assistantIndex": 21,
+          "records": "Insert the extra three records immediately before api-request-shape.",
+          "relativeToAssistant": {
+            "api-request-route": [-21, -5, 4],
+            "atis-latch": [-12, -6, 3],
+            "last-prompt": [-7, 2]
+          },
+          "leafUuid": [[13, 22], [22, 22]]
+        },
+        {
+          "runs": [10],
+          "count": 1,
+          "recordCount": 27,
+          "uuidCount": 12,
+          "assistantIndex": 21,
+          "records": "Insert the extra three records immediately after api-request.",
+          "relativeToAssistant": {
+            "api-request-route": [-21, -1, 4],
+            "atis-latch": [-12, -2, 3],
+            "last-prompt": [-3, 2]
+          },
+          "leafUuid": [22, 22]
+        },
+        {
+          "runs": [4],
+          "count": 1,
+          "recordCount": 35,
+          "uuidCount": 16,
+          "assistantIndex": 29,
+          "records": "After api-request insert the extra three records, then four pairs of system (subtype api_error) and api-request before assistant.",
+          "relativeToAssistant": {
+            "api-request-route": [-29, -9, 4],
+            "atis-latch": [-20, -10, 3],
+            "last-prompt": [-11, 2]
+          },
+          "leafUuid": [13, 30]
+        },
+        {
+          "runs": [16],
+          "count": 1,
+          "recordCount": 37,
+          "uuidCount": 17,
+          "assistantIndex": 31,
+          "records": "After api-request insert the extra three records, then five pairs of system (subtype api_error) and api-request before assistant.",
+          "relativeToAssistant": {
+            "api-request-route": [-31, -11, 4],
+            "atis-latch": [-22, -12, 3],
+            "last-prompt": [-13, 2]
+          },
+          "leafUuid": [13, 32]
+        }
+      ],
+      "recordKeys": {
+        "api-request-route": ["type", "provider", "credential", "sessionId"],
+        "atis-latch": ["type", "atis", "sessionId"],
+        "last-prompt": ["type", "lastPrompt", "leafUuid", "sessionId"]
+      }
+    }
+  },
+  "identity": {
+    "undecided": {
+      "comparator": "Claude Code in comparator"
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws child and {profile} its profile child. {projectKey} follows fixtures/sessions/print-create.json#/expected/sessionFile/projectKey. {mockPort} is the loopback mock port and {dummyKey} the harness key.",
+    "{sshStub} stands for the command that runs the harness SSH stub.",
+    "{sessionId} is fresh per run. UUID references use zero-based record indexes. Counts and positions are observations, including the early leafUuid values.",
+    "Record, message and block indexes are zero-based. Request numbers start at 1 per mock. Lengths count Unicode characters before path substitution unless marked otherwise. Omitted descriptions, system and reminder texts contain no case markers."
+  ],
+  "coverage": "F06. Sixteen independent runs agreed on exit, result fields, one request per run and its marker positions, session identity and the parentUuid chain rule. Five type sequences occurred. The two runs with the extra records before api-request-shape differed on the first leafUuid. The sample does not establish what determines the layout or the leaf choice. All launches finished in the sandbox with no leftover processes or non-loopback endpoints reported."
+}

@@ -1,0 +1,126 @@
+{
+  "case": "interactive-instruction-layouts-120x40",
+  "family": "F07",
+  "status": "characterized",
+  "evidenceId": "61d76d54-372c-45d8-9f7a-84536634d4bd",
+  "platform": "Windows",
+  "host": "conhost pseudo console through tools/conpty-capture, 120 columns x 40 rows, WT_SESSION set",
+  "conditions": [
+    "a fresh per-run home {home} as in instruction-files-print.json; the workspace {ws} is {home}\\proj\\ws and the working directory",
+    "the profile is seeded with completed onboarding, the dummy key's last 20 characters approved and {ws} trusted (hasTrustDialogAccepted); CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1",
+    "PATH holds the Windows system, Wbem and Windows PowerShell directories (git not on PATH); the other variables, the proxy guard and the dummy key as in instruction-files-print.json; NO_COLOR=1",
+    "the mock (--target-model claude-opus-5-5) answers the first claude-opus-5-5 request with one streamed tool_use turn (id toolu_c07read1, Read, {\"file_path\": \"{ws}\\\\child\\\\notes.txt\"}) and every other request with 'Mock reply.'",
+    "no argument: interactive mode starts in auto mode, as in ADR 0025"
+  ],
+  "provider": { "tool": "tools/mock-provider", "reply": "Mock reply.", "queuedTurns": 1, "targetModel": "claude-opus-5-5" },
+  "argv": [],
+  "steps": [
+    { "action": "wait for 'shift+tab to cycle'", "snapshot": "composer" },
+    { "action": "type 'Reply with one line.', then Enter" },
+    { "action": "wait for 'Mock reply.', then 2.5 s", "snapshot": "after reply" },
+    { "action": "Ctrl+C, Ctrl+C, wait for exit" }
+  ],
+  "layouts": {
+    "claude": {
+      "{profile}\\CLAUDE.md": "marker(user-CLAUDE.md)",
+      "{home}\\proj\\CLAUDE.md": "marker(parent-CLAUDE.md)",
+      "{ws}\\CLAUDE.md": "marker(ws-CLAUDE.md) + 'Relative import: @docs/extra.md\\n'",
+      "{ws}\\docs\\extra.md": "marker(docs-extra.md)",
+      "{ws}\\.claude\\rules\\style.md": "marker(rule-style.md)",
+      "{ws}\\CLAUDE.local.md": "marker(ws-CLAUDE.local.md)",
+      "{ws}\\child\\CLAUDE.md": "marker(child-CLAUDE.md)",
+      "{ws}\\child\\notes.txt": "child note line 1\nchild note line 2\n"
+    },
+    "agents": {
+      "{profile}\\AGENTS.md": "marker(user-AGENTS.md)",
+      "{home}\\proj\\AGENTS.md": "marker(parent-AGENTS.md)",
+      "{ws}\\AGENTS.md": "marker(ws-AGENTS.md) + 'Relative import: @docs/extra.md\\n'",
+      "{ws}\\docs\\extra.md": "marker(docs-extra.md)",
+      "{ws}\\child\\AGENTS.md": "marker(child-AGENTS.md)",
+      "{ws}\\child\\notes.txt": "child note line 1\nchild note line 2\n"
+    }
+  },
+  "requests": {
+    "count": 3,
+    "request1": "the session-naming request to claude-haiku-5-5 (no tools; the selection/session-naming-*-120x40.json fixtures give its model choice): one user text block that holds the prompt inside bundled wording; no instruction text and no reminder",
+    "request2": "the first claude-opus-5-5 request, 15 tools (print mode's 14 and AskUserQuestion), roles user and system; messages[0] is {instructionsReminder}, {attributionReminder} and 'Reply with one line.', and messages[1] the environment message with 'Primary working directory: {ws}' and 'Is a git repository: false'",
+    "request3": "the follow-up after the Read: messages[0] unchanged, the environment message now a plain string, the assistant tool_use, and the user message with the tool_result {tool_use_id: toolu_c07read1, type: tool_result, content: '1\\tchild note line 1\\n2\\tchild note line 2\\n3\\t'} (no is_error)"
+  },
+  "cases": [
+    {
+      "name": "CLAUDE.md layout: parent, workspace, import, rule, local, user and a child folder",
+      "layout": "claude",
+      "request2.instructionSources": [
+        { "path": "{profile}\\CLAUDE.md", "label": "user", "content": "marker(user-CLAUDE.md)" },
+        { "path": "{home}\\proj\\CLAUDE.md", "label": "project", "content": "marker(parent-CLAUDE.md)" },
+        { "path": "{ws}\\CLAUDE.md", "label": "project", "content": "marker(ws-CLAUDE.md) + 'Relative import: @docs/extra.md\\n'" },
+        { "path": "{ws}\\docs\\extra.md", "label": "project", "content": "marker(docs-extra.md)" },
+        { "path": "{ws}\\.claude\\rules\\style.md", "label": "project", "content": "marker(rule-style.md)" },
+        { "path": "{ws}\\CLAUDE.local.md", "label": "local", "content": "marker(ws-CLAUDE.local.md)" }
+      ],
+      "request3": {
+        "messageRoles": ["user", "system", "assistant", "user"],
+        "messages[3]": [
+          { "tool_use_id": "toolu_c07read1", "type": "tool_result", "content": "1\tchild note line 1\n2\tchild note line 2\n3\t" },
+          { "type": "text", "kind": "{nestedReminder}", "path": "{ws}\\child\\CLAUDE.md", "content": "marker(child-CLAUDE.md)", "cache_control": "ephemeral" }
+        ]
+      },
+      "screenAfterReply": {
+        "11": "❯ Reply with one line.",
+        "13": "  Read 1 file",
+        "14": "  ⎿  Loaded child\\CLAUDE.md",
+        "16": "● Mock reply.",
+        "18": "✻ {verb} for {n}s · done {clock}",
+        "38": "❯ "
+      },
+      "note": "the same sources, order and labels as the print fixtures (ancestor-local-user-print.json, imports-and-rules-print.json); the child folder's file follows the tool_result as in print mode, and the terminal shows a 'Loaded' row for it under the Read row"
+    },
+    {
+      "name": "AGENTS.md layout: parent, workspace, import, user and a child folder",
+      "layout": "agents",
+      "request2.instructionSources": [
+        { "path": "{home}\\proj\\AGENTS.md", "label": "project", "content": "marker(parent-AGENTS.md)" },
+        { "path": "{ws}\\AGENTS.md", "label": "project", "content": "marker(ws-AGENTS.md) + 'Relative import: @docs/extra.md\\n'" },
+        { "path": "{ws}\\docs\\extra.md", "label": "project", "content": "marker(docs-extra.md)" }
+      ],
+      "omitted": ["{profile}\\AGENTS.md: not read, as in print mode"],
+      "request3": {
+        "messageRoles": ["user", "system", "assistant", "user", "system"],
+        "messages[3]": [ { "tool_use_id": "toolu_c07read1", "type": "tool_result", "content": "1\tchild note line 1\n2\tchild note line 2\n3\t" } ],
+        "messages[4]": [ { "type": "text", "text": "tool.call hook additional context: Contents of {ws}\\child\\AGENTS.md:\n\nC07 probe marker child-AGENTS.md: this line is probe-owned instruction text.\n", "cache_control": "ephemeral" } ]
+      },
+      "screenAfterReply": {
+        "11": "❯ Reply with one line.",
+        "13": "  Read 1 file",
+        "15": "● Mock reply.",
+        "17": "✻ {verb} for {n}s · done {clock}",
+        "38": "❯ "
+      },
+      "note": "the child folder's AGENTS.md is not a reminder block after the tool_result: it arrives as a separate system-role message after the user message, as a hook's additional context naming the file without a label, and no 'Loaded' row is drawn (the AGENTS.md support is a built-in plugin)"
+    }
+  ],
+  "expected": {
+    "everyCase": {
+      "screenRowsNotCompared": "rows 2 to 4 (the welcome header with the comparator's name, version, model, billing and '~\\proj\\ws'), rows 6 to 9 (the auto-mode notice of ADR 0025) and rows 36 to 40 (effort, composer frame and the auto-mode footer) are the comparator's start screen, recorded in the captures and not compared here",
+      "exit": "exit status 0 after the second Ctrl+C",
+      "workspaceAfterExit": "unchanged",
+      "profileAfterExit": [".claude.json (seeded, rewritten)", "backups/", "backups/.claude.json.backup.{epochMs}", "history.jsonl", "projects/", "projects/{projectKey}/", "projects/{projectKey}/memory/", "projects/{projectKey}/{sessionId}.jsonl", "sessions/"],
+      "temporaryDirectoryAfterExit": ["claude/"]
+    }
+  },
+  "negativePath": "Interactive mode loads the same sources as print mode: the child folder's file is not in the first request, the profile's AGENTS.md is not read, and no instruction text reaches the session-naming request.",
+  "ryuziDifference": {
+    "adr": "docs/adr/0026-read-agents-md-where-the-comparator-reads-claude-md.md, docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md, docs/adr/0001-parity-contract.md and docs/adr/0003-substitute-identity-in-root-help.md",
+    "decided": [
+      "Ryuzi's layout for the 'claude' case is ~/.ryuzi/AGENTS.md, AGENTS.md in the parent and the workspace, the import, .ryuzi/rules/style.md and AGENTS.local.md, with the same order, labels and placement; its child folder's AGENTS.md follows the tool_result as the comparator's child CLAUDE.md does, with the 'Loaded child\\AGENTS.md' row (ADR 0026: parity with the file name substituted).",
+      "The comparator's 'agents' case shows its AGENTS.md fallback plugin. ADR 0026 gives that fallback no separate counterpart, so Ryuzi's counterpart of a child folder's AGENTS.md is the CLAUDE.md shape above, not the system-role hook message.",
+      "Interactive mode starts in Ryuzi's default mode, not auto mode, so the auto-mode notice and footer have no counterpart (ADR 0025)."
+    ]
+  },
+  "normalizations": [
+    "{home}, {ws}, {profile}, {projectKey}, {sessionId} and {epochMs} as in instruction-files-print.json.",
+    "Row 18 (17 in the agents case): the spinner verb, the seconds and the clock time vary per run.",
+    "Trailing spaces in rows are ignored; U+00A0 follows the rule of memory-and-context-120x40.json (after '❯' in the empty composer and after '⎿ ' in a result row; the prompt echo uses an ordinary space)."
+  ],
+  "coverage": "Two runs per case (run-1 and run-2), each in a fresh home under its own probe directory, agreed on the request count, models and paths, every request's block kinds and order, every instruction source's path, label kind and text, the tool_result and the child file's message, the 'after reply' screen rows after the normalizations, the exit status and the directory entries added. No listener appeared on the proxy port, the Credential Manager target names did not change, and the comparator's sha256 matched the pin before the first and after the last run. No millisecond bound is compared, so the runs did not take the serial lock. Not measured: CLAUDE.local.md or rules in the agents layout, imports beyond one level, rules with paths front matter, a second read in the same folder, a Read that the user must approve, default mode (--permission-mode default), 80x24 and Windows Terminal itself."
+}

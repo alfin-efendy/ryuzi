@@ -1,0 +1,40 @@
+{
+  "case": "pool-without-prompt",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "14219f3b-f9ba-4311-832b-11bac8cb18fe",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "the conditions of fixtures/cli/hidden-options.json: fresh profile and workspace per run under a probe root on another drive, the home directory being the workspace's parent and also holding the profile, app data and temporary directories; no directory from the workspace up to the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; environment built from scratch with a minimal PATH; telemetry, nonessential traffic and updates disabled; no provider keys and no mock; color disabled",
+    "HTTPS_PROXY and HTTP_PROXY at a refusing logger on the node's assigned loopback port; NO_PROXY=127.0.0.1,localhost. The logger recorded no connection in any run, and a 25 ms sample of the TCP table showed no connection owned by the process",
+    "no prompt argument; piped stdin holding the bytes each case states, then closed",
+    "the process shares the harness's console and starts suspended inside a job object, so every process that joins its job is counted"
+  ],
+  "argv": ["--pool", "ccpool_x"],
+  "cases": [
+    { "name": "stdin empty", "stdinUtf8": "" },
+    { "name": "stdin whitespace only", "stdinUtf8": " \t \r\n\t\r\n  \r\n" },
+    { "name": "U+FEFF and LF", "stdinUtf8": "﻿\n", "stdinBytesHex": "efbbbf0a", "note": "a byte order mark counts as blank: the prompt check trims it like whitespace" }
+  ],
+  "expected": {
+    "stdoutUtf8": "",
+    "stderrUtf8": "Error: non-interactive --environment requires a prompt (positional or stdin). Run from a TTY for an interactive cloud session.\n",
+    "exitCode": 1,
+    "entriesAfterExit": {
+      "configuration": [".claude.json", "backups/", "backups/.claude.json.backup.{ms}", "sessions/"],
+      "temporaryDirectory": ["claude/"],
+      "others": "none: the workspace, home, local app data and roaming app data stay empty"
+    },
+    "processes": { "created": 1, "runningAfterExit": 0 },
+    "proxyConnections": 0,
+    "credentialStore": "no Windows Credential Manager target added or removed"
+  },
+  "staticReading": "--pool is an alias of --environment and is checked first for the ccpool_ form (otherwise the 'expects a self-hosted environment id' message of hidden-options.json). The hosted launch then joins the prompt argument and stdin and, when the result trimmed is empty, writes the message with the prefix and flag name of a pool launch ('--environment', with no prefix) and exits 1. The message names --environment, not --pool.",
+  "identity": "The message names no vendor span. Ryuzi has no hosted launch (ADR 0022 governs the hidden options' wording); this records the comparator's check order for an earlier ticket, which cites it.",
+  "negativePath": "A value without the ccpool_ prefix: fixtures/cli/hidden-options.json. A prompt with a held stdin pipe: fixtures/cli/prompt-argument-with-held-stdin.json.",
+  "normalizations": [
+    "{ms} in the backup file name is a millisecond timestamp. Profile entries are the comparator's own layout; claude/ is compared as Ryuzi's empty ryuzi/ (ADR 0019)."
+  ],
+  "coverage": "Three stdin contents, twice each in fresh profiles; the runs agreed on stdout, stderr, exit status and the directory listings. The runs ended after 295-1090 ms (not compared). This is the message an earlier ticket's differentials ae768f8b-7487-4d71-a6e5-aa35ecf3bdf6, 2d659b16-906a-4b36-8d60-5c1cc111b34c and d6a9c714-2c76-4a75-8f99-b8a983dc9d94 recorded. Not covered: --environment ccpool_x itself, stdout to a terminal, and stdin at a terminal."
+}

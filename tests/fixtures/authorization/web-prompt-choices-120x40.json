@@ -1,0 +1,158 @@
+{
+  "case": "web-prompt-choices-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "b8fe8784-28b5-4b13-abf6-81ead79bac70",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["--permission-mode", "default"],
+  "stdinUtf8": null,
+  "conditions": [
+    "the conditions of authorization/web-tools-120x40.json (fresh directories, environment, git egress guard, seeded onboarding and trust, the loopback TLS page server serving GET /page.html, NODE_EXTRA_CA_CERTS naming its certificate, settings.json {\"theme\": \"auto\", \"skipWebFetchPreflight\": true}), except that HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19130, held by a logger that answers every request with 403 and forwards nothing, and the page server used this batch's own self-signed certificate",
+    "the mock (tools/mock-provider) answers the claude-opus-5-5 requests in order with: WebFetch toolu_c08_090751 {\"url\": \"https://127.0.0.1:{pagePort}/page.html\", \"prompt\": \"Summarize the page.\"}; text 'Second answer.'; WebSearch toolu_c08_090752 {\"query\": \"c08 probe query\"}; text 'Mock search answer.' (consumed by the search's own request); text 'Search done.'; WebSearch toolu_c08_090753 {\"query\": \"c08 second query\"}; text 'Mock search answer.'; text 'Search again done.'. Title requests get 'ok'"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "…", "--queue-events", "queue-8.sse"]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "Fetch the page.",
+        "keys": ["Enter", "Down", "Down"]
+      },
+      "rows": {
+        "8": "● Fetch(https://127.0.0.1:{pagePort}/page.html)",
+        "37": "   1. Yes",
+        "38": "   2. Yes, and don't ask again for 127.0.0.1",
+        "39": " ❯ 3. No, and tell Claude what to do differently (esc)"
+      },
+      "note": "the WebFetch prompt of authorization/web-tools-120x40.json with the focus on choice 3"
+    },
+    {
+      "input": {
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "8": "● Fetch(https://127.0.0.1:{pagePort}/page.html)",
+        "9": "  ⎿  Interrupted · What should Claude do instead?",
+        "35": "",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      },
+      "note": "choice 3 acts as Esc (authorization/web-tools-120x40.json's e16-rule): no page request, nothing sent until the next prompt, which carries the STOP denial of authorization/bash-prompt-deny-120x40.json for toolu_c08_090751, '[Request interrupted by user for tool use]\\n' and 'Second prompt.'"
+    },
+    {
+      "input": {
+        "text": "Second prompt.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "11": "❯ Second prompt.",
+        "13": "● Second answer.",
+        "15": "✻ {pastVerb} for {seconds}s · done {clock}"
+      }
+    },
+    {
+      "input": {
+        "text": "Search the web.",
+        "keys": ["Enter", "Down"]
+      },
+      "rows": {
+        "17": "❯ Search the web.",
+        "19": "● Web Search(\"c08 probe query\")",
+        "28": "{ruleFullWidth}",
+        "29": " Tool use",
+        "30": " │ Claude wants to search the web for: c08 probe query",
+        "31": "{dashedRuleFullWidth}",
+        "32": " Web Search(\"c08 probe query\")",
+        "33": "{dashedRuleFullWidth}",
+        "34": " Do you want to proceed?",
+        "35": "   1. Yes",
+        "36": " ❯ 2. Yes, and don't ask again for Web Search commands in {ws}",
+        "37": "   3. No",
+        "39": " Esc to cancel"
+      },
+      "note": "the WebSearch prompt of authorization/web-tools-120x40.json; {ws} is 45 characters here and the label fits one row"
+    },
+    {
+      "input": {
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "19": "● Web Search(\"c08 probe query\")",
+        "20": "  ⎿  Did no searches",
+        "22": "● Search done.",
+        "24": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      },
+      "note": "choice 2 runs the search (the search request and result of authorization/web-tools-120x40.json) and saves the rule in expected.settingsLocal, a new file; the home's git ignore file is also created (expected.gitIgnoreBytesUtf8), as WebFetch's choice 2 does"
+    },
+    {
+      "input": {
+        "text": "Search again.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "26": "❯ Search again.",
+        "28": "● Web Search(\"c08 second query\")",
+        "29": "  ⎿  Did no searches",
+        "31": "● Search again done.",
+        "33": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "note": "the second search, with another query, does not prompt: the saved rule is the bare tool name and matches any query"
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C", "Ctrl+C"]
+      },
+      "exitCode": 0
+    }
+  ],
+  "cases": [
+    {
+      "name": "an allow rule that does not match the host (w9-e7-nomatch)",
+      "userSettings": { "theme": "auto", "skipWebFetchPreflight": true, "permissions": { "allow": ["WebFetch(domain:example.com)"] } },
+      "provider": { "scripts": "WebFetch toolu_c08_090754 (the URL of the steps); text 'Second answer.'" },
+      "keys": "submit 'Fetch the page.', Esc at the prompt, submit 'Second prompt.'",
+      "rows": {
+        "prompt": { "8": "● Fetch(https://127.0.0.1:{pagePort}/page.html)", "28": " Fetch", "29": " Claude wants to fetch content from 127.0.0.1", "32": " url: https://127.0.0.1:{pagePort}/page.html", "37": " ❯ 1. Yes", "38": "   2. Yes, and don't ask again for 127.0.0.1", "39": "   3. No, and tell Claude what to do differently (esc)" },
+        "after Esc": { "9": "  ⎿  Interrupted · What should Claude do instead?", "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}" }
+      },
+      "expect": "a WebFetch(domain:…) rule for another host neither allows nor hides the prompt: the prompt is the one with no rule (authorization/web-tools-120x40.json). Esc sends the STOP denial with the next prompt; no page request; four requests; the workspace gets no settings file"
+    }
+  ],
+  "expected": {
+    "rule": "WebFetch's choice 3 rejects like Esc. WebSearch's choice 2 saves the bare rule 'WebSearch' in the workspace's local settings, so later searches with any query run without a prompt. A domain rule for another host does not affect a fetch",
+    "settingsLocal": "{ws}\\.claude\\settings.local.json: '{\\n  \"permissions\": {\\n    \"allow\": [\\n      \"WebSearch\"\\n    ]\\n  }\\n}\\n'",
+    "gitIgnoreBytesUtf8": "**/.claude/settings.local.json\n",
+    "providerRequests": "steps: twelve — four titles, the WebFetch tool_use, 'Second answer.' (after the denial), the WebSearch tool_use, the search request (one server tool), 'Search done.', the second WebSearch tool_use, its search request and 'Search again done.'",
+    "pageServer": "no request in any run of the steps or the case",
+    "loopbackOnly": "no comparator process held a connection to a non-loopback address in any run; the refusing logger recorded nothing from the probes; the git stub logged nothing",
+    "files": {
+      "workspace": "steps: .claude/ and .claude/settings.local.json; case: no entries",
+      "home": "steps: .config/, .config/git/ and .config/git/ignore; case: no entries",
+      "credentialManager": "no target added or removed"
+    },
+    "processesLeft": "none: 1 s after the comparator exited, no process of its Windows process tree was running"
+  },
+  "identity": {
+    "substitutions": ["{assistantName} as in authorization/web-tools-120x40.json."],
+    "undecided": {
+      "ruleFile": "as authorization/web-tools-120x40.json"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in authorization/web-tools-120x40.json; {ws} is 45 characters here.",
+    "Timed rows as in authorization/bash-prompt-amend-120x40.json: the pace is not part of this fixture, so {agentsSuffix} is written on every composer footer; every composer frame listed follows a prompt, so its row 35 is ''.",
+    "Rows not listed are blank or unchanged. Frames are compared after the screen settled."
+  ],
+  "coverage": "Three runs each of w9-e7-choices (the steps) and w9-e7-nomatch, in separate fresh profiles, agreed on every settled frame, exit status, every request's model, tool names, roles and tool_results, the proxy and page-server records, and every directory entry. Not covered: Tab on the WebFetch prompt, WebSearch's choice 3, and a WebSearch rule with a query pattern."
+}

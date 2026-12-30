@@ -1,0 +1,76 @@
+{
+  "case": "read-outside-workspace-print",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "a1fa9195-c9e9-4963-bc01-0a295bf22955",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "conditions": [
+    "the conditions of authorization/bash-default-deny-print.json, with the prompt 'Read the outside notes.'",
+    "before the run the driver writes {root}\\outside\\notes.txt holding 'outside line 1\\noutside line 2\\n'. {root} is the run directory: it holds the workspace {root}\\ws, so the file is outside the workspace but inside the run's own tree",
+    "the mock's queued script is the six-event shape with message id msg_toolu_c08_000003 and a tool_use block (id toolu_c08_000003, name Read) whose input is {\"file_path\": \"{root}\\\\outside\\\\notes.txt\"}"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["-p", "Read the outside notes.", "--output-format", "json"],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "home is the run directory (the file is inside the home directory)",
+      "home": "{root}"
+    },
+    {
+      "name": "separate home (the file is outside the home directory too)",
+      "home": "{root}\\home, beside {root}\\ws; the profile, app data and temporary directories stay where the first case has them"
+    }
+  ],
+  "expected": {
+    "rule": "In print mode a Read of a file outside the working directories is denied without a prompt, whether or not the file lies under the home directory. The model is told permission was not granted; the run succeeds.",
+    "providerRequests": "2 per run, both to claude-opus-5-5, with the 14 tool names of authorization/bash-default-deny-print.json and no safeguards member",
+    "secondRequestToolResult": {
+      "type": "tool_result",
+      "content": "Claude requested permissions to read from {root}\\outside\\notes.txt, but you haven't granted it yet.",
+      "is_error": true,
+      "tool_use_id": "toolu_c08_000003"
+    },
+    "toolResultKeyOrder": "type, content, is_error, tool_use_id, then cache_control",
+    "stdoutJson": {
+      "type": "result",
+      "subtype": "success",
+      "is_error": false,
+      "num_turns": 2,
+      "result": "Mock reply.",
+      "permission_denials": [
+        { "tool_name": "Read", "tool_use_id": "toolu_c08_000003", "tool_input": { "file_path": "{root}\\outside\\notes.txt" } }
+      ]
+    },
+    "stdoutKeys": "the 26 keys of print/json-result.json in the same order",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "fileContentSent": "none: no request carries the file's text",
+    "entriesAfterExit": {
+      "workspace": [],
+      "profile": "the entries of print/json-result.json",
+      "temporary directory": ["claude/", "claude/fswatch-probe-{hex12}/", "claude/fswatch-probe-{hex12}/probe"],
+      "outside": "unchanged: notes.txt only"
+    },
+    "credentialManager": "no target added or removed",
+    "staticReading": "chunk-jr8btpsj.js: a read outside every working directory, with no rule, asks; print mode cannot ask, so the request becomes this denial"
+  },
+  "identity": {
+    "undecided": {
+      "toolVocabulary": "Read and its input key are the comparator's tool vocabulary; Ryuzi's is not decided (raised with this wave's F08 entries)",
+      "toolResultText": "the denial names the comparator's assistant ({assistantName})"
+    }
+  },
+  "normalizations": [
+    "{root} is the run directory's absolute path with backslashes.",
+    "The tool_result object is compared without its cache_control member. Usage, cost, timing and ID fields of the result object are not compared.",
+    "claude/fswatch-probe-{hex12}/probe is a transient file and is compared out (ADR 0015)."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout (volatile fields removed), stderr, exit status, both requests and every directory entry. Not covered: the interactive prompt for an outside read and its 'allow reading from' choice, --add-dir, read rules, and reads of the profile or settings files."
+}

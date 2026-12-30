@@ -1,0 +1,259 @@
+{
+  "case": "composer-draft-keys-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "f75f7927-9e5f-41e6-a869-336d666026e6",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set, using the alternate screen",
+  "conditions": [
+    "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5. One interactive launch per run with a fresh home, profile, temporary directory and trusted workspace {ws}. The default fullscreen renderer starts in manual mode.",
+    "The harness seeds {profile}\\.claude.json with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key approved in customApiKeyResponses and hasTrustDialogAccepted true for the workspace. {profile}\\settings.json contains {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The harness seeds {home}\\edit.py. The stand-in editor appends \" EDITED_PI\" to its last argument and logs that path in {home}\\edit.log.",
+    "The harness inherits no environment variables. HOME and USERPROFILE are {home}, APPDATA and LOCALAPPDATA are under {home}, TEMP and TMP are {home}\\temp, and CLAUDE_CONFIG_DIR is {profile}. PATH contains the Windows system directories and PowerShell. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND names an SSH stub.",
+    "DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1. EDITOR and VISUAL both run {python} -I {home}\\edit.py.",
+    "ANTHROPIC_API_KEY={dummyKey} and ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort} for the loopback mock Provider. HTTPS_PROXY and HTTP_PROXY point to the closed port at http://127.0.0.1:{proxyPort}. NO_PROXY=127.0.0.1,localhost.",
+    "The driver waits up to 90000 ms for the composer, sleeps 1500 ms and records the start snapshot. Text and keys use win32-input-mode records. The exit sequence is Ctrl+C twice, followed by a wait for exit of up to 20000 ms.",
+    "cx-stash, cx-undo and cx-editor ran inside a command sandbox. Each draft is typed in one write, followed by 1500 ms and a snapshot.",
+    "In cx-stash type draft one, press Ctrl+S and wait 1500 ms. Type second prompt and press Enter. Wait up to 20000 ms for STASH_REPLY, then take snapshots after 1500 ms and a further 1500 ms. The title reply is ok.",
+    "In cx-undo type abc def ghi and press Ctrl+_ twice with 1500 ms and a snapshot after each press.",
+    "In cx-editor type to edit and press Ctrl+G. Wait up to 15000 ms for EDITED_PI and sleep 2000 ms."
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "expected": {
+    "cases": {
+      "cx-stash": {
+        "steps": [
+          {
+            "after": "draft",
+            "rows": {
+              "35": "{padTo100}◐ medium · /effort",
+              "37": "❯ draft one",
+              "39": "  ⏸ manual mode on"
+            },
+            "drawnCursor": [37, 11]
+          },
+          {
+            "after": "after-ctrl-s",
+            "rows": {
+              "35": "{padTo84}◐ medium · /effort · draft stashed",
+              "36": "{ruleFullWidth}",
+              "37": "❯",
+              "38": "{ruleFullWidth}",
+              "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+            },
+            "drawnCursor": [37, 2]
+          },
+          {
+            "after": "type-second",
+            "rows": {
+              "35": "{padTo84}◐ medium · /effort · draft stashed",
+              "37": "❯ second prompt",
+              "39": "  ⏸ manual mode on"
+            },
+            "drawnCursor": [37, 15]
+          },
+          {
+            "after": "submit-second",
+            "rows": {
+              "6": "❯ second prompt",
+              "8": "● STASH_REPLY",
+              "10": "✻ {pastVerb} for 0s · done {clock}",
+              "35": "{padTo100}◐ medium · /effort",
+              "37": "❯ draft one",
+              "39": "  ⏸ manual mode on"
+            },
+            "drawnCursor": [37, 11],
+            "note": "The original draft is back before the restoration notice appears."
+          },
+          {
+            "after": "second",
+            "rows": {
+              "6": "❯ second prompt",
+              "8": "● STASH_REPLY",
+              "35": "{padTo104}draft restored",
+              "37": "❯ draft one",
+              "39": "  ⏸ manual mode on"
+            },
+            "drawnCursor": [37, 11]
+          },
+          {
+            "after": "snap-after-reply",
+            "rows": {
+              "6": "❯ second prompt",
+              "8": "● STASH_REPLY",
+              "35": "{padTo104}draft restored",
+              "37": "❯ draft one",
+              "39": "  ⏸ manual mode on"
+            },
+            "drawnCursor": [37, 11]
+          }
+        ],
+        "requests": [
+          {
+            "note": "Model and tools match fixtures/sessions/title-reply-json-120x40.json $.launches[0].steps[0].requests[0].",
+            "history": [
+              {
+                "role": "user",
+                "text": ["{titlePrompt}"]
+              }
+            ],
+            "stream": true,
+            "systemCharacters": [70, 57, 3059],
+            "textCharacters": {
+              "titlePrompt": 214
+            },
+            "markers": ["second prompt"],
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 6
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": ["{systemReminder}", "second prompt"]
+              },
+              {
+                "role": "system",
+                "text": ["{environment}"]
+              }
+            ],
+            "stream": true,
+            "systemCharacters": [70, 57, 7378],
+            "textCharacters": {
+              "systemReminder": 580,
+              "environment": 10363
+            },
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 6
+              }
+            ]
+          }
+        ],
+        "files": {
+          "history": {
+            "path": "{profile}\\history.jsonl",
+            "keys": ["display", "pastedContents", "timestamp", "project", "sessionId"],
+            "display": ["second prompt"]
+          }
+        },
+        "note": "Only second prompt is submitted. The stashed draft is absent from both requests and from the saved input history."
+      },
+      "cx-undo": {
+        "steps": [
+          {
+            "after": "typed-words",
+            "rows": {
+              "35": "{padTo100}◐ medium · /effort",
+              "37": "❯ abc def ghi",
+              "39": "  ⏸ manual mode on"
+            },
+            "drawnCursor": [37, 13]
+          },
+          {
+            "after": "undo-1",
+            "rows": {
+              "35": "{padTo100}◐ medium · /effort",
+              "37": "❯",
+              "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+            },
+            "drawnCursor": [37, 2],
+            "note": "One Ctrl+_ removes the entire burst."
+          },
+          {
+            "after": "key-undo-2",
+            "rows": {
+              "35": "{padTo100}◐ medium · /effort",
+              "37": "❯",
+              "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+            },
+            "drawnCursor": [37, 2]
+          },
+          {
+            "after": "undo-2",
+            "rows": {
+              "35": "",
+              "37": "❯",
+              "39": "  ⏸ manual mode on · ? for shortcuts"
+            },
+            "drawnCursor": [37, 2],
+            "note": "The draft remains empty. The effort notice and the agents suffix are gone by this snapshot."
+          }
+        ],
+        "requests": [],
+        "files": "No history.jsonl or project journal in the saved profile."
+      },
+      "cx-editor": {
+        "steps": [
+          {
+            "after": "draft",
+            "rows": {
+              "35": "{padTo100}◐ medium · /effort",
+              "37": "❯ to edit",
+              "39": "  ⏸ manual mode on"
+            },
+            "drawnCursor": [37, 9]
+          },
+          {
+            "after": "key-ctrl-g",
+            "rows": {
+              "35": "{padTo100}◐ medium · /effort",
+              "37": "❯ to edit EDITED_PI",
+              "39": "  ⏸ manual mode on"
+            },
+            "drawnCursor": [37, 19]
+          },
+          {
+            "after": "snap-edited",
+            "rows": {
+              "35": "{padTo100}◐ medium · /effort",
+              "36": "{ruleFullWidth}",
+              "37": "❯ to edit EDITED_PI",
+              "38": "{ruleFullWidth}",
+              "39": "  ⏸ manual mode on"
+            },
+            "drawnCursor": [37, 19],
+            "note": "The draft contains the appended text. The effort indicator remains alone on row 35."
+          }
+        ],
+        "requests": [],
+        "files": {
+          "{home}\\edit.log": ["{home}\\temp\\claude\\claude-prompt-{id}.md"],
+          "temporaryDirectory": "Only the empty claude directory remains under {home}\\temp.",
+          "profile": "No history.jsonl or project journal in the saved profile."
+        }
+      }
+    },
+    "afterExit": "All three launches exited with code 0."
+  },
+  "identity": {
+    "undecided": {
+      "comparator": "Claude Code 2.1.337 is the captured product and version.",
+      "profile": "The seeded profile file is .claude.json. CLAUDE_CONFIG_DIR, CLAUDE_CODE_DISABLE_CLAUDE_MDS and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL name the comparator. ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL name its Provider.",
+      "model": "claude-opus-5-5 is the launch Model.",
+      "titleRequest": "claude-haiku-5-5 is the Model on the session-title request.",
+      "editorPath": "claude and claude-prompt- in the temporary editor path name the comparator."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws directory and {profile} its profile directory. {python} is the absolute path to the stand-in interpreter. Paths use backslashes.",
+    "{dummyKey} stands for the offline API key, {mockPort} for the loopback Provider port and {proxyPort} for the unused proxy port. WT_SESSION is recorded only as set.",
+    "Only listed rows are compared. Rows and columns count from zero. The after field names the capture step. The drawnCursor pair gives the row and column of the inverse cell. Compare U+00A0 as a space and ignore trailing spaces. {ruleFullWidth} is 120 copies of ─. {padToN} pads with spaces to column N.",
+    "{id} is the generated UUID in the temporary draft filename. The editor log lists its target path.",
+    "{pastVerb} is the completion verb and {clock} the local completion time.",
+    "Requests follow mock arrival order. Each history lists messages in wire order. The text field preserves the distinction between an array of text blocks and a string. Counts use Unicode code points before substitutions. The systemCharacters array follows the top-level system blocks. Each textCharacters entry names a placeholder in that request. {systemReminder} is the attribution reminder and {environment} the environment message. The markers array lists case text found in omitted prose.",
+    "{titlePrompt} is the session-title instruction containing the prompt in markers. The observed order of the title and main requests for a prompt is not compared.",
+    "The Opus requests carry the same tools in the same order as expected.tools in fixtures/terminal/composer-shell-mode-120x40.json."
+  ],
+  "coverage": "One run each of cx-stash, cx-undo and cx-editor. The editor log identifies the target and the composer shows the result. The stand-in did not log the original file contents. No second stash, undo over several bursts, Ctrl+Z or real editor was measured. Image paste and history search were not measured."
+}

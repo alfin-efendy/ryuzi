@@ -1,0 +1,366 @@
+{
+  "case": "skill-after-compact-120x40",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "edef1d48-6409-4297-9835-f4cb1a2a6f8b",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Each run took place inside a command sandbox with a fresh home, profile, temporary directory and trusted workspace {ws}. The profile's .claude.json holds completed onboarding, approval for the dummy key and the workspace's trusted projects entry. No permission rules or project settings are seeded.",
+    "User settings in {profileDir}\\settings.json are {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}. The Provider is a loopback mock. Both proxy variables point to the same dead loopback proxy. PATH contains system32, Windows, Wbem and WindowsPowerShell. Git is off PATH, GIT_ALLOW_PROTOCOL is file, GIT_TERMINAL_PROMPT is 0 and GIT_SSH_COMMAND points to a local stub.",
+    "For replay, use tools/mock-provider with --reply ok --target-model claude-opus-5-5 and one --queue-events option per file in numerical order. Run 1 queues queue-1.sse through queue-7.sse with one block per file. The queue is [Skill (id toolu_s2_c_1, input {\"skill\":\"compact-skill\"}), 'TURN1-DONE', 'TURN2-DONE', 'TURN3-DONE', 'SUMMARY_EIGHT', 'AFTER-COMPACT-DONE', 'LATER']. Run 2 queues queue-1.sse through queue-8.sse with a second 'SUMMARY_EIGHT' inserted immediately after the first. Only run 2 leaves 'LATER' unused.",
+    "Wait for the composer and pause 1500 ms before input. Pause 500 ms before submitting /compact. The settled snapshots follow 1500 ms pauses. The two wait steps with rows record the screen at the wait itself."
+  ],
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "WT_SESSION": "{wtSession}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--permission-mode",
+    "default",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "contributions": {
+    "workspace": {
+      ".claude/skills/compact-skill/SKILL.md": "---\nname: compact-skill\ndescription: COMPACT_SKILL_DESC\n---\nCOMPACT_SKILL_BODY_MARKER keep this instruction.\n"
+    }
+  },
+  "launches": [
+    {
+      "name": "s2-compact",
+      "run": 1,
+      "steps": [
+        {
+          "note": "Through the restoration row after /compact, use launches[1].steps[0] through [4]."
+        },
+        {
+          "input": {
+            "text": "After compact prompt.",
+            "then": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "30": "❯ After compact prompt.",
+            "32": "● LATER"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "note": "The command and the two results are on rows 26 through 28. The wait for AFTER-COMPACT-DONE did not match. There was no settled snapshot after this wait or exit input."
+        }
+      ],
+      "providerRequests": 11,
+      "exit": "The harness terminated the process after the unmatched wait (code 49374)."
+    },
+    {
+      "name": "s2-compact",
+      "run": 2,
+      "steps": [
+        {
+          "input": {
+            "text": "Load compact-skill.",
+            "then": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "6": "❯ Load compact-skill.",
+            "8": "● Skill(compact-skill)",
+            "9": "  ⎿ \u00a0Loaded skill",
+            "11": "● TURN1-DONE"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "note": "This wait already matched TURN1-DONE before the extra Enter in both runs."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "11": "● TURN1-DONE"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "note": "Rows 6, 8 and 9 remain."
+        },
+        {
+          "input": {
+            "text": "Second prompt.",
+            "then": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "15": "❯ Second prompt.",
+            "17": "● TURN2-DONE"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ]
+        },
+        {
+          "input": {
+            "text": "Third prompt.",
+            "then": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "21": "❯ Third prompt.",
+            "23": "● TURN3-DONE"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ]
+        },
+        {
+          "input": {
+            "text": "/compact",
+            "then": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "29": "  ⎿ \u00a0Skills restored (compact-skill)"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "note": "Rows 27 and 28 are fixtures/context/compact-120x40.json steps[3].rows[22] and [23] with /compact as the command. The restoration is immediately below."
+        },
+        {
+          "input": {
+            "text": "After compact prompt.",
+            "then": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "30": "❯ After compact prompt.",
+            "32": "● AFTER-COMPACT-DONE"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "note": "The command and the two results move up one row to 26, 27 and 28."
+        }
+      ],
+      "providerRequests": 11,
+      "exit": "Ctrl+C twice. Exit status 0."
+    }
+  ],
+  "expected": {
+    "titleRequests": {
+      "request": [
+        1,
+        4,
+        6,
+        10
+      ],
+      "form": "fixtures/context/compact-120x40.json steps[0].requests[0] with the corresponding prompt. The mock answers each with 'ok' outside the queue.",
+      "system[].text": [
+        70,
+        57,
+        3059
+      ],
+      "messages[0].content[0].text": [
+        220,
+        215,
+        214,
+        222
+      ]
+    },
+    "toolsOffered": "fixtures/authorization/plan-mode-questions-120x40.json provider.tools",
+    "descriptionLengths": "fixtures/extensions/skill-front-matter-120x40.json expected.descriptionLengths",
+    "inputTypes": "fixtures/extensions/skill-discovery-and-invocation-print.json expected.inputTypes.Skill",
+    "requests": [
+      {
+        "request": 2,
+        "system[].text": [
+          70,
+          57,
+          7380
+        ],
+        "messages[0].content[0]": "The attribution reminder, 580 characters.",
+        "messages[1].content[0]": {
+          "role": "system",
+          "type": "text",
+          "characters": 10400,
+          "listing": [
+            "- compact-skill: COMPACT_SKILL_DESC"
+          ]
+        },
+        "reply": "The queued Skill call."
+      },
+      {
+        "request": 3,
+        "messages[2].content[0]": "The call from the reply to request 2.",
+        "messages[3]": {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_s2_c_1",
+              "content": "Launching skill: compact-skill"
+            },
+            {
+              "type": "text",
+              "text": "Base directory for this skill: {ws}\\.claude\\skills\\compact-skill\n\nCOMPACT_SKILL_BODY_MARKER keep this instruction.\n",
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ]
+        },
+        "reply": "TURN1-DONE"
+      },
+      {
+        "request": 5,
+        "messages[4].content[0]": "TURN1-DONE from request 3.",
+        "reply": "TURN2-DONE"
+      },
+      {
+        "request": 7,
+        "messages[6].content[0]": "TURN2-DONE from request 5.",
+        "reply": "TURN3-DONE"
+      },
+      {
+        "request": 8,
+        "messages[8].content[0]": "TURN3-DONE from request 7.",
+        "messages[9]": {
+          "role": "user",
+          "form": "compaction instructions in a string",
+          "characters": 6912
+        },
+        "reply": "SUMMARY_EIGHT"
+      },
+      {
+        "request": 9,
+        "messages[9]": {
+          "role": "user",
+          "form": "a second instruction string",
+          "characters": 7306
+        },
+        "reply": "AFTER-COMPACT-DONE in run 1 and SUMMARY_EIGHT in run 2."
+      },
+      {
+        "request": 11,
+        "purpose": "First request after compaction, seventh request to the selected model.",
+        "messages[0]": {
+          "role": "user",
+          "form": "summary string",
+          "characters": 1111,
+          "markers": [
+            "SUMMARY_EIGHT",
+            "Skill"
+          ],
+          "note": "Skill is in tools-used-before-summary. The summary contains no COMPACT_SKILL_BODY_MARKER."
+        },
+        "messages[1]": "fixtures/context/compact-120x40.json steps[4].requests[1].messages[1].",
+        "messages[2].content[0]": "TURN3-DONE",
+        "messages[3]": "The five text blocks match fixtures/context/compact-120x40.json steps[4].requests[1].messages[3] without its instructions reminder and with the final prompt changed. Blocks 0 and 1 are the attribution reminder (580 characters) and local command caveat (218). Blocks 2 and 3 are the command with empty arguments and its stdout. Block 4 is 'After compact prompt.'.",
+        "messages[4].content[0]": {
+          "role": "system",
+          "type": "text",
+          "characters": 11335,
+          "markers": [
+            "compact-skill",
+            "projectSettings:compact-skill",
+            "COMPACT_SKILL_BODY_MARKER",
+            "COMPACT_SKILL_DESC"
+          ],
+          "note": "The restored skill includes the base-directory line and full seeded body from request 3 before the environment listing.",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        },
+        "reply": "LATER in run 1 and AFTER-COMPACT-DONE in run 2. Only run 2 leaves LATER queued."
+      }
+    ],
+    "note": "Requests 3, 5, 7, 8, 9 and 11 have the same system text lengths as request 2. Requests 3, 5, 7, 8 and 9 carry the attribution reminder in messages[0].content[0], the environment string in messages[1].content and the loaded skill in messages[3].content[1]."
+  },
+  "entriesAfterExit": {
+    "workspace": "The seeded skill only in both runs."
+  },
+  "identity": {
+    "substitutions": {
+      "projectPaths": "The workspace's .claude/ directory follows ADR 0005. Profile paths and environment names follow ADR 0004."
+    },
+    "undecided": {
+      "model": "The model IDs in argv, provider arguments, requests and any model front matter are the comparator's.",
+      "skillText": "The Skill result and base-directory line are provider-facing text. See fixtures/extensions/slash-skill-and-command-print.json identity.undecided.providerText."
+    }
+  },
+  "normalizations": [
+    "{home} is the run root, {ws} is {home}\\ws and {profileDir} is {home}\\profile. Absolute paths use backslashes. Contribution keys use forward slashes relative to the named directory.",
+    "{dummyKey} replaces the dummy API key. {mockPort} and {proxyPort} replace the mock and dead proxy ports.",
+    "Request numbers are one-based capture sequence numbers. Message, block and tool indexes are zero-based. Character counts are Unicode code points before path substitution. Counts of bundled prose describe these captures only.",
+    "{wtSession} replaces the fixed WT_SESSION value. Rows are zero-based with trailing ASCII spaces removed. Preserve U+00A0 after the composer prompt and after '⎿ '. Inverse spans give row, first column and exclusive end column.",
+    "Only listed rows and referenced rows are compared. The initial footer is fixtures/authorization/mode-cycle-no-auto-120x40.json steps[0].rows[39]. Timed hints follow fixtures/discovery/slash-menu-120x40.json timedEffects.",
+    "The first prompt's wait and run 1's unmatched wait are step records. Other rows come from the settled snapshots. The final prompt shifts the earlier rows up by one."
+  ],
+  "coverage": "Two runs of s2-compact inside a command sandbox, one completed. Run 1 was partial. It received LATER and was terminated after the required wait for AFTER-COMPACT-DONE failed. Run 2 queued a second SUMMARY_EIGHT, matched the wait and exited normally. Both captures show the skill load, two requests during /compact, the restoration row and the full skill body in the final request's system-role block. No second completed run for comparison. Not covered are plugin skills, automatic compaction and reopening the session."
+}

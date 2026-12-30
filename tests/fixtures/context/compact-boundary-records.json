@@ -1,0 +1,43 @@
+{
+  "case": "compact-boundary-records",
+  "family": "F07",
+  "reference": "2.1.337",
+  "pin": "22c67de30d21ccd5",
+  "journal": {
+    "auto": {
+      "source": "f07-24/f07-24-auto/print-pct/run-1",
+      "type": "system",
+      "subtype": "compact_boundary",
+      "compactMetadata": {
+        "trigger": "auto",
+        "preTokens": 15017,
+        "postTokens": 17639
+      }
+    },
+    "manual": {
+      "source": "fix-compact-records/followup/manual-tool/run-1",
+      "type": "system",
+      "subtype": "compact_boundary",
+      "compactMetadata": {
+        "trigger": "manual",
+        "preTokens": 17,
+        "postTokens": 2997
+      }
+    }
+  },
+  "streamJson": {
+    "source": "fix-compact-records/followup/print-error-empty/run-1, third launch (summary retry succeeded)",
+    "type": "system",
+    "subtype": "compact_boundary",
+    "compact_metadata": {
+      "trigger": "auto",
+      "pre_tokens": 15017,
+      "post_tokens": 17649
+    }
+  },
+  "notes": [
+    "These are selected fields from the captures. UUIDs, timestamps, paths and additional metadata are omitted.",
+    "The journal uses camelCase. The stream event uses snake_case.",
+    "The pre-conversation count includes reported usage at the last reply and estimates the tail. The post-conversation count estimates replacement messages and retained attachments."
+  ]
+}

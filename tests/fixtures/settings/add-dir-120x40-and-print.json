@@ -1,0 +1,620 @@
+{
+  "case": "add-dir-120x40-and-print",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "8c053734-4af0-4d2c-a368-a88dc05a6de4",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost (ConPTY), 120 columns x 40 rows, for the interactive cases; pipes for the print cases",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every batch)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "summary": "/add-dir PATH first asks the add-dir trust question ('Adding a new directory:', focus on 'No, leave it out'), then the dialog 'Add directory to workspace' with 1. Yes, for this session, 2. Yes, and remember this directory, 3. No. The first adds the directory for the session, the second also writes it to the local file's permissions.additionalDirectories as a Windows path, the third adds nothing. /add-dir with no argument opens a path form with directory completion; after the trust question it adds the directory for the session without the three-choice dialog. A missing path, a file and the working directory are refused with one transcript line each. An added directory works like the working directory: in accept-edits mode Write, Edit and a Bash mkdir there run without a prompt, in manual mode a Write there asks with the usual two-option prompt, and a Write to a directory that was not added asks with 'Yes, and always allow access to {dir} for this session'. In print mode '/add-dir' prints \"/add-dir isn't available in this environment.\" and exits 0 without a request; --add-dir and the local file's additionalDirectories give the same access as an interactive add.",
+  "conditions": [
+    "each run has a fresh probe root under a dedicated probe directory outside the account's home directory, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any directory between it and the drive root (checked before each batch). HOME and USERPROFILE are the probe root ({home}); CLAUDE_CONFIG_DIR is {home}\\profile; APPDATA, LOCALAPPDATA, TEMP and TMP are directories of the probe root; the workspace is {home}\\ws, not inside a git repository; {home}\\extraA holds a.txt ('alpha' and LF), and session-accept-edits also has an empty {home}\\extraB",
+    "the environment is built from scratch: SystemRoot, windir, SystemDrive, ComSpec, PATHEXT, a PATH of System32, Windows, Wbem and WindowsPowerShell only (git is not on PATH; the Bash tool finds Git for Windows' bash at its default install location), NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, NO_PROXY=127.0.0.1,localhost and WT_SESSION set to a fixed value",
+    "HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19140, the loopback port assigned to this runner, which nothing bound: no listener was seen before each run or at any poll during it",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a logging stub that exits 255; the stub logged nothing",
+    "the profile's .claude.json is seeded with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters approved, and projects[{workspaceFwd}].hasTrustDialogAccepted true. Interactive cases have the user file {\"theme\": \"auto\"}; print cases have no settings file unless the case names one",
+    "the dummy key has the form sk-ant-api03-… (68 characters); ANTHROPIC_BASE_URL names tools/mock-provider on a free loopback port ({mockPort}). Requests to claude-opus-5-5 are answered in order from the case's queue of tool_use turns (then a text turn); other models get the reply 'ok' (interactive) or 'Mock reply.' (print)",
+    "interactive: conpty-capture at 120x40; each case waits for the composer, types the command, presses Enter, and sends keys one at a time, each followed by a 1,200 to 2,500 ms wait and a snapshot; a prompt to the model is followed by a 6,000 to 9,000 ms wait; the session ends with two Ctrl+C. Print: '-p \"Change the files.\" --output-format json' with stdin closed",
+    "queued tool calls, with {home} the probe root and {homePosix} the same in Git Bash form (/d/…): Write {home}\\extraA\\note.txt ('c09 note' and LF), Read {home}\\extraA\\a.txt, Edit {home}\\extraA\\a.txt ('alpha' to 'beta'), Bash 'mkdir {homePosix}/extraA/c09-sub', and in session-accept-edits a second turn's Write {home}\\extraB\\note.txt"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": [],
+  "screens": {
+    "trustQuestion": {
+      "case": "session-accept-edits",
+      "step": "add-trust",
+      "cursor": "hidden",
+      "rows": {
+        "24": "{upperEighthBlockRule}",
+        "25": "   Adding a new directory:",
+        "27": "   {home}\\extraA",
+        "29": "   This session hasn't worked here before. Is this a directory you created or one you trust?",
+        "30": "   Claude Code'll be able to read, edit, and execute files here. Its skills, commands, and agents load and can run",
+        "31": "   commands, and so can the git settings of its repository. Your answer holds for this session. Starting Claude Code",
+        "32": "   in this directory and trusting it there lasts, and covers its whole repository or everything below it.",
+        "34": "   Security guide",
+        "36": "   ❯ No, leave it out",
+        "37": "     Yes, add it",
+        "39": "   Enter to confirm · Esc to cancel"
+      }
+    },
+    "addDialog": {
+      "case": "session-accept-edits",
+      "step": "add-dialog",
+      "cursor": "hidden",
+      "rows": {
+        "28": "{upperEighthBlockRule}",
+        "29": "  Add directory to workspace",
+        "31": "  {home}\\extraA",
+        "33": "  Claude Code will be able to read files in this directory and make edits when auto-accept edits is on.",
+        "35": "  ❯ 1. Yes, for this session",
+        "36": "    2. Yes, and remember this directory",
+        "37": "    3. No",
+        "39": "  Enter to confirm · Esc to cancel"
+      }
+    },
+    "addedForSession": {
+      "case": "session-accept-edits",
+      "step": "add-done",
+      "cursor": "hidden",
+      "rows": {
+        "6": "❯ /add-dir {home}\\extraA",
+        "7": "  ⎿ \u00a0Added {home}\\extraA as a working directory for this",
+        "8": "     session · /permissions to manage"
+      }
+    },
+    "addedForSessionAtRoot78": {
+      "case": "session-accept-edits",
+      "step": "add-done",
+      "probeRootLength": 78,
+      "cursor": "hidden",
+      "rows": {
+        "6": "❯ /add-dir {home}\\extraA",
+        "7": "  ⎿ \u00a0Added {home}\\extraA as a working directory",
+        "8": "     for this session · /permissions to manage"
+      }
+    },
+    "acceptEditsInAddedDir": {
+      "case": "session-accept-edits",
+      "step": "changes",
+      "cursor": "hidden",
+      "rows": {
+        "6": "❯ /add-dir {home}\\extraA",
+        "7": "  ⎿ \u00a0Added {home}\\extraA as a working directory for this",
+        "8": "     session · /permissions to manage",
+        "10": "❯ Change the files.",
+        "12": "{blinkDot} Write(~\\extraA\\note.txt)",
+        "13": "  ⎿ \u00a0Wrote 1 line to ~\\extraA\\note.txt",
+        "14": "      1 c09 note",
+        "16": "  Read 1 file",
+        "18": "{blinkDot} Update(~\\extraA\\a.txt)",
+        "19": "  ⎿ \u00a0Added 1 line, removed 1 line",
+        "20": "      1 -alpha",
+        "21": "      1 +beta",
+        "23": "  Ran 1 shell command",
+        "25": "● Done.",
+        "27": "{spinner} {verb} for {dur} · done {clock}",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+      }
+    },
+    "acceptEditsInAddedDirAtRoot78": {
+      "case": "session-accept-edits",
+      "step": "changes",
+      "probeRootLength": 78,
+      "cursor": "hidden",
+      "rows": {
+        "6": "❯ /add-dir {home}\\extraA",
+        "7": "  ⎿ \u00a0Added {home}\\extraA as a working directory",
+        "8": "     for this session · /permissions to manage",
+        "10": "❯ Change the files.",
+        "12": "{blinkDot} Write(~\\extraA\\note.txt)",
+        "13": "  ⎿ \u00a0Wrote 1 line to ~\\extraA\\note.txt",
+        "14": "      1 c09 note",
+        "16": "  Read 1 file",
+        "18": "{blinkDot} Update(~\\extraA\\a.txt)",
+        "19": "  ⎿ \u00a0Added 1 line, removed 1 line",
+        "20": "      1 -alpha",
+        "21": "      1 +beta",
+        "23": "  Ran 1 shell command",
+        "25": "● Done.",
+        "27": "{spinner} {verb} for {dur} · done {clock}",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+      }
+    },
+    "writeOutsideAddedDir": {
+      "case": "session-accept-edits",
+      "step": "write-b",
+      "cursor": "hidden",
+      "rows": {
+        "21": "❯ Write note B.",
+        "23": "{blinkDot} Write(~\\extraB\\note.txt)",
+        "25": "{boxRule}",
+        "26": " Create file",
+        "27": " ..\\extraB\\note.txt",
+        "29": "{dashedRule}",
+        "30": "  1 c09 note",
+        "31": "{dashedRule}",
+        "33": " Do you want to create note.txt?",
+        "34": " ❯ 1. Yes",
+        "35": "   2. Yes, and always allow access to {home}\\extraB for this",
+        "36": "      session (shift+tab)",
+        "37": "   3. No",
+        "39": " Esc to cancel · Tab to amend"
+      }
+    },
+    "writeOutsideAddedDirAtRoot78": {
+      "case": "session-accept-edits",
+      "step": "write-b",
+      "probeRootLength": 78,
+      "cursor": "hidden",
+      "rows": {
+        "20": "❯ Write note B.",
+        "22": "{blinkDot} Write(~\\extraB\\note.txt)",
+        "24": "{boxRule}",
+        "25": " Create file",
+        "26": " ..\\extraB\\note.txt",
+        "28": "{dashedRule}",
+        "29": "  1 c09 note",
+        "30": "{dashedRule}",
+        "32": " Do you want to create note.txt?",
+        "33": " ❯ 1. Yes",
+        "34": "   2. Yes, and always allow access to",
+        "35": "      {home}\\extraB for this session",
+        "36": "      (shift+tab)",
+        "37": "   3. No",
+        "39": " Esc to cancel · Tab to amend"
+      }
+    },
+    "writeOutsideRejected": {
+      "case": "session-accept-edits",
+      "step": "esc-b",
+      "cursor": "hidden",
+      "rows": {
+        "29": "❯ Write note B.",
+        "31": "{blinkDot} Write(~\\extraB\\note.txt)",
+        "32": "  ⎿ \u00a0Rejected write to ~\\extraB\\note.txt",
+        "33": "      1 c09 note",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+      }
+    },
+    "rememberFocused": {
+      "case": "remember-accept-edits",
+      "step": "add-choice1",
+      "cursor": "hidden",
+      "rows": {
+        "31": "  {home}\\extraA",
+        "33": "  Claude Code will be able to read files in this directory and make edits when auto-accept edits is on.",
+        "35": "    1. Yes, for this session",
+        "36": "  ❯ 2. Yes, and remember this directory",
+        "37": "    3. No",
+        "39": "  Enter to confirm · Esc to cancel"
+      }
+    },
+    "addedAndRemembered": {
+      "case": "remember-accept-edits",
+      "step": "add-done",
+      "cursor": "hidden",
+      "rows": {
+        "6": "❯ /add-dir {home}\\extraA",
+        "7": "  ⎿ \u00a0Added {home}\\extraA as a working directory and saved to",
+        "8": "     local settings · /permissions to manage"
+      }
+    },
+    "addedAndRememberedAtRoot79": {
+      "case": "remember-accept-edits",
+      "step": "add-done",
+      "probeRootLength": 79,
+      "cursor": "hidden",
+      "rows": {
+        "6": "❯ /add-dir {home}\\extraA",
+        "7": "  ⎿ \u00a0Added {home}\\extraA as a working directory",
+        "8": "     and saved to local settings · /permissions to manage"
+      }
+    },
+    "manualModeWritePrompt": {
+      "case": "session-default-mode",
+      "step": "write-a",
+      "cursor": "hidden",
+      "rows": {
+        "10": "❯ Write the note.",
+        "12": "{blinkDot} Write(~\\extraA\\note.txt)",
+        "26": "{boxRule}",
+        "27": " Create file",
+        "28": " ..\\extraA\\note.txt",
+        "30": "{dashedRule}",
+        "31": "  1 c09 note",
+        "32": "{dashedRule}",
+        "34": " Do you want to create note.txt?",
+        "35": " ❯ 1. Yes",
+        "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+        "37": "   3. No",
+        "39": " Esc to cancel · Tab to amend"
+      }
+    },
+    "manualModeWriteDone": {
+      "case": "session-default-mode",
+      "step": "yes",
+      "cursor": "hidden",
+      "rows": {
+        "10": "❯ Write the note.",
+        "12": "{blinkDot} Write(~\\extraA\\note.txt)",
+        "13": "  ⎿ \u00a0Wrote 1 line to ~\\extraA\\note.txt",
+        "14": "      1 c09 note",
+        "16": "● Done.",
+        "18": "{spinner} {verb} for {dur} · done {clock}",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+    },
+    "dialogNoFocused": {
+      "case": "dialog-no",
+      "step": "add-choice2",
+      "cursor": "hidden",
+      "rows": {
+        "31": "  {home}\\extraA",
+        "33": "  Claude Code will be able to read files in this directory and make edits when auto-accept edits is on.",
+        "35": "    1. Yes, for this session",
+        "36": "    2. Yes, and remember this directory",
+        "37": "  ❯ 3. No",
+        "39": "  Enter to confirm · Esc to cancel"
+      }
+    },
+    "dialogNoResult": {
+      "case": "dialog-no",
+      "step": "add-done",
+      "cursor": "hidden",
+      "rows": {
+        "10": "❯ /add-dir {home}\\extraA",
+        "11": "  ⎿ \u00a0Did not add {home}\\extraA as a working directory."
+      }
+    },
+    "missingPath": {
+      "case": "errors",
+      "step": "missing",
+      "cursor": "hidden",
+      "rows": {
+        "10": "❯ /add-dir {home}\\missing",
+        "11": "  ⎿ \u00a0Path {home}\\missing was not found."
+      }
+    },
+    "notADirectory": {
+      "case": "errors",
+      "step": "file",
+      "cursor": "hidden",
+      "rows": {
+        "13": "❯ /add-dir {home}\\afile.txt",
+        "14": "  ⎿ \u00a0{home}\\afile.txt is not a directory. Did you mean to add the parent",
+        "15": "     directory {home}?"
+      }
+    },
+    "notADirectoryAtRoot64": {
+      "case": "errors",
+      "step": "file",
+      "probeRootLength": 64,
+      "cursor": "hidden",
+      "rows": {
+        "13": "❯ /add-dir {home}\\afile.txt",
+        "14": "  ⎿ \u00a0{home}\\afile.txt is not a directory. Did you mean to add",
+        "15": "     the parent directory {home}?"
+      }
+    },
+    "workingDirectory": {
+      "case": "errors",
+      "step": "cwd",
+      "cursor": "hidden",
+      "rows": {
+        "17": "❯ /add-dir {home}\\ws",
+        "18": "  ⎿ \u00a0{home}\\ws is already the current working directory."
+      }
+    },
+    "noArgumentForm": {
+      "case": "errors",
+      "step": "noarg",
+      "cursor": "hidden",
+      "rows": {
+        "31": "{upperEighthBlockRule}",
+        "32": "  Add directory to workspace",
+        "34": "  Claude Code will be able to read files in this directory and make edits when auto-accept edits is on.",
+        "36": "  Directory path",
+        "37": "  > ../other-project",
+        "39": "  Enter to add · Esc to cancel"
+      }
+    },
+    "noArgumentEsc": {
+      "case": "errors",
+      "step": "noarg-esc",
+      "cursor": "hidden",
+      "rows": {
+        "20": "❯ /add-dir",
+        "21": "  ⎿ \u00a0Did not add a working directory."
+      }
+    },
+    "trustDeclined": {
+      "case": "errors",
+      "step": "decline-no",
+      "cursor": "hidden",
+      "rows": {
+        "23": "❯ /add-dir {home}\\extraA",
+        "24": "  ⎿ \u00a0Did not add {home}\\extraA as a working directory.",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      }
+    },
+    "noArgumentTyped": {
+      "case": "noarg-typed",
+      "step": "typed",
+      "cursor": "hidden",
+      "rows": {
+        "30": "{upperEighthBlockRule}",
+        "31": "  Add directory to workspace",
+        "33": "  Claude Code will be able to read files in this directory and make edits when auto-accept edits is on.",
+        "35": "  Directory path",
+        "36": "  > {home}\\extraA",
+        "37": "  ❯ extraA/   directory",
+        "39": "  ↑/↓ to navigate · Tab to complete · Enter to add · Esc to cancel"
+      }
+    },
+    "noArgumentAfterTrust": {
+      "case": "noarg-typed",
+      "step": "dialog",
+      "cursor": "hidden",
+      "rows": {
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      }
+    },
+    "noArgumentAdded": {
+      "case": "noarg-typed",
+      "step": "done",
+      "cursor": "hidden",
+      "rows": {
+        "10": "❯ /add-dir",
+        "11": "  ⎿ \u00a0Added {home}\\extraA as a working directory for this session ·",
+        "12": "     /permissions to manage"
+      }
+    },
+    "noArgumentAddedAtRoot69": {
+      "case": "noarg-typed",
+      "step": "done",
+      "probeRootLength": 69,
+      "cursor": "hidden",
+      "rows": {
+        "10": "❯ /add-dir",
+        "11": "  ⎿ \u00a0Added {home}\\extraA as a working directory for this",
+        "12": "     session · /permissions to manage"
+      }
+    }
+  },
+  "stdinUtf8": null,
+  "cases": [
+    {
+      "name": "session-accept-edits",
+      "probeRootLength": 64,
+      "mode": "interactive",
+      "argv": [
+        "--permission-mode",
+        "acceptEdits"
+      ],
+      "steps": "type '/add-dir {home}\\extraA'; Enter; Down (Yes, add it); Enter; Enter (1. Yes, for this session); prompt 'Change the files.'; prompt 'Write note B.'; Esc at the prompt",
+      "result": "Write, Read, Edit and the mkdir in extraA run without a prompt (extraA\\note.txt created, a.txt changed to 'beta', extraA\\c09-sub created); the Write to extraB asks (writeOutsideAddedDir) and Esc rejects it ('Rejected write to ~\\extraB\\note.txt'); no settings file changes",
+      "requests": "claude-haiku-5-5 (title), five claude-opus-5-5 requests for the first prompt (the first, then one for each of the four tool results, none an error), claude-haiku-5-5, one claude-opus-5-5 for the second prompt; no request after Esc"
+    },
+    {
+      "name": "remember-accept-edits",
+      "probeRootLength": 65,
+      "mode": "interactive",
+      "argv": [
+        "--permission-mode",
+        "acceptEdits"
+      ],
+      "steps": "as above with Down (2. Yes, and remember this directory); prompt 'Write the note.'",
+      "writes": {
+        "local": "{\n  \"permissions\": {\n    \"additionalDirectories\": [\n      \"{homeJson}\\\\extraA\"\n    ]\n  }\n}\n"
+      },
+      "created": [
+        "ws/.claude/",
+        "ws/.claude/settings.local.json",
+        ".config/git/ignore holding '**/.claude/settings.local.json' and LF"
+      ],
+      "result": "the Write in extraA runs without a prompt"
+    },
+    {
+      "name": "session-default-mode",
+      "probeRootLength": 64,
+      "mode": "interactive",
+      "argv": [
+        "--permission-mode",
+        "default"
+      ],
+      "steps": "add for the session; prompt 'Write the note.'; Enter (1. Yes)",
+      "result": "the Write in the added directory asks with 'Create file', '..\\extraA\\note.txt' and 'Yes, and switch to accept edits …' (manualModeWritePrompt); Yes writes it; the footer stays in manual mode"
+    },
+    {
+      "name": "dialog-no",
+      "probeRootLength": 53,
+      "mode": "interactive",
+      "argv": [],
+      "steps": "add with Down ×2 (3. No)",
+      "result": "'Did not add {home}\\extraA as a working directory.'; no request, no file change"
+    },
+    {
+      "name": "errors",
+      "probeRootLength": 50,
+      "mode": "interactive",
+      "argv": [],
+      "steps": "'/add-dir {home}\\missing'; '/add-dir {home}\\afile.txt' (a file); '/add-dir {home}\\ws' (the working directory); '/add-dir' then Esc; '/add-dir {home}\\extraA' then Enter at the trust question (No, leave it out)",
+      "result": "one transcript line each: missingPath, notADirectory, workingDirectory, noArgumentEsc ('Did not add a working directory.') and 'Did not add {home}\\extraA as a working directory.'; no request, no file change"
+    },
+    {
+      "name": "noarg-typed",
+      "probeRootLength": 55,
+      "mode": "interactive",
+      "argv": [],
+      "steps": "'/add-dir'; type '{home}\\extraA'; Enter; Down (Yes, add it); Enter",
+      "result": "the form lists 'extraA/   directory' under the typed path; after the trust question the composer returns at once (no three-choice dialog) and the transcript reads 'Added {home}\\extraA as a working directory for this session · /permissions to manage'"
+    },
+    {
+      "name": "print-slash",
+      "mode": "print",
+      "argv": [
+        "-p",
+        "/add-dir {home}\\extraA"
+      ],
+      "result": "stdout \"/add-dir isn't available in this environment.\" and LF, stderr empty, exit 0, no request. The comparator wrote a six-record session journal and a one-byte temporary probe file."
+    },
+    {
+      "name": "print-slash-noarg",
+      "mode": "print",
+      "argv": [
+        "-p",
+        "/add-dir"
+      ],
+      "result": "as print-slash"
+    },
+    {
+      "name": "print-accept-edits",
+      "mode": "print",
+      "argv": [
+        "-p",
+        "Change the files.",
+        "--output-format",
+        "json",
+        "--add-dir",
+        "{home}\\extraA",
+        "--permission-mode",
+        "acceptEdits"
+      ],
+      "toolResults": [
+        "File created successfully at: {home}\\extraA\\note.txt (file state is current in your context — no need to Read it back)",
+        "1\talpha\n2\t",
+        "The file {home}\\extraA\\a.txt has been updated successfully. (file state is current in your context — no need to Read it back)",
+        "(Bash completed with no output)"
+      ],
+      "permissionDenials": [],
+      "result": "exit 0; extraA\\note.txt and extraA\\c09-sub created, a.txt changed"
+    },
+    {
+      "name": "print-default-mode",
+      "mode": "print",
+      "argv": [
+        "-p",
+        "Change the files.",
+        "--output-format",
+        "json",
+        "--add-dir",
+        "{home}\\extraA"
+      ],
+      "toolResults": [
+        "error: Claude requested permissions to write to {home}\\extraA\\note.txt, but you haven't granted it yet.",
+        "1\talpha\n2\t",
+        "error: Claude requested permissions to write to {home}\\extraA\\a.txt, but you haven't granted it yet.",
+        "error: mkdir in '{homePosix}/extraA/c09-sub' needs approval. The path is inside the working directories for this session ('{home}\\ws', '{home}\\extraA'), and Claude Code asks before a shell command creates, changes or removes files there."
+      ],
+      "permissionDenials": [
+        "Write",
+        "Edit",
+        "Bash"
+      ],
+      "result": "exit 0, result 'Mock reply.', is_error false; nothing changed in extraA"
+    },
+    {
+      "name": "print-accept-edits-not-added",
+      "mode": "print",
+      "argv": [
+        "-p",
+        "Change the files.",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "acceptEdits"
+      ],
+      "toolResults": [
+        "error: Claude requested permissions to write to {home}\\extraA\\note.txt, but you haven't granted it yet.",
+        "error: Claude requested permissions to read from {home}\\extraA\\a.txt, but you haven't granted it yet.",
+        "error: <tool_use_error>File has not been read yet. Read it first before writing to it.</tool_use_error>",
+        "error: mkdir in '{homePosix}/extraA/c09-sub' needs approval. The path is outside the working directories for this session ('{home}\\ws'). Allowing runs the command as written."
+      ],
+      "permissionDenials": [
+        "Write",
+        "Read",
+        "Bash"
+      ],
+      "result": "exit 0; nothing changed in extraA"
+    },
+    {
+      "name": "print-settings-accept-edits",
+      "mode": "print",
+      "seed": {
+        "local": "{\"permissions\": {\"additionalDirectories\": [\"{homeFwd}/extraA\"]}}"
+      },
+      "argv": [
+        "-p",
+        "Change the files.",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "acceptEdits"
+      ],
+      "result": "as print-accept-edits (all four tool results succeed, no denials); the home excludes file gains '**/.claude/settings.local.json'"
+    }
+  ],
+  "expected": {
+    "exitCode": 0,
+    "files": "only remember-accept-edits writes a settings file (the local file, two-space JSON and LF, the directory as a Windows path with backslashes); the add-dir trust answer is not stored in .claude.json (projects holds only the workspace entry)",
+    "printTimings": "print runs took 0.41 to 0.46 s (/add-dir) and 0.97 to 1.73 s (tool cases), observed minimum and maximum over both runs; not compared"
+  },
+  "negativePath": "choice 3 (No), declining the trust question, Esc in the path form, a missing path, a file, the working directory, a Write outside the added directories (prompted, then rejected), manual mode still prompting inside an added directory, print mode's default mode denying Write, Edit and Bash in an added directory, and accept-edits mode denying Write, Read and Bash in a directory that was not added.",
+  "staticReading": "The command, its trust question, the three-choice dialog, the path form and the result messages are in chunk-edc31d1t.js. In a non-interactive session the slash-command dispatcher in chunk-7ret7g8y.js answers a command that has no headless form with '/{name} isn't available in this environment.' and sends no request.",
+  "identity": {
+    "undecided": {
+      "productName": "the texts name the comparator ('Claude Code will be able to read files in this directory …', 'Claude Code'll be able to read, edit, and execute files here.'); Ryuzi's wording follows its identity rules",
+      "settingsPaths": "the remembered directory goes to the comparator's {workspace}\\.claude\\settings.local.json; Ryuzi's local file is .ryuzi/settings.local.json (ADR 0005)"
+    }
+  },
+  "remeasure": [
+    {
+      "evidenceId": "256aae65-ba97-42aa-ba68-6bcbacc80235",
+      "cases": "all twelve at their probe-root lengths (run-1 and run-2), and the six interactive cases again with roots 14 characters longer (run-3 and run-4)",
+      "conditions": [
+        "this fixture's conditions, seeds, arguments, queues and step scripts, run by the main evidence's driver with its probe directory, proxy port and evidence ID changed. Each run had a fresh probe root under the runner's own probe directory, whose path is as long as the main evidence's, so each case's root had the length given in cases[].probeRootLength. HTTPS_PROXY and HTTP_PROXY pointed at 127.0.0.1:19141, that runner's assigned loopback port, which nothing bound; the git egress stub logged nothing",
+        "run-3 and run-4 of the six interactive cases used a probe directory 14 characters longer, so their roots were 64 to 79 characters long"
+      ],
+      "observed": "the runs of each case at each length agreed with each other, and run-1 of every interactive case with run-1 of the same case in the main evidence, on every snapshot's rows, inverse spans and cursor visibility, the exit status, every request and tool result, the settings files and their change sequence, the home excludes file, the trust entries and every entry added to the probe root (paths normalized); the two runs of each print case agreed on stdout (volatile fields removed), stderr, the exit status, every request and tool result and every entry added. Every run of session-accept-edits in both captures sent claude-haiku-5-5, five claude-opus-5-5 requests for the first prompt, claude-haiku-5-5 and one claude-opus-5-5 for the second. Every snapshot's cursor was hidden (176 in this evidence). Every row this fixture gives was compared character by character with each snapshot it describes, at its stated length: 368 checks in 54 snapshots of this evidence and 276 in 42 of the main evidence, all equal; compared at the longer roots, the fifteen other interactive screens matched as given. Print run times in this evidence were 0.37 to 0.41 s (/add-dir) and 0.83 to 1.62 s (tool cases), observed minimum and maximum, not compared. No listener appeared on the proxy port, the Credential Manager's 41 target names did not change, and the comparator's sha256 matched the pin before the first and after the last run",
+      "correction": "the earlier version counted six claude-opus-5-5 requests for session-accept-edits' first prompt. Every run of both captures, and the independent verifier's run 99e933e6-b03a-42aa-accf-150d4491e21b, sent five: the first, then one carrying each of the four tool results. It also gave rows that wrap a {home} path without the probe-root length they hold at, although noArgumentAdded (55 characters) and addedForSession (64) already wrap the same message differently"
+    }
+  ],
+  "timedEffects": {
+    "agentsSuffix": "the composer footer's ' · ← for agents' suffix is timed (fixtures/settings/permissions-panel-120x40.json, timedEffects); the screens here leave out the footer where a snapshot came while it showed"
+  },
+  "normalizations": [
+    "{home} is the probe root, {homeFwd} the same with forward slashes, {homeJson} with doubled backslashes, {homePosix} in Git Bash form, {profile} the configuration directory, {workspace} and {workspaceFwd} the workspace, {mockPort} a free loopback port chosen per run, {upperEighthBlockRule}, {boxRule} and {dashedRule} a row of 120 '▔', '─' or '╌', {clock} a clock time, {dur} a turn's duration, {spinner} {verb} the glyph and verb of the turn's closing line, and {blinkDot} the first cell of a tool line ('●' or a space: it blinks while a call waits, and its phase is not compared, so it is written as a placeholder on every tool line).",
+    "Row and cursor numbers count from 0. Trailing ASCII spaces are dropped; U+00A0 is written \\u00a0. '~' in tool lines is the probe root, because HOME is the probe root.",
+    "A hidden cursor's position is not compared, only that it is hidden, and a screen's cursor is then written \"hidden\": right after start-up it was parked on rows 1 to 3 at different places in the two runs. The names of file-history backups are hashes of the edited file's absolute path, which holds the probe root, and are compared as {pathHash16}@vN. Git Bash's form of the probe root in shell messages is compared as {homePosix}.",
+    "probeRootLength is the probe root's length in characters ({home}'s length). It is the same in both runs of a case and is given for each interactive case in cases (50 to 65 characters). Rows holding a {home} path are given at that length. Six screens wrap the path: addedForSession, acceptEditsInAddedDir, writeOutsideAddedDir, addedAndRemembered, notADirectory and noArgumentAdded. The six interactive cases were therefore also run with roots 14 characters longer (64 to 79 characters): the screens whose names end in AtRoot and a length, which carry their own probeRootLength, give those six there, and every other screen's rows held at the longer length too, with the longer {home}."
+  ],
+  "coverage": "Twelve cases (six interactive, six print), two runs each in fresh profiles, and twice more in the re-measurement (remeasure), with the six interactive cases also at a second probe-root length; the runs at each length agreed on every snapshot's rows and inverse spans, a visible cursor's position, the exit status, every request and tool result, the settings files and their change sequence, the home excludes file, the trust entries and every entry added to the probe root, after the normalizations above. Not measured: removing an added directory with /permissions (entry 42 covers it), an added directory inside a git repository, a relative or '~' path, an added directory's own .claude settings, skills or CLAUDE.md, and the auto mode check on an added directory."
+}

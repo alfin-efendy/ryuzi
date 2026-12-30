@@ -1,0 +1,357 @@
+{
+  "case": "enabled-plugins-installed-records-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "aad18e91-6e65-4826-a92d-ce8f19ec611b",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped in print mode",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Each case ran inside a command sandbox.",
+    "Fresh home, workspace, profile, app data and temporary directories per launch. The working directory is {ws}. PATH contains only Windows system32, Windows, Wbem and WindowsPowerShell. The Provider is on loopback and the proxy points at a closed loopback port.",
+    "The profile starts with .claude.json containing only projects[\"{wsFwd}\"].hasTrustDialogAccepted set to true except in the two untrusted-project-record cases. User settings in {profileDir}\\settings.json include {\"disableAutoMode\":\"disable\"} in every launch. The cases give the full user settings and any projectSettings in .claude/settings.json or localSettings in .claude/settings.local.json. Omitted workspace settings files are absent.",
+    "The inline-enable-record cases start without plugins/installed_plugins.json. The other cases start with a directory marketplace, its known-marketplace entry and a cached user install. No marketplace CLI command ran.",
+    "In untrusted-project-record the harness removes the trust flag under the forward-slash workspace key before launch. The only projects entry is empty. The profile also holds hasCompletedOnboarding true and lastOnboardingVersion \"2.1.337\". The user-off variant omits the user enabledPlugins key.",
+    "The mock streams queue-1.sse for request 1. No follow-up or title request was captured. The title reply ok was unused. The capture omits the mock command line. The replay options in provider.args cover the SSE events.",
+    "The event sequence is message_start (assistant, id from queuedMessageId, model {{model}}, input_tokens 12, cache_creation_input_tokens 0, cache_read_input_tokens 0, output_tokens 1), content_block_start (empty text at index 0), one content_block_delta with text_delta containing provider.reply, content_block_stop, message_delta (end_turn, output_tokens 5), message_stop."
+  ],
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitDirFwd}/bin/sh.exe' '{guardDirFwd}/ssh-stub.sh'",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse"
+    ],
+    "reply": "C10_REPLY"
+  },
+  "contributions": {
+    "inline-enable-record": {
+      "c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}"
+    },
+    "local-enable-record": {
+      "{home}/market/c10-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"c10-owner\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./c10-plugin\",\n      \"version\": \"1.0.0\"\n    }\n  ]\n}",
+      "{home}/market/c10-market/c10-plugin/.claude-plugin/plugin.json": "same manifest as inline-enable-record",
+      "{profileDir}/plugins/known_marketplaces.json": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json cases[7].afterPrep.profile[0] with source.path and installLocation both {home}\\market\\c10-market and lastUpdated {seedTime}",
+      "{profileDir}/plugins/cache/c10-market/c10-plugin/1.0.0/": "a copy of the marketplace c10-plugin directory",
+      "{profileDir}/plugins/installed_plugins.json": "version 2 as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json cases[7].afterPrep.profile[1], with the single plugins[\"c10-plugin@c10-market\"] record given in userRecord",
+      "userRecord": {
+        "scope": "user",
+        "installPath": "{profileDir}\\plugins\\cache\\c10-market\\c10-plugin\\1.0.0",
+        "version": "1.0.0",
+        "installedAt": "{seedTime}",
+        "lastUpdated": "{seedTime}"
+      }
+    },
+    "untrusted-project-record": "the same marketplace and cached user install as local-enable-record, with the profile change in conditions"
+  },
+  "argv": [
+    "-p",
+    "C10_PROMPT",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "inline-enable-user",
+      "contributions": "inline-enable-record",
+      "argvAdd": [
+        "--plugin-dir",
+        "./c10-plugin"
+      ],
+      "userSettings": "{\r\n  \"disableAutoMode\": \"disable\",\r\n  \"enabledPlugins\": {\r\n    \"c10-plugin@inline\": true\r\n  }\r\n}",
+      "queuedMessageId": "msg_c10_ier_u",
+      "expect": {
+        "init": {
+          "plugins": "as in fixtures/extensions/plugin-dir-print.json cases[1].expect.init.plugins[0] with version 1.0.0, followed by the four entries of fixtures/extensions/plugin-dir-print.json cases[3].expect.init.plugins",
+          "plugin_errors": "absent (no member)"
+        },
+        "request": {
+          "systemChars": [74, 62, 7131],
+          "systemRoleMessageChars": 9269
+        },
+        "entriesAfterExit": {
+          "profile": {
+            "plugins/installed_plugins.json": "created as in expected.emptyFile"
+          }
+        }
+      }
+    },
+    {
+      "name": "inline-enable-project",
+      "contributions": "inline-enable-record",
+      "argvAdd": [
+        "--plugin-dir",
+        "./c10-plugin"
+      ],
+      "userSettings": "{\r\n  \"disableAutoMode\": \"disable\"\r\n}",
+      "projectSettings": "{\n  \"enabledPlugins\": {\n    \"c10-plugin@inline\": true\n  }\n}",
+      "queuedMessageId": "msg_c10_ier_p",
+      "expect": {
+        "init": {
+          "plugins": "as in fixtures/extensions/plugin-dir-print.json cases[1].expect.init.plugins[0] with version 1.0.0, followed by the four entries of fixtures/extensions/plugin-dir-print.json cases[3].expect.init.plugins",
+          "plugin_errors": "absent (no member)"
+        },
+        "request": {
+          "systemChars": [74, 62, 7137],
+          "systemRoleMessageChars": 9272
+        },
+        "entriesAfterExit": {
+          "profile": {
+            "plugins/installed_plugins.json": "created as in expected.emptyFile"
+          }
+        }
+      }
+    },
+    {
+      "name": "inline-enable-local",
+      "contributions": "inline-enable-record",
+      "argvAdd": [
+        "--plugin-dir",
+        "./c10-plugin"
+      ],
+      "userSettings": "{\r\n  \"disableAutoMode\": \"disable\"\r\n}",
+      "localSettings": "{\n  \"enabledPlugins\": {\n    \"c10-plugin@inline\": true\n  }\n}",
+      "queuedMessageId": "msg_c10_ier_l",
+      "expect": {
+        "init": {
+          "plugins": "as in fixtures/extensions/plugin-dir-print.json cases[1].expect.init.plugins[0] with version 1.0.0, followed by the four entries of fixtures/extensions/plugin-dir-print.json cases[3].expect.init.plugins",
+          "plugin_errors": "absent (no member)"
+        },
+        "request": {
+          "systemChars": [74, 62, 7133],
+          "systemRoleMessageChars": 9270
+        },
+        "entriesAfterExit": {
+          "profile": {
+            "plugins/installed_plugins.json": "created as in expected.emptyFile"
+          }
+        }
+      }
+    },
+    {
+      "name": "inline-enable-none",
+      "contributions": "inline-enable-record",
+      "argvAdd": [
+        "--plugin-dir",
+        "./c10-plugin"
+      ],
+      "userSettings": "{\r\n  \"disableAutoMode\": \"disable\"\r\n}",
+      "queuedMessageId": "msg_c10_ier_n",
+      "expect": {
+        "init": {
+          "plugins": "as in fixtures/extensions/plugin-dir-print.json cases[1].expect.init.plugins[0] with version 1.0.0, followed by the four entries of fixtures/extensions/plugin-dir-print.json cases[3].expect.init.plugins",
+          "plugin_errors": "absent (no member)"
+        },
+        "request": {
+          "systemChars": [74, 62, 7131],
+          "systemRoleMessageChars": 9269
+        },
+        "entriesAfterExit": {
+          "profile": {
+            "plugins/installed_plugins.json": "absent"
+          }
+        }
+      }
+    },
+    {
+      "name": "local-enable-local",
+      "contributions": "local-enable-record",
+      "userSettings": "{\r\n  \"disableAutoMode\": \"disable\"\r\n}",
+      "localSettings": "{\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}",
+      "queuedMessageId": "msg_c10_ler_l",
+      "expect": {
+        "init": {
+          "plugins": [
+            {
+              "name": "c10-plugin",
+              "path": "{home}\\market\\c10-market\\c10-plugin",
+              "source": "c10-plugin@c10-market",
+              "version": "1.0.0"
+            }
+          ],
+          "pluginsSuffix": "followed by the four entries of fixtures/extensions/plugin-dir-print.json cases[3].expect.init.plugins",
+          "plugin_errors": "absent (no member)"
+        },
+        "request": {
+          "systemChars": [74, 62, 7131],
+          "systemRoleMessageChars": 9269
+        },
+        "entriesAfterExit": {
+          "profile": {
+            "plugins/installed_plugins.json": {
+              "before": "contributions.local-enable-record.userRecord only",
+              "after": "the unchanged user record followed by appendedRecord",
+              "appendedRecord": {
+                "scope": "local",
+                "installPath": "{profileDir}\\plugins\\cache\\c10-market\\c10-plugin\\1.0.0",
+                "version": "1.0.0",
+                "installedAt": "{isoTime}",
+                "lastUpdated": "{isoTime}",
+                "projectPath": "{ws}"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "local-enable-control",
+      "contributions": "local-enable-record",
+      "userSettings": "{\r\n  \"disableAutoMode\": \"disable\"\r\n}",
+      "queuedMessageId": "msg_c10_ler_c",
+      "expect": {
+        "init": {
+          "plugins": "Loading outcome as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json $.cases[7].variants[4].loaded.",
+          "plugin_errors": "absent (no member)"
+        },
+        "request": {
+          "systemChars": [74, 62, 7135],
+          "systemRoleMessageChars": 9271
+        },
+        "entriesAfterExit": {
+          "profile": {
+            "plugins/installed_plugins.json": "unchanged, contributions.local-enable-record.userRecord only"
+          }
+        }
+      }
+    },
+    {
+      "name": "untrusted-project-user-on",
+      "contributions": "untrusted-project-record",
+      "userSettings": "{\r\n  \"disableAutoMode\": \"disable\",\r\n  \"enabledPlugins\": {\r\n    \"c10-plugin@c10-market\": true\r\n  }\r\n}",
+      "projectSettings": "{\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}",
+      "queuedMessageId": "msg_c10_upr_on",
+      "expect": {
+        "init": {
+          "plugins": [
+            {
+              "name": "c10-plugin",
+              "path": "{home}\\market\\c10-market\\c10-plugin",
+              "source": "c10-plugin@c10-market",
+              "version": "1.0.0"
+            }
+          ],
+          "pluginsSuffix": "followed by the four entries of fixtures/extensions/plugin-dir-print.json cases[3].expect.init.plugins",
+          "plugin_errors": "absent (no member)"
+        },
+        "request": {
+          "systemChars": [74, 62, 7145],
+          "systemRoleMessageChars": 9276
+        },
+        "entriesAfterExit": {
+          "profile": {
+            "plugins/installed_plugins.json": {
+              "before": "contributions.local-enable-record.userRecord only",
+              "after": "the unchanged user record followed by appendedRecord",
+              "appendedRecord": {
+                "scope": "project",
+                "installPath": "{profileDir}\\plugins\\cache\\c10-market\\c10-plugin\\1.0.0",
+                "version": "1.0.0",
+                "installedAt": "{isoTime}",
+                "lastUpdated": "{isoTime}",
+                "projectPath": "{ws}"
+              }
+            },
+            ".claude.json": "projects[\"{wsFwd}\"] is {} before and after. hasTrustDialogAccepted is absent in both, reported as null by the reader."
+          }
+        }
+      }
+    },
+    {
+      "name": "untrusted-project-user-off",
+      "contributions": "untrusted-project-record",
+      "userSettings": "{\r\n  \"disableAutoMode\": \"disable\"\r\n}",
+      "projectSettings": "{\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}",
+      "queuedMessageId": "msg_c10_upr_off",
+      "expect": {
+        "init": {
+          "plugins": "Loading outcome as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json $.cases[7].variants[3].loaded. Entries as in $.cases[6].expect.init.plugins and pluginsSuffix here.",
+          "plugin_errors": "absent (no member)"
+        },
+        "request": {
+          "systemChars": [74, 62, 7147],
+          "systemRoleMessageChars": 9277
+        },
+        "entriesAfterExit": {
+          "profile": {
+            "plugins/installed_plugins.json": "unchanged, contributions.local-enable-record.userRecord only",
+            ".claude.json": "projects[\"{wsFwd}\"] is {} before and after. hasTrustDialogAccepted is absent in both, reported as null by the reader."
+          }
+        }
+      }
+    }
+  ],
+  "expected": {
+    "records": "as in fixtures/extensions/plugin-dir-print.json cases[1].expect.records with C10_REPLY as assistant text and result.",
+    "emptyFile": {
+      "path": "{profileDir}\\plugins\\installed_plugins.json",
+      "content": "the empty version 2 file in fixtures/extensions/plugin-marketplace-install-remove-120x40.json launches[1].steps[6].files.profile",
+      "byteLen": 35,
+      "topKeyOrder": [
+        "version",
+        "plugins"
+      ],
+      "indentWidth": 2,
+      "finalByte": "}",
+      "version": 2,
+      "plugins": {}
+    },
+    "summary": "All four inline launches load version 1.0.0. An explicit true at any of the three scopes creates the empty file. Enabling the cached user install in local settings adds a local record. Both untrusted launches load the marketplace source. Only the launch with user and project true adds a project record.",
+    "providerRequests": 1,
+    "request": "Request 1 has the model, tools, description lengths and message layout of fixtures/extensions/plugin-dir-hook-data-print.json expected.request. The cases give the lengths of system[].text and messages[1].content[0].text. No case marker occurs in those blocks.",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "processes": "No processes remained in the job after exit.",
+    "network": "The harness recorded no non-loopback endpoints."
+  },
+  "identity": {
+    "substitutions": {
+      "profile": ".claude.json, CLAUDE_CONFIG_DIR and CLAUDE_CODE_* are comparator profile and environment names (ADR 0004).",
+      "pluginDirectory": ".claude-plugin/ follows ADR 0046.",
+      "projectSettingsPath": ".claude/settings.json and .claude/settings.local.json follow ADR 0005."
+    },
+    "undecided": {
+      "catalog": "The cc-plugin-* entries referenced from fixtures/extensions/plugin-dir-print.json cases[3].expect.init.plugins belong to the comparator."
+    },
+    "provider": "ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL and claude-opus-5-5 are the captured Provider names."
+  },
+  "normalizations": [
+    "{{model}} in queue-1.sse message_start.message.model stands for the requested model, claude-opus-5-5.",
+    "{home} is the run directory, {ws} is {home}\\ws, {wsFwd} is its forward-slash spelling and {profileDir} is {home}\\profile. Paths use backslashes unless indicated.",
+    "{dummyKey} replaces the dummy API key. {mockPort} and {proxyPort} replace the loopback ports. {gitDirFwd} and {guardDirFwd} are the Git installation and SSH guard directories with forward slashes.",
+    "Request block and description lengths count Unicode code points before path substitution. systemChars gives request 1 system[].text lengths in order. systemRoleMessageChars measures messages[1].content[0].text. Message, block and stream indexes start at zero. Session IDs, record UUIDs, timestamps, cost and timing are omitted. The queued message IDs are fixed by the case scripts.",
+    "{seedTime} is the fixed ISO timestamp at the start of 2026-01-01 UTC shared by the three seeded timestamp fields. {isoTime} is the timestamp of the appended record, equal for installedAt and lastUpdated within that record.",
+    "The installed file uses two-space indentation and ends at the closing brace. Paths in decoded records use backslashes. The workspace key in .claude.json uses forward slashes.",
+    "Seed paths under {home} and {profileDir} use forward slashes as file labels. The known marketplace and installed plugin records store absolute Windows paths."
+  ],
+  "coverage": "F10. One run per variant of inline-enable-record (user, project, local, none), local-enable-record (local, control) and untrusted-project-record (user-on, user-off). Eight fresh launches, each with a single request, empty stderr and exit 0. No variant was repeated. No explicit user false was measured in the untrusted pair."
+}

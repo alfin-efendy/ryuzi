@@ -1,0 +1,227 @@
+{
+  "case": "rewind-confirmation-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "ec912861-bc91-4062-997a-a96793d26d33",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after each batch)",
+  "conditions": [
+    "the conditions of rewind-picker-open-cancel-120x40.json: fresh seeded profile with its settings.json, workspace ws-a holding notes.txt 'line one\\nline two\\nline three\\n', the same environment",
+    "the mock answers the claude-opus-5-5 requests in order with the five replies of rewind-picker-open-cancel-120x40.json and then text 'Delta reply.'",
+    "one launch with no arguments. Four prompts are sent: 'Alpha topic.' (no file change), 'Edit the notes.' (Edit of notes.txt), 'Write a new file.' (Write of new.txt) and 'Delta topic.' (no file change)"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "Enter on an entry of the restore panel replaces the list by a confirmation: the chosen prompt with its age, two preview lines that say what the focused option will do to the conversation and to the code, and a numbered option list. When no tracked file differs from its state at that prompt the options are 'Restore conversation', 'Summarize from here', 'Summarize up to here' and 'Never mind'; otherwise 'Restore code and conversation' and 'Restore code' are added and a warning row is drawn. Up and Down move the focus and wrap. Esc and 'Never mind' go back to the list with the focus on the same entry; nothing changes until a restore option is confirmed.",
+  "launches": [
+    {
+      "n": 1,
+      "label": "confirmation",
+      "workingDirectory": "ws-a",
+      "argv": [],
+      "steps": [
+        {
+          "input": "the three prompts of rewind-picker-open-cancel-120x40.json, then 'Delta topic.' answered with 'Delta reply.'",
+          "files": "ws-a: notes.txt 'line one\\nline 2 edited\\nline three\\n', new.txt 'new file line 1\\nnew file line 2\\n'. file-history/{S1}/: {hashNotes}@v1, {hashNotes}@v2, {hashNew}@v2"
+        },
+        {
+          "input": { "text": "/rewind", "keys": ["Enter", "Up", "Enter"], "waitFor": "Restore conversation" },
+          "rows": {
+            "25": "{topRuleFullWidth}",
+            "26": "  Rewind",
+            "27": "",
+            "28": "  Restore to the point before you sent this message:",
+            "29": "",
+            "30": "  │ Delta topic.",
+            "31": "  │ ({age})",
+            "32": "",
+            "33": "  The conversation goes back to before this message.",
+            "34": "  The code will be unchanged.",
+            "35": "",
+            "36": "  ❯ 1. Restore conversation",
+            "37": "    2. Summarize from here",
+            "38": "    3. Summarize up to here",
+            "39": "    4. Never mind"
+          },
+          "note": "a prompt after which no tracked file changed: four options, the first has the focus, no warning row and no key-hint row. The panel takes rows 25 to 39 and the transcript's tail ends on row 24. {age} was '7s ago' here"
+        },
+        {
+          "input": { "keys": ["Down"] },
+          "rows": {
+            "26": "{topRuleFullWidth}",
+            "27": "  Rewind",
+            "29": "  Restore to the point before you sent this message:",
+            "31": "  │ Delta topic.",
+            "32": "  │ ({age})",
+            "34": "  Messages after this point will be summarized.",
+            "36": "    1. Restore conversation",
+            "37": "  ❯ 2. Summarize from here: add context (optional)",
+            "38": "    3. Summarize up to here",
+            "39": "    4. Never mind"
+          },
+          "note": "the focused summarize option becomes an input: ': add context (optional)' follows its label and the cursor is placed after it (row 37, column 50). Its preview is one line, so the panel is one row shorter and starts on row 26"
+        },
+        {
+          "input": { "keys": ["Down"] },
+          "rows": {
+            "34": "  Earlier messages will be summarized. This message and later ones stay as they are.",
+            "37": "    2. Summarize from here",
+            "38": "  ❯ 3. Summarize up to here: add context (optional)"
+          }
+        },
+        {
+          "input": { "keys": ["Down"] },
+          "rows": {
+            "25": "{topRuleFullWidth}",
+            "33": "  The conversation will be unchanged.",
+            "34": "  The code will be unchanged.",
+            "38": "    3. Summarize up to here",
+            "39": "  ❯ 4. Never mind"
+          }
+        },
+        {
+          "input": { "keys": ["Down", "Up"] },
+          "focusAfterEachKey": ["1. Restore conversation", "4. Never mind"],
+          "note": "the option list wraps in both directions (the entry list of the panel does not)"
+        },
+        {
+          "input": { "keys": ["Esc"] },
+          "rows": {
+            "18": "{topRuleFullWidth}",
+            "19": "  Rewind",
+            "21": "  Restore the code and/or conversation to the point before…",
+            "23": "    Alpha topic.",
+            "24": "    No code changes",
+            "26": "    Edit the notes.",
+            "27": "    notes.txt +1 -1",
+            "29": "    Write a new file.",
+            "30": "    new.txt +2",
+            "32": "  ❯ Delta topic.",
+            "33": "    No code changes",
+            "35": "    (current)",
+            "39": "  ↑/↓ to navigate · Enter to continue · Esc to cancel"
+          },
+          "note": "Esc in the confirmation goes back to the list; the focus is on the entry that was chosen. A second Esc closes the panel"
+        },
+        {
+          "input": { "keys": ["Esc"], "then": { "text": "/rewind", "keys": ["Enter", "Up", "Up", "Enter"] }, "waitFor": "Restore code and conversation" },
+          "rows": {
+            "20": "{topRuleFullWidth}",
+            "21": "  Rewind",
+            "22": "",
+            "23": "  Restore to the point before you sent this message:",
+            "24": "",
+            "25": "  │ Write a new file.",
+            "26": "  │ ({age})",
+            "27": "",
+            "28": "  The conversation goes back to before this message.",
+            "29": "  The code will be restored -2 in new.txt.",
+            "30": "",
+            "31": "  ❯ 1. Restore code and conversation",
+            "32": "    2. Restore conversation",
+            "33": "    3. Restore code",
+            "34": "    4. Summarize from here",
+            "35": "    5. Summarize up to here",
+            "36": "    6. Never mind",
+            "37": "",
+            "38": "  ⚠ Restored files go back whole, losing later changes by anyone. Bash changes to other files are not undone.",
+            "39": ""
+          },
+          "note": "a prompt whose restore would change files: six options and the warning on row 38. The code preview names what the restore does to the files as they are now: '<+added> <-removed> in <file>.'"
+        },
+        {
+          "input": { "keys": ["Down", "Down", "Down", "Down", "Down", "Down"] },
+          "previewAfterEachKey": [
+            "2. Restore conversation: 'The conversation goes back to before this message.' / 'The code will be unchanged.'",
+            "3. Restore code: 'The conversation will be unchanged.' / 'The code will be restored -2 in new.txt.'",
+            "4. Summarize from here: add context (optional): 'Messages after this point will be summarized.' (panel from row 21)",
+            "5. Summarize up to here: add context (optional): 'Earlier messages will be summarized. This message and later ones stay as they are.' (panel from row 21)",
+            "6. Never mind: 'The conversation will be unchanged.' / 'The code will be unchanged.'",
+            "1. Restore code and conversation (wrapped): the rows of the step before"
+          ],
+          "note": "the warning row 38 stays on every option"
+        },
+        {
+          "input": { "keys": ["Up", "Enter"] },
+          "rows": {
+            "18": "{topRuleFullWidth}",
+            "19": "  Rewind",
+            "29": "  ❯ Write a new file.",
+            "30": "    new.txt +2",
+            "35": "    (current)",
+            "39": "  ↑/↓ to navigate · Enter to continue · Esc to cancel"
+          },
+          "note": "Up from the first option goes to '6. Never mind'; Enter on it goes back to the list like Esc, the focus on the chosen entry. The panel stays open",
+          "files": "none",
+          "requests": 0
+        },
+        {
+          "input": { "keys": ["Up", "Enter"], "waitFor": "Restore code and conversation" },
+          "rows": {
+            "25": "  │ Edit the notes.",
+            "26": "  │ ({age})",
+            "28": "  The conversation goes back to before this message.",
+            "29": "  The code will be restored +1 -3 in notes.txt and new.txt.",
+            "31": "  ❯ 1. Restore code and conversation"
+          },
+          "note": "two files: the counts are summed and the files are named '<a> and <b>'. Going back to before 'Edit the notes.' gives notes.txt one line back for one removed and removes the two lines of new.txt"
+        },
+        {
+          "input": { "keys": ["Esc", "Up", "Enter"], "waitFor": "Restore code and conversation" },
+          "rows": {
+            "25": "  │ Alpha topic.",
+            "26": "  │ ({age})",
+            "28": "  The conversation goes back to before this message.",
+            "29": "  The code will be restored +1 -3 in notes.txt and new.txt.",
+            "31": "  ❯ 1. Restore code and conversation",
+            "32": "    2. Restore conversation",
+            "33": "    3. Restore code",
+            "34": "    4. Summarize from here",
+            "35": "    5. Summarize up to here",
+            "36": "    6. Never mind"
+          },
+          "note": "the first prompt's own turn changed no file ('No code changes' in the list), yet its confirmation offers the code restore: the preview and the options depend on what differs between now and that prompt, not on the entry's own summary"
+        },
+        {
+          "input": { "text": "6" },
+          "rows": {
+            "18": "{topRuleFullWidth}",
+            "19": "  Rewind",
+            "21": "  Restore the code and/or conversation to the point before…",
+            "23": "  ❯ Alpha topic.",
+            "24": "    No code changes",
+            "35": "    (current)",
+            "39": "  ↑/↓ to navigate · Enter to continue · Esc to cancel"
+          },
+          "note": "a digit chooses the option with that number at once, without Enter: '6' is 'Never mind' and goes back to the list. The digits of the restore options were not pressed",
+          "files": "none",
+          "requests": 0
+        },
+        {
+          "input": { "keys": ["Esc", "Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "providerRequests": "ten, all from the four prompts (four session-title requests and six claude-opus-5-5 requests). The panel and the confirmation send nothing",
+    "files": {
+      "workspace": "unchanged by the panel: the mark taken before the first '/rewind' and the one after the last Esc hold the same files and contents",
+      "profile": "the session file has the same record count at both marks; the backups are unchanged"
+    }
+  },
+  "negativePath": "Esc and 'Never mind' in the confirmation change neither files nor history and leave the panel open on the list",
+  "staticReading": "Read from the bundle and not measured: the code preview has further forms, among them 'The code has not changed (nothing will be restored).', one that names 'other files' beside the first file names and one that ends in 'can't be restored.'. What Enter on a summarize option does was neither measured nor read",
+  "identity": {
+    "substitute": [],
+    "undecided": {}
+  },
+  "normalizations": [
+    "Placeholders and row conventions as in rewind-picker-open-cancel-120x40.json. {age} is the time since the chosen prompt was sent, as '<n>s ago' or '<n>m ago'; it is not compared. {hashNew} names the backups of new.txt.",
+    "The vertical bar before the quoted prompt is '│' (U+2502) at column 2; the warning sign is '⚠' (U+26A0) at column 2."
+  ],
+  "coverage": "Two runs in separate fresh profiles agreed on every step's rows after the normalizations ({age} excluded), the exit status, the requests, the record sequence, the two marks and the files left. Not covered: the two summarize options beyond their rows (typing a context, Enter, the request and the resulting transcript), a prompt longer than the quote row or with line breaks, more than two changed files in the preview, the styles with colors on, and the rows while a restore is running."
+}

@@ -1,0 +1,213 @@
+{
+  "case": "model-picker-effort-nondefault-120x40",
+  "family": "F04",
+  "status": "characterized",
+  "evidenceId": "7a76ee6a-61e9-414c-a63c-a6eaaf885ce5",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "directories, environment, seeded profile and endpoint sampling as in model-picker-cold-cache-120x40.json, except that HTTPS_PROXY and HTTP_PROXY point at http://127.0.0.1:19150, where this task's loopback guard logged each request line with its client process and answered 403 without forwarding; it held the port for the whole batch",
+    "the dummy key has the form sk-ant-api03-{hex80}-{tag} (keyForm); the seeded user settings.json is {\"theme\": \"auto\"} with two-space indentation and CRLF line endings",
+    "an empty session: /model is opened before any prompt, then the arrow keys below are pressed one at a time, each followed by a snapshot after the screen settled"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "Every built-in entry shows '◐ Medium effort (default)' when focused. Once Right or Left has changed the effort, the changed level stays on the effort row while the focus moves to other entries, Max and its warning line included. Enter on Sonnet with xHigh saves both the model alias and the effort under the model's ID, and the reopened picker shows that effort without '(default)'.",
+  "steps": [
+    {
+      "input": { "text": "/model", "then": ["Enter"] },
+      "rows": "rows 26-39 are identical to the Enter step of model-picker-empty-120x40.json: Default (recommended) ✔ focused, row 37 '  ◐ Medium effort (default) ←/→ to adjust'"
+    },
+    {
+      "input": { "keys": ["Down"] },
+      "focus": 2,
+      "rowsChanged": {
+        "30": "    1. Default (recommended) ✔  Use the default model (currently Opus 5.5) · $4/$20 per Mtok",
+        "31": "  ❯ 2. Opus                     Opus 5.5 · Best for everyday, complex tasks · $4/$20 per Mtok"
+      },
+      "note": "row 37 does not change"
+    },
+    { "input": { "keys": ["Down"] }, "focus": 3, "note": "only the two focus rows change; row 37 stays '◐ Medium effort (default)'" },
+    { "input": { "keys": ["Down"] }, "focus": 4, "note": "the same on Sonnet" },
+    { "input": { "keys": ["Down"] }, "focus": 5, "note": "the same on Haiku: all five entries show Medium as their default" },
+    { "input": { "keys": ["Right"] }, "focus": 5, "rowsChanged": { "37": "  ● High effort ←/→ to adjust" } },
+    {
+      "input": { "keys": ["Up"] },
+      "focus": 4,
+      "rowsChanged": {
+        "33": "  ❯ 4. Sonnet                   Sonnet 5.5 · Efficient for routine tasks · $2/$10 per Mtok",
+        "34": "    5. Haiku                    Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts"
+      },
+      "note": "the changed effort stays: row 37 is still '● High effort'"
+    },
+    { "input": { "keys": ["Right"] }, "focus": 4, "rowsChanged": { "37": "  ◉ xHigh effort ←/→ to adjust" } },
+    {
+      "input": { "keys": ["Up", "Up", "Up", "Down", "Down", "Down", "Down", "Up"] },
+      "note": "pressed one at a time through Fable, Opus, Default, Opus, Fable, Sonnet, Haiku and back to Sonnet: each step changes only the two focus rows; row 37 stays '◉ xHigh effort' on every entry, Default included"
+    },
+    {
+      "input": { "keys": ["Right"] },
+      "focus": 4,
+      "rows": {
+        "rowRange": [25, 39],
+        "25": "{overlineFullWidth}",
+        "26": "  Select model",
+        "27": "  Your pick is the default for new sessions. For other models, use --model.",
+        "28": "",
+        "29": "    1. Default (recommended) ✔  Use the default model (currently Opus 5.5) · $4/$20 per Mtok",
+        "30": "    2. Opus                     Opus 5.5 · Best for everyday, complex tasks · $4/$20 per Mtok",
+        "31": "    3. Fable                    Fable 5.2 · Most capable for your hardest and longest-running tasks · $8/$40 per Mtok",
+        "32": "  ❯ 4. Sonnet                   Sonnet 5.5 · Efficient for routine tasks · $2/$10 per Mtok",
+        "33": "    5. Haiku                    Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts",
+        "34": "                                over 100k)",
+        "35": "",
+        "36": "  ◈ Max effort ←/→ to adjust",
+        "37": "  May use excessive tokens resulting in long response times or overthinking. Use sparingly for the hardest tasks.",
+        "38": "",
+        "39": "  ↑/↓ to navigate · s to use this session only · Enter to save · Esc to cancel"
+      },
+      "note": "Max on a non-default entry moves the panel up one row, as on Default (model-picker-effort-120x40.json)"
+    },
+    {
+      "input": { "keys": ["Down"] },
+      "focus": 5,
+      "rowsChanged": {
+        "32": "    4. Sonnet                   Sonnet 5.5 · Efficient for routine tasks · $2/$10 per Mtok",
+        "33": "  ❯ 5. Haiku                    Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts"
+      },
+      "note": "Max and its warning line stay on Haiku"
+    },
+    {
+      "input": { "keys": ["Up"] },
+      "focus": 4,
+      "rowsChanged": {
+        "32": "  ❯ 4. Sonnet                   Sonnet 5.5 · Efficient for routine tasks · $2/$10 per Mtok",
+        "33": "    5. Haiku                    Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts"
+      }
+    },
+    {
+      "input": { "keys": ["Left"] },
+      "focus": 4,
+      "rowsChanged": { "36": "  ◉ xHigh effort ←/→ to adjust", "37": "" },
+      "note": "the panel stays one row higher until it closes"
+    },
+    {
+      "input": { "keys": ["Enter"] },
+      "rows": {
+        "2": "{logo} Sonnet 5.5 with xhigh effort · {billingLabel}",
+        "10": "❯ /model",
+        "11": "  ⎿  Set model to Sonnet 5.5 and saved as your default for new sessions with xhigh effort",
+        "35": "{padTo118}◉ xhigh · /effort",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "files": {
+        "profile": [
+          "added projects/",
+          "added projects/{projectKey}/",
+          "added projects/{projectKey}/{sessionId}.jsonl",
+          "modified .claude.json",
+          "modified sessions/{pid}.json",
+          "modified settings.json"
+        ]
+      },
+      "settingsAfter": { "modelSettings": { "claude-sonnet-5-5": { "effortLevel": "xhigh" } }, "theme": "auto", "model": "sonnet" },
+      "settingsBytes": "{\n  \"modelSettings\": {\n    \"claude-sonnet-5-5\": {\n      \"effortLevel\": \"xhigh\"\n    }\n  },\n  \"theme\": \"auto\",\n  \"model\": \"sonnet\"\n}\n",
+      "note": "one Enter saves the alias and the effort keyed by the entry's resolved ID; settings.json is rewritten with LF line endings. Row 35 is the timed effort notice posted by the save (timedEffects.effortNotice of model-picker-effort-120x40.json); .claude.json gains no model or effort key"
+    },
+    {
+      "input": { "text": "/model", "then": ["Enter"] },
+      "focus": 4,
+      "rows": {
+        "2": "{logo} Sonnet 5.5 with xhigh effort · {billingLabel}",
+        "26": "{overlineFullWidth}",
+        "27": "  Select model",
+        "28": "  Your pick is the default for new sessions. For other models, use --model.",
+        "30": "    1. Default (recommended)  Use the default model (currently Opus 5.5) · $4/$20 per Mtok",
+        "31": "    2. Opus                   Opus 5.5 · Best for everyday, complex tasks · $4/$20 per Mtok",
+        "32": "    3. Fable                  Fable 5.2 · Most capable for your hardest and longest-running tasks · $8/$40 per Mtok",
+        "33": "  ❯ 4. Sonnet ✔               Sonnet 5.5 · Efficient for routine tasks · $2/$10 per Mtok",
+        "34": "    5. Haiku                  Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts",
+        "35": "                              over 100k)",
+        "37": "  ◉ xHigh effort ←/→ to adjust",
+        "39": "  ↑/↓ to navigate · s to use this session only · Enter to save · Esc to cancel"
+      },
+      "note": "the saved model is checked and focused, and its saved effort is shown without '(default)'; the description column moves two cells left as in model-picker-session-only-120x40.json"
+    },
+    {
+      "input": { "keys": ["Esc"] },
+      "rows": {
+        "13": "❯ /model",
+        "14": "  ⎿  Kept model as Sonnet 5.5",
+        "35": "",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "files": { "profile": ["modified .claude.json", "modified projects/{projectKey}/{sessionId}.jsonl", "modified sessions/{pid}.json"] },
+      "note": "row 35 is blank after the picker closes although the notice posted by the save was less than 10 s old (6.1 s in both runs); see timedEffects.closingRemovesNotice of model-picker-save-during-startup-notice-120x40.json"
+    },
+    {
+      "input": { "text": "Reply with one line.", "then": ["Enter"] },
+      "rows": {
+        "16": "❯ Reply with one line.",
+        "18": "● Mock reply.",
+        "20": "✻ {verb} for {seconds}s · done {clock}"
+      },
+      "requests": [
+        { "model": "claude-haiku-5-5", "tools": 0, "purpose": "session naming", "effort": "medium", "keyForm": "a helper request: its model depends on the key form (session-naming-key-form-120x40.json)" },
+        {
+          "model": "claude-sonnet-5-5",
+          "tools": 15,
+          "purpose": "the turn",
+          "outputConfig": { "effort": "xhigh" },
+          "thinking": { "type": "adaptive", "display": "updates" },
+          "maxTokens": 128000,
+          "messageRoles": ["user", "system"],
+          "history": "a local-command caveat, then '<local-command-stdout>Set model to `Sonnet 5.5` and saved as your default for new sessions with `xhigh` effort</local-command-stdout>', then '<local-command-stdout>Kept model as `Sonnet 5.5`</local-command-stdout>' with no caveat before it, then the prompt"
+        }
+      ]
+    },
+    {
+      "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+      "exitCode": 0,
+      "afterExit": "'Resume this session with:' and '{command} --resume {sessionId}'"
+    }
+  ],
+  "expected": {
+    "providerRequests": 2,
+    "modelIdsInOrder": ["claude-haiku-5-5", "claude-sonnet-5-5"],
+    "effortRowAcrossEntries": "before any arrow key: '◐ Medium effort (default)' on all five entries; after Right or Left: the changed level on every entry the focus reaches",
+    "savedValue": "\"model\": \"sonnet\" and modelSettings[\"claude-sonnet-5-5\"].effortLevel = \"xhigh\" in user settings.json, written by one Enter",
+    "displayedEffort": "header '{logo} Sonnet 5.5 with xhigh effort · {billingLabel}'; the reopened picker shows '◉ xHigh effort' on the saved entry",
+    "requestParameter": "output_config.effort \"xhigh\" on the turn request only",
+    "proxyRequests": 0,
+    "nonLoopbackConnections": 0,
+    "credentialStore": "no Windows Credential Manager target added or removed (target names compared before and after each run)",
+    "workspace": "unchanged (empty)"
+  },
+  "negativePath": "Without an arrow key the row shows each entry's default and Enter saves no effort (model-picker-empty-120x40.json). Esc after moving the effort writes nothing (model-picker-effort-120x40.json); Esc in the reopened picker keeps Sonnet and writes nothing.",
+  "staticOnly": "The bundle keeps the effort chosen with the arrow keys once it has been changed, and on focus otherwise shows the entry's session or saved effort; an entry that does not support Max or xHigh shows High instead, and a save passes the effort only for an entry that supports it. All five entries showed every level here, so that clamp was not exercised, and a save on Haiku with Max was not measured.",
+  "multiProvider": "Effort is a request parameter of the comparator's Provider, keyed by its model ID; ADR 0001 sends the chosen ID unchanged and has no built-in list of levels or defaults. The /model records, including the effort result, are sent as history; Ryuzi does not send them (ADR 0013, D11).",
+  "identity": {
+    "undecided": {
+      "catalog": "entry labels, descriptions, prices, model IDs, the effort levels and each entry's default come from the comparator's built-in catalog",
+      "settingsKeys": "model, modelSettings and effortLevel are the comparator's settings keys (ADR 0004 and ADR 0005 for Ryuzi's layout)",
+      "helperModel": "the session-naming request's small model (ADR 0007, D5)"
+    }
+  },
+  "keyForm": {
+    "dummyKey": "sk-ant-api03-{hex80}-{tag}: 'api' at characters 7-9",
+    "haikuOccurrences": "the session-naming request to claude-haiku-5-5 is a helper request and depends on the key form; the '5. Haiku' picker rows are catalog entries and do not"
+  },
+  "normalizations": [
+    "Placeholders and row conventions as in fixtures/access/login-menu-cancel-120x40.json and model-picker-effort-120x40.json; rowsChanged lists only changed rows. Unlisted rows of a step are as in the previous step.",
+    "Request bodies are compared only in the fields listed; bundled system text, tool definitions and path-bearing fields are not recorded.",
+    "Row 35 follows timedEffects in fixtures/discovery/slash-menu-120x40.json before the save and timedEffects.effortNotice of model-picker-effort-120x40.json after it. The footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups follow timedEffects in fixtures/discovery/slash-menu-120x40.json and are left out of file lists; the boot write fell 9.66 to 10.21 s after the composer's first frame, while the arrow keys were pressed."
+  ],
+  "coverage": "Runs 2 and 3 in separate fresh profiles agreed on every captured screen, cursor visibility, exit status, file change (apart from the timed boot write), settings bytes and request after the timed normalizations. Pilot run-1 pressed Enter where the later runs pressed Right for Max (it has no Max, Down, Up and Left steps); its screens matched theirs up to that step, and its settings bytes and requests matched theirs. It is kept as evidence but was not part of the step comparison. No run sent a request to the proxy, connected beyond loopback, or added or removed a credential target."
+}

@@ -1,0 +1,129 @@
+{
+  "case": "print-max-budget-usd",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "f108ec97-3fe7-400e-9e3e-0beaac37fad0",
+  "earlierEvidence": {
+    "2eb218ce-ff2c-49c0-a152-13b2819b9e38": "the first measurement, two runs per case. Its two tool runs both gave stop_reason null, and the first version of this fixture took that value as fixed, said the tool did not run and counted one process, although the same runs' job accounting counted two. The re-measurement (evidenceId) agrees with it on every value stated here",
+    "b4ff1ba2-8390-451b-a9cf-3e31cbcfeae7": "the independent check that rejected the first version: in its seven tool runs stop_reason was null four times and \"tool_use\" three times, and the job gained the Glob search process every time (command lines in p10cmd). The re-measurement agrees with it"
+  },
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "the conditions of fixtures/print/effort-levels.json: fresh directories per run, a dummy key, ANTHROPIC_MODEL=claude-opus-5-5, the loopback recording mock replying 'Mock reply.' with usage 12 input and 5 output tokens, no settings file, a refusing logger as the proxy (no connection recorded), piped stdio with stdin closed at once",
+    "for the tool cases the mock's first reply is a queued event script: one tool_use block calling Glob with {\"pattern\": \"*.txt\"} (id toolu_c01_000001), stop_reason tool_use; the empty workspace holds no .txt file",
+    "the process starts suspended inside a job object; the job's accounting counts every process that joins it, and a sampler polling the job's process list (a 5 ms wait, 15-20 ms apart in practice) records each one's command line"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "ANTHROPIC_MODEL": "claude-opus-5-5",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "cases": [
+    {
+      "name": "a tiny budget, text",
+      "argv": ["-p", "Reply with one line.", "--max-budget-usd", "0.000001"],
+      "expect": {
+        "stdoutUtf8": "Error: Exceeded USD budget (0.000001)",
+        "stdoutFraming": "no final LF; the reply text is not printed",
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 1,
+        "processesCreated": 1
+      }
+    },
+    {
+      "name": "a tiny budget, JSON",
+      "argv": ["-p", "Reply with one line.", "--max-budget-usd", "0.000001", "--output-format", "json"],
+      "expect": {
+        "stdoutFraming": "one JSON object on one line, then LF",
+        "stdoutJson": {
+          "keysInOrder": ["duration_api_ms", "stop_reason", "session_id", "total_cost_usd", "usage", "modelUsage", "permission_denials", "terminal_reason", "fast_mode_state", "fast_mode_disabled_reason", "subagent_stats", "safety_stops", "is_error", "num_turns", "subtype", "errors", "type", "duration_ms", "uuid", "queued_turn_count", "result_index"],
+          "type": "result",
+          "subtype": "error_max_budget_usd",
+          "is_error": true,
+          "num_turns": 1,
+          "stop_reason": "end_turn",
+          "terminal_reason": "budget_exhausted",
+          "errors": ["Reached maximum budget ($0.000001)"],
+          "total_cost_usd": 0.00014800000000000002,
+          "modelUsage": "as in fixtures/print/json-result.json (claude-opus-5-5, 12 and 5 tokens, costUSD 0.00014800000000000002)",
+          "usage": "the json-result usage object with every token count 0, its keys in another order: output_tokens_details first, then input_tokens, cache_creation_input_tokens, cache_read_input_tokens, output_tokens, server_tool_use, service_tier, cache_creation, inference_geo, iterations, speed, fallback_credit",
+          "absentKeys": "result, api_error_status and the ttft, time_to_request and first_content_frame timings"
+        },
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 1,
+        "processesCreated": 1
+      },
+      "note": "stop_reason was end_turn in all five runs of the three captures (two here, two in 2eb218ce-..., one in b4ff1ba2-...)"
+    },
+    {
+      "name": "a tiny budget and a tool_use reply, JSON",
+      "argv": ["-p", "List the text files.", "--max-budget-usd", "0.000001", "--output-format", "json"],
+      "expect": {
+        "stdoutFraming": "one JSON object on one line, then LF",
+        "stdoutJson": "the keys, key order and values of the case above, except stop_reason",
+        "stopReason": {
+          "rule": "null or \"tool_use\": both occur under the same conditions, and which one a run gives depends on timing. A comparison accepts either value and no other",
+          "observed": "null in 7 of 8 runs here and \"tool_use\" in 1; with the earlier captures, null in 13 of 17 runs (2 of 2 in 2eb218ce-..., 4 of 7 in b4ff1ba2-...) and \"tool_use\" in 4"
+        },
+        "stdoutBytes": "1610 with null, 1616 with \"tool_use\"",
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 1,
+        "processesCreated": 2,
+        "childProcess": "the comparator's own executable, started with the command line 'rg --no-config --files --null --glob *.txt --no-ignore --hidden {workspace}': the Glob call's search. It was created in every run, first seen 558-661 ms after the start (observations, not compared)",
+        "toolResultRecorded": false,
+        "secondRequest": false
+      },
+      "note": "The Glob call starts: its search process is created in every run. Its result is not used: the session file has the assistant tool_use record and a tools-used record but no tool_result, no second request is made, and the run ends with the error_max_budget_usd result. What holds is no tool_result and no second request, not that the tool never starts"
+    },
+    {
+      "name": "a tiny budget and a tool_use reply, text",
+      "argv": ["-p", "List the text files.", "--max-budget-usd", "0.000001"],
+      "expect": {
+        "stdoutUtf8": "Error: Exceeded USD budget (0.000001)",
+        "stdoutFraming": "no final LF",
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 1,
+        "processesCreated": 2,
+        "childProcess": "the Glob search of the JSON case above, created in every run, first seen 553-751 ms after the start (observations, not compared)",
+        "toolResultRecorded": false,
+        "secondRequest": false
+      }
+    },
+    {
+      "name": "a zero budget",
+      "argv": ["-p", "Reply with one line.", "--max-budget-usd", "0"],
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "error: option '--max-budget-usd <amount>' argument '0' is invalid. --max-budget-usd must be a number greater than 0\n",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "processesCreated": 1,
+        "entries": "none"
+      }
+    }
+  ],
+  "requestEffect": "With a budget, the request's reminders include 'USD budget: $0/$0.000001; $0.000001 remaining' (a budget_usd attachment in the session file); without one they do not. The request is otherwise that of fixtures/print/effort-levels.json with no option.",
+  "expected": {
+    "proxyConnections": 0,
+    "processes": {
+      "created": "1 in the cases without a tool_use reply; 2 in the two tool cases, whose Glob call starts its search process (each case's processesCreated)",
+      "runningAfterExit": 0
+    },
+    "entriesAfterExit": "fixtures/print/stdin-text.json expected.entriesAfterExit for the answered cases, the file-watch probe under the timed rule of fixtures/print/file-watch-probe-timing.json; none for the zero budget",
+    "credentialStore": "no Windows Credential Manager target added or removed"
+  },
+  "staticReading": "The option's parser rejects a value that is not a number greater than 0. After each reply the session's cost is compared with the budget; at or over it the turn ends with the error_max_budget_usd result and the error text 'Reached maximum budget ($<amount>)'.",
+  "multiProvider": "The comparator prices the turn from its built-in price list; Ryuzi cannot derive a cost for most Providers and reports what it cannot derive as zero (ADR 0020's JSON rule in the register). How a budget applies when the cost is unknown is an earlier ticket's to decide; a budget that cannot be enforced must not be reported as applied.",
+  "identity": "The messages name no product.",
+  "normalizations": [
+    "{dummyKey} and {mockPort} are per run; JSON timing fields, session_id and uuid as in fixtures/print/json-result.json; {workspace} is the run's working directory.",
+    "The amount appears as '0.000001' in the text message and as '$0.000001' in the JSON error; whether it is echoed as typed or formatted from the number is not measured."
+  ],
+  "coverage": "Five argument lists. The four without the text tool case ran twice each, interleaved; then the JSON tool case ran six more times and the text tool case six times, interleaved. All runs in fresh profiles. The runs agreed on stdout after the normalizations (except the tool case's stop_reason, stated as a rule), stderr, exit status, the request, the process count and command lines, the directory listings and the session file's record types. Not covered: a budget reached on a later turn, a negative or non-numeric value, stream-json output, a budget with a fallback or retries, and whether the started search runs to its end."
+}

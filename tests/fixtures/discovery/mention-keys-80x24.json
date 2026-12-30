@@ -1,0 +1,966 @@
+{
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "48cf3cee-9df3-475a-a62b-b6adf3b0b202",
+ "earlierEvidence": {
+  "58b2db97-a7b8-4563-a674-0e0b96ce9fe3": "the first correction round's re-measurement (runs k80-1 and k80-2), with End before every draft clear; its readings agree with this evidence's",
+  "3278d8a6-d4ff-4ca5-8a4d-d602692c543d": "the first measurement (wave 7, runs k80-1 and k80-2). Its driver pressed End only before four clears (b7 and s4 of the menu keys, x6 and m6 of the @ list keys), which include every clear that follows a cursor inside the draft; its readings agree with this evidence's"
+ },
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "fresh profile, home, app data, temporary and workspace directories for each run, all in one run directory under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH (System32, Windows, Wbem, WindowsPowerShell), plus Git for Windows' cmd directory where a case says git is on PATH; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; NO_PROXY=127.0.0.1,localhost; HTTPS_PROXY and HTTP_PROXY at a refusing loopback logger on the node's assigned proxy port (measured: 127.0.0.1:19110), which answers every connection with 403; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok')",
+  "seeded onboarding: before launch 1 the probe wrote the profile's .claude.json (hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters in customApiKeyResponses.approved, and hasTrustDialogAccepted true for the workspace, keyed by the path with forward slashes) and settings.json ({\"theme\": \"auto\"}). No onboarding screen or trust dialog was shown",
+  "launch 1 of every run is the seeded profile's first start: the composer, 8 s idle, then Ctrl+C twice. In it the comparator tried the official plugin marketplace through the proxy (CONNECT downloads.claude.ai:443), which the logger refused; git is not on PATH, so it recorded the attempt in .claude.json with fail reason git_unavailable and a next retry 7,200,000 ms after it. The measured launches are relaunches into that profile within that time; none opened a proxy connection (fixtures/discovery/warmup-marketplace-record-120x40.json gives the precondition)",
+  "API key profile without a claude.ai account; default model and effort; ANTHROPIC_API_KEY held a dummy key beginning 'sk-ant-api03-', sent as x-api-key with no Authorization header; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset",
+  "keys are win32-input-mode records; typed text is sent in one write",
+  "a probe watcher polled the profile's top level, sessions/ and backups/ and the temporary directory's claude/ tree about once a millisecond in every launch (as in evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc)",
+  "the workspace is not a git repository and holds README.md ('# Probe workspace', a blank line, 'Mention probe readme line.'), notes.txt, alpha.txt, alpine/one.txt and docs/guide.md; the probe contributed no commands, skills, agents, plugins or MCP servers",
+  "the terminal is 80x24 from launch 1 on",
+  "the mock answers every request with a streamed 'ok'"
+ ],
+ "size": {
+  "columns": 80,
+  "rows": 24
+ },
+ "argv": [],
+ "stdinUtf8": null,
+ "contributions": {},
+ "case": "mention-keys-80x24",
+ "summary": "keys in the @ list: Tab and Enter on a file and on a folder suggestion and with nothing selected, Up with nothing selected and at the ends, Esc keeping the draft and the cursor, Backspace past '@', and an @ typed mid-draft",
+ "layout": "the list window is rows 15-19 above the composer's top rule on row 20, the composer on row 21 and the footer on row 23",
+ "staticReading": "while the menu or the @ list is open the Autocomplete keybinding context is active and binds Tab (autocomplete:accept), Esc (autocomplete:dismiss), Up (autocomplete:previous) and Down (autocomplete:next); Enter is handled by the prompt, which runs the highlighted command. PageUp and PageDown are bound only in the Scroll context (the transcript), not in Autocomplete",
+ "launches": [
+  {
+   "name": "@ list keys: launch 3",
+   "steps": [
+    {
+     "input": {
+      "text": "@alp"
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "17": "    + alpine\\",
+      "18": "    + alpha.txt",
+      "19": "    + alpine\\one.txt",
+      "20": "{ruleFullWidth}",
+      "21": "❯ @alp",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 6
+     },
+     "note": "three suggestions and nothing selected"
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "17": "  ❯ + alpine\\",
+      "18": "    + alpha.txt",
+      "19": "    + alpine\\one.txt",
+      "20": "{ruleFullWidth}",
+      "21": "❯ @alp",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 6
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Tab"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "20": "{ruleFullWidth}",
+      "21": "❯ @alpine\\",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 11
+     },
+     "note": "Tab on the folder alpine\\ inserts '@alpine\\' and one space, so the drawn cursor is on the cell after the space, and closes the list (corrected in wave 9: fixtures/discovery/mention-folder-insert-80x24.json, evidence 9aed815f-5ed5-434b-a323-8bcdd12e8ad0, where a 'Z' typed next lands after the space)"
+    },
+    {
+     "input": {
+      "text": "@alp",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "17": "    + alpine\\",
+      "18": "    + alpha.txt",
+      "19": "    + alpine\\one.txt",
+      "20": "{ruleFullWidth}",
+      "21": "❯ @alp",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 6
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "repeat": 2
+     },
+     "rowsAfterEachPress": [
+      {
+       "rowRange": [
+        15,
+        23
+       ],
+       "17": "  ❯ + alpine\\",
+       "18": "    + alpha.txt",
+       "19": "    + alpine\\one.txt",
+       "20": "{ruleFullWidth}",
+       "21": "❯ @alp",
+       "22": "{ruleFullWidth}",
+       "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      {
+       "rowRange": [
+        15,
+        23
+       ],
+       "17": "    + alpine\\",
+       "18": "  ❯ + alpha.txt",
+       "19": "    + alpine\\one.txt",
+       "20": "{ruleFullWidth}",
+       "21": "❯ @alp",
+       "22": "{ruleFullWidth}",
+       "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      }
+     ],
+     "drawnCursorAfterEachPress": [
+      {
+       "row": 21,
+       "column": 6
+      },
+      {
+       "row": 21,
+       "column": 6
+      }
+     ]
+    },
+    {
+     "input": {
+      "keys": [
+       "Tab"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "20": "{ruleFullWidth}",
+      "21": "❯ @alpha.txt",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 13
+     },
+     "note": "Tab on the file alpha.txt inserts '@alpha.txt ' and closes the list"
+    },
+    {
+     "input": {
+      "text": "@alp",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "17": "    + alpine\\",
+      "18": "    + alpha.txt",
+      "19": "    + alpine\\one.txt",
+      "20": "{ruleFullWidth}",
+      "21": "❯ @alp",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 6
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "17": "  ❯ + alpine\\",
+      "18": "    + alpha.txt",
+      "19": "    + alpine\\one.txt",
+      "20": "{ruleFullWidth}",
+      "21": "❯ @alp",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 6
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "20": "{ruleFullWidth}",
+      "21": "❯ @alpine\\",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 11
+     },
+     "note": "Enter on the folder does what Tab does; nothing is submitted"
+    },
+    {
+     "input": {
+      "text": "@alp",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "17": "    + alpine\\",
+      "18": "    + alpha.txt",
+      "19": "    + alpine\\one.txt",
+      "20": "{ruleFullWidth}",
+      "21": "❯ @alp",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 6
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "repeat": 2
+     },
+     "rowsAfterEachPress": [
+      {
+       "rowRange": [
+        15,
+        23
+       ],
+       "17": "  ❯ + alpine\\",
+       "18": "    + alpha.txt",
+       "19": "    + alpine\\one.txt",
+       "20": "{ruleFullWidth}",
+       "21": "❯ @alp",
+       "22": "{ruleFullWidth}",
+       "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      {
+       "rowRange": [
+        15,
+        23
+       ],
+       "17": "    + alpine\\",
+       "18": "  ❯ + alpha.txt",
+       "19": "    + alpine\\one.txt",
+       "20": "{ruleFullWidth}",
+       "21": "❯ @alp",
+       "22": "{ruleFullWidth}",
+       "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      }
+     ],
+     "drawnCursorAfterEachPress": [
+      {
+       "row": 21,
+       "column": 6
+      },
+      {
+       "row": 21,
+       "column": 6
+      }
+     ]
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "20": "{ruleFullWidth}",
+      "21": "❯ @alpha.txt",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 13
+     },
+     "note": "Enter on the file does what Tab does; nothing is submitted"
+    },
+    {
+     "input": {
+      "text": "@alp",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "17": "    + alpine\\",
+      "18": "    + alpha.txt",
+      "19": "    + alpine\\one.txt",
+      "20": "{ruleFullWidth}",
+      "21": "❯ @alp",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 6
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Tab"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "20": "{ruleFullWidth}",
+      "21": "❯ @alpine\\",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 11
+     },
+     "note": "Tab with nothing selected inserts the first suggestion"
+    },
+    {
+     "input": {
+      "text": "@alp",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "17": "    + alpine\\",
+      "18": "    + alpha.txt",
+      "19": "    + alpine\\one.txt",
+      "20": "{ruleFullWidth}",
+      "21": "❯ @alp",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 6
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Up"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "17": "    + alpine\\",
+      "18": "    + alpha.txt",
+      "19": "  ❯ + alpine\\one.txt",
+      "20": "{ruleFullWidth}",
+      "21": "❯ @alp",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 6
+     },
+     "note": "Up with nothing selected selects the last suggestion"
+    },
+    {
+     "input": {
+      "keys": [
+       "Up"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "17": "    + alpine\\",
+      "18": "  ❯ + alpha.txt",
+      "19": "    + alpine\\one.txt",
+      "20": "{ruleFullWidth}",
+      "21": "❯ @alp",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 6
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "17": "    + alpine\\",
+      "18": "    + alpha.txt",
+      "19": "  ❯ + alpine\\one.txt",
+      "20": "{ruleFullWidth}",
+      "21": "❯ @alp",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 6
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "17": "  ❯ + alpine\\",
+      "18": "    + alpha.txt",
+      "19": "    + alpine\\one.txt",
+      "20": "{ruleFullWidth}",
+      "21": "❯ @alp",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 6
+     },
+     "note": "Down on the last suggestion wraps to the first"
+    },
+    {
+     "input": {
+      "text": "look at @READ",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "19": "    + README.md",
+      "20": "{ruleFullWidth}",
+      "21": "❯ look at @READ",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 15
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Left"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "19": "    + README.md",
+      "20": "{ruleFullWidth}",
+      "21": "❯ look at @READ",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 14
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Left"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "19": "    + README.md",
+      "20": "{ruleFullWidth}",
+      "21": "❯ look at @READ",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 13
+     },
+     "note": "the list stays while the cursor moves inside the query"
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "20": "{ruleFullWidth}",
+      "21": "❯ look at @READ",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 13
+     },
+     "escAgainToClearDrawn": false,
+     "note": "Esc closes the list and keeps the draft and the cursor"
+    },
+    {
+     "input": {
+      "text": "X"
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "20": "{ruleFullWidth}",
+      "21": "❯ look at @REXAD",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 14
+     },
+     "note": "typing goes in at the kept cursor; '@REXAD' offers nothing"
+    },
+    {
+     "input": {
+      "text": "look at @no",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "18": "    + notes.txt",
+      "19": "    + alpine\\one.txt",
+      "20": "{ruleFullWidth}",
+      "21": "❯ look at @no",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 13
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Backspace"
+      ],
+      "repeat": 3
+     },
+     "rowsAfterEachPress": [
+      {
+       "rowRange": [
+        15,
+        23
+       ],
+       "15": "    + notes.txt",
+       "16": "{agentRow 'general-purpose'}",
+       "17": "{agentRow 'Plan'}",
+       "18": "{agentRow 'statusline-setup'}",
+       "19": "{agentRow 'claude'}",
+       "20": "{ruleFullWidth}",
+       "21": "❯ look at @n",
+       "22": "{ruleFullWidth}",
+       "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      {
+       "rowRange": [
+        15,
+        23
+       ],
+       "15": "    + alpha.txt",
+       "16": "    + alpine\\",
+       "17": "    + docs\\",
+       "18": "    + notes.txt",
+       "19": "    + README.md",
+       "20": "{ruleFullWidth}",
+       "21": "❯ look at @",
+       "22": "{ruleFullWidth}",
+       "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      {
+       "rowRange": [
+        15,
+        23
+       ],
+       "20": "{ruleFullWidth}",
+       "21": "❯ look at",
+       "22": "{ruleFullWidth}",
+       "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      }
+     ],
+     "drawnCursorAfterEachPress": [
+      {
+       "row": 21,
+       "column": 12
+      },
+      {
+       "row": 21,
+       "column": 11
+      },
+      {
+       "row": 21,
+       "column": 10
+      }
+     ],
+     "note": "'@n' offers notes.txt and the built-in agents, '@' the top level of the workspace, and the third press deletes the '@' and closes the list"
+    },
+    {
+     "input": {
+      "text": "look at  please",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "20": "{ruleFullWidth}",
+      "21": "❯ look at  please",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 17
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Left",
+       "Left",
+       "Left",
+       "Left",
+       "Left",
+       "Left",
+       "Left"
+      ],
+      "gapMs": 30
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "20": "{ruleFullWidth}",
+      "21": "❯ look at  please",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 10
+     },
+     "note": "the cursor is between the two spaces"
+    },
+    {
+     "input": {
+      "text": "@READ"
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "19": "    + README.md",
+      "20": "{ruleFullWidth}",
+      "21": "❯ look at @READ please",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 15
+     },
+     "note": "an @ typed mid-draft opens the list for the word at the cursor"
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "19": "  ❯ + README.md",
+      "20": "{ruleFullWidth}",
+      "21": "❯ look at @READ please",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 15
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "20": "{ruleFullWidth}",
+      "21": "❯ look at @README.md  please",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 21
+     },
+     "note": "Enter inserts 'README.md ' at the query, keeping the rest of the draft, so two spaces precede 'please'"
+    },
+    {
+     "input": {
+      "text": "@READ",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "19": "    + README.md",
+      "20": "{ruleFullWidth}",
+      "21": "❯ @READ",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 7
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "readAfterMs": 3500
+     },
+     "rows": {
+      "rowRange": [
+       0,
+       23
+      ],
+      "1": "{logo} {productName} v{version}",
+      "2": "{logo} {activeModelLabel} · {billingLabel}",
+      "3": "{logo} {workspace}",
+      "6": "❯ @READ",
+      "8": "● ok",
+      "10": "✻ {verb} for {seconds} · done {clock}",
+      "20": "{ruleFullWidth}",
+      "21": "❯",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 2
+     },
+     "note": "Enter with nothing selected submits the draft as typed: '@READ' names no file, so nothing is attached"
+    },
+    {
+     "input": {
+      "keys": [
+       "Ctrl+C",
+       "Ctrl+C"
+      ]
+     },
+     "exitCode": 0,
+     "mainScreenAfterExit": {
+      "1": "Resume this session with:",
+      "2": "{command} --resume {sessionId}"
+     },
+     "files": {
+      "profile": [
+       "modified .claude.json (the exit write)",
+       "modified projects/{projectKey}/{sessionId}.jsonl"
+      ]
+     }
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects",
+     "added projects/{projectKey}",
+     "added projects/{projectKey}/memory",
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified .claude.json (the exit write)",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}"
+   ],
+   "mockRequests": [
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-opus-5-5",
+     "stream": true,
+     "tools": 15,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "{attributionReminder}",
+        "@READ"
+       ]
+      },
+      {
+       "role": "system",
+       "content": [
+        "{environmentBlock: 'Is a git repository: false', 'Shell: bash'}"
+       ]
+      }
+     ]
+    }
+   ],
+   "proxyEvents": []
+  }
+ ],
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/slash-menu-80x24.json and fixtures/discovery/file-mention.json. {agentRow 'name'} (or {agentRow 'name' selected}) stands for a built-in agent's row, whose description is not copied: four spaces (or '  ❯ '), '* ', the name and ' (agent)', padded to column 34, then the description cut to end at cell 77 with '…'.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), as in fixtures/terminal/composer-editing-120x40.json; prompt echoes in the transcript use an ordinary space. drawnCursor is the single inverse cell the comparator draws as its cursor. A step with no drawnCursor showed none (an open picker).",
+  "Step inputs: text is typed in one write at the cursor. afterDraft \"\" means the driver first cleared the draft that the previous step left: it pressed End, then Backspace two more times than the draft's length, and typed the text into the empty composer. A text step without afterDraft is typed into the draft the previous step left, which is empty at the start of a launch. keys are sent in order. repeat n sends the keys n times, one press at a time once the screen has settled; 'selected' lists the selection after each press. Rows are read about 500 ms after the output that followed the input settled (400 ms of quiet), unless waitMs says otherwise. readAfterMs n: the rows are read about n ms after the output settled. afterMs n: the text is typed about n ms after the previous step's keys. gapMs n: about n ms between repeated keys. rowsAfterEachPress and drawnCursorAfterEachPress give the rows and cursor after each press of a repeat.",
+  "escAgainToClearDrawn says whether the output between the Esc and the reading drew 'esc again to clear'; the hint is a timed effect (its double-press window) and had gone in every reading.",
+  "Row 19, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json, with row 19 in place of row 35. Row 19 is listed only when a list row holds it. Footer rows are listed without the suffix. File lists leave out .claude.json's boot write, its backups and the transient .claude.json.lock and .claude.json.tmp.* files. They list .claude.json's exit write, in the last step and in the launch's files.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch added, modified or removed, read from the step snapshots and the watcher (the key file's temporary sessions/{pid}.{hash}.key.tmp.{hex8} is left out, as in the earlier fixtures); timedTemp lists the file-watch probe claude/fswatch-probe-{hex12}/ and its file probe, read from the watcher. Both are timed effects, observed but not compared (ADR 0015); sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid}, {hash} and {hex12} and gives the order of the writes.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
+  "proxyEvents lists the connections the refusing logger received during the launch; empty means none. They depend on launch 1 having recorded the marketplace attempt (conditions).",
+  "In mockRequests, {attributionReminder} and {environmentBlock} stand for comparator text that is not copied, as in fixtures/discovery/mention-submit-120x40.json. {verb}, {seconds} and {clock} in the completion line vary and are not compared."
+ ],
+ "coverage": "Two runs, each in its own fresh run directory (k80-1 and k80-2 of this evidence; first input 1.8 to 1.8 s after the composer's first frame), agreed on every listed row, drawn cursor, hint, exit status, file change, mock request and proxy event of the measured launch after the normalizations. Every draft clear was End, then the Backspace presses. Both earlier evidences (earlierEvidence) agree with these runs on every listed value. Unverified: quoted paths with spaces, a folder whose contents follow after Tab, and Tab when the suggestions share a longer prefix outside git."
+}

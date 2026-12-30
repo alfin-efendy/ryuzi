@@ -1,0 +1,48 @@
+{
+  "case": "short-version-help-precedence",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "8a39abcb-3d17-46fa-8026-03b2f1705bbb",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "the conditions of fixtures/cli/version-operand-positions.json, which was measured in the same batch",
+    "piped stdin, stdout and stderr; stdin at EOF"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "argv": ["-v", "--help"],
+      "expect": {
+        "stdoutUtf8Template": "{packageVersion} (Ryuzi)\n",
+        "stdoutUtf8": "2.1.337 (Claude Code)\n",
+        "stderrUtf8": "",
+        "exitCode": 0
+      },
+      "note": "the short version flag before --help: the version line and no help, as --version --help (version-then-help.json)"
+    },
+    {
+      "argv": ["-h", "--version"],
+      "expect": {
+        "stdoutUtf8Template": "{packageVersion} (Ryuzi)\n",
+        "stdoutUtf8": "2.1.337 (Claude Code)\n",
+        "stderrUtf8": "",
+        "exitCode": 0
+      },
+      "note": "the short help flag before --version: the version line and no help, as --help --version (help-then-version.json)"
+    }
+  ],
+  "expected": {
+    "entriesAfterExit": "none in the workspace, home, profile, local app data, roaming app data or temporary directory",
+    "processes": { "created": 1, "runningAfterExit": 0 },
+    "proxyConnections": 0,
+    "credentialStore": "no Windows Credential Manager target added or removed"
+  },
+  "staticReading": "Neither list takes the start-up fast path (one version flag, alone or with --verbose), so both go through the root command's option parser. The version option writes the version line and exits while options are being parsed; the help option is acted on only after parsing ends, so the version wins in either order, for the short forms as for the long ones.",
+  "identity": "'(Claude Code)' in the version line is the comparator's product name; root-version.json gives Ryuzi's form '{packageVersion} (Ryuzi)', which stdoutUtf8Template records (ADR 0001, ADR 0003).",
+  "pinned": "an earlier clearance file pins both lists as non-successful in Ryuzi until a fixture and a an earlier ticket cycle clear them. This fixture is that characterization: the comparator prints the version and exits 0 for both.",
+  "normalizations": [
+    "Substitute the Ryuzi package version and display name only; preserve punctuation, spacing and the final LF. {packageVersion} is the version under test; the comparator printed 2.1.337."
+  ],
+  "coverage": "Two argument lists, twice each in fresh profiles; the runs agreed on stdout, stderr, exit status and the directory listings, which stayed empty. The comparator side matches what an earlier ticket's differentials recorded (d6a9c714-2c76-4a75-8f99-b8a983dc9d94). Not covered: -V with -h or --help (-V is not a parser option: combined-short-and-verbose-forms.json shows '--verbose -V' as an unknown option), and -h -v."
+}

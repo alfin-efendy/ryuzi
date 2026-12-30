@@ -1,0 +1,169 @@
+{
+  "case": "mcp-cli-add-json-shadow",
+  "family": "F11",
+  "status": "characterized",
+  "evidenceId": "92ccb27c-5483-4d8b-8a16-96c756963bf3",
+  "platform": "Windows",
+  "host": "none: piped stdout and stderr, one process per step",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Each run takes place inside a command sandbox with a fresh home, profile, workspace, app data and temporary directory. Launches start in {ws}. The mock Provider listens on loopback. Both proxies point to an unused loopback port. Telemetry is off.",
+    "The only initial member of {profile}\\.claude.json is projects, with hasTrustDialogAccepted true for {wsForward}.",
+    "Seven piped launches share the profile and workspace. Initially there is no {ws}\\.mcp.json or local settings file. The same {root}\\peer.py logs all starts.",
+    "The user settings are in {profile}\\settings.json. Each run has one six-event reply in {root}\\out\\queue-1.sse with output_tokens 5."
+  ],
+  "settings": { "theme": "auto", "disableAutoMode": "disable" },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--queue-events", "queue-1.sse"],
+    "argsNote": "Replay arguments for the captured queue. The mock command line was not logged.",
+    "scripts": [
+      { "messageId": "msg_p31b_sh_1", "text": "Done.", "used": false }
+    ]
+  },
+  "peer": {
+    "tool": "{root}\\peer.py",
+    "clientDescriptionCharacters": {
+      "server/discover params._meta.io.modelcontextprotocol/clientInfo.description": 31,
+      "initialize params.clientInfo.description": 31
+    },
+    "serverInfo": { "name": "{marker}", "version": "1.0.0" },
+    "capabilities": { "tools": {} },
+    "tools": "Only echo. Its required text field (string) and the rest of the input schema match fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json $.peerTranscript.lines[6].line, result.tools[0].",
+    "protocolVersion": "2025-11-25",
+    "descriptionCharacters": [19],
+    "descriptionNote": "Length of result.tools[0].description in each tools/list reply."
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "HOME": "{root}",
+    "USERPROFILE": "{root}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "APPDATA": "{root}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{root}\\AppData\\Local",
+    "TEMP": "{root}\\temp",
+    "TMP": "{root}\\temp",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshGuard}"
+  },
+  "steps": [
+    {
+      "step": "add-json-user",
+      "argv": ["mcp", "add-json", "probe", "{\"type\":\"stdio\",\"command\":\"{python}\",\"args\":[\"-I\",\"{root}\\\\peer.py\",\"{root}\\\\peer.log\",\"SCOPE_USER\"]}", "--scope", "user"],
+      "stdoutUtf8": "Added stdio MCP server probe to user config\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "profileClaudeJsonAfter": {
+        "mcpServers": {
+          "probe": {
+            "type": "stdio",
+            "command": "{python}",
+            "args": ["-I", "{root}\\peer.py", "{root}\\peer.log", "SCOPE_USER"]
+          }
+        }
+      },
+      "workspaceMcpJsonAfter": null
+    },
+    {
+      "step": "add-json-project",
+      "argv": ["mcp", "add-json", "probe", "{\"type\":\"stdio\",\"command\":\"{python}\",\"args\":[\"-I\",\"{root}\\\\peer.py\",\"{root}\\\\peer.log\",\"SCOPE_PROJECT\"]}", "--scope", "project"],
+      "stdoutUtf8": "Added stdio MCP server probe to project config\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "workspaceMcpJsonAfter": {
+        "mcpServers": {
+          "probe": {
+            "type": "stdio",
+            "command": "{python}",
+            "args": ["-I", "{root}\\peer.py", "{root}\\peer.log", "SCOPE_PROJECT"]
+          }
+        }
+      }
+    },
+    {
+      "step": "add-json-local",
+      "argv": ["mcp", "add-json", "probe", "{\"type\":\"stdio\",\"command\":\"{python}\",\"args\":[\"-I\",\"{root}\\\\peer.py\",\"{root}\\\\peer.log\",\"SCOPE_LOCAL\"]}", "--scope", "local"],
+      "stdoutUtf8": "Added stdio MCP server probe to local config\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "profileClaudeJsonAfter": {
+        "projects[{wsForward}].mcpServers": {
+          "probe": {
+            "type": "stdio",
+            "command": "{python}",
+            "args": ["-I", "{root}\\peer.py", "{root}\\peer.log", "SCOPE_LOCAL"]
+          }
+        }
+      }
+    },
+    {
+      "step": "get-local",
+      "argv": ["mcp", "get", "probe"],
+      "sameAs": "fixtures/protocols/mcp-cli-stdio-add-list-get-remove.json $.steps[2].stdoutUtf8 with probe2 renamed probe throughout, Args set to -I {root}\\peer.py {root}\\peer.log SCOPE_LOCAL and the Environment line omitted.",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "peerRequests": { "SCOPE_LOCAL": "fixtures/protocols/mcp-cli-add-stdio-scopes.json $.steps[2].peerRequests.probe3" }
+    },
+    {
+      "step": "list",
+      "argv": ["mcp", "list"],
+      "stdoutUtf8": "{listHeading}\n\nprobe: {python} -I {root}\\peer.py {root}\\peer.log SCOPE_LOCAL - {connected}\n\nMCP config diagnostics ‼\n\nFor help configuring MCP servers, see: https://code.claude.com/docs/en/mcp\n\n[Conflicting scopes]\n├ Server \"probe\" is defined in multiple scopes with different endpoints: user ({python} -I {root}\\peer.py {root}\\peer.log SCOPE_USER), project ({python} -I {root}\\peer.py {root}\\peer.log SCOPE_PROJECT), local ({python} -I {root}\\peer.py {root}\\peer.log SCOPE_LOCAL). OAuth tokens are stored per endpoint, so authenticating in one context will not carry over.\n└ Keep the correct endpoint and remove the others: `claude mcp remove probe -s user` or `claude mcp remove probe -s project` or `claude mcp remove probe -s local`\n\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "peerRequests": { "SCOPE_LOCAL": "Same methods as $.steps[3].peerRequests.SCOPE_LOCAL in a new process." }
+    },
+    {
+      "step": "remove-local",
+      "argv": ["mcp", "remove", "probe", "--scope", "local"],
+      "stdoutUtf8": "Removed MCP server probe from local config\n{modifiedLocal}\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "profileClaudeJsonAfter": { "projects[{wsForward}].mcpServers": {} }
+    },
+    {
+      "step": "get-user",
+      "argv": ["mcp", "get", "probe"],
+      "stdoutUtf8": "probe:\n{userScope}\n  Status: {connected}\n  Type: stdio\n  Command: {python}\n  Args: -I {root}\\peer.py {root}\\peer.log SCOPE_USER\n\nTo remove this server, run: claude mcp remove probe -s user\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "peerRequests": { "SCOPE_USER": "Same methods as $.steps[3].peerRequests.SCOPE_LOCAL in a new process." }
+    }
+  ],
+  "expected": {
+    "providerRequests": 0,
+    "scopes": "Placement follows fixtures/protocols/mcp-cli-add-list-get-remove.json $.expected.scopes. Each add-json stored the object in argv[3] without an env key. There was no File modified line on any add. The file fields show MCP changes relative to the previous step. Both get steps and list left all three mcpServers maps unchanged. Removing local left the user and project entries intact. In the profile the seven initial housekeeping keys match fixtures/protocols/mcp-cli-add-list-get-remove.json $.expected.profileWrites. Here userID appeared on the first get.",
+    "list": "With all three definitions present, get and list used local. The conflict diagnostic listed user, project and local in that order. After removal get used user. Neither get printed an Environment line.",
+    "peerProcesses": ["SCOPE_LOCAL", "SCOPE_LOCAL", "SCOPE_USER"],
+    "peer": "Each start in {root}\\peer.log has a distinct process ID. The four received methods in order match fixtures/protocols/mcp-cli-add-stdio-scopes.json $.steps[2].peerRequests.probe3. The exchange follows fixtures/protocols/mcp-client-lifecycle-print.json $.peerTranscript.lines[0..6] with the initialization result and single tool described in $.peer. SCOPE_PROJECT never started."
+  },
+  "identity": {
+    "settled": {
+      "clientInfo": "fixtures/protocols/mcp-http-client-lifecycle-print.json $.identity.settled.clientInfo and serverDiscover",
+      "scopes": "fixtures/protocols/mcp-cli-add-list-get-remove.json $.identity.settled.projectFile and userAndLocalScopes",
+      "environment": "fixtures/protocols/mcp-cli-stdio-add-list-get-remove.json $.identity.settled.environment"
+    },
+    "undecided": {
+      "commandTexts": "fixtures/protocols/mcp-cli-add-list-get-remove.json $.identity.undecided.commandTexts for claude mcp remove in steps[3], steps[4] and steps[6].",
+      "documentation": "The list diagnostic names https://code.claude.com/docs/en/mcp as in fixtures/protocols/mcp-panel-connected-120x40.json $.identity.undecided.panelTexts."
+    }
+  },
+  "normalizations": [
+    "{root} is the run directory, {ws} its ws child and {profile} its profile child. Paths use backslashes except {wsForward}, the workspace with forward slashes.",
+    "{python} replaces the Python executable and {sshGuard} the Git SSH stub command. {dummyKey} replaces the API key, {mockPort} the mock port and {proxyPort} the unused proxy port.",
+    "{marker} is the final command argument for that process. Start markers replace process IDs in peer.log order.",
+    "In each add-json argv[3], expand paths before JSON string escaping. profileClaudeJsonAfter selects keys in {profile}\\.claude.json and workspaceMcpJsonAfter describes {ws}\\.mcp.json. A null file is absent.",
+    "{userScope} stands for line 2 including indentation in fixtures/protocols/mcp-cli-add-list-get-remove.json $.steps[11].stdoutUtf8.",
+    "{listHeading} and {connected} are line 1 and the status label on line 3 of fixtures/protocols/mcp-cli-stdio-add-list-get-remove.json $.steps[3].stdoutUtf8. {modifiedLocal} is line 2 of fixtures/protocols/mcp-cli-add-list-get-remove.json $.steps[15].stdoutUtf8, including the project suffix."
+  ],
+  "coverage": "One run of mcp-shadow with seven launches in order. Every launch recorded empty leftoverProcesses and net.nonLoopback lists. No project-only get or approval of the project entry was measured."
+}

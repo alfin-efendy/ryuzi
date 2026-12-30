@@ -1,0 +1,270 @@
+{
+  "case": "bg-select-print",
+  "family": "F07",
+  "status": "characterized",
+  "evidenceId": "7076caf7-8c7c-4ce1-99ef-7b361ea82479",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Case bg-select. One run with the offline harness: fresh home, profile, app data and temporary directories; loopback mock Provider, dead proxy and telemetry off; working directory {ws}.",
+    "Profile .claude.json trusts {ws}. {profile}\\settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}. Workspace starts with .claude\\settings.local.json holding {\"permissions\":{\"allow\":[\"Bash\",\"Monitor\",\"TaskStop\"]}}.",
+    "No hook and no MCP server is configured. The Model is claude-haiku-5-5 (--model claude-haiku-5-5). The mock Provider answers mockTargetModel claude-haiku-5-5 from scriptedReplies in order; the fallback reply is ok. No title request occurred."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{temp}",
+    "TMP": "{temp}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "seededFiles": {
+    "{profile}\\settings.json": "{\r\n  \"theme\": \"auto\",\r\n  \"disableAutoMode\": \"disable\"\r\n}",
+    "{ws}\\.claude\\settings.local.json": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash\",\n      \"Monitor\",\n      \"TaskStop\"\n    ]\n  }\n}"
+  },
+  "stdinUtf8": "",
+  "summary": "ToolSearch select:Monitor,TaskStop returns two tool_reference blocks and adds Monitor and TaskStop to the next tools array with defer_loading true. Their input schemas are recorded; the descriptions are given by length only.",
+  "expected": {
+    "providerRequests": 2,
+    "requestOrder": "Requests 1 and 2 receive scripted replies 1 and 2; replies 3 and 4 are unused. Request 2 replays the ToolSearch call at messages[2] block 0 and its result at messages[3] block 0.",
+    "definitions": {
+      "existing": "The 14 definitions and otherDefinitionsSha256 of request 1 follow fixtures/context/tool-search-select-print.json cases[0].observed.definitions and observed.otherDefinitionsSha256.",
+      "Monitor": {
+        "name": "Monitor",
+        "descriptionChars": 6357,
+        "otherKeys": ["defer_loading"],
+        "input_schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "description": { "type": "string", "descriptionChars": 85 },
+            "timeout_ms": { "type": "number", "descriptionChars": 147, "default": 300000, "minimum": 1000, "maximum": 3600000 },
+            "command": { "type": "string", "descriptionChars": 75 },
+            "ws": {
+              "type": "object",
+              "descriptionChars": 159,
+              "properties": {
+                "url": { "type": "string" },
+                "protocols": {
+                  "type": "array",
+                  "items": { "type": "string", "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$" }
+                }
+              },
+              "required": ["url"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["description", "timeout_ms"],
+          "additionalProperties": false
+        }
+      },
+      "TaskStop": {
+        "name": "TaskStop",
+        "descriptionChars": 364,
+        "otherKeys": ["defer_loading"],
+        "input_schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "task_id": { "type": "string", "descriptionChars": 126 },
+            "shell_id": { "type": "string", "descriptionChars": 31 }
+          },
+          "additionalProperties": false
+        },
+        "note": "No required member is sent."
+      }
+    },
+    "toolResults": [
+      {
+        "request": 2,
+        "message": 3,
+        "block": 0,
+        "type": "tool_result",
+        "tool_use_id": "tu_bg_sel_1",
+        "content": [
+          { "type": "tool_reference", "tool_name": "Monitor" },
+          { "type": "tool_reference", "tool_name": "TaskStop" }
+        ],
+        "is_error": "no is_error member"
+      }
+    ],
+    "journal": {
+      "toolUseResults": [
+        {
+          "line": 22,
+          "tool_use_ids": ["tu_bg_sel_1"],
+          "value": {
+            "matches": ["Monitor", "TaskStop"],
+            "query": "select:Monitor,TaskStop",
+            "total_deferred_tools": 11
+          }
+        }
+      ]
+    },
+    "stdoutSequence": [
+      "system/init",
+      "assistant",
+      "user",
+      "assistant",
+      "result/success"
+    ],
+    "resultRecords": [
+      {
+        "subtype": "success",
+        "is_error": false,
+        "result": "Done.",
+        "num_turns": 2,
+        "stop_reason": "end_turn",
+        "permission_denials": []
+      }
+    ],
+    "files": {
+      "workspace": "Only the seeded .claude/settings.local.json.",
+      "processesLeft": "none"
+    },
+    "network": "No non-loopback endpoints recorded."
+  },
+  "identity": {
+    "undecided": {
+      "product": "Claude Code in the comparator conditions and Claude Haiku 5.5 in the attribution reminder at messages[0].content[0]; the Model ID claude-haiku-5-5 is recorded as sent.",
+      "paths": "CLAUDE_ and ANTHROPIC_ environment prefixes, .claude.json, profile\\settings.json and workspace .claude\\settings.local.json."
+    }
+  },
+  "normalizations": [
+    "{home} is the run root (also HOME and USERPROFILE), {ws} its ws directory, {profile} its profile directory and {temp} its temp directory. {mockPort} and {proxyPort} are loopback ports, {dummyKey} the dummy credential and {sshStub} the Git SSH stub command.",
+    "Message and block numbers start at 0; request numbers start at 1. Lengths count Unicode characters before substitutions. Tool results omit cache_control; a result without the member is written \"is_error\": \"no is_error member\".",
+    "Journal line numbers and tool_use_ids are from the Session JSONL file; toolUseResults lists each toolUseResult value with its member names in order."
+  ],
+  "coverage": "One run folder. Not covered: calling Monitor or TaskStop, the deferred tools not named here, hooks or MCP servers, and title requests. bg-unknown-monitor was omitted because Monitor input_schema has no member naming an existing task or command by ID.",
+  "cases": [
+    {
+      "name": "bg-select",
+      "environment": {},
+      "mockTargetModel": "claude-haiku-5-5",
+      "scriptedReplies": [
+        {
+          "toolUse": {
+            "id": "tu_bg_sel_1",
+            "name": "ToolSearch",
+            "input": { "query": "select:Monitor,TaskStop" }
+          }
+        },
+        { "text": "Done." },
+        { "text": "Ack 1." },
+        { "text": "Ack 2." }
+      ],
+      "observed": {
+        "launches": [
+          {
+            "argv": [
+              "-p",
+              "Select Monitor and TaskStop.",
+              "--model",
+              "claude-haiku-5-5",
+              "--output-format",
+              "stream-json",
+              "--verbose"
+            ],
+            "exitCode": 0,
+            "stderrUtf8": "",
+            "requests": [
+              {
+                "n": 1,
+                "model": "claude-haiku-5-5",
+                "stream": true,
+                "tools": "fixtures/context/tool-search-select-print.json cases[0].observed.launches[0].requests[0].tools",
+                "messages": [
+                  {
+                    "index": 0,
+                    "role": "user",
+                    "content": [
+                      { "type": "text", "kind": "attributionReminder", "length": 581 },
+                      { "type": "text", "text": "Select Monitor and TaskStop." }
+                    ]
+                  },
+                  {
+                    "index": 1,
+                    "role": "system",
+                    "content": [
+                      {
+                        "type": "text",
+                        "kind": "environment",
+                        "length": 9314,
+                        "markers": ["# Environment", "Primary working directory: {ws}", "Platform: win32", "Shell: bash"],
+                        "deferredAnnouncement": "fixtures/context/tool-search-select-print.json cases[0].observed.launches[0].requests[0].newMessages[1].content[0].text.keptParagraphs[0]"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "n": 2,
+                "model": "claude-haiku-5-5",
+                "stream": true,
+                "tools": "Request 1 tool list with Monitor at slot 6 and TaskStop at slot 11, both with defer_loading true; the other 14 keep the order of request 1.",
+                "newMessages": [
+                  {
+                    "index": 1,
+                    "role": "system",
+                    "content": "string",
+                    "sameAs": "request 1 messages[1].content"
+                  },
+                  {
+                    "index": 2,
+                    "role": "assistant",
+                    "content": [
+                      {
+                        "type": "tool_use",
+                        "id": "tu_bg_sel_1",
+                        "name": "ToolSearch",
+                        "input": { "query": "select:Monitor,TaskStop" }
+                      }
+                    ]
+                  },
+                  {
+                    "index": 3,
+                    "role": "user",
+                    "content": [
+                      {
+                        "type": "tool_result",
+                        "tool_use_id": "tu_bg_sel_1",
+                        "is_error": "no is_error member",
+                        "content": [
+                          { "type": "tool_reference", "tool_name": "Monitor" },
+                          { "type": "tool_reference", "tool_name": "TaskStop" }
+                        ]
+                      },
+                      { "type": "text", "text": "fixtures/context/tool-search-select-print.json $.cases[0].observed.launches[0].requests[1].newMessages[2].content[1].text" }
+                    ]
+                  },
+                  {
+                    "index": 4,
+                    "role": "system",
+                    "content": [
+                      { "type": "text", "text": "<total_tokens>14999983 tokens left</total_tokens>" }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

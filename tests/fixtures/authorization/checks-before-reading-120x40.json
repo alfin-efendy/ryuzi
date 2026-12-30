@@ -1,0 +1,1528 @@
+{
+  "case": "checks-before-reading-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "983b30e8-b8e1-4171-b49a-f5714d2b9945",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--permission-mode",
+    "default",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "conditions": [
+    "Inside a command sandbox. Each case starts with a fresh home, profile, AppData, temporary directory and trusted workspace. The workspace entry sets hasTrustDialogAccepted to true. The .claude.json seed sets hasCompletedOnboarding to true, lastOnboardingVersion to 2.1.337 and customApiKeyResponses.approved for the disposable key.",
+    "Minimal Windows PATH without Git. A dead loopback proxy for HTTP_PROXY and HTTPS_PROXY, NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1.",
+    "ANTHROPIC_API_KEY={dummyKey}, ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}, CLAUDE_CONFIG_DIR={profile}, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND={sshStub} and WT_SESSION={dummyGuid}.",
+    "Wait for the composer and pause 1500 ms. Start rows 35–38 use fixtures/authorization/mode-cycle-no-auto-120x40.json steps[0].rows with U+00A0 after ❯. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers in mode order default, acceptEdits, plan with the agents suffix. Pause 300 ms between typing and Enter.",
+    "User settings are in {profile}\\settings.json. File names are workspace relative unless absolute.",
+    "Before launch, src/missing-old.txt contains 'CHECK_OLD\\n', src/twice.txt contains 'CHECK_OLD\\nCHECK_OLD\\n', secret/data.txt contains 'CHECK_SECRET\\n', blank.txt contains '' and similar.txt contains 'CHECK_SIMILAR\\n'.",
+    "The second Enter is sent even if the answer has already arrived.",
+    "Replay uses provider.args on the loopback mock. Each case lists its replies in queue order under provider.scripts. The request number identifies the request each reply answers.",
+    "The top-level steps describe c6-def-missing-old. Each other case gives its own steps from a fresh launch."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse"
+    ]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "CHECK_PROMPT",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": [
+          "Do you want",
+          "Allow",
+          "CHECK_DONE"
+        ]
+      },
+      "label": "CHECK_DECISION",
+      "rows": {
+        "6": "❯ CHECK_PROMPT",
+        "8": "● Update(src\\missing-old.txt)",
+        "11": "● CHECK_DONE"
+      },
+      "note": "Rows 36–38 match the composer at start. Effort row as at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] with the agents suffix. Row 9 matches fixtures/authorization/edit-write-remaining-120x40.json steps[8].rows[29] with a nonbreaking space after the branch."
+    },
+    {
+      "input": {
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": [
+          "CHECK_DONE"
+        ]
+      },
+      "label": "CHECK_AFTER",
+      "rows": {
+        "35": ""
+      },
+      "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix."
+    },
+    {
+      "input": {
+        "keys": [
+          "Ctrl+C",
+          "Ctrl+C"
+        ]
+      },
+      "exitCode": 0
+    }
+  ],
+  "cases": [
+    {
+      "name": "c6-def-missing-old",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "permissions": {
+          "deny": [
+            "Edit(src/**)",
+            "Read(secret/**)"
+          ]
+        }
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c6_dmo",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\src\\missing-old.txt",
+              "old_string": "ABSENT",
+              "new_string": "CHECK_NEW"
+            },
+            "messageId": "msg_toolu_c6_dmo",
+            "request": 2
+          },
+          {
+            "text": "CHECK_DONE",
+            "messageId": "msg_toolu_c6_dmo_done",
+            "request": 3
+          }
+        ]
+      },
+      "expect": {
+        "providerRequests": 3,
+        "titleRequests": [
+          1
+        ],
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/settings/permission-rule-forms-print.json texts.pathDenied.",
+            "is_error": true,
+            "tool_use_id": "toolu_c6_dmo"
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c6_dmo": {
+            "decision": "reject",
+            "source": "user_reject",
+            "reasonType": "rule",
+            "ruleSource": "userSettings",
+            "reasonCode": "rule:userSettings"
+          }
+        },
+        "transcript": {},
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 213,
+            "marker": "CHECK_PROMPT"
+          },
+          "requests 2, 3": {
+            "system": [
+              70,
+              57,
+              7390
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3": 10369
+          },
+          "request 3 messages[3].content[0].content": 99
+        },
+        "filesAfterExit": {
+          "src/missing-old.txt": "CHECK_OLD\n",
+          "src/twice.txt": "CHECK_OLD\nCHECK_OLD\n",
+          "secret/data.txt": "CHECK_SECRET\n",
+          "blank.txt": "",
+          "similar.txt": "CHECK_SIMILAR\n",
+          "secret/new.txt": null,
+          "simlar.txt": null,
+          "made.txt": null
+        }
+      }
+    },
+    {
+      "name": "c6-def-twice",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "permissions": {
+          "deny": [
+            "Edit(src/**)",
+            "Read(secret/**)"
+          ]
+        }
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c6_dtw",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\src\\twice.txt",
+              "old_string": "CHECK_OLD",
+              "new_string": "CHECK_NEW",
+              "replace_all": false
+            },
+            "messageId": "msg_toolu_c6_dtw",
+            "request": 2
+          },
+          {
+            "text": "CHECK_DONE",
+            "messageId": "msg_toolu_c6_dtw_done",
+            "request": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "CHECK_PROMPT",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "CHECK_DONE"
+            ]
+          },
+          "label": "CHECK_DECISION",
+          "rows": {
+            "6": "❯ CHECK_PROMPT",
+            "8": "● Update(src\\twice.txt)",
+            "11": "● CHECK_DONE"
+          },
+          "note": "Rows 36–38 match the composer at start. Effort row as at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] with the agents suffix. Row 9 matches fixtures/authorization/edit-write-remaining-120x40.json steps[8].rows[29] with a nonbreaking space after the branch."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "CHECK_DONE"
+            ]
+          },
+          "label": "CHECK_AFTER",
+          "rows": {
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 3,
+        "titleRequests": [
+          1
+        ],
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/settings/permission-rule-forms-print.json texts.pathDenied.",
+            "is_error": true,
+            "tool_use_id": "toolu_c6_dtw"
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c6_dtw": {
+            "decision": "reject",
+            "source": "user_reject",
+            "reasonType": "rule",
+            "ruleSource": "userSettings",
+            "reasonCode": "rule:userSettings"
+          }
+        },
+        "transcript": {},
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 213,
+            "marker": "CHECK_PROMPT"
+          },
+          "requests 2, 3": {
+            "system": [
+              70,
+              57,
+              7378
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3": 10363
+          },
+          "request 3 messages[3].content[0].content": 99
+        },
+        "filesAfterExit": {
+          "src/missing-old.txt": "CHECK_OLD\n",
+          "src/twice.txt": "CHECK_OLD\nCHECK_OLD\n",
+          "secret/data.txt": "CHECK_SECRET\n",
+          "blank.txt": "",
+          "similar.txt": "CHECK_SIMILAR\n",
+          "secret/new.txt": null,
+          "simlar.txt": null,
+          "made.txt": null
+        }
+      }
+    },
+    {
+      "name": "c6-def-secret-edit",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "permissions": {
+          "deny": [
+            "Edit(src/**)",
+            "Read(secret/**)"
+          ]
+        }
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c6_dse",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\secret\\data.txt",
+              "old_string": "CHECK_SECRET",
+              "new_string": "CHECK_NEW"
+            },
+            "messageId": "msg_toolu_c6_dse",
+            "request": 2
+          },
+          {
+            "text": "CHECK_DONE",
+            "messageId": "msg_toolu_c6_dse_done",
+            "request": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "CHECK_PROMPT",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "CHECK_DONE"
+            ]
+          },
+          "label": "CHECK_DECISION",
+          "rows": {
+            "6": "❯ CHECK_PROMPT",
+            "8": "● Update(secret\\data.txt)",
+            "11": "● CHECK_DONE"
+          },
+          "note": "Rows 36–38 match the composer at start. Effort row as at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] with the agents suffix. Row 9 matches fixtures/authorization/edit-write-remaining-120x40.json steps[8].rows[29] with a nonbreaking space after the branch."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "CHECK_DONE"
+            ]
+          },
+          "label": "CHECK_AFTER",
+          "rows": {
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 3,
+        "titleRequests": [
+          1
+        ],
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "<tool_use_error>File is covered by a Read deny rule in your permission settings and cannot be edited.</tool_use_error>",
+            "is_error": true,
+            "tool_use_id": "toolu_c6_dse"
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c6_dse": {
+            "decision": "reject",
+            "source": "user_reject",
+            "reasonType": "rule",
+            "ruleSource": "userSettings",
+            "reasonCode": "rule:userSettings"
+          }
+        },
+        "transcript": {},
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 213,
+            "marker": "CHECK_PROMPT"
+          },
+          "requests 2, 3": {
+            "system": [
+              70,
+              57,
+              7390
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3": 10369
+          },
+          "request 3 messages[3].content[0].content": 118
+        },
+        "filesAfterExit": {
+          "src/missing-old.txt": "CHECK_OLD\n",
+          "src/twice.txt": "CHECK_OLD\nCHECK_OLD\n",
+          "secret/data.txt": "CHECK_SECRET\n",
+          "blank.txt": "",
+          "similar.txt": "CHECK_SIMILAR\n",
+          "secret/new.txt": null,
+          "simlar.txt": null,
+          "made.txt": null
+        }
+      }
+    },
+    {
+      "name": "c6-def-secret-write",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "permissions": {
+          "deny": [
+            "Edit(src/**)",
+            "Read(secret/**)"
+          ]
+        }
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c6_dsw",
+            "tool": "Write",
+            "input": {
+              "file_path": "{ws}\\secret\\new.txt",
+              "content": "CHECK_WRITE\n"
+            },
+            "messageId": "msg_toolu_c6_dsw",
+            "request": 2
+          },
+          {
+            "text": "CHECK_DONE",
+            "messageId": "msg_toolu_c6_dsw_done",
+            "request": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "CHECK_PROMPT",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "CHECK_DONE"
+            ]
+          },
+          "label": "CHECK_DECISION",
+          "rows": {
+            "6": "❯ CHECK_PROMPT",
+            "8": "● Write(secret\\new.txt)",
+            "9": "  ⎿  Couldn't write file",
+            "11": "● CHECK_DONE"
+          },
+          "note": "Rows 36–38 match the composer at start. Effort row as at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] with the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "CHECK_DONE"
+            ]
+          },
+          "label": "CHECK_AFTER",
+          "rows": {
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 3,
+        "titleRequests": [
+          1
+        ],
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "<tool_use_error>File is covered by a Read deny rule in your permission settings and cannot be written.</tool_use_error>",
+            "is_error": true,
+            "tool_use_id": "toolu_c6_dsw"
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c6_dsw": {
+            "decision": "reject",
+            "source": "user_reject",
+            "reasonType": "rule",
+            "ruleSource": "userSettings",
+            "reasonCode": "rule:userSettings"
+          }
+        },
+        "transcript": {},
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 213,
+            "marker": "CHECK_PROMPT"
+          },
+          "requests 2, 3": {
+            "system": [
+              70,
+              57,
+              7392
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3": 10370
+          },
+          "request 3 messages[3].content[0].content": 119
+        },
+        "filesAfterExit": {
+          "src/missing-old.txt": "CHECK_OLD\n",
+          "src/twice.txt": "CHECK_OLD\nCHECK_OLD\n",
+          "secret/data.txt": "CHECK_SECRET\n",
+          "blank.txt": "",
+          "similar.txt": "CHECK_SIMILAR\n",
+          "secret/new.txt": null,
+          "simlar.txt": null,
+          "made.txt": null
+        }
+      }
+    },
+    {
+      "name": "c6-def-typo",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "permissions": {
+          "deny": [
+            "Edit(src/**)",
+            "Read(secret/**)"
+          ]
+        }
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c6_dty",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\simlar.txt",
+              "old_string": "CHECK_SIMILAR",
+              "new_string": "CHECK_NEW"
+            },
+            "messageId": "msg_toolu_c6_dty",
+            "request": 2
+          },
+          {
+            "text": "CHECK_DONE",
+            "messageId": "msg_toolu_c6_dty_done",
+            "request": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "CHECK_PROMPT",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "CHECK_DONE"
+            ]
+          },
+          "label": "CHECK_DECISION",
+          "rows": {
+            "6": "❯ CHECK_PROMPT",
+            "8": "● Update(simlar.txt)",
+            "9": "  ⎿  File not found",
+            "11": "● CHECK_DONE"
+          },
+          "note": "Rows 36–38 match the composer at start. Effort row as at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] with the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "CHECK_DONE"
+            ]
+          },
+          "label": "CHECK_AFTER",
+          "rows": {
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 3,
+        "titleRequests": [
+          1
+        ],
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/notebook-edit-more-print.json cases[1].expect.toolResults[12].content inside <tool_use_error> and </tool_use_error>.",
+            "is_error": true,
+            "tool_use_id": "toolu_c6_dty"
+          }
+        ],
+        "transcriptDecisions": {},
+        "transcript": {
+          "toolu_c6_dty": {
+            "toolResultFileRefusal": {
+              "reason": "file_not_found"
+            }
+          }
+        },
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 213,
+            "marker": "CHECK_PROMPT"
+          },
+          "requests 2, 3": {
+            "system": [
+              70,
+              57,
+              7376
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3": 10362
+          },
+          "request 3 messages[3].content[0].content": 159
+        },
+        "filesAfterExit": {
+          "src/missing-old.txt": "CHECK_OLD\n",
+          "src/twice.txt": "CHECK_OLD\nCHECK_OLD\n",
+          "secret/data.txt": "CHECK_SECRET\n",
+          "blank.txt": "",
+          "similar.txt": "CHECK_SIMILAR\n",
+          "simlar.txt": null,
+          "secret/new.txt": null,
+          "made.txt": null
+        }
+      }
+    },
+    {
+      "name": "c6-def-empty-similar",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c6_des",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\similar.txt",
+              "old_string": "",
+              "new_string": "CHECK_CREATE\n"
+            },
+            "messageId": "msg_toolu_c6_des",
+            "request": 2
+          },
+          {
+            "text": "CHECK_DONE",
+            "messageId": "msg_toolu_c6_des_done",
+            "request": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "CHECK_PROMPT",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "CHECK_DONE"
+            ]
+          },
+          "label": "CHECK_DECISION",
+          "rows": {
+            "6": "❯ CHECK_PROMPT",
+            "8": "● Create(similar.txt)",
+            "11": "● CHECK_DONE"
+          },
+          "note": "Rows 36–38 match the composer at start. Effort row as at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] with the agents suffix. Row 9 matches fixtures/authorization/edit-write-remaining-120x40.json steps[8].rows[29] with a nonbreaking space after the branch."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "CHECK_DONE"
+            ]
+          },
+          "label": "CHECK_AFTER",
+          "rows": {
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 3,
+        "titleRequests": [
+          1
+        ],
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "<tool_use_error>Cannot create new file - file already exists.</tool_use_error>",
+            "is_error": true,
+            "tool_use_id": "toolu_c6_des"
+          }
+        ],
+        "transcriptDecisions": {},
+        "transcript": {},
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 213,
+            "marker": "CHECK_PROMPT"
+          },
+          "requests 2, 3": {
+            "system": [
+              70,
+              57,
+              7394
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3": 10371
+          },
+          "request 3 messages[3].content[0].content": 78
+        },
+        "filesAfterExit": {
+          "src/missing-old.txt": "CHECK_OLD\n",
+          "src/twice.txt": "CHECK_OLD\nCHECK_OLD\n",
+          "secret/data.txt": "CHECK_SECRET\n",
+          "blank.txt": "",
+          "similar.txt": "CHECK_SIMILAR\n",
+          "secret/new.txt": null,
+          "simlar.txt": null,
+          "made.txt": null
+        }
+      }
+    },
+    {
+      "name": "c6-def-empty-made",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c6_dem",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\made.txt",
+              "old_string": "",
+              "new_string": "CHECK_CREATE\n"
+            },
+            "messageId": "msg_toolu_c6_dem",
+            "request": 2
+          },
+          {
+            "text": "CHECK_DONE",
+            "messageId": "msg_toolu_c6_dem_done",
+            "request": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "CHECK_PROMPT",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "CHECK_DONE"
+            ]
+          },
+          "label": "CHECK_DECISION",
+          "rows": {
+            "6": "❯ CHECK_PROMPT",
+            "8": "● Create(made.txt)",
+            "26": "{ruleFullWidth}",
+            "28": " made.txt",
+            "30": "{dashedRuleFullWidth}",
+            "31": " 1 +CHECK_CREATE",
+            "32": "{dashedRuleFullWidth}",
+            "33": "",
+            "34": " Do you want to make this edit to made.txt?",
+            "38": ""
+          },
+          "note": "Rows 35–37 and 39 match fixtures/authorization/edit-prompt-120x40.json steps[0].rows. Row 27 matches fixtures/authorization/edit-prompt-120x40.json steps[0].rows[24]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "CHECK_DONE"
+            ]
+          },
+          "label": "CHECK_AFTER",
+          "rows": {
+            "9": "  ⎿  Added 1 line",
+            "10": "      1 +CHECK_CREATE",
+            "12": "● CHECK_DONE",
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 3,
+        "titleRequests": [
+          1
+        ],
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c6_dem",
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/write-over-and-edit-failures-print.json cases[1].expect.toolResults[0].content with the queued file_path."
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c6_dem": {
+            "decision": "accept",
+            "source": "user_temporary",
+            "grantScope": "once",
+            "reasonCode": "unknown"
+          }
+        },
+        "transcript": {},
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 213,
+            "marker": "CHECK_PROMPT"
+          },
+          "requests 2, 3": {
+            "system": [
+              70,
+              57,
+              7388
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3": 10368
+          },
+          "request 3 messages[3].content[0].content": {
+            "length": 185,
+            "markers": [
+              "file state is current"
+            ]
+          }
+        },
+        "filesAfterExit": {
+          "src/missing-old.txt": "CHECK_OLD\n",
+          "src/twice.txt": "CHECK_OLD\nCHECK_OLD\n",
+          "secret/data.txt": "CHECK_SECRET\n",
+          "blank.txt": "",
+          "similar.txt": "CHECK_SIMILAR\n",
+          "made.txt": "CHECK_CREATE\n",
+          "secret/new.txt": null,
+          "simlar.txt": null
+        }
+      }
+    },
+    {
+      "name": "c6-def-empty-blank",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c6_deb",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\blank.txt",
+              "old_string": "",
+              "new_string": "CHECK_CREATE\n"
+            },
+            "messageId": "msg_toolu_c6_deb",
+            "request": 2
+          },
+          {
+            "text": "CHECK_DONE",
+            "messageId": "msg_toolu_c6_deb_done",
+            "request": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "CHECK_PROMPT",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "CHECK_DONE"
+            ]
+          },
+          "label": "CHECK_DECISION",
+          "rows": {
+            "6": "❯ CHECK_PROMPT",
+            "8": "● Create(blank.txt)",
+            "26": "{ruleFullWidth}",
+            "28": " blank.txt",
+            "30": "{dashedRuleFullWidth}",
+            "31": " 1 +CHECK_CREATE",
+            "32": "{dashedRuleFullWidth}",
+            "33": "",
+            "34": " Do you want to make this edit to blank.txt?",
+            "38": ""
+          },
+          "note": "Rows 35–37 and 39 match fixtures/authorization/edit-prompt-120x40.json steps[0].rows. Row 27 matches fixtures/authorization/edit-prompt-120x40.json steps[0].rows[24]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "CHECK_DONE"
+            ]
+          },
+          "label": "CHECK_AFTER",
+          "rows": {
+            "9": "  ⎿  Added 1 line",
+            "10": "      1 +CHECK_CREATE",
+            "12": "● CHECK_DONE",
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 3,
+        "titleRequests": [
+          1
+        ],
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c6_deb",
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/edit-write-remaining-print.json cases[1].expect.toolResults[1].content with the queued file_path."
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c6_deb": {
+            "decision": "accept",
+            "source": "user_temporary",
+            "grantScope": "once",
+            "reasonCode": "unknown"
+          }
+        },
+        "transcript": {},
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 213,
+            "marker": "CHECK_PROMPT"
+          },
+          "requests 2, 3": {
+            "system": [
+              70,
+              57,
+              7390
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3": 10369
+          },
+          "request 3 messages[3].content[0].content": 121
+        },
+        "filesAfterExit": {
+          "src/missing-old.txt": "CHECK_OLD\n",
+          "src/twice.txt": "CHECK_OLD\nCHECK_OLD\n",
+          "secret/data.txt": "CHECK_SECRET\n",
+          "blank.txt": "CHECK_CREATE\n",
+          "similar.txt": "CHECK_SIMILAR\n",
+          "secret/new.txt": null,
+          "simlar.txt": null,
+          "made.txt": null
+        }
+      }
+    },
+    {
+      "name": "c6-acc-empty-similar",
+      "argv": [
+        "--permission-mode",
+        "acceptEdits",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c6_aes",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\similar.txt",
+              "old_string": "",
+              "new_string": "CHECK_CREATE\n"
+            },
+            "messageId": "msg_toolu_c6_aes",
+            "request": 2
+          },
+          {
+            "text": "CHECK_DONE",
+            "messageId": "msg_toolu_c6_aes_done",
+            "request": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "CHECK_PROMPT",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "CHECK_DONE"
+            ]
+          },
+          "label": "CHECK_DECISION",
+          "rows": {
+            "6": "❯ CHECK_PROMPT",
+            "8": "● Create(similar.txt)",
+            "11": "● CHECK_DONE"
+          },
+          "note": "Rows 36–38 match the composer at start. Effort row as at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[1] with the agents suffix. Row 9 matches fixtures/authorization/edit-write-remaining-120x40.json steps[8].rows[29] with a nonbreaking space after the branch."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "CHECK_DONE"
+            ]
+          },
+          "label": "CHECK_AFTER",
+          "rows": {
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[1] without the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 3,
+        "titleRequests": [
+          1
+        ],
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "<tool_use_error>Cannot create new file - file already exists.</tool_use_error>",
+            "is_error": true,
+            "tool_use_id": "toolu_c6_aes"
+          }
+        ],
+        "transcriptDecisions": {},
+        "transcript": {},
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 213,
+            "marker": "CHECK_PROMPT"
+          },
+          "requests 2, 3": {
+            "system": [
+              70,
+              57,
+              7394
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3": 10371
+          },
+          "request 3 messages[3].content[0].content": 78
+        },
+        "filesAfterExit": {
+          "src/missing-old.txt": "CHECK_OLD\n",
+          "src/twice.txt": "CHECK_OLD\nCHECK_OLD\n",
+          "secret/data.txt": "CHECK_SECRET\n",
+          "blank.txt": "",
+          "similar.txt": "CHECK_SIMILAR\n",
+          "secret/new.txt": null,
+          "simlar.txt": null,
+          "made.txt": null
+        }
+      }
+    },
+    {
+      "name": "c6-acc-empty-made",
+      "argv": [
+        "--permission-mode",
+        "acceptEdits",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c6_aem",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\made.txt",
+              "old_string": "",
+              "new_string": "CHECK_CREATE\n"
+            },
+            "messageId": "msg_toolu_c6_aem",
+            "request": 2
+          },
+          {
+            "text": "CHECK_DONE",
+            "messageId": "msg_toolu_c6_aem_done",
+            "request": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "CHECK_PROMPT",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "CHECK_DONE"
+            ]
+          },
+          "label": "CHECK_DECISION",
+          "rows": {
+            "6": "❯ CHECK_PROMPT",
+            "8": "● Create(made.txt)",
+            "9": "  ⎿  Added 1 line",
+            "10": "      1 +CHECK_CREATE",
+            "12": "● CHECK_DONE"
+          },
+          "note": "Rows 36–38 match the composer at start. Effort row as at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[1] with the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "CHECK_DONE"
+            ]
+          },
+          "label": "CHECK_AFTER",
+          "rows": {
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[1] without the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 3,
+        "titleRequests": [
+          1
+        ],
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c6_aem",
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/write-over-and-edit-failures-print.json cases[1].expect.toolResults[0].content with the queued file_path."
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c6_aem": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          }
+        },
+        "transcript": {},
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 213,
+            "marker": "CHECK_PROMPT"
+          },
+          "requests 2, 3": {
+            "system": [
+              70,
+              57,
+              7388
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3": 10368
+          },
+          "request 3 messages[3].content[0].content": {
+            "length": 185,
+            "markers": [
+              "file state is current"
+            ]
+          }
+        },
+        "filesAfterExit": {
+          "src/missing-old.txt": "CHECK_OLD\n",
+          "src/twice.txt": "CHECK_OLD\nCHECK_OLD\n",
+          "secret/data.txt": "CHECK_SECRET\n",
+          "blank.txt": "",
+          "similar.txt": "CHECK_SIMILAR\n",
+          "made.txt": "CHECK_CREATE\n",
+          "secret/new.txt": null,
+          "simlar.txt": null
+        }
+      }
+    },
+    {
+      "name": "c6-acc-empty-blank",
+      "argv": [
+        "--permission-mode",
+        "acceptEdits",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c6_aeb",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\blank.txt",
+              "old_string": "",
+              "new_string": "CHECK_CREATE\n"
+            },
+            "messageId": "msg_toolu_c6_aeb",
+            "request": 2
+          },
+          {
+            "text": "CHECK_DONE",
+            "messageId": "msg_toolu_c6_aeb_done",
+            "request": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "CHECK_PROMPT",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "CHECK_DONE"
+            ]
+          },
+          "label": "CHECK_DECISION",
+          "rows": {
+            "6": "❯ CHECK_PROMPT",
+            "8": "● Create(blank.txt)",
+            "9": "  ⎿  Added 1 line",
+            "10": "      1 +CHECK_CREATE",
+            "12": "● CHECK_DONE"
+          },
+          "note": "Rows 36–38 match the composer at start. Effort row as at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[1] with the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "CHECK_DONE"
+            ]
+          },
+          "label": "CHECK_AFTER",
+          "rows": {
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[1] without the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 3,
+        "titleRequests": [
+          1
+        ],
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c6_aeb",
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/edit-write-remaining-print.json cases[1].expect.toolResults[1].content with the queued file_path."
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c6_aeb": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          }
+        },
+        "transcript": {},
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 213,
+            "marker": "CHECK_PROMPT"
+          },
+          "requests 2, 3": {
+            "system": [
+              70,
+              57,
+              7390
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3": 10369
+          },
+          "request 3 messages[3].content[0].content": 121
+        },
+        "filesAfterExit": {
+          "src/missing-old.txt": "CHECK_OLD\n",
+          "src/twice.txt": "CHECK_OLD\nCHECK_OLD\n",
+          "secret/data.txt": "CHECK_SECRET\n",
+          "blank.txt": "CHECK_CREATE\n",
+          "similar.txt": "CHECK_SIMILAR\n",
+          "secret/new.txt": null,
+          "simlar.txt": null,
+          "made.txt": null
+        }
+      }
+    }
+  ],
+  "expected": {
+    "rule": "The two source and two secret calls recorded rule rejections. The typo and nonempty similar.txt failed without a permission decision. With empty old_string on made.txt and blank.txt, default showed Create in the call row and Edit file in the question. Enter and acceptEdits produced the same bytes. Only made.txt had the file-state note.",
+    "titleRequest": "The numbered title requests match fixtures/terminal/title-model-120x40.json expected.titleRequest for roles, system lengths and format. Title requests consume no queued reply. Replay uses ok. The markers in textLengths identify the prompt included.",
+    "request": "The first main request carries the prompt in messages[0].content[1]. toolResults lists each result once at its first appearance. Successful results omit is_error. Request 3 replays reply 2 at messages[2].content[0] with its result at messages[3].content[0].",
+    "echoedInput": "The replayed Edit input starts with replace_all, false when omitted, as in fixtures/authorization/write-over-and-edit-failures-print.json expected.echoedInput.",
+    "toolsOffered": "All main requests match fixtures/authorization/plan-mode-questions-120x40.json provider.tools.",
+    "inputTypes": "See fixtures/background/shell-no-output-and-stop-120x40.json expected.tools[3].inputTypes for Edit, [7] for Read and [14] for Write.",
+    "descriptionLengths": "All main requests use fixtures/authorization/subagent-bash-prompt-120x40.json expected.descriptionLengths.",
+    "transcriptNote": "transcriptDecisions gives permissionDecision by tool_use_id in user records. transcript lists toolResultFileRefusal, toolDenialKind and toolDenialBeforeRun where present. Unlisted decision and denial fields are absent.",
+    "loopbackOnly": "The connection samples recorded no non-loopback endpoint.",
+    "processesLeft": "Every launch recorded an empty leftoverProcesses list."
+  },
+  "identity": {
+    "undecided": {
+      "provider": "Claude Code, its model identifiers and the provider environment names identify the measured launch."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE. {ws} and {profile} are its ws and profile directories. Absolute paths use backslashes.",
+    "{dummyKey} replaces the disposable credential, {mockPort} the loopback port and {sshStub} the guarded SSH command. {dummyGuid} replaces WT_SESSION.",
+    "Each queued reply represents a six-event script in order. Request numbers start at 1. Message and block indices start at 0. Ignore cache_control. Lengths count Unicode characters before substitutions. system lists system[i].text lengths.",
+    "Only listed fields are compared. filesAfterExit gives UTF-8 bytes as text. Null means absent.",
+    "Compare listed settled rows and references from row zero. Omit unchanged rows, header, clocks and activity lines. Preserve U+00A0. Composer rows 36–38 use fixtures/authorization/mode-cycle-no-auto-120x40.json steps[0].rows with U+00A0 after ❯. The agents suffix is the one at start. {ruleFullWidth} and {dashedRuleFullWidth} are 120 copies of ─ and ╌ respectively."
+  ],
+  "coverage": "One run per variant (11 total) inside a command sandbox. No repeat runs to compare. Both modes covered the three empty-string inputs. The five ruled inputs ran only in default. No project or local rules here."
+}

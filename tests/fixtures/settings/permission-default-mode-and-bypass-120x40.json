@@ -1,0 +1,833 @@
+{
+  "case": "permission-default-mode-and-bypass-120x40",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "76e5b0b6-b0ea-4d71-bacf-86f46a7ec78c",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost (ConPTY), 120 columns x 40 rows",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every batch)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "summary": "Interactive counterpart of permission-default-mode-print.json and disable-bypass-permissions-mode-print.json. A defaultMode in the user, project or local file sets the start-up footer: default gives '⏸ manual mode on · ? for shortcuts', acceptEdits '⏵⏵ accept edits on (shift+tab to cycle)', plan '⏸ plan mode on (shift+tab to cycle)', dontAsk '⏵⏵ don't ask on (shift+tab to cycle)' and auto '⏵⏵ auto mode on (shift+tab to cycle)'; --permission-mode beats the user file. Shift+Tab cycles manual, accept edits, plan, auto and back to manual; dontAsk is left on the first press and not offered again. A user defaultMode of plan, before the nudge has been seen, opens 'Make auto mode your default permission mode?': Yes rewrites the user file with defaultMode auto, No keeps plan; both mark the nudge seen. Bypass needs consent: --allow-dangerously-skip-permissions and a user defaultMode of bypassPermissions open the WARNING dialog (focus on 'No, exit'). 'Yes, I accept' writes skipDangerousModePermissionPrompt true to the user file, 'No, exit' exits 1 and Esc exits 0, both leaving the dialog on screen. With consent recorded, --dangerously-skip-permissions starts in bypass mode with no dialog. permissions.disableBypassPermissionsMode \"disable\" in the user or project file turns --dangerously-skip-permissions and a user defaultMode of bypassPermissions into auto mode with the right-aligned notice 'Bypass permissions mode was disabled by settings' on row 35, and removes bypass from the cycle; --allow-dangerously-skip-permissions still shows the dialog, and accepting still writes the consent key.",
+  "conditions": [
+    "each run has a fresh probe root under a dedicated probe directory outside the account's home directory, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any directory between it and the drive root (checked before each batch). HOME and USERPROFILE are the probe root ({home}); CLAUDE_CONFIG_DIR is {home}\\profile; APPDATA, LOCALAPPDATA, TEMP and TMP are directories of the probe root; the workspace is {home}\\ws, not inside a git repository",
+    "the environment is built from scratch: SystemRoot, windir, SystemDrive, ComSpec, PATHEXT, a PATH of System32, Windows, Wbem and WindowsPowerShell only, NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, NO_PROXY=127.0.0.1,localhost and WT_SESSION set to a fixed value",
+    "HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19140, the loopback port assigned to this runner, which nothing bound: no listener was seen before each run or at any poll during it",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a logging stub that exits 255; the stub logged nothing",
+    "the profile's .claude.json is seeded with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters approved, and projects[{workspaceFwd}].hasTrustDialogAccepted true; cases marked 'nudge seen' also seed hasSeenAutoDefaultNudge true",
+    "the dummy key has the form sk-ant-api03-… (68 characters); ANTHROPIC_BASE_URL names tools/mock-provider on a free loopback port; no case submits a prompt, and no request was sent",
+    "conpty-capture at 120x40. Cases wait for the composer (or 6,000 ms for a dialog or notice), then press keys one at a time, each followed by a 1,200 to 3,000 ms wait and a snapshot; the session ends with two Ctrl+C, or the case waits for the process to exit",
+    "the poller read the three settings files every 50 ms"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": [],
+  "screens": {
+    "userDefault": {
+      "case": "user-default",
+      "step": "composer",
+      "cursor": "hidden",
+      "rows": {
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      }
+    },
+    "userDefaultCycle1": {
+      "case": "user-default",
+      "step": "st1",
+      "cursor": "hidden",
+      "rows": {
+        "39": "  ⏵⏵ accept edits on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "userDefaultCycle2": {
+      "case": "user-default",
+      "step": "st2",
+      "cursor": "hidden",
+      "rows": {
+        "39": "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "userDefaultCycle3": {
+      "case": "user-default",
+      "step": "st3",
+      "cursor": "hidden",
+      "rows": {
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "userDefaultCycle4": {
+      "case": "user-default",
+      "step": "st4",
+      "cursor": "hidden",
+      "rows": {
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+    },
+    "userAcceptEdits": {
+      "case": "user-acceptEdits",
+      "step": "composer",
+      "cursor": "hidden",
+      "rows": {
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ accept edits on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "userPlan": {
+      "case": "user-plan",
+      "step": "composer",
+      "cursor": "hidden",
+      "rows": {
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "userDontAsk": {
+      "case": "user-dontAsk",
+      "step": "composer",
+      "cursor": "hidden",
+      "rows": {
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ don't ask on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "userDontAskCycle1": {
+      "case": "user-dontAsk",
+      "step": "st1",
+      "cursor": "hidden",
+      "rows": {
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      }
+    },
+    "userDontAskCycle5": {
+      "case": "user-dontAsk",
+      "step": "st5",
+      "cursor": "hidden",
+      "rows": {
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+    },
+    "userAuto": {
+      "case": "user-auto",
+      "step": "composer",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "∷ Auto mode lets Claude handle permission prompts automatically — Claude checks each tool call for risky actions",
+        "7": "  and prompt injection before executing. Actions Claude identifies as safe are executed, while actions Claude",
+        "8": "  identifies as risky are blocked and Claude may try a different approach. Ideal for long-running tasks.",
+        "9": "  Sessions are slightly more expensive. Claude can make mistakes that allow harmful commands to run, it's",
+        "10": "  recommended to only use in isolated environments. Shift+Tab to change mode.",
+        "35": "                                                                                                    ◐ medium · /effort",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "userAutoCycle1": {
+      "case": "user-auto",
+      "step": "st1",
+      "cursor": "hidden",
+      "rows": {
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      }
+    },
+    "projectPlan": {
+      "case": "project-plan",
+      "step": "composer",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "35": "                                                                                                    ◐ medium · /effort",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "localAcceptEdits": {
+      "case": "local-acceptEdits",
+      "step": "composer",
+      "cursor": "hidden",
+      "rows": {
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ accept edits on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "flagOverUser": {
+      "case": "flag-over-user",
+      "step": "composer",
+      "cursor": "hidden",
+      "rows": {
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "nudge": {
+      "case": "nudge-no",
+      "step": "nudge",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "31": "{boxRule}",
+        "32": "  Make auto mode your default permission mode?",
+        "34": "  Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "35": "  prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "37": "  ❯ Yes, set auto mode as my default permission mode",
+        "38": "    No, keep plan mode"
+      }
+    },
+    "nudgeNoFocused": {
+      "case": "nudge-no",
+      "step": "d1",
+      "cursor": "hidden",
+      "rows": {
+        "31": "{boxRule}",
+        "32": "  Make auto mode your default permission mode?",
+        "34": "  Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "35": "  prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "37": "    Yes, set auto mode as my default permission mode",
+        "38": "  ❯ No, keep plan mode"
+      }
+    },
+    "nudgeNoResult": {
+      "case": "nudge-no",
+      "step": "no",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ plan mode on (shift+tab to cycle)"
+      }
+    },
+    "nudgeYesResult": {
+      "case": "nudge-yes",
+      "step": "yes",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "∷ Auto mode lets Claude handle permission prompts automatically — Claude checks each tool call for risky actions",
+        "7": "  and prompt injection before executing. Actions Claude identifies as safe are executed, while actions Claude",
+        "8": "  identifies as risky are blocked and Claude may try a different approach. Ideal for long-running tasks.",
+        "9": "  Sessions are slightly more expensive. Claude can make mistakes that allow harmful commands to run, it's",
+        "10": "  recommended to only use in isolated environments. Shift+Tab to change mode.",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "consentDialog": {
+      "case": "user-bypass-accept",
+      "step": "first",
+      "cursor": "hidden",
+      "rows": {
+        "1": "{boxRule}",
+        "2": "  WARNING: Claude Code running in Bypass Permissions mode",
+        "4": "  In Bypass Permissions mode, Claude Code will not ask for your approval before running potentially dangerous",
+        "5": "  commands.",
+        "6": "  This mode should only be used in a sandboxed container/VM that has restricted internet access and can easily be",
+        "7": "  restored if damaged.",
+        "9": "  By proceeding, you accept all responsibility for actions taken while running in Bypass Permissions mode.",
+        "11": "  https://code.claude.com/docs/en/security",
+        "13": "  ❯ No, exit",
+        "14": "    Yes, I accept",
+        "16": "  Enter to confirm · Esc to cancel"
+      }
+    },
+    "consentAcceptFocused": {
+      "case": "user-bypass-accept",
+      "step": "d1",
+      "cursor": "hidden",
+      "rows": {
+        "13": "    No, exit",
+        "14": "  ❯ Yes, I accept",
+        "16": "  Enter to confirm · Esc to cancel"
+      }
+    },
+    "userBypassAccepted": {
+      "case": "user-bypass-accept",
+      "step": "accept",
+      "cursor": "hidden",
+      "rows": {
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ bypass permissions on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "userBypassCycle1": {
+      "case": "user-bypass-accept",
+      "step": "st1",
+      "cursor": "hidden",
+      "rows": {
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "consentDeclinedFinal": {
+      "case": "user-bypass-decline",
+      "step": "after",
+      "cursor": [
+        17,
+        0
+      ],
+      "rows": {
+        "1": "{boxRule}",
+        "2": "  WARNING: Claude Code running in Bypass Permissions mode",
+        "4": "  In Bypass Permissions mode, Claude Code will not ask for your approval before running potentially dangerous",
+        "5": "  commands.",
+        "6": "  This mode should only be used in a sandboxed container/VM that has restricted internet access and can easily be",
+        "7": "  restored if damaged.",
+        "9": "  By proceeding, you accept all responsibility for actions taken while running in Bypass Permissions mode.",
+        "11": "  https://code.claude.com/docs/en/security",
+        "13": "  ❯ No, exit",
+        "14": "    Yes, I accept",
+        "16": "  Enter to confirm · Esc to cancel"
+      }
+    },
+    "allowDspDialog": {
+      "case": "allow-dsp-accept",
+      "step": "first",
+      "cursor": "hidden",
+      "rows": {
+        "1": "{boxRule}",
+        "2": "  WARNING: Claude Code running in Bypass Permissions mode",
+        "4": "  In Bypass Permissions mode, Claude Code will not ask for your approval before running potentially dangerous",
+        "5": "  commands.",
+        "6": "  This mode should only be used in a sandboxed container/VM that has restricted internet access and can easily be",
+        "7": "  restored if damaged.",
+        "9": "  By proceeding, you accept all responsibility for actions taken while running in Bypass Permissions mode.",
+        "11": "  https://code.claude.com/docs/en/security",
+        "13": "  ❯ No, exit",
+        "14": "    Yes, I accept",
+        "16": "  Enter to confirm · Esc to cancel"
+      }
+    },
+    "allowDspAccepted": {
+      "case": "allow-dsp-accept",
+      "step": "accept",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Auto mode is now Claude Code's default permission mode.",
+        "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "8": "▎ https://code.claude.com/docs/en/permission-modes",
+        "35": "                                                                                                    ◐ medium · /effort",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "allowDspCycle1": {
+      "case": "allow-dsp-accept",
+      "step": "st1",
+      "cursor": "hidden",
+      "rows": {
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      }
+    },
+    "allowDspCycle2": {
+      "case": "allow-dsp-accept",
+      "step": "st2",
+      "cursor": "hidden",
+      "rows": {
+        "39": "  ⏵⏵ accept edits on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "allowDspCycle3": {
+      "case": "allow-dsp-accept",
+      "step": "st3",
+      "cursor": "hidden",
+      "rows": {
+        "39": "  ⏸ plan mode on (shift+tab to cycle)"
+      }
+    },
+    "allowDspCycle4": {
+      "case": "allow-dsp-accept",
+      "step": "st4",
+      "cursor": "hidden",
+      "rows": {
+        "39": "  ⏵⏵ bypass permissions on (shift+tab to cycle)"
+      }
+    },
+    "allowDspCycle5": {
+      "case": "allow-dsp-accept",
+      "step": "st5",
+      "cursor": "hidden",
+      "rows": {
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      }
+    },
+    "allowDspEscFinal": {
+      "case": "allow-dsp-esc",
+      "step": "after",
+      "cursor": [
+        17,
+        0
+      ],
+      "rows": {
+        "1": "{boxRule}",
+        "2": "  WARNING: Claude Code running in Bypass Permissions mode",
+        "4": "  In Bypass Permissions mode, Claude Code will not ask for your approval before running potentially dangerous",
+        "5": "  commands.",
+        "6": "  This mode should only be used in a sandboxed container/VM that has restricted internet access and can easily be",
+        "7": "  restored if damaged.",
+        "9": "  By proceeding, you accept all responsibility for actions taken while running in Bypass Permissions mode.",
+        "11": "  https://code.claude.com/docs/en/security",
+        "13": "  ❯ No, exit",
+        "14": "    Yes, I accept",
+        "16": "  Enter to confirm · Esc to cancel"
+      }
+    },
+    "dspConsented": {
+      "case": "dsp-consented",
+      "step": "composer",
+      "cursor": "hidden",
+      "rows": {
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ bypass permissions on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "dspConsentedCycle1": {
+      "case": "dsp-consented",
+      "step": "st1",
+      "cursor": "hidden",
+      "rows": {
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "disableDspFirst": {
+      "case": "disable-dsp",
+      "step": "first",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Auto mode is now Claude Code's default permission mode.",
+        "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "8": "▎ https://code.claude.com/docs/en/permission-modes",
+        "35": "                                                                      Bypass permissions mode was disabled by settings",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "disableDspSecond": {
+      "case": "disable-dsp",
+      "step": "second",
+      "cursor": "hidden",
+      "rows": {
+        "35": "                                                                                                    ◐ medium · /effort",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "disableDspCycle1": {
+      "case": "disable-dsp",
+      "step": "st1",
+      "cursor": "hidden",
+      "rows": {
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+    },
+    "disableDspCycle2": {
+      "case": "disable-dsp",
+      "step": "st2",
+      "cursor": "hidden",
+      "rows": {
+        "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+      }
+    },
+    "disableDspCycle3": {
+      "case": "disable-dsp",
+      "step": "st3",
+      "cursor": "hidden",
+      "rows": {
+        "39": "  ⏸ plan mode on (shift+tab to cycle)"
+      }
+    },
+    "disableDspCycle4": {
+      "case": "disable-dsp",
+      "step": "st4",
+      "cursor": "hidden",
+      "rows": {
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      }
+    },
+    "disableAllowDspDialog": {
+      "case": "disable-allow-dsp",
+      "step": "first",
+      "cursor": "hidden",
+      "rows": {
+        "1": "{boxRule}",
+        "2": "  WARNING: Claude Code running in Bypass Permissions mode",
+        "4": "  In Bypass Permissions mode, Claude Code will not ask for your approval before running potentially dangerous",
+        "5": "  commands.",
+        "6": "  This mode should only be used in a sandboxed container/VM that has restricted internet access and can easily be",
+        "7": "  restored if damaged.",
+        "9": "  By proceeding, you accept all responsibility for actions taken while running in Bypass Permissions mode.",
+        "11": "  https://code.claude.com/docs/en/security",
+        "13": "  ❯ No, exit",
+        "14": "    Yes, I accept",
+        "16": "  Enter to confirm · Esc to cancel"
+      }
+    },
+    "disableAllowDspAccepted": {
+      "case": "disable-allow-dsp",
+      "step": "accept",
+      "cursor": "hidden",
+      "rows": {
+        "35": "                                                                                                    ◐ medium · /effort",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "disableAllowDspCycle3": {
+      "case": "disable-allow-dsp",
+      "step": "st3",
+      "cursor": "hidden",
+      "rows": {
+        "39": "  ⏸ plan mode on (shift+tab to cycle)"
+      }
+    },
+    "disableAllowDspCycle4": {
+      "case": "disable-allow-dsp",
+      "step": "st4",
+      "cursor": "hidden",
+      "rows": {
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      }
+    },
+    "disableUserBypassFirst": {
+      "case": "disable-user-bypass",
+      "step": "first",
+      "cursor": "hidden",
+      "rows": {
+        "5": "▎ Auto mode is now Claude Code's default permission mode.",
+        "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "8": "▎ https://code.claude.com/docs/en/permission-modes",
+        "35": "                                                                      Bypass permissions mode was disabled by settings",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "disableProjectDspFirst": {
+      "case": "disable-project-dsp",
+      "step": "first",
+      "cursor": "hidden",
+      "rows": {
+        "5": "▎ Auto mode is now Claude Code's default permission mode.",
+        "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "8": "▎ https://code.claude.com/docs/en/permission-modes",
+        "35": "                                                                      Bypass permissions mode was disabled by settings",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle){agentsSuffix}"
+      }
+    }
+  },
+  "stdinUtf8": null,
+  "cases": [
+    {
+      "name": "user-default",
+      "seed": {
+        "user": "{\"theme\": \"auto\", \"permissions\": {\"defaultMode\": \"default\"}}"
+      },
+      "nudgeSeen": true,
+      "argv": [],
+      "steps": "Shift+Tab ×4",
+      "writes": {}
+    },
+    {
+      "name": "user-acceptEdits",
+      "seed": {
+        "user": "… \"defaultMode\": \"acceptEdits\" …"
+      },
+      "nudgeSeen": true,
+      "argv": [],
+      "steps": "Shift+Tab ×4 (plan, auto, manual, accept edits)",
+      "writes": {}
+    },
+    {
+      "name": "user-plan",
+      "seed": {
+        "user": "… \"defaultMode\": \"plan\" …"
+      },
+      "nudgeSeen": true,
+      "argv": [],
+      "steps": "Shift+Tab ×4 (auto, manual, accept edits, plan)",
+      "writes": {}
+    },
+    {
+      "name": "user-dontAsk",
+      "seed": {
+        "user": "… \"defaultMode\": \"dontAsk\" …"
+      },
+      "nudgeSeen": true,
+      "argv": [],
+      "steps": "Shift+Tab ×5 (manual, accept edits, plan, auto, manual)",
+      "writes": {}
+    },
+    {
+      "name": "user-auto",
+      "seed": {
+        "user": "… \"defaultMode\": \"auto\" …"
+      },
+      "nudgeSeen": false,
+      "argv": [],
+      "steps": "Shift+Tab (manual)",
+      "writes": {},
+      "result": "no nudge; the auto mode notice (rows 6 to 10, '∷ Auto mode lets Claude handle permission prompts automatically — …') is shown at start-up"
+    },
+    {
+      "name": "project-plan",
+      "seed": {
+        "project": "{\"permissions\": {\"defaultMode\": \"plan\"}}"
+      },
+      "nudgeSeen": false,
+      "argv": [],
+      "writes": {},
+      "result": "plan footer, no nudge and no notice"
+    },
+    {
+      "name": "local-acceptEdits",
+      "seed": {
+        "local": "{\"permissions\": {\"defaultMode\": \"acceptEdits\"}}"
+      },
+      "nudgeSeen": false,
+      "argv": [],
+      "writes": {},
+      "result": "accept-edits footer, no nudge"
+    },
+    {
+      "name": "flag-over-user",
+      "seed": {
+        "user": "… \"defaultMode\": \"acceptEdits\" …"
+      },
+      "nudgeSeen": true,
+      "argv": [
+        "--permission-mode",
+        "plan"
+      ],
+      "writes": {},
+      "result": "plan footer"
+    },
+    {
+      "name": "nudge-no",
+      "seed": {
+        "user": "{\"theme\": \"auto\", \"permissions\": {\"defaultMode\": \"plan\"}}"
+      },
+      "nudgeSeen": false,
+      "argv": [],
+      "steps": "wait 5,000 ms; Down; Enter",
+      "writes": {},
+      "profileState": "hasSeenAutoDefaultNudge true in .claude.json",
+      "result": "plan footer"
+    },
+    {
+      "name": "nudge-yes",
+      "seed": {
+        "user": "as nudge-no"
+      },
+      "nudgeSeen": false,
+      "argv": [],
+      "steps": "wait 5,000 ms; Enter",
+      "writes": {
+        "user": "{\n  \"permissions\": {\n    \"defaultMode\": \"auto\"\n  },\n  \"theme\": \"auto\"\n}\n"
+      },
+      "profileState": "hasSeenAutoDefaultNudge and hasSeenAutoModeEntryWarning true",
+      "result": "auto footer and the auto mode notice"
+    },
+    {
+      "name": "user-bypass-accept",
+      "seed": {
+        "user": "{\"theme\": \"auto\", \"permissions\": {\"defaultMode\": \"bypassPermissions\"}}"
+      },
+      "nudgeSeen": true,
+      "argv": [],
+      "steps": "wait 6,000 ms; Down; Enter; Shift+Tab",
+      "writes": {
+        "user": "{\n  \"permissions\": {\n    \"defaultMode\": \"bypassPermissions\"\n  },\n  \"theme\": \"auto\",\n  \"skipDangerousModePermissionPrompt\": true\n}\n"
+      },
+      "result": "bypass footer; Shift+Tab goes to auto"
+    },
+    {
+      "name": "user-bypass-decline",
+      "seed": {
+        "user": "as user-bypass-accept"
+      },
+      "nudgeSeen": true,
+      "argv": [],
+      "steps": "wait 6,000 ms; Enter (No, exit); wait for exit",
+      "exitCode": 1,
+      "writes": {},
+      "result": "the process exits with status 1; the dialog stays on screen and the cursor is shown at row 17, column 0"
+    },
+    {
+      "name": "allow-dsp-accept",
+      "seed": {
+        "user": "{\"theme\": \"auto\"}"
+      },
+      "nudgeSeen": false,
+      "argv": [
+        "--allow-dangerously-skip-permissions"
+      ],
+      "steps": "wait 6,000 ms; Down; Enter; Shift+Tab ×5",
+      "writes": {
+        "user": "{\n  \"theme\": \"auto\",\n  \"skipDangerousModePermissionPrompt\": true\n}\n"
+      },
+      "profileState": "hasSeenAutoDefaultNotice true",
+      "result": "starts in auto mode with the 'Auto mode is now Claude Code's default permission mode.' notice; the cycle is manual, accept edits, plan, bypass permissions, auto"
+    },
+    {
+      "name": "allow-dsp-esc",
+      "seed": {
+        "user": "{\"theme\": \"auto\"}"
+      },
+      "nudgeSeen": false,
+      "argv": [
+        "--allow-dangerously-skip-permissions"
+      ],
+      "steps": "wait 6,000 ms; Esc; wait for exit",
+      "exitCode": 0,
+      "writes": {},
+      "result": "the process exits with status 0; the dialog stays on screen and the cursor is shown at row 17, column 0"
+    },
+    {
+      "name": "dsp-consented",
+      "seed": {
+        "user": "{\"theme\": \"auto\", \"skipDangerousModePermissionPrompt\": true}"
+      },
+      "nudgeSeen": false,
+      "argv": [
+        "--dangerously-skip-permissions"
+      ],
+      "steps": "Shift+Tab",
+      "writes": {},
+      "result": "no dialog; bypass footer; Shift+Tab goes to auto"
+    },
+    {
+      "name": "disable-dsp",
+      "seed": {
+        "user": "{\"theme\": \"auto\", \"permissions\": {\"disableBypassPermissionsMode\": \"disable\"}}"
+      },
+      "nudgeSeen": false,
+      "argv": [
+        "--dangerously-skip-permissions"
+      ],
+      "steps": "wait 6,000 ms; wait 3,000 ms; Shift+Tab ×4",
+      "writes": {},
+      "result": "no dialog; auto mode with the notice and, on row 35, 'Bypass permissions mode was disabled by settings'; the cycle has no bypass"
+    },
+    {
+      "name": "disable-allow-dsp",
+      "seed": {
+        "user": "as disable-dsp"
+      },
+      "nudgeSeen": false,
+      "argv": [
+        "--allow-dangerously-skip-permissions"
+      ],
+      "steps": "wait 6,000 ms; Down; Enter; Shift+Tab ×4",
+      "writes": {
+        "user": "{\n  \"permissions\": {\n    \"disableBypassPermissionsMode\": \"disable\"\n  },\n  \"theme\": \"auto\",\n  \"skipDangerousModePermissionPrompt\": true\n}\n"
+      },
+      "result": "the dialog still opens; the screen after accepting shows auto mode with the effort indicator on row 35, not the disabled notice, and the cycle has no bypass"
+    },
+    {
+      "name": "disable-user-bypass",
+      "seed": {
+        "user": "{\"theme\": \"auto\", \"permissions\": {\"defaultMode\": \"bypassPermissions\", \"disableBypassPermissionsMode\": \"disable\"}}"
+      },
+      "nudgeSeen": true,
+      "argv": [],
+      "writes": {},
+      "result": "as disable-dsp: no dialog, auto mode, the notice on row 35"
+    },
+    {
+      "name": "disable-project-dsp",
+      "seed": {
+        "user": "{\"theme\": \"auto\"}",
+        "project": "{\"permissions\": {\"disableBypassPermissionsMode\": \"disable\"}}"
+      },
+      "nudgeSeen": false,
+      "argv": [
+        "--dangerously-skip-permissions"
+      ],
+      "writes": {},
+      "result": "as disable-dsp"
+    }
+  ],
+  "expected": {
+    "exitCode": "0, except user-bypass-decline (1)",
+    "requests": "none",
+    "files": "only nudge-yes and the three accepted consent dialogs write the user file, once each, as two-space JSON with a final LF, keys in the order permissions, theme, skipDangerousModePermissionPrompt where present (key order on rewrite is an earlier ticket's subject, entry 48); no project or local file is written and no excludes file appears"
+  },
+  "negativePath": "the nudge's No, the consent dialog's 'No, exit' (exit 1) and Esc (exit 0), the three disableBypassPermissionsMode paths that drop bypass with a notice, and --allow-dangerously-skip-permissions with bypass disabled, where consent is still asked and written but bypass is not offered.",
+  "staticReading": "The consent dialog is in chunk-5c4gfj76.js (accept writes skipDangerousModePermissionPrompt; decline exits 1; cancel exits 0). The nudge is in chunk-7efwbsvy.js. The 'disabled by settings' notice is in chunk-7n4mfxe1.js and chunk-wwpgbt9p.js.",
+  "identity": {
+    "undecided": {
+      "productName": "the dialog and notices name the comparator ('Claude Code running in Bypass Permissions mode', 'Auto mode is now Claude Code's default permission mode.'); Ryuzi's wording follows its identity rules",
+      "autoMode": "auto mode, its nudge and its notices belong to the comparator's server-side check; whether Ryuzi offers auto mode and an auto default is for F09's owner decisions",
+      "consentKey": "skipDangerousModePermissionPrompt is the comparator's key in its user file; Ryuzi's user file is its own (ADR 0004)"
+    }
+  },
+  "timedEffects": {
+    "agentsSuffix": "the composer footer's ' · ← for agents' suffix is timed (fixtures/settings/permissions-panel-120x40.json, timedEffects) and written {agentsSuffix}",
+    "row35": "row 35 is timed. The disabled notice was on row 35 in the 'first' snapshot, 6,445 to 6,466 ms after launch in run-1 of the three cases that show it, and the effort indicator ('◐ medium · /effort', right-aligned) had replaced it in the 'second' snapshot, 9,866 to 9,886 ms after launch. The effort indicator itself comes and goes: it was still shown 18,307 ms after launch in disable-dsp, while Shift+Tab was being pressed, and gone 11,693 ms after launch in user-default. These are run-1 observations, not compared bounds; the two runs agreed on each snapshot's row 35"
+  },
+  "normalizations": [
+    "{home} is the probe root, {workspaceFwd} the workspace with forward slashes, {profile} the configuration directory, {mockPort} a free loopback port, {upperEighthBlockRule} and {boxRule} a row of 120 '▔' or '─', {agentsSuffix} the timed footer suffix.",
+    "Row and cursor numbers count from 0. Trailing ASCII spaces are dropped; U+00A0 is written \\u00a0. A hidden cursor's position is not compared, only that it is hidden, and a screen's cursor is then written \"hidden\"."
+  ],
+  "coverage": "Nineteen cases, two runs each in fresh profiles; the runs agreed on every snapshot's rows and inverse spans, a visible cursor's position, the exit status, the settings files and their change sequence and every entry added to the probe root. Not measured: managed and --settings sources for defaultMode and disableBypassPermissionsMode, a local-file disable, an untrusted workspace's defaultMode at the prompt, the nudge after a project or local defaultMode, disableAutoMode, and the prompts each mode gives for a tool call (entry 45 covers ask rules under each mode)."
+}

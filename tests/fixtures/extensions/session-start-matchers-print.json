@@ -1,0 +1,589 @@
+{
+  "case": "session-start-matchers-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "91b59eb7-3dd4-46e5-8b4f-c19d0721550e",
+  "platform": "Windows",
+  "host": "none: print with captured stdout and stderr",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "summary": "Six SessionStart hook configurations show which matchers select which hooks on startup, resume and continue and which hook lines enter the request; unmarked, empty, '*', 'startup', 'resume' and 'start.*'.",
+  "conditions": [
+    "Each run has its own home, trusted workspace, profile, app data and temporary directory. Two run folders per case; the results are those of the run outside the command sandbox.",
+    "The case has three launches in the same home and profile, sharing one reply queue: a new Session, then --resume with the session ID from launch 1, then --continue. The profile's .claude.json starts with only the workspace entry in projects with hasTrustDialogAccepted true. User settings in {profileDir}\\settings.json set disableAutoMode to disable and declare six SessionStart command hooks, each logging its own word: no matcher key (HM_NONE), matcher \"\" (HM_EMPTY), \"*\" (HM_STAR), \"startup\" (HM_STARTUP), \"resume\" (HM_RESUME), \"start.*\" (HM_REGEX). The helper is {home}\\hook.py and writes {home}\\hook-log.jsonl.",
+    "PATH contains only system32, Windows, Wbem and WindowsPowerShell. Both proxies point at a dead loopback port. The Provider is on loopback. No non-loopback endpoint or leftover process was reported.",
+    "stdin is at end of file. Provider args follow the seeded queue files in order; the original mock command line is not recorded."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitSh}' '{sshStub}'",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse"
+    ],
+    "scripts": "queue-1 (msg_hsm_1) text 'One line.'. queue-2 (msg_hsm_2) text 'Second line.'. queue-3 (msg_hsm_3) text 'Third line.'",
+    "note": "queue-1, queue-2 and queue-3 answer requests 1, 2 and 3 respectively; each later request replays the earlier reply in its history."
+  },
+  "contributions": {
+    "{home}/hook.py": "The hook script of fixtures/extensions/user-prompt-submit-hook-event-records-print.json contributions[\"{home}/hook.py\"]. The stdout mode prints the extra text and a LF and exits 0.",
+    "note": "The profile's .claude.json is seeded with only the workspace entry in projects with hasTrustDialogAccepted true, and the profile settings file is also seeded; the workspace is empty and has no project or local settings."
+  },
+  "argv": [
+    "-p",
+    "Reply with one line.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "hs-matcher",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"SessionStart\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} SessionStart:none stdout HM_NONE\"\n          }\n        ]\n      },\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} SessionStart:empty stdout HM_EMPTY\"\n          }\n        ],\n        \"matcher\": \"\"\n      },\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} SessionStart:star stdout HM_STAR\"\n          }\n        ],\n        \"matcher\": \"*\"\n      },\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} SessionStart:startup stdout HM_STARTUP\"\n          }\n        ],\n        \"matcher\": \"startup\"\n      },\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} SessionStart:resume stdout HM_RESUME\"\n          }\n        ],\n        \"matcher\": \"resume\"\n      },\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} SessionStart:regex stdout HM_REGEX\"\n          }\n        ],\n        \"matcher\": \"start.*\"\n      }\n    ]\n  }\n}"
+        }
+      },
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "Reply with one line.",
+            "--model",
+            "claude-opus-5-5",
+            "--output-format",
+            "json"
+          ],
+          "expect": {
+            "hookRuns": [
+              {
+                "event": "SessionStart:startup",
+                "matcher": "startup",
+                "source": "startup",
+                "command": "{python} -I {homeFwd}/hook.py {homeFwd} SessionStart:startup stdout HM_STARTUP",
+                "stdinJson": "fixtures/extensions/session-start-and-prompt-submit-hooks-print.json expected.hookRuns[0].stdinJson",
+                "envFile": "{profileDir}\\session-env\\{sessionId}\\sessionstart-hook-3.sh",
+                "exitCode": 0,
+                "stdout": "HM_STARTUP\r\n",
+                "stderr": ""
+              },
+              {
+                "event": "SessionStart:empty",
+                "matcher": "",
+                "source": "startup",
+                "command": "{python} -I {homeFwd}/hook.py {homeFwd} SessionStart:empty stdout HM_EMPTY",
+                "stdinJson": "fixtures/extensions/session-start-and-prompt-submit-hooks-print.json expected.hookRuns[0].stdinJson",
+                "envFile": "{profileDir}\\session-env\\{sessionId}\\sessionstart-hook-1.sh",
+                "exitCode": 0,
+                "stdout": "HM_EMPTY\r\n",
+                "stderr": ""
+              },
+              {
+                "event": "SessionStart:star",
+                "matcher": "*",
+                "source": "startup",
+                "command": "{python} -I {homeFwd}/hook.py {homeFwd} SessionStart:star stdout HM_STAR",
+                "stdinJson": "fixtures/extensions/session-start-and-prompt-submit-hooks-print.json expected.hookRuns[0].stdinJson",
+                "envFile": "{profileDir}\\session-env\\{sessionId}\\sessionstart-hook-2.sh",
+                "exitCode": 0,
+                "stdout": "HM_STAR\r\n",
+                "stderr": ""
+              },
+              {
+                "event": "SessionStart:none",
+                "source": "startup",
+                "command": "{python} -I {homeFwd}/hook.py {homeFwd} SessionStart:none stdout HM_NONE",
+                "stdinJson": "fixtures/extensions/session-start-and-prompt-submit-hooks-print.json expected.hookRuns[0].stdinJson",
+                "envFile": "{profileDir}\\session-env\\{sessionId}\\sessionstart-hook-0.sh",
+                "exitCode": 0,
+                "stdout": "HM_NONE\r\n",
+                "stderr": ""
+              },
+              {
+                "event": "SessionStart:regex",
+                "matcher": "start.*",
+                "source": "startup",
+                "command": "{python} -I {homeFwd}/hook.py {homeFwd} SessionStart:regex stdout HM_REGEX",
+                "stdinJson": "fixtures/extensions/session-start-and-prompt-submit-hooks-print.json expected.hookRuns[0].stdinJson",
+                "envFile": "{profileDir}\\session-env\\{sessionId}\\sessionstart-hook-4.sh",
+                "exitCode": 0,
+                "stdout": "HM_REGEX\r\n",
+                "stderr": ""
+              }
+            ],
+            "providerRequests": 1,
+            "request": {
+              "model": "claude-opus-5-5",
+              "shape": "fixtures/extensions/session-start-and-prompt-submit-hooks-print.json expected.request for tools, reminder, roles and the environment block.",
+              "lines": [
+                "SessionStart:startup hook success: HM_STARTUP",
+                "SessionStart:startup hook success: HM_EMPTY",
+                "SessionStart:startup hook success: HM_STAR",
+                "SessionStart:startup hook success: HM_NONE",
+                "SessionStart:startup hook success: HM_REGEX"
+              ],
+              "hits": [
+                {
+                  "request": 1,
+                  "launch": 1,
+                  "part": "messages[1] (role system) content[0].text",
+                  "line": 1,
+                  "word": "HM_STARTUP",
+                  "offset": 35,
+                  "before60": "SessionStart:startup hook success: "
+                },
+                {
+                  "request": 1,
+                  "launch": 1,
+                  "part": "messages[1] (role system) content[0].text",
+                  "line": 3,
+                  "word": "HM_EMPTY",
+                  "offset": 82,
+                  "before60": "ook success: HM_STARTUP\n\nSessionStart:startup hook success: "
+                },
+                {
+                  "request": 1,
+                  "launch": 1,
+                  "part": "messages[1] (role system) content[0].text",
+                  "line": 5,
+                  "word": "HM_STAR",
+                  "offset": 127,
+                  "before60": " hook success: HM_EMPTY\n\nSessionStart:startup hook success: "
+                },
+                {
+                  "request": 1,
+                  "launch": 1,
+                  "part": "messages[1] (role system) content[0].text",
+                  "line": 7,
+                  "word": "HM_NONE",
+                  "offset": 171,
+                  "before60": "p hook success: HM_STAR\n\nSessionStart:startup hook success: "
+                },
+                {
+                  "request": 1,
+                  "launch": 1,
+                  "part": "messages[1] (role system) content[0].text",
+                  "line": 9,
+                  "word": "HM_REGEX",
+                  "offset": 215,
+                  "before60": "p hook success: HM_NONE\n\nSessionStart:startup hook success: "
+                }
+              ],
+              "note": "The five lines open the system-role block in the order the hooks logged, each followed by two LFs; after the fifth line comes two LFs and the environment block. HM_STAR also occurs as a substring of HM_STARTUP at offset 35, so a substring scan counts it twice in this block."
+            },
+            "stdoutJson": {
+              "stop_reason": "end_turn",
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "One line.",
+              "type": "result"
+            },
+            "stdoutKeys": "fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[2].expect.stdoutKeys",
+            "stderrUtf8": "",
+            "exitCode": 0,
+            "sessionId": "{sessionId}"
+          }
+        },
+        {
+          "argv": [
+            "-p",
+            "Reply again.",
+            "--resume",
+            "{sessionId}",
+            "--model",
+            "claude-opus-5-5",
+            "--output-format",
+            "json"
+          ],
+          "expect": {
+            "hookRuns": [
+              {
+                "event": "SessionStart:none",
+                "source": "resume",
+                "command": "{python} -I {homeFwd}/hook.py {homeFwd} SessionStart:none stdout HM_NONE",
+                "stdinJson": {
+                  "session_id": "{sessionId}",
+                  "transcript_path": "{transcriptPath}",
+                  "cwd": "{ws}",
+                  "hook_event_name": "SessionStart",
+                  "source": "resume",
+                  "seconds_since_last_response": 1,
+                  "context_tokens": 17,
+                  "prompt_cache_likely_expired": false,
+                  "estimated_cache_write_usd": 0.0001
+                },
+                "envFile": "{profileDir}\\session-env\\{sessionId}\\sessionstart-hook-0.sh",
+                "exitCode": 0,
+                "stdout": "HM_NONE\r\n",
+                "stderr": ""
+              },
+              {
+                "event": "SessionStart:empty",
+                "matcher": "",
+                "source": "resume",
+                "command": "{python} -I {homeFwd}/hook.py {homeFwd} SessionStart:empty stdout HM_EMPTY",
+                "stdinJson": {
+                  "session_id": "{sessionId}",
+                  "transcript_path": "{transcriptPath}",
+                  "cwd": "{ws}",
+                  "hook_event_name": "SessionStart",
+                  "source": "resume",
+                  "seconds_since_last_response": 1,
+                  "context_tokens": 17,
+                  "prompt_cache_likely_expired": false,
+                  "estimated_cache_write_usd": 0.0001
+                },
+                "envFile": "{profileDir}\\session-env\\{sessionId}\\sessionstart-hook-1.sh",
+                "exitCode": 0,
+                "stdout": "HM_EMPTY\r\n",
+                "stderr": ""
+              },
+              {
+                "event": "SessionStart:resume",
+                "matcher": "resume",
+                "source": "resume",
+                "command": "{python} -I {homeFwd}/hook.py {homeFwd} SessionStart:resume stdout HM_RESUME",
+                "stdinJson": {
+                  "session_id": "{sessionId}",
+                  "transcript_path": "{transcriptPath}",
+                  "cwd": "{ws}",
+                  "hook_event_name": "SessionStart",
+                  "source": "resume",
+                  "seconds_since_last_response": 1,
+                  "context_tokens": 17,
+                  "prompt_cache_likely_expired": false,
+                  "estimated_cache_write_usd": 0.0001
+                },
+                "envFile": "{profileDir}\\session-env\\{sessionId}\\sessionstart-hook-3.sh",
+                "exitCode": 0,
+                "stdout": "HM_RESUME\r\n",
+                "stderr": ""
+              },
+              {
+                "event": "SessionStart:star",
+                "matcher": "*",
+                "source": "resume",
+                "command": "{python} -I {homeFwd}/hook.py {homeFwd} SessionStart:star stdout HM_STAR",
+                "stdinJson": {
+                  "session_id": "{sessionId}",
+                  "transcript_path": "{transcriptPath}",
+                  "cwd": "{ws}",
+                  "hook_event_name": "SessionStart",
+                  "source": "resume",
+                  "seconds_since_last_response": 1,
+                  "context_tokens": 17,
+                  "prompt_cache_likely_expired": false,
+                  "estimated_cache_write_usd": 0.0001
+                },
+                "envFile": "{profileDir}\\session-env\\{sessionId}\\sessionstart-hook-2.sh",
+                "exitCode": 0,
+                "stdout": "HM_STAR\r\n",
+                "stderr": ""
+              }
+            ],
+            "providerRequests": 1,
+            "request": {
+              "model": "claude-opus-5-5",
+              "shape": "Request 2 replays request 1's reply 'One line.' in its history and adds the prompt 'Reply again.'; messages are [0] user, [1] system, [2] assistant, [3] user, [4] system.",
+              "hits": [
+                {
+                  "request": 2,
+                  "launch": 2,
+                  "part": "messages[1] (role system), content is a string",
+                  "word": "HM_STARTUP",
+                  "offset": 35,
+                  "count": 1
+                },
+                {
+                  "request": 2,
+                  "launch": 2,
+                  "part": "messages[1] (role system), content is a string",
+                  "word": "HM_EMPTY",
+                  "offset": 82,
+                  "count": 1
+                },
+                {
+                  "request": 2,
+                  "launch": 2,
+                  "part": "messages[1] (role system), content is a string",
+                  "word": "HM_STAR",
+                  "offset": 127,
+                  "count": 2,
+                  "note": "once as the HM_STAR line and once as a substring of HM_STARTUP at offset 35"
+                },
+                {
+                  "request": 2,
+                  "launch": 2,
+                  "part": "messages[1] (role system), content is a string",
+                  "word": "HM_NONE",
+                  "offset": 171,
+                  "count": 1
+                },
+                {
+                  "request": 2,
+                  "launch": 2,
+                  "part": "messages[1] (role system), content is a string",
+                  "word": "HM_REGEX",
+                  "offset": 215,
+                  "count": 1
+                },
+                {
+                  "request": 2,
+                  "launch": 2,
+                  "part": "messages[4] (role system) content[0].text",
+                  "word": "HM_RESUME",
+                  "offset": 34,
+                  "count": 1,
+                  "text": "SessionStart:resume hook success: HM_RESUME",
+                  "before60": "SessionStart:resume hook success: "
+                }
+              ],
+              "note": "messages[1] is the retained startup block from request 1 as a string. Only HM_RESUME is added in messages[4]; the stdout of the other three resume hooks (HM_NONE, HM_EMPTY, HM_STAR) does not appear as a new line even though those hooks ran."
+            },
+            "stdoutJson": {
+              "stop_reason": "end_turn",
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "Second line.",
+              "type": "result"
+            },
+            "stdoutKeys": "fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[2].expect.stdoutKeys",
+            "stderrUtf8": "",
+            "exitCode": 0,
+            "sessionId": "{sessionId}"
+          }
+        },
+        {
+          "argv": [
+            "-p",
+            "Reply once more.",
+            "--continue",
+            "--model",
+            "claude-opus-5-5",
+            "--output-format",
+            "json"
+          ],
+          "expect": {
+            "hookRuns": [
+              {
+                "event": "SessionStart:none",
+                "source": "resume",
+                "command": "{python} -I {homeFwd}/hook.py {homeFwd} SessionStart:none stdout HM_NONE",
+                "stdinJson": {
+                  "session_id": "{sessionId}",
+                  "transcript_path": "{transcriptPath}",
+                  "cwd": "{ws}",
+                  "hook_event_name": "SessionStart",
+                  "source": "resume",
+                  "seconds_since_last_response": 1,
+                  "context_tokens": 17,
+                  "prompt_cache_likely_expired": false,
+                  "estimated_cache_write_usd": 0.0001
+                },
+                "envFile": "{profileDir}\\session-env\\{sessionId}\\sessionstart-hook-0.sh",
+                "exitCode": 0,
+                "stdout": "HM_NONE\r\n",
+                "stderr": ""
+              },
+              {
+                "event": "SessionStart:empty",
+                "matcher": "",
+                "source": "resume",
+                "command": "{python} -I {homeFwd}/hook.py {homeFwd} SessionStart:empty stdout HM_EMPTY",
+                "stdinJson": {
+                  "session_id": "{sessionId}",
+                  "transcript_path": "{transcriptPath}",
+                  "cwd": "{ws}",
+                  "hook_event_name": "SessionStart",
+                  "source": "resume",
+                  "seconds_since_last_response": 1,
+                  "context_tokens": 17,
+                  "prompt_cache_likely_expired": false,
+                  "estimated_cache_write_usd": 0.0001
+                },
+                "envFile": "{profileDir}\\session-env\\{sessionId}\\sessionstart-hook-1.sh",
+                "exitCode": 0,
+                "stdout": "HM_EMPTY\r\n",
+                "stderr": ""
+              },
+              {
+                "event": "SessionStart:resume",
+                "matcher": "resume",
+                "source": "resume",
+                "command": "{python} -I {homeFwd}/hook.py {homeFwd} SessionStart:resume stdout HM_RESUME",
+                "stdinJson": {
+                  "session_id": "{sessionId}",
+                  "transcript_path": "{transcriptPath}",
+                  "cwd": "{ws}",
+                  "hook_event_name": "SessionStart",
+                  "source": "resume",
+                  "seconds_since_last_response": 1,
+                  "context_tokens": 17,
+                  "prompt_cache_likely_expired": false,
+                  "estimated_cache_write_usd": 0.0001
+                },
+                "envFile": "{profileDir}\\session-env\\{sessionId}\\sessionstart-hook-3.sh",
+                "exitCode": 0,
+                "stdout": "HM_RESUME\r\n",
+                "stderr": ""
+              },
+              {
+                "event": "SessionStart:star",
+                "matcher": "*",
+                "source": "resume",
+                "command": "{python} -I {homeFwd}/hook.py {homeFwd} SessionStart:star stdout HM_STAR",
+                "stdinJson": {
+                  "session_id": "{sessionId}",
+                  "transcript_path": "{transcriptPath}",
+                  "cwd": "{ws}",
+                  "hook_event_name": "SessionStart",
+                  "source": "resume",
+                  "seconds_since_last_response": 1,
+                  "context_tokens": 17,
+                  "prompt_cache_likely_expired": false,
+                  "estimated_cache_write_usd": 0.0001
+                },
+                "envFile": "{profileDir}\\session-env\\{sessionId}\\sessionstart-hook-2.sh",
+                "exitCode": 0,
+                "stdout": "HM_STAR\r\n",
+                "stderr": ""
+              }
+            ],
+            "providerRequests": 1,
+            "request": {
+              "model": "claude-opus-5-5",
+              "shape": "Request 3 replays request 2's history, including its assistant reply 'Second line.', and adds the prompt 'Reply once more.'.",
+              "hits": [
+                {
+                  "request": 3,
+                  "launch": 3,
+                  "part": "messages[1] (role system), content is a string",
+                  "word": "HM_STARTUP",
+                  "offset": 35,
+                  "count": 1
+                },
+                {
+                  "request": 3,
+                  "launch": 3,
+                  "part": "messages[1] (role system), content is a string",
+                  "word": "HM_EMPTY",
+                  "offset": 82,
+                  "count": 1
+                },
+                {
+                  "request": 3,
+                  "launch": 3,
+                  "part": "messages[1] (role system), content is a string",
+                  "word": "HM_STAR",
+                  "offset": 127,
+                  "count": 2,
+                  "note": "once as the HM_STAR line and once as a substring of HM_STARTUP at offset 35"
+                },
+                {
+                  "request": 3,
+                  "launch": 3,
+                  "part": "messages[1] (role system), content is a string",
+                  "word": "HM_NONE",
+                  "offset": 171,
+                  "count": 1
+                },
+                {
+                  "request": 3,
+                  "launch": 3,
+                  "part": "messages[1] (role system), content is a string",
+                  "word": "HM_REGEX",
+                  "offset": 215,
+                  "count": 1
+                },
+                {
+                  "request": 3,
+                  "launch": 3,
+                  "part": "messages[4] (role system), content is a string",
+                  "word": "HM_RESUME",
+                  "offset": 34,
+                  "count": 1,
+                  "text": "SessionStart:resume hook success: HM_RESUME",
+                  "before60": "SessionStart:resume hook success: "
+                }
+              ],
+              "note": "The four resume hooks ran again for --continue (source resume), but no new hook line is added: messages[4] is the retained HM_RESUME line from request 2, now a string."
+            },
+            "stdoutJson": {
+              "stop_reason": "end_turn",
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "Third line.",
+              "type": "result"
+            },
+            "stdoutKeys": "fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[2].expect.stdoutKeys",
+            "stderrUtf8": "",
+            "exitCode": 0,
+            "sessionId": "{sessionId}"
+          }
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "hookLog": "Thirteen SessionStart lines in the one case: five for launch 1 (startup, empty, star, none, regex in that order), then four for launch 2 (none, empty, resume, star) and four for launch 3 (none, empty, resume, star). All exit 0. Every line uses env_file_var CLAUDE_ENV_FILE; env_file is {profileDir}\\session-env\\{sessionId}\\sessionstart-hook-{n}.sh, with n the hook's zero-based position among the matching hooks in settings order: startup 3, empty 1, star 2, none 0, regex 4; resume 3, star 2, empty 1, none 0. The helper logs CLAUDE-prefixed environment values including CLAUDE_CODE_ENTRYPOINT sdk-cli, CLAUDE_PROJECT_DIR {wsFwd}, CLAUDE_CONFIG_DIR {profileDir}, CLAUDECODE 1; process ID, messaging socket, messaging token and child notes directory vary per run.",
+    "stdout": "Three launches, each writes one compact result JSON object on stdout, stderr empty, exit status 0.",
+    "request": "fixtures/extensions/session-start-and-prompt-submit-hooks-print.json expected.request and fixtures/extensions/pretooluse-allow-and-updated-input-print.json expected.request for the tools in every request. Each request is claude-opus-5-5 and carries the environment block after the hook lines.",
+    "sessionId": "All three launches share one session ID and the transcript file {profileDir}\\projects\\{projectKey}\\{sessionId}.jsonl."
+  },
+  "identity": {
+    "substitutions": {
+      "profileDirectory": "The .claude.json profile file and CLAUDE_* environment variables follow ADR 0004.",
+      "productName": "Claude Code appears only in the comparator pin, not in the captured case texts."
+    },
+    "parity": "Hook event names, matcher syntax, stdin members and hook output keys follow ADR 0046. Model IDs in argv and requests are Provider values."
+  },
+  "normalizations": [
+    "{home} is the run directory (HOME and USERPROFILE), {homeFwd} the same with forward slashes, {ws} is {home}\\ws, {wsFwd} is {ws} with forward slashes and {profileDir} is {home}\\profile. {python} is the absolute executable path with forward slashes. {n} is the hook's zero-based position among the matching hooks in settings order.",
+    "{dummyKey} replaces the API key, {mockPort} and {proxyPort} replace the two loopback ports and {gitSh} and {sshStub} replace the two paths in GIT_SSH_COMMAND.",
+    "{sessionId}, {promptId}, {uuid} and {isoTime} vary per run and are not compared. {projectKey} is the workspace directory name under {profileDir}\\projects and {transcriptPath} is {profileDir}\\projects\\{projectKey}\\{sessionId}.jsonl. The helper replaced the run path with <run> before logging stdin and CLAUDE environment values.",
+    "Requests are numbered from 1 across launches. Message and block indices start at 0. Character offsets are zero-based. Strings use JSON escapes: CR LF is \\r\\n.",
+    "Only the listed stdout values are compared. The key order is fixtures/print/json-result.json expected.stdoutJsonTemplate. Usage, cost, timing and ID fields are excluded.",
+    "Resume stdin timing, token count, cache-expiry, cache estimate and cost fields are observed values only."
+  ],
+  "coverage": "Two run folders for the case; the results are those of the run outside the command sandbox. The single completed run is recorded, with no repeat for agreement. Not covered: matchers other than the six configurations here, SessionStart sources other than startup and resume, hooks from project or local settings or plugins, interactive mode, and hook output de-duplication or ordering across repeated launches beyond what this one run shows."
+}

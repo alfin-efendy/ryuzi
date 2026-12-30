@@ -1,0 +1,122 @@
+{
+  "case": "forced-kill-second-strike",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "4b60df24-8e76-4d71-b7d8-66d471b5bcea",
+  "earlierEvidence": {
+    "dbb182ec-177b-411e-85ee-8e74796f9194": "the first three runs of the same eight launches. The re-measurement (evidenceId) agrees with every expectation it backed. The earlier version of this fixture stated the delay between Enter and the alternate screen in launch 7 as 0.50-0.59 s, a range only those runs showed; it is now an observed value"
+  },
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the environment of fixtures/terminal/forced-kill-mid-frame.json: each run has its own profile, home, app data, temporary directory and workspace under one probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in that root or any ancestor",
+    "every launch runs at 120x40 under cmd.exe after 45 marker lines (shell-line-1 to shell-line-45). A forced termination ends the whole job, cmd.exe included",
+    "launch 1 completes onboarding and trusts the workspace, then exits with Ctrl+C twice. Launches 2-8 reuse that profile and workspace in order. No prompt is submitted except '/tui fullscreen' in launch 7",
+    "a kill is TerminateJobObject with code 1, issued 0.5 s after a snapshot taken 1.5 s after the composer's first frame. The process exited 2.04-2.06 s after the first frame in every run, well inside the 10 s before the boot check turns healthy",
+    "the default renderer setting (no \"tui\" key in settings.json) until launch 7"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "launches": [
+    {
+      "name": "launch 2: fullscreen, killed",
+      "expect": {
+        "renderer": "fullscreen: alternate screen and mouse reporting from the first frame; no notice",
+        "profileWhileRunning": { "fullscreenBootPending": { "{pid}": { "startedAt": "{time}", "version": "{version}", "host": "{host}", "platform": "windows" } } },
+        "afterKill": "exit code 1. The modes of fixtures/terminal/forced-kill-mid-frame.json stay set: alternate screen, mouse 1000/1002/1003/1006, bracketed paste, 2031, kitty flags 5, modifyOtherKeys 2, the hidden cursor; focus reporting until the console host closes. The pending entry and the session files remain"
+      },
+      "observed": "the first frame came 407, 474 and 421 ms after start (dbb182ec: 454, 453 and 465 ms)"
+    },
+    {
+      "name": "launch 3: one strike, classic fallback, killed",
+      "expect": {
+        "renderer": "classic, inline on the main screen after the shell output; no alternate screen and no mouse reporting",
+        "notice": {
+          "stream": "stderr, before the first frame",
+          "rows": [
+            "{productName}'s fullscreen renderer didn't finish starting last time on this machine, so this launch is using the classic",
+            "renderer. It will try fullscreen again next launch; /tui classic keeps the classic renderer."
+          ]
+        },
+        "frame": ["{logo} {productName} v{version}", "{logo} {activeModelLabel} · {billingLabel}", "{logo} {workspace}", "", "", "{ruleFullWidth}", "❯\u00a0", "{ruleFullWidth}", "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents{pad}◐ medium · /effort"],
+        "framePosition": "directly below the notice; once settled, the footer is on row 38 and row 39 is blank, with shell-line-18 to shell-line-45 on rows 0-27",
+        "profile": { "fullscreenBootPending": "removed", "fullscreenBootStrikes": { "count": 1, "version": "{version}" } },
+        "afterKill": "exit code 1; bracketed paste, 2031, kitty flags 5, modifyOtherKeys 2 and the hidden cursor stay set, the alternate screen and mouse modes were never set. The classic launch writes no fullscreenBootPending entry, so this kill adds no strike"
+      },
+      "observed": "the notice came 263, 252 and 252 ms and the first frame 406, 389 and 399 ms after start (dbb182ec: notice 275, 285 and 274 ms, first frame 433, 430 and 436 ms)"
+    },
+    {
+      "name": "launch 4: fullscreen again, killed",
+      "expect": {
+        "renderer": "fullscreen, no notice",
+        "profileWhileRunning": { "fullscreenBootPending": { "{pid}": "as in launch 2" }, "fullscreenBootStrikes": { "count": 1, "version": "{version}" } },
+        "afterKill": "as launch 2"
+      }
+    },
+    {
+      "name": "launch 5: second strike, fullscreen turned off",
+      "expect": {
+        "renderer": "classic",
+        "notice": {
+          "stream": "stderr, before the first frame",
+          "rows": [
+            "{productName}'s fullscreen renderer has repeatedly failed to start on this machine, so it has been turned off here. Run /t",
+            "ui fullscreen to try it again (this also resets after an update)."
+          ],
+          "note": "one line wrapped by the terminal at 120 columns, inside the word '/tui'"
+        },
+        "frame": "as launch 3, below this notice",
+        "profile": { "fullscreenBootPending": "removed", "fullscreenBootStrikes": "removed", "fullscreenAutoDisabled": { "version": "{version}", "at": "{time}", "strikes": 2 } },
+        "exit": "Ctrl+C twice exits 0. The frame stays with the footer '  Press Ctrl-C again to exit{pad}◐ medium · /effort'; no resume hint. Restored: bracketed paste, 2031 and the kitty flags reset, modifyOtherKeys reset (CSI >4m), the cursor shown at row 39, column 0, the title cleared; focus reporting stays set until the console host closes"
+      },
+      "observed": "the notice came 267, 250 and 237 ms and the first frame 400, 389 and 358 ms after start (dbb182ec: notice 288, 285 and 307 ms, first frame 445, 437 and 484 ms)"
+    },
+    {
+      "name": "launch 6: fullscreen stays off",
+      "expect": {
+        "renderer": "classic",
+        "notice": "none",
+        "profile": { "fullscreenAutoDisabled": "unchanged" },
+        "exit": "as launch 5"
+      }
+    },
+    {
+      "name": "launch 7: /tui fullscreen",
+      "keys": [{ "text": "/tui fullscreen" }, "Enter", "Ctrl+C", "Ctrl+C"],
+      "expect": {
+        "beforeEnter": "classic, no notice",
+        "afterEnter": "the app relaunches itself: the classic frame shows '❯ /tui fullscreen' and '{spinner} {verb}…' (it stays on the main screen; see 'exit'), then a new process enters the alternate screen and mouse reporting together. The fullscreen frame shows '  ✔ Using flicker-free rendering · if you want to go back, use /tui classic' and four '·' tips in rows 5-9, then the five-row '∷ Auto mode lets {assistantName} …' paragraph in rows 12-16",
+        "files": { "profile": ["settings.json gains \"tui\": \"fullscreen\"", "added history.jsonl", "added projects/{workspaceKey}/{sessionId}.jsonl"] },
+        "transient": "not compared (ADR 0015): the first process's sessions/{pid}.json and sessions/{pid}.{hash}.key are removed and the new process's pair is added, as at each switch in fixtures/terminal/exit-paths.json transientFiles",
+        "profile": { "fullscreenAutoDisabled": "removed", "fullscreenBootPending": { "{pid}": "added for the new process when fullscreen starts" } },
+        "exit": "Ctrl+C twice exits 0 and leaves the alternate screen. The main screen keeps the last classic frame ('❯ /tui fullscreen', '{spinner} {verb}…', the composer and the footer '  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← for agents{pad}◐ medium · /effort'), then a blank row, 'Resume this session with:' and '{command} --resume {sessionId}'. The exit write removes fullscreenBootPending; no strike or disabled key remains"
+      },
+      "observed": "the chunk that enters the alternate screen and sets mouse reporting (CSI ?1049h, CSI ?1000h) arrived 520, 456 and 486 ms after the Enter input (dbb182ec, same method: 580, 502 and 590 ms). The delay is the new process's start-up and differed between the batches, so it is not compared. The classic first frame came 374, 399 and 389 ms after start (dbb182ec: 475, 433 and 422 ms)"
+    },
+    {
+      "name": "launch 8: fullscreen",
+      "expect": {
+        "renderer": "fullscreen from the first frame, no notice",
+        "profile": "fullscreenBootPending while running, removed by the clean exit",
+        "exit": "Ctrl+C twice exits 0 and leaves the main screen with the shell lines; the restored modes are those of launch 5"
+      },
+      "observed": "the first frame came 400, 405 and 401 ms after start (dbb182ec: 441, 446 and 430 ms)"
+    }
+  ],
+  "outside": {
+    "result": "nothing outside the run's directories changed",
+    "checks": [
+      "before the first and after the last of the three runs of evidenceId, and around the third run of dbb182ec: listings (names, kinds and modification times) of the probe drive's root, the probe label root, C:/ and C:/ProgramData, the subkey names of HKCU\\Software and the Credential Manager target names. The runs added only their own directories under the probe label root. In the re-measurement the probe root's own modification time also changed, because other agents created directories beside the label root during the batch",
+      "after each run, the run root held only home/, profile/, temp/ and ws/. ws/ was empty, home/ held only the AppData/Local and AppData/Roaming directories the probe script creates, and temp/ held one empty claude/ directory",
+      "the strike state lives only in the profile's .claude.json (the directory the profile override names)"
+    ]
+  },
+  "staticReading": "a launch counts each fullscreenBootPending entry of the same version whose process is gone. One strike selects the classic renderer for that launch with the first notice. A second (counted together with fullscreenBootStrikes) sets fullscreenAutoDisabled and prints the second notice; while it names the running version, later launches use the classic renderer silently. A classic launch arms no pending entry. '/tui fullscreen' clears fullscreenAutoDisabled and the strikes. A launch that stays up 10 s after its first frame, or exits cleanly, removes its pending entry and clears the strikes. Entries of this host whose process is still alive are dropped after 10 minutes, and entries from another host or platform after 30 days; an entry whose process is gone counts as a strike whatever its age (measured in fixtures/terminal/fullscreen-pending-expiry.json). '/tui fullscreen' saves the setting and relaunches the app, resuming the current session, with a marker that makes the new process show the 'Using flicker-free rendering' notice; the wait before the alternate screen is that process's start-up, not a timer",
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/first-run-120x40.json and fixtures/terminal/forced-kill-mid-frame.json. {pid} is the process id, {time} a millisecond epoch time, {host} the machine host name, {pad} pads the footer to 118 cells, {spinner} and {verb} as in stream-two-chunks-120x40.json.",
+    "The composer prompt is ❯ followed by a no-break space (U+00A0). Row numbers of the classic frame depend on the shell output above it; the order and content of the rows are compared.",
+    "Timing is not compared. A launch's 'observed' field records start-up and relaunch delays of the evidence runs, in milliseconds on the harness clock from process start or from the named input; they vary with machine load and are not compared. An expectation that states an order, such as a notice before the first frame, is compared by that order. Byte sequences are not compared."
+  ],
+  "coverage": "Three runs of evidenceId and the three runs of dbb182ec, each in a separate fresh profile, agreed on every launch after the normalizations: the renderer, notices, rows, modes, title, exit codes, profile keys and file changes. In launch 7 of all three runs of evidenceId, the first process's session files were replaced by one new process's, which owned the fullscreenBootPending entry. No launch made a model request; only the onboarding launch reached the proxy (the two reachability checks and one refused downloads.claude.ai connection). The outside check ran around the three runs of evidenceId and around the third run of dbb182ec. Only the observed delays differed between the batches. Unverified: Windows Terminal itself and the reset after an update. The 10-minute and 30-day expiry of pending entries, and an auto-disabled state 31 days old, are measured in fixtures/terminal/fullscreen-pending-expiry.json."
+}

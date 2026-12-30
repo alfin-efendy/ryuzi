@@ -1,0 +1,225 @@
+{
+  "case": "print-retry-notice-terminal-stderr",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "5d437463-f5b5-4284-8e18-85c590e08275",
+  "platform": "Windows",
+  "host": "cmd.exe /d /c in conpty-capture (conhost, 120x40): stdout redirected to a file by cmd, stderr on the pseudo console",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor; the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on (CLAUDE_CODE_DISABLE_CLAUDE_MDS is not set)",
+    "the environment is built from scratch: a minimal PATH (system32, Windows, Wbem, WindowsPowerShell), the home, profile, app data and temp variables above, a random dummy key in ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19140 and NO_COLOR=1; WT_SESSION is not set",
+    "127.0.0.1:19140 is owned by the probe, logs every connection and refuses it with 403; it saw no connection in any run",
+    "a batch file runs '@\"{comparator}\" -p \"Say hello.\" > \"{out}\\stdout.txt\"' then '@exit /b %ERRORLEVEL%', started as 'cmd.exe /d /c <batch>' in the pseudo console, so stdin and stderr are the console and stdout is a file",
+    "error bodies: 500 {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"Internal server error\"}}; 529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}; no retry-after header",
+    "the console is captured until the process exits and 0.5 s after"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}"
+  },
+  "argv": [
+    "-p",
+    "Say hello."
+  ],
+  "stdinUtf8": "none: stdin is the console and nothing is typed",
+  "variants": [
+    {
+      "variant": "529x2",
+      "providerPlan": [
+        "529",
+        "529",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "cmd-retry-529x2-1",
+        "cmd-retry-529x2-2"
+      ],
+      "note": "the entry's case. No notice: each wait (500-625 ms, then 1000-1250 ms) plus the time since the last non-retry event stays below 5000 ms",
+      "expected": {
+        "stdoutFileUtf8": "Hello world.\n",
+        "exitCode": 0,
+        "consoleRows": "none",
+        "providerRequests": 3,
+        "retryWaits": {
+          "rule": "min(500 x 2^(n-1), 32000) ms plus 0-25 % jitter after the n-th error: 500-625, 1000-1250, 2000-2500 and 4000-5000 ms; a measured gap, from the error response to the next request on the mock's clock, adds the client's scheduling time",
+          "observedGapsMs": {
+            "cmd-retry-529x2-1": [
+              627,
+              1064
+            ],
+            "cmd-retry-529x2-2": [
+              603,
+              1036
+            ]
+          },
+          "compared": false
+        },
+        "entriesAfterExit": {
+          "profile": [
+            ".claude.json",
+            "backups/",
+            "backups/.claude.json.backup.{epochMs}",
+            "plugins/",
+            "plugins/store/",
+            "plugins/store/cc-plugin-agents-md_builtin-{hash}.json",
+            "projects/",
+            "projects/{projectKey}/",
+            "projects/{projectKey}/{sessionId}.jsonl",
+            "projects/{projectKey}/memory/",
+            "sessions/"
+          ],
+          "temporary directory": [
+            "claude/"
+          ],
+          "workspace": "no entries",
+          "home": "no entries outside the probe directories",
+          "credentialManager": "no target added or removed"
+        }
+      }
+    },
+    {
+      "variant": "529x3",
+      "providerPlan": [
+        "529",
+        "529",
+        "529",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "cmd-retry-529x3-1",
+        "cmd-retry-529x3-2"
+      ],
+      "note": "three consecutive 529s end the Turn (static: chunk-apeq4vjx.js, the repeated-529 limit dEe = 3, applied to this model and key): there is no third wait and no notice",
+      "expected": {
+        "stdoutFileUtf8": "API Error: Repeated 529 Overloaded errors. The API is at capacity — this is usually temporary. Try again in a moment. If it persists, check your inference gateway ({mockHostPort}).\n",
+        "exitCode": 1,
+        "consoleRows": [
+          "API Error: Repeated 529 Overloaded errors. The API is at capacity — this is usually temporary. Try again in a moment. If",
+          " it persists, check your inference gateway ({mockHostPort})."
+        ],
+        "providerRequests": 3,
+        "retryWaits": {
+          "rule": "min(500 x 2^(n-1), 32000) ms plus 0-25 % jitter after the n-th error: 500-625, 1000-1250, 2000-2500 and 4000-5000 ms; a measured gap, from the error response to the next request on the mock's clock, adds the client's scheduling time",
+          "observedGapsMs": {
+            "cmd-retry-529x3-1": [
+              559,
+              1062
+            ],
+            "cmd-retry-529x3-2": [
+              592,
+              1165
+            ]
+          },
+          "compared": false
+        },
+        "entriesAfterExit": {
+          "profile": [
+            ".claude.json",
+            "backups/",
+            "backups/.claude.json.backup.{epochMs}",
+            "plugins/",
+            "plugins/store/",
+            "plugins/store/cc-plugin-agents-md_builtin-{hash}.json",
+            "projects/",
+            "projects/{projectKey}/",
+            "projects/{projectKey}/{sessionId}.jsonl",
+            "projects/{projectKey}/memory/",
+            "sessions/"
+          ],
+          "temporary directory": [
+            "claude/"
+          ],
+          "workspace": "no entries",
+          "home": "no entries outside the probe directories",
+          "credentialManager": "no target added or removed"
+        },
+        "consoleNote": "the console shows the same message as stdout, wrapped at 120 columns by the console: with a terminal stderr the error line is written to both streams; with stderr piped (print/invalid-key-401.json) only stdout gets it"
+      }
+    },
+    {
+      "variant": "500x4",
+      "providerPlan": [
+        "500",
+        "500",
+        "500",
+        "500",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "cmd-retry-500x4-1",
+        "cmd-retry-500x4-2"
+      ],
+      "note": "500 is not subject to the 529 limit, so the fourth wait is reached; its delay plus the time already waited exceeds 5000 ms and one notice is written",
+      "expected": {
+        "stdoutFileUtf8": "Hello world.\n",
+        "exitCode": 0,
+        "consoleRows": [
+          "API error · retrying in 5s · attempt 4 of 10"
+        ],
+        "providerRequests": 5,
+        "retryWaits": {
+          "rule": "min(500 x 2^(n-1), 32000) ms plus 0-25 % jitter after the n-th error: 500-625, 1000-1250, 2000-2500 and 4000-5000 ms; a measured gap, from the error response to the next request on the mock's clock, adds the client's scheduling time",
+          "observedGapsMs": {
+            "cmd-retry-500x4-1": [
+              592,
+              1220,
+              2084,
+              4876
+            ],
+            "cmd-retry-500x4-2": [
+              565,
+              1030,
+              2401,
+              4416
+            ]
+          },
+          "compared": false
+        },
+        "entriesAfterExit": {
+          "profile": [
+            ".claude.json",
+            "backups/",
+            "backups/.claude.json.backup.{epochMs}",
+            "plugins/",
+            "plugins/store/",
+            "plugins/store/cc-plugin-agents-md_builtin-{hash}.json",
+            "projects/",
+            "projects/{projectKey}/",
+            "projects/{projectKey}/{sessionId}.jsonl",
+            "projects/{projectKey}/memory/",
+            "sessions/"
+          ],
+          "temporary directory": [
+            "claude/"
+          ],
+          "workspace": "no entries",
+          "home": "no entries outside the probe directories",
+          "credentialManager": "no target added or removed"
+        },
+        "timingDependentAfterExit": {
+          "profile": [
+            ".last-cleanup"
+          ]
+        },
+        "noticeTiming": "the notice line appeared on the console 2 and 1 ms after the fourth 500 response (mock clock), before the fourth wait; its text is 'API error · retrying in 5s · attempt 4 of 10' and a line break (CRLF on the console), unstyled because NO_COLOR is set"
+      }
+    }
+  ],
+  "expected": {
+    "noticeRule": "static reading (chunk-jweyq8hm.js, class LT and lm()): text and json output show a notice only when stderr is a terminal (and, for json, stdout is not); stream-json never does. A notice is written for an api_retry event when (time since the last non-retry event + retry_delay_ms) >= 5000 ms, at most once per attempt, as '{label} · retrying in {ceil(delay/1000)}s · attempt {n} of {max}'. The label is 'Rate limited' (429), 'API overloaded' (529), 'Authentication failed' (401, 403) or 'API error'",
+    "consoleModes": "the console stream begins with DECSET 9001 and 1004, a clear, the title 'claude' and a cursor show, and ends with DECRST 9001 and 1004; these come from the pseudo console and cmd, not from the comparator's output",
+    "decisionInput": "Retries, settled by ADR 0009 (D7): three consecutive 529s end a print Turn with exit 1 even though max_retries is 10"
+  },
+  "identity": {
+    "undecided": {
+      "messages": "the notice and the repeated-529 message are the comparator's wording; the gateway hint names the base URL's host and port"
+    }
+  },
+  "normalizations": [
+    "{mockHostPort} is the mock's loopback host and port.",
+    "Console rows are compared after exit, trailing spaces ignored; byte timing is not compared.",
+    "The profile's .last-cleanup depends on how long the process runs. The comparator writes it from background housekeeping scheduled 5000 ms after start-up, on a timer that does not keep the process alive, so the file exists only if the process is still running when that housekeeping completes. It is never compared and is listed under timingDependentAfterExit where these runs had it. The 500x4 runs exited 9.3 and 9.0 s after cmd.exe started and had it; the 529 runs exited 2.2-2.3 s after and lacked it."
+  ],
+  "coverage": "Each variant ran twice in separate fresh profiles and the runs agreed on stdout bytes, console rows, exit status, request count and the profile entries other than .last-cleanup. They re-measure evidence 3e6199bf-56cb-4e15-a4f2-c02401047a4b with the same results. Not covered: Windows Terminal, json output, a retry-after header, and 429."
+}

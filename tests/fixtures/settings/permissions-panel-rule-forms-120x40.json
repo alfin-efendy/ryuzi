@@ -1,0 +1,312 @@
+{
+  "case": "permissions-panel-rule-forms-120x40",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "522d43bd-8e87-4373-8572-a13a3ec9bd4a",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost (ConPTY), 120 columns x 40 rows",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "summary": "In the /permissions Allow form, six inputs leave a validation error. Read() opens the destination list as Read(*) and saves that spelling in the local file.",
+  "conditions": [
+    "Measured inside a command sandbox. Each launch has a fresh root with an onboarded profile, a trusted workspace {workspace}, separate temporary files and an approved dummy key. The profile's .claude.json backup has hasCompletedOnboarding true, lastOnboardingVersion 2.1.337 and hasTrustDialogAccepted true for the workspace.",
+    "HOME and USERPROFILE are {home}. The root holds profile, ws, AppData and temp. The user file is {profile}\\settings.json, project is {workspace}\\.claude\\settings.json and local is {workspace}\\.claude\\settings.local.json. A null seed means the file is absent.",
+    "No inherited environment. PATH contains System32, Windows, Wbem and WindowsPowerShell. WT_SESSION is set. NO_COLOR, DISABLE_TELEMETRY, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, DISABLE_AUTOUPDATER and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL are 1. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND names a stub.",
+    "HTTP_PROXY and HTTPS_PROXY point to a dead loopback proxy. NO_PROXY=127.0.0.1,localhost. The loopback mock answers title requests with ok. The queue is empty.",
+    "Wait for the composer, then 1500 ms before the start snapshot. Slash commands have a 500 ms wait before Enter. The final wait for exit is 20000 ms.",
+    "Each case opens a fresh Allow form with Down and Enter. Nonempty input settles for 600 ms. The first Enter takes rule-validation, the next takes rule-saved, each after 1000 ms. Three Escape inputs 500 ms apart and two Ctrl+C follow."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok"]
+  },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "seed": {
+    "user": "{\r\n  \"theme\": \"auto\",\r\n  \"disableAutoMode\": \"disable\"\r\n}",
+    "project": null,
+    "local": null
+  },
+  "screens": {
+    "form": {
+      "step": "open-form",
+      "cursor": "hidden",
+      "inverse": [
+        [36, 4, 5]
+      ],
+      "note": "fixtures/settings/permissions-panel-120x40.json screens.addForm.rows for allow, including the example on 37 and footer on 39. rule-typed changes only the field and caret. The empty case types nothing."
+    },
+    "destination": {
+      "step": "rule-validation",
+      "cursor": "hidden",
+      "note": "For rf-read-empty the title from fixtures/settings/permissions-panel-120x40.json screens.addDestination.rows.29 (allow) moves to 27. Rows 34–37 and 39 are that screen's question, three destinations and footer. Enter chooses Project settings (local)."
+    },
+    "afterSave": "Use fixtures/settings/permissions-panel-navigation-120x40.json screens.noAuto.initialTab with the new rule on 37 and screens.footers.list.",
+    "afterRejection": {
+      "step": "esc-1",
+      "cursor": "hidden",
+      "inverse": [
+        [31, 33, 40]
+      ],
+      "note": "Escape in each rejected form returns to the empty Allow list. Use fixtures/authorization/turn-keys-120x40.json cases[10] (k-panel) steps[3].rows with the captured product name. A second Escape closes the panel."
+    }
+  },
+  "cases": [
+    {
+      "name": "rf-empty",
+      "steps": "type '/permissions', Enter, Down, Enter, Enter, Enter, Escape, Escape, Escape, Ctrl+C, Ctrl+C",
+      "input": "",
+      "ruleTyped": {
+        "step": "rule-typed",
+        "cursor": "hidden",
+        "inverse": [
+          [36, 4, 5]
+        ],
+        "note": "The field ends at the inverse blank."
+      },
+      "ruleValidation": {
+        "step": "rule-validation",
+        "cursor": "hidden",
+        "rows": {
+          "37": "  ✘ Rule is required"
+        },
+        "inverse": [
+          [36, 4, 5]
+        ],
+        "note": "Only the example on row 37 changes.",
+        "lengths": [18]
+      },
+      "ruleSaved": "Same rows and caret as ruleValidation after the second Enter.",
+      "writes": {}
+    },
+    {
+      "name": "rf-parens",
+      "steps": "type '/permissions', Enter, Down, Enter, type '()', Enter, Enter, Escape, Escape, Escape, Ctrl+C, Ctrl+C",
+      "input": "()",
+      "ruleTyped": {
+        "step": "rule-typed",
+        "cursor": "hidden",
+        "rows": {
+          "36": "  > ()"
+        },
+        "inverse": [
+          [36, 6, 7]
+        ],
+        "note": "The field ends at the inverse blank."
+      },
+      "ruleValidation": {
+        "step": "rule-validation",
+        "cursor": "hidden",
+        "rows": {
+          "35": "  > ()",
+          "36": "  ✘ Empty parentheses with no tool name.",
+          "37": "    Specify a tool name before the parentheses"
+        },
+        "inverse": [
+          [35, 6, 7]
+        ],
+        "note": "The title, instructions and Rule label move up one row. The footer stays on 39.",
+        "lengths": [38, 42]
+      },
+      "ruleSaved": "Same rows and caret as ruleValidation after the second Enter.",
+      "writes": {}
+    },
+    {
+      "name": "rf-bash-empty",
+      "steps": "type '/permissions', Enter, Down, Enter, type 'Bash()', Enter, Enter, Escape, Escape, Escape, Ctrl+C, Ctrl+C",
+      "input": "Bash()",
+      "ruleTyped": {
+        "step": "rule-typed",
+        "cursor": "hidden",
+        "rows": {
+          "36": "  > Bash()"
+        },
+        "inverse": [
+          [36, 10, 11]
+        ],
+        "note": "The field ends at the inverse blank."
+      },
+      "ruleValidation": {
+        "step": "rule-validation",
+        "cursor": "hidden",
+        "rows": {
+          "35": "  > Bash()",
+          "36": "  ✘ Empty parentheses.",
+          "37": "    Either specify a pattern or use just \"Bash\" without parentheses"
+        },
+        "inverse": [
+          [35, 10, 11]
+        ],
+        "note": "The title, instructions and Rule label move up one row. The footer stays on 39.",
+        "lengths": [20, 63]
+      },
+      "ruleSaved": "Same rows and caret as ruleValidation after the second Enter.",
+      "writes": {}
+    },
+    {
+      "name": "rf-read-empty",
+      "steps": "type '/permissions', Enter, Down, Enter, type 'Read()', Enter, Enter, Escape, Escape, Escape, Ctrl+C, Ctrl+C",
+      "input": "Read()",
+      "ruleTyped": {
+        "step": "rule-typed",
+        "cursor": "hidden",
+        "rows": {
+          "36": "  > Read()"
+        },
+        "inverse": [
+          [36, 10, 11]
+        ],
+        "note": "The field ends at the inverse blank."
+      },
+      "ruleValidation": {
+        "step": "rule-validation",
+        "cursor": "hidden",
+        "rows": {
+          "29": "    Read(*)",
+          "30": "    This rule adds nothing to Read's default, which already runs without asking in the working directories. \"Read\"",
+          "31": "    alone allows every path. Older versions of Claude Code treat \"Read(*)\" as \"Read\", and this version will too if",
+          "32": "    Anthropic turns this change off."
+        },
+        "note": "The destination list opens with choice 1 selected. See screens.destination.",
+        "lengths": [110, 110, 32]
+      },
+      "ruleSaved": {
+        "step": "rule-saved",
+        "cursor": "hidden",
+        "rows": {
+          "37": "    Read(*)"
+        },
+        "inverse": [
+          [30, 33, 40]
+        ],
+        "note": "Back on Allow with Add a new rule… marked on 36 and the list footer."
+      },
+      "writes": {
+        "local": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Read(*)\"\n    ]\n  }\n}\n"
+      }
+    },
+    {
+      "name": "rf-read-lower",
+      "steps": "type '/permissions', Enter, Down, Enter, type 'read(RULE_PATH)', Enter, Enter, Escape, Escape, Escape, Ctrl+C, Ctrl+C",
+      "input": "read(RULE_PATH)",
+      "ruleTyped": {
+        "step": "rule-typed",
+        "cursor": "hidden",
+        "rows": {
+          "36": "  > read(RULE_PATH)"
+        },
+        "inverse": [
+          [36, 19, 20]
+        ],
+        "note": "The field ends at the inverse blank."
+      },
+      "ruleValidation": {
+        "step": "rule-validation",
+        "cursor": "hidden",
+        "rows": {
+          "35": "  > read(RULE_PATH)",
+          "36": "  ✘ Tool names must start with uppercase.",
+          "37": "    Use a rule like Bash(ls *) or Edit(src/**)"
+        },
+        "inverse": [
+          [35, 19, 20]
+        ],
+        "note": "The title, instructions and Rule label move up one row. The footer stays on 39.",
+        "lengths": [39, 42]
+      },
+      "ruleSaved": "Same rows and caret as ruleValidation after the second Enter.",
+      "writes": {}
+    },
+    {
+      "name": "rf-unknown",
+      "steps": "type '/permissions', Enter, Down, Enter, type 'unknownprobe(RULE_PATH)', Enter, Enter, Escape, Escape, Escape, Ctrl+C, Ctrl+C",
+      "input": "unknownprobe(RULE_PATH)",
+      "ruleTyped": {
+        "step": "rule-typed",
+        "cursor": "hidden",
+        "rows": {
+          "36": "  > unknownprobe(RULE_PATH)"
+        },
+        "inverse": [
+          [36, 27, 28]
+        ],
+        "note": "The field ends at the inverse blank."
+      },
+      "ruleValidation": {
+        "step": "rule-validation",
+        "cursor": "hidden",
+        "rows": {
+          "35": "  > unknownprobe(RULE_PATH)",
+          "36": "  ✘ Tool names must start with uppercase.",
+          "37": "    Use a rule like Bash(ls *) or Edit(src/**)"
+        },
+        "inverse": [
+          [35, 27, 28]
+        ],
+        "note": "The title, instructions and Rule label move up one row. The footer stays on 39.",
+        "lengths": [39, 42]
+      },
+      "ruleSaved": "Same rows and caret as ruleValidation after the second Enter.",
+      "writes": {}
+    },
+    {
+      "name": "rf-bash-colon-star",
+      "steps": "type '/permissions', Enter, Down, Enter, type 'Bash(:*)', Enter, Enter, Escape, Escape, Escape, Ctrl+C, Ctrl+C",
+      "input": "Bash(:*)",
+      "ruleTyped": {
+        "step": "rule-typed",
+        "cursor": "hidden",
+        "rows": {
+          "36": "  > Bash(:*)"
+        },
+        "inverse": [
+          [36, 12, 13]
+        ],
+        "note": "The field ends at the inverse blank."
+      },
+      "ruleValidation": {
+        "step": "rule-validation",
+        "cursor": "hidden",
+        "rows": {
+          "35": "  > Bash(:*)",
+          "36": "  ✘ Prefix cannot be empty before :*.",
+          "37": "    Specify a command prefix before :*"
+        },
+        "inverse": [
+          [35, 12, 13]
+        ],
+        "note": "The title, instructions and Rule label move up one row. The footer stays on 39.",
+        "lengths": [35, 34]
+      },
+      "ruleSaved": "Same rows and caret as ruleValidation after the second Enter.",
+      "writes": {}
+    }
+  ],
+  "expected": {
+    "providerRequests": "none",
+    "exitCode": "0 for the six rejected inputs. The harness terminated rf-read-empty after the exit wait expired.",
+    "files": "The user file stays as seeded. No project file appears. Only rf-read-empty creates {workspace}\\.claude\\settings.local.json. Its home excludes file matches fixtures/settings/permissions-panel-flows-120x40.json cases[2].created."
+  },
+  "negativePath": "Empty input, (), Bash(), both lowercase names and Bash(:*) leave the form open and create no settings file.",
+  "identity": {
+    "undecided": {
+      "settingsPaths": "The project and local paths use .claude and the profile uses CLAUDE_CONFIG_DIR.",
+      "productName": "rf-read-empty ruleValidation rows 31 and 32 name Claude Code and Anthropic. The destination labels use .claude. The Allow description uses 'Claude Code' in place of the product placeholder in fixtures/authorization/turn-keys-120x40.json cases[10] (k-panel) steps[0].rows.33."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE, also the run root. {workspace} and {profile} are the ws and profile directories under the run root. {dummyKey} replaces the credential and {mockPort} the loopback mock port.",
+    "Rows and columns count from zero. Each inverse span gives row, first column and exclusive end column. The terminal cursor is separate. Trailing ASCII spaces are dropped. U+00A0 is written \\u00a0.",
+    "lengths counts characters without indentation for each error or note row in order, excluding the input or rule. The full screen rows retain indentation."
+  ],
+  "coverage": "One run per input, seven launches for permissions-rule-forms. There is no separate rule-destination snapshot. In rf-read-empty the destination is visible at rule-validation and the saved row and file were captured. At esc-1 and esc-2 the saved list was still visible. At esc-3 Rewind was visible above the footer and the transcript showed the addition. The harness ended the run (code 49374). Normal exit is not covered. The note on Read(*) does not establish the rule's effect on a Read request."
+}

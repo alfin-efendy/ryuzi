@@ -1,0 +1,85 @@
+{
+  "case": "print-prompt-argument-and-text-formats",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "d0908b59-aad5-43af-b005-66a510bd0284",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "fresh profile, workspace, home and temporary directories per run under a probe root on another drive than the account's home; the home directory is the workspace's parent and also holds the profile, app data and temporary directories. No directory from the probe root up to the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git",
+    "project instruction-file discovery disabled so no directory above the probe root can contribute",
+    "dummy API key; provider base URL at the loopback recording mock (tools/mock-provider) answering every Messages request with a streamed one-line reply",
+    "ANTHROPIC_MODEL=claude-opus-5-5 in every case except the control, which leaves it unset",
+    "environment built from scratch: system variables and a minimal PATH; TEMP and TMP name the same per-run directory; telemetry, nonessential traffic and updates disabled",
+    "HTTPS_PROXY and HTTP_PROXY at a refusing logger on the node's assigned loopback port; NO_PROXY=127.0.0.1,localhost. The logger recorded no connection in any run",
+    "color disabled",
+    "piped stdin, stdout and stderr; stdin is written as stated, then closed",
+    "the process shares the harness's console: no creation flag gives it a console of its own",
+    "the process starts suspended inside a job object, so every process that joins its job is counted"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "ANTHROPIC_MODEL": "claude-opus-5-5",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "reply": "Mock reply.",
+    "usage": { "input_tokens": 12, "output_tokens": 5 }
+  },
+  "cases": [
+    {
+      "argv": ["-p", "Reply with one line."],
+      "stdinUtf8": "",
+      "promptBlockUtf8": "Reply with one line.",
+      "note": "a prompt argument with empty stdin: text output is the default"
+    },
+    {
+      "argv": ["-p", "Reply with one line.", "--output-format", "text"],
+      "stdinUtf8": "",
+      "promptBlockUtf8": "Reply with one line.",
+      "note": "the explicit text format gives the same bytes, request and entries as the default"
+    },
+    {
+      "argv": ["-p", "--output-format", "text"],
+      "stdinUtf8": "Reply with one line.\n",
+      "promptBlockUtf8": "Reply with one line.\n",
+      "note": "as fixtures/print/stdin-text.json: the trailing LF of stdin reaches the Provider"
+    },
+    {
+      "argv": ["-p", "--input-format", "text"],
+      "stdinUtf8": "Reply with one line.\n",
+      "promptBlockUtf8": "Reply with one line.\n",
+      "note": "the explicit text input format reads stdin as without the option"
+    },
+    {
+      "control": "ANTHROPIC_MODEL unset",
+      "argv": ["-p", "Reply with one line."],
+      "stdinUtf8": "",
+      "promptBlockUtf8": "Reply with one line.",
+      "note": "the comparator answers with its built-in default for an API key, the same claude-opus-5-5, and sends a request identical in shape to the cases above. ADR 0020 makes this a deliberate difference: without a configured Model, Ryuzi writes its no-model line to stderr and exits 1"
+    }
+  ],
+  "expected": {
+    "stdoutUtf8": "Mock reply.\n",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "providerRequests": 1,
+    "request": {
+      "shape": "fixtures/print/stdin-text.json expected.request: the same method and target, header names and static values in the same order, body keys in the same order, and the same stream, max_tokens, thinking, context_management, output_config and metadata.user_id keys",
+      "model": "claude-opus-5-5",
+      "stream": true,
+      "promptPlacement": "The case's promptBlockUtf8 is the last text block of the first (user) message, byte for byte; one context reminder block precedes it."
+    },
+    "entriesAfterExit": "fixtures/print/stdin-text.json expected.entriesAfterExit (profile and temporary directory), the file-watch probe under the timed rule of fixtures/print/file-watch-probe-timing.json",
+    "stillEmptyAfterExit": ["workspace", "home (excluding the probe directories inside it)", "local app data", "roaming app data"],
+    "processes": { "created": 1, "runningAfterExit": 0 }
+  },
+  "identity": "The request's identity headers and the default model are recorded as undecided in fixtures/print/stdin-text.json identity.undecided; that list applies here unchanged.",
+  "normalizations": [
+    "{mockPort}, {bodyLength} and {dummyKey} are per-run; the session ID is a fresh UUID v4 shared by the session header, metadata.user_id.session_id and the session file name, as in fixtures/print/stdin-text.json.",
+    "Profile entries are the comparator's own layout under its configuration directory; they are recorded, not prescribed. The temporary directory's file-watch probe is transient (ADR 0015) and its claude/ is compared as Ryuzi's empty ryuzi/ (ADR 0019)."
+  ],
+  "coverage": "Five argument lists, twice each in fresh profiles. A prompt argument is used as given (no LF is added); text output is the reply and one LF in every form. Not covered: JSON with these forms (fixtures/print/option-orders-and-repeats.json, fixtures/print/argument-and-stdin-join.json), a model other than the default, and stream-json."
+}

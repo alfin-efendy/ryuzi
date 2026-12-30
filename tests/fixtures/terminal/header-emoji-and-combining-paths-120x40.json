@@ -1,0 +1,56 @@
+{
+  "case": "header-emoji-and-combining-paths-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "08447610-07ac-4665-9cc8-438d24119783",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself. The harness records the pseudo console's output, not the bytes the comparator writes, and its terminal emulator decides the cell widths shown below",
+  "conditions": [
+    "the probe directories, environment and seeded onboarding of fixtures/terminal/lone-esc-hold-120x40.json: trusted workspace, no arguments, no connection opened (the loopback logger used as proxy and base URL logged none). The renderer is the default fullscreen one ('fs') or the classic one ('cl', settings.json with \"tui\":\"default\")",
+    "three workspace names under '{probeDir}\\{case}\\{run}\\': emo-short 'ws-' + WT + ' ' + EA + ' ' + JP + ' ' + TH; emo-long 'ws-' + 35 × WT (no 'a': the prefix is already odd); comb-long 'ws-a' + 70 × EA. WT is U+1F469 U+200D U+1F4BB (woman technologist, a ZWJ sequence), EA is 'e' U+0301 (e with a combining acute), JP is U+1F1EF U+1F1F5 (the flag of Japan, two regional indicators), TH is U+1F44D U+1F3FD (thumbs up, medium skin tone)",
+    "six comparator cases (emo-short-fs, emo-short-cl, emo-long-fs, emo-long-cl, comb-long-fs, comb-long-cl), two runs each in fresh profiles (r01 and r02 of evidenceId): snapshots at the composer's first frame and 2.5 s later, then Ctrl+C twice to exit",
+    "four controls of the pseudo console itself, two runs each, which print three lines without the comparator: L1 'ws-' + WT + ' ' + EA + ' ' + JP + ' ' + TH, L2 'ws-a' + 35 × WT and L3 'ws-a' + 70 × EA. L2 starts 'ws-a', unlike the emo-long workspace name. ctl-emoji-type: cmd /d /c type of a UTF-16LE file with a BOM holding L1-L3, each line ended CR CR LF (the driver's text-mode write doubles the CR). ctl-emoji-u8: one WriteFile of L1-L3 in UTF-8, separated by LF, after setting the output code page to 65001. ctl-emoji-wide: the same text in one WriteConsoleW. ctl-emoji-cup: each cluster written in UTF-8 after CSI row;col H at the column the comparator's cell count gives it (WT, JP and TH 2 cells, EA 1), L1 on row 1, L2 on row 3 and L3 on row 5. The probe-owned writer's source is in the evidence",
+    "re-measurement (evidence 9c918317-8062-4da2-988c-68b24d8cc67f), after an independent verifier's round (acaf63d9-1b5f-48d0-a319-990839373d4c): the six comparator cases with the same seed and steps, two runs each in fresh profiles under another label directory of 21 characters; the four controls with L1-L3 (runs a01 and a02) and with L2 as 'ws-' + 35 × WT (runs p01 and p02), the type file again ended CR CR LF. HTTPS_PROXY, HTTP_PROXY and ANTHROPIC_BASE_URL at a refusing loopback logger on the node's assigned port (127.0.0.1:19181 measured), which logged no connection. PATH held no git, and the git egress guard was set (GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND at a stub that logs its arguments and exits 255); the stub logged nothing",
+    "type control with exact line ends (evidence fa91bb8b-ca6d-49ed-9c0e-edfe8e40ccc3), in the same environment: cmd /d /c type of a UTF-16LE file with a BOM whose lines end CR LF, three runs with L1-L3 (a01-a03) and three with L2 as 'ws-' + 35 × WT (p01-p03; the same 700 bytes as the verifier's file)"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "expected": {
+    "pathRow": "the header's third row (row 3 fullscreen, row 2 classic) is '{logo3}' followed by the path; the two renderers show the same row content",
+    "emo-short": {
+      "text": "{logo3}{probeDir}\\{case}\\{run}\\ws-👩 é🇯 👍🏽",
+      "codePointsAfterWs": ["U+1F469", "U+0020", "U+0065", "U+0301", "U+1F1EF", "U+0020", "U+1F44D", "U+1F3FD"],
+      "cells": { "53": "U+1F469 (2 cells)", "55": "space", "56": "e U+0301 (1 cell)", "57": "U+1F1EF (1 cell)", "58": "space", "59": "U+1F44D (2 cells)", "61": "U+1F3FD (2 cells)" },
+      "note": "the ZWJ and the laptop, the second regional indicator and the space between the e and the flag are absent from the pseudo console's output; the row ends at cell 62, where the comparator's own count (WT, JP and TH 2 cells each) also ends it. The path is not cut"
+    },
+    "emo-long": {
+      "text": "{logo3}{probeDir}\\{case}\\{run}\\ws-{31 × 👩}…",
+      "cells": "31 women U+1F469 at cells 52, 54, ... 112, 2 cells each, then '…' at cell 114; no ZWJ or laptop",
+      "note": "the path is cut after 31 clusters: 41 + 31 × 2 = 103 cells plus '…' fit the 105-cell width max(120 − 15, 20), so the comparator counts each ZWJ sequence as 2 cells"
+    },
+    "comb-long": {
+      "text": "{logo3}{probeDir}\\{case}\\{run}\\ws-a{61 × é}…",
+      "codePoints": "each é is e followed by U+0301, kept in the output; one cell each",
+      "note": "the path is cut after 61 clusters: 43 + 61 = 104 cells plus '…', so the comparator counts e with its combining mark as 1 cell"
+    },
+    "rawWrites": {
+      "compared": "every write of the path text in the pseudo console's output carries the same code points as the row; a classic run writes it once",
+      "observed": "not compared: the path text comes once with the first frame and, in fullscreen runs, may come again while the start-up animation runs; every repeat came 156-1406 ms after the first frame. Writes per fullscreen run (emo-short r01 and r02, then emo-long r01 and r02): evidenceId 8, 9, 1, 9; acaf63d9 8, 9, 5, 14 with a 38-character {probeDir} and 3, 7, 3, 17 with a 21-character one; 9c918317 4, 9, 4, 1; that is 1-17. comb-long wrote it once in each of its 8 fullscreen runs. Sources: 9c918317 _ana/summary.txt and _ana/raw-path-writes-08447610.txt; acaf63d9 _ana/raw-path-writes-probedir38.txt and _ana/raw-path-writes-probedir21.txt"
+    },
+    "controls": {
+      "typeU8Wide": "with L1-L3, cmd's type, the UTF-8 WriteFile and WriteConsoleW all reach the screen with every code point: WT as U+1F469 U+200D (2 cells) and U+1F4BB (2 cells), each regional indicator 1 cell, TH as two 2-cell characters, EA as one cell with its mark. L2 leaves cell 96 blank and wraps after cell 118, so its 29th laptop starts row 2. The type file's line ends do not change this: CR CR LF (evidenceId; 9c918317 a01 and a02) and CR LF (fa91bb8b a01-a03; acaf63d9 a01 and a02)",
+      "wsPrefixL2": "with L2 as 'ws-' + 35 × WT, the UTF-8 WriteFile and WriteConsoleW keep every code point, and L2 has no blank cell and wraps after cell 118, so its 30th woman starts row 2 (9c918317 p01 and p02). cmd's type keeps every code point when the file's lines end CR CR LF (9c918317 p01 and p02), but shows the 11th laptop of L2 as two U+FFFD, in the raw output too, when they end CR LF (fa91bb8b p01-p03; acaf63d9 r01 and r02). The type control's result thus depends on the file's exact bytes, not only on its text",
+      "cup": "placing each cluster with CSI row;col H at the comparator's cell count loses the ZWJ and the laptop, the second regional indicator and the combining mark of every cluster but the last of each line: L1 shows 'ws-👩 e 🇯 👍🏽', L2 34 women then a whole WT, L3 69 'e' then one 'é'",
+      "reading": "the comparator's rows match neither control: they keep the combining marks, which the cluster-by-cluster control loses, and lose the ZWJ tails and the second regional indicator, which the whole-text controls keep. Whether the comparator or the pseudo console drops them cannot be seen through the pseudo console"
+    },
+    "negativePath": "a path of CJK characters is cut by cells in the same way (fixtures/terminal/header-wide-and-space-paths-120x40.json)"
+  },
+  "staticReading": "the path is cut by grapheme and measured in cells to max(columns − 15, 20) (fixtures/terminal/header-wide-and-space-paths-120x40.json). A cell-width function in the comparator's bundle segments text into graphemes and gives an emoji grapheme that holds a ZWJ or a skin-tone modifier 2 cells, otherwise summing its code points' widths; that the header uses this function, and how the renderer writes such a grapheme to the terminal, were not traced. The cut positions above agree with it",
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/first-run-120x40.json; {logo3} is the third logo row with its gap (11 cells); {probeDir} is the probe's label directory, an absolute path of 21 characters (the cell positions and cut counts of expected assume that length), and {case} and {run} are the probe's own directory names; trailing spaces are ignored. Cells are 0-based columns as the harness's emulator places them. The logo cells of the fullscreen first frame were blank in some runs (the start-up animation) and are compared only at 2.5 s.",
+    "The counts and times in expected.rawWrites.observed are observed values, not compared: they depend on when the pseudo console repaints the row during the start-up animation."
+  ],
+  "correction": "the version verified at 36a5cc9 said the path text was written '1-9 times per fullscreen run', a timing-dependent count stated as a fixed value, and named the controls' lines as \"('ws-a' prefixes as above)\", which can be read as the emo-long name 'ws-' + 35 × WT. An independent verifier (evidence acaf63d9-1b5f-48d0-a319-990839373d4c) counted 1-17 writes per fullscreen run, and with 'ws-' + 35 × WT in a CR LF file saw cmd's type show a laptop as two U+FFFD. The re-measurement 9c918317 counted 1-9 again, with repeats up to 1406 ms after the first frame, and found that the type file the driver's code writes ends its lines CR CR LF; fa91bb8b reproduced the verifier's U+FFFD with a CR LF file and the 'ws-' line, and found none with the 'ws-a' line. rawWrites now states the counts and times as observed values, conditions spell out the three lines and the type file, and the controls state the 'ws-' variant of L2 and the type file's line ends",
+  "coverage": "Two runs per case in evidenceId and two in the re-measurement 9c918317 agreed on every snapshot at 2.5 s, and the classic ones also at the first frame; the fullscreen first frames differed only in the logo cells. The re-measurement reproduced every literal value of expected with a 21-character {probeDir}, as the verifier's runs acaf63d9 did with one of 21 characters; with one of 38 characters they matched the rule. Not covered: Windows Terminal, where the pseudo console may forward the sequences differently; the trust dialog's path row; the classic renderer at other widths; other emoji kinds (keycaps, variation selectors, tag sequences)."
+}

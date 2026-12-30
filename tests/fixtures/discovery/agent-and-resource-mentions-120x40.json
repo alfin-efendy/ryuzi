@@ -1,0 +1,744 @@
+{
+ "case": "agent-and-resource-mentions-120x40",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "17180a8e-1c4a-4563-89ec-f5dec817ec99",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "fresh profile, home, app data, temporary and workspace directories for each run, all in one run directory under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH (System32, Windows, Wbem, WindowsPowerShell), plus Git for Windows' cmd directory where a case says git is on PATH; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; NO_PROXY=127.0.0.1,localhost; HTTPS_PROXY and HTTP_PROXY at a refusing loopback logger on the node's assigned proxy port (measured: 127.0.0.1:19110), which answers every connection with 403; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok')",
+  "seeded onboarding: before launch 1 the probe wrote the profile's .claude.json (hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters in customApiKeyResponses.approved, and hasTrustDialogAccepted true for the workspace, keyed by the path with forward slashes) and settings.json ({\"theme\": \"auto\"}). No onboarding screen or trust dialog was shown",
+  "launch 1 of every run is the seeded profile's first start: the MCP server dialog of 'mcpDialog' (Up twice selects 'Use this MCP server', then Enter), the composer, 8 s idle, then Ctrl+C twice. In it the comparator tried the official plugin marketplace through the proxy (CONNECT downloads.claude.ai:443), which the logger refused, and recorded the attempt in .claude.json (fail reason git_unavailable, retry count 1, next retry 7,200,000 ms after the attempt). The measured launches 2 to 4 are relaunches into that profile and workspace within that time; none opened a proxy connection. Precondition (fixtures/discovery/warmup-marketplace-record-120x40.json, evidence 43c5b924-c44d-453c-b6a5-bc19eee4b0ef): the measured launches' empty proxyEvents hold only because launch 1 recorded the marketplace attempt in .claude.json (officialMarketplaceAutoInstallAttempted true, a next retry time after the measured launch's start) before its Ctrl+C. On an idle machine that took under 1 s from the composer's first frame; with every logical processor busy it took up to 8.6 s, past the 8 s idle, so a run that repeats this case checks the record before the measured launch instead of relying on the idle time. Without the record the measured launch makes the attempt itself and its proxyEvents are not empty; without git the attempt is the single CONNECT downloads.claude.ai:443 and the record's fail reason is git_unavailable (this fixture's rows were not re-run without the record)",
+  "API key profile without a claude.ai account; default model and effort; ANTHROPIC_API_KEY held a dummy key beginning 'sk-ant-api03-', sent as x-api-key with no Authorization header; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset",
+  "keys are win32-input-mode records; typed text is sent in one write",
+  "a probe watcher polled the profile's top level, sessions/ and backups/ and the temporary directory's claude/ tree about once a millisecond in every launch (as in evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc)",
+  "the workspace is not a git repository and holds README.md ('# Probe workspace', a blank line, 'Mention probe readme line.'), the agent .claude/agents/probe-agent.md and the .mcp.json of 'contributions'. The .mcp.json names one stdio server 'probe': node running the probe script mcp/server.js of 'contributions' from the run directory, with the path of its log file as the second argument",
+  "the workspace is not a git repository and holds README.md ('# Probe workspace', a blank line, 'Mention probe readme line.'), the agent .claude/agents/probe-agent.md and the .mcp.json of 'contributions'. The .mcp.json names one stdio server 'probe': node running the probe script mcp/server.js of 'contributions' from the run directory, with the path of its log file as the second argument",
+  "each mention is submitted in its own relaunch (launches 2 and 3), so each has a fresh session; the mock answers every request with a streamed 'ok'. Launch 4 submits nothing",
+  "three run-directory forms, two runs each (runDirForms); git is not on PATH"
+ ],
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [],
+ "stdinUtf8": null,
+ "summary": "what a submitted agent mention and a submitted MCP resource mention send, with a workspace agent and a local stdio MCP server, and how the run directory's path changes the rows and the selection",
+ "runDirForms": {
+  "A": "{runDir} is {labelDir}\\km1 or {labelDir}\\km2: no folder from the drive root down to the folder that holds the loaded agent file ({workspace}\\.claude\\agents\\) has a path that holds the letters of 'probe-ag' or 'archive' in order, so the only absolute path that matches is the loaded agent file itself, for 'probe-ag'. The condition covers the folders below the workspace too: under a label folder that holds 'probe' and a later '-', {workspace}\\.claude\\agents\\ matches '@probe-ag' with the 'a' of .claude and the 'g' of agents, and is listed (run km1 of evidence 19920cd3-86f3-469e-bf16-31519860ba15)",
+  "B": "{runDir} is {labelDir}\\probe-ag-archive-1 or -2: the run directory's own name holds both queries' letters in order, so the run directory and every folder below it that holds the loaded agent file also match",
+  "C": "{runDir} is {labelDir}\\probe-ag-archivex-1 or -2: form B's name one character longer",
+  "labelDir": "{labelDir} is the folder that holds this evidence's run directories, 21 characters long with the drive and two folders below the drive root; no query's letters occur in it in order. {runDir} is a run directory in it, named as runDirForms says."
+ },
+ "pathDependence": "Yes. Every row with an absolute path depends on the run directory, and so does what Down and Enter reach. With '@probe-ag', form A lists the loaded agent file's absolute path last (row 35, after both resources); forms B and C list the run directory itself ('{runDir}\\') at row 33, between the agent and the resources, and push the agent file's absolute path and the folders above it below the fifth row. With '@archive', form A lists only the resource; forms B and C list the run directory first and four folders or files below it, so Down selects '{runDir}\\' and Enter inserts a folder mention instead of the resource. The submission then differs: form A reads the resource; forms B and C send the folder mention, for which the comparator lists the folder with a Bash call ('Listed directory ..\\'). Forms B and C (names one character apart) agreed on every row after the normalizations. Rows without an absolute path, the agent row, the description column (36) and the typed agent mention agreed in all three forms",
+ "contributions": {
+  "workspace": {
+   ".claude/agents/probe-agent.md": "---\nname: probe-agent\ndescription: Probe agent for mention tests\n---\nYou are the probe agent. Reply briefly.\n",
+   ".mcp.json": "{\n  \"mcpServers\": {\n    \"probe\": {\n      \"command\": \"{nodeExeJson}\",\n      \"args\": [\"{runDirJson}\\\\mcp\\\\server.js\", \"{runDirJson}\\\\mcp\\\\server.log\"]\n    }\n  }\n}\n"
+  },
+  "runDir": {
+   "mcp/server.js": "// Stdio MCP server stub for c03-w4 (C03 wave 4 probes). Newline-delimited\n// JSON-RPC. It offers two resources and nothing else (no prompts, no tools,\n// no resource templates). It logs every message it receives and every reply\n// it sends to the file named by its first argument.\n\"use strict\";\nconst fs = require(\"fs\");\nconst readline = require(\"readline\");\n\nconst logPath = process.argv[2];\nfunction log(dir, msg) {\n  fs.appendFileSync(logPath, JSON.stringify({ t: Date.now(), dir, msg }) + \"\\n\");\n}\nfunction send(msg) {\n  log(\"out\", msg);\n  process.stdout.write(JSON.stringify(msg) + \"\\n\");\n}\n\nconst RESOURCES = [\n  {\n    uri: \"probe://notes/archive\",\n    name: \"archive\",\n    title: \"Archived notes\",\n    description: \"Archived probe notes\",\n    mimeType: \"text/plain\",\n  },\n  {\n    uri: \"probe://notes/today\",\n    name: \"today\",\n    title: \"Today's notes\",\n    description: \"Probe notes for today\",\n    mimeType: \"text/plain\",\n  },\n];\nconst TEXT = {\n  \"probe://notes/archive\": \"Archive line one.\\nArchive line two.\\n\",\n  \"probe://notes/today\": \"Today line one.\\n\",\n};\n\nconst rl = readline.createInterface({ input: process.stdin });\nrl.on(\"line\", (line) => {\n  let msg;\n  try {\n    msg = JSON.parse(line);\n  } catch {\n    log(\"in-unparsed\", line);\n    return;\n  }\n  log(\"in\", msg);\n  if (msg.id === undefined) return; // notification\n  const reply = (result) => send({ jsonrpc: \"2.0\", id: msg.id, result });\n  switch (msg.method) {\n    case \"initialize\":\n      reply({\n        protocolVersion: (msg.params && msg.params.protocolVersion) || \"2025-06-18\",\n        capabilities: { resources: {} },\n        serverInfo: { name: \"probe\", version: \"0.0.1\" },\n      });\n      break;\n    case \"resources/list\":\n      reply({ resources: RESOURCES });\n      break;\n    case \"resources/templates/list\":\n      reply({ resourceTemplates: [] });\n      break;\n    case \"resources/read\": {\n      const uri = msg.params && msg.params.uri;\n      if (TEXT[uri] === undefined) {\n        send({ jsonrpc: \"2.0\", id: msg.id, error: { code: -32002, message: \"Resource not found\" } });\n      } else {\n        reply({ contents: [{ uri, mimeType: \"text/plain\", text: TEXT[uri] }] });\n      }\n      break;\n    }\n    case \"ping\":\n      reply({});\n      break;\n    default:\n      send({ jsonrpc: \"2.0\", id: msg.id, error: { code: -32601, message: \"Method not found\" } });\n  }\n});\n"
+  }
+ },
+ "mcpDialog": {
+  "rows": {
+   "rowRange": [
+    0,
+    11
+   ],
+   "1": "{ruleFullWidth}",
+   "2": "  New MCP server found in this project: probe",
+   "4": "  MCP servers may execute code or access system resources. All tool calls require approval. Learn more in the MCP",
+   "5": "  documentation.",
+   "7": "    Use this MCP server",
+   "8": "    Use this and all future MCP servers in this project",
+   "9": "  ❯ Continue without using this MCP server",
+   "11": "  Enter to confirm · Esc to reject"
+  },
+  "note": "launch 1 (no trust dialog: the seed trusts the workspace): the dialog of fixtures/discovery/mcp-prompts-and-resources-120x40.json; Up twice selects 'Use this MCP server'"
+ },
+ "mention": {
+  "agent": "a submitted @\"probe-agent (agent)\" adds no file read and no message of its own. The trailing system-role message, which otherwise holds only the environment block, starts with a sentence that asks the model to invoke the agent by its name ('probe-agent'), then a blank line and the environment block. The prompt is sent as typed. The turn still goes to the main model with the usual 15 tools; no request names the agent's file or body",
+  "resource": "a submitted @probe:probe://notes/archive makes the comparator call resources/read with {\"uri\": \"probe://notes/archive\"} after Enter and before the turn. The trailing system-role message starts with the resource's full text, introduced as the full contents of the resource and followed by an instruction not to read it again unless it may have changed, then a blank line and the environment block. The text, which ends with a newline here, is followed by one more newline before the instruction; whether a text without a final newline gets two was not measured. The prompt is sent as typed. The transcript shows 'Read MCP resource <name> from <server>'"
+ },
+ "helperModel": "the first request of each submission is the session-naming helper request (no tools); it goes to claude-haiku-5-5 under the key form in conditions, as stated in helperModel of fixtures/discovery/mention-submit-120x40.json. The turn uses the default main model, claude-opus-5-5",
+ "staticReading": "the @ list merges three sources by score: file suggestions, scored on the path (consecutive matched characters, characters after a path separator and shorter paths score higher) and capped at 15, from a file index that holds the workspace's files plus the absolute paths of the configuration files the comparator loaded and of every folder above them; agents; and MCP resources (both fuzzy-matched on their labels). Every list is sorted by that score, so an absolute path that holds the query's letters in order joins the list, and where it ranks depends on the whole path. The weights are not part of this fixture",
+ "launches": [
+  {
+   "name": "agent mention: launch 2",
+   "steps": [
+    {
+     "input": {
+      "text": "@probe-ag"
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "31": "    + .claude\\agents\\probe-agent.md",
+      "32": "    * probe-agent (agent)           Probe agent for mention tests",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @probe-ag",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "pathDependentRows": {
+      "rows": [
+       33,
+       35
+      ],
+      "A": {
+       "33": "    ◇ probe:probe://notes/today     Probe notes for today",
+       "34": "    ◇ probe:probe://notes/archive   Archived probe notes",
+       "35": "    + {workspace}\\.claude\\agents\\probe-agent.md"
+      },
+      "B, C": {
+       "33": "    + {runDir}\\",
+       "34": "    ◇ probe:probe://notes/today     Probe notes for today",
+       "35": "    ◇ probe:probe://notes/archive   Archived probe notes"
+      }
+     },
+     "drawnCursor": {
+      "row": 37,
+      "column": 11
+     },
+     "note": "the query matches the agent file by its relative path, the agent, both resources, and absolute paths that hold its letters in order (pathDependentRows). The description column is 36 in every form = 6 + the longest label with a description ('probe:probe://notes/archive', 27 cells) + 3: file paths, which have no description, do not move it"
+    },
+    {
+     "input": {
+      "text": "@\"probe-agent (agent)\" say hello",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ @\"probe-agent (agent)\" say hello",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 37,
+      "column": 34
+     },
+     "note": "the label that Enter on the agent row inserts (fixtures/discovery/agent-mentions-120x40.json), typed in one write"
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 3500
+     },
+     "rows": {
+      "rowRange": [
+       4,
+       39
+      ],
+      "6": "❯ @\"probe-agent (agent)\" say hello",
+      "8": "● ok",
+      "10": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "the transcript shows the prompt and the reply, with no attachment row"
+    },
+    {
+     "input": {
+      "keys": [
+       "Ctrl+C",
+       "Ctrl+C"
+      ]
+     },
+     "exitCode": 0,
+     "mainScreenAfterExit": {
+      "1": "Resume this session with:",
+      "2": "{command} --resume {sessionId}"
+     }
+    }
+   ],
+   "files": {
+    "home": [
+     "added AppData/Local/claude-cli-nodejs/Cache/{projectKey}/mcp-logs-probe/{logTimestamp}.jsonl",
+     "modified AppData/Local/claude-cli-nodejs/Cache/{projectKey}/mcp-logs-probe/{logTimestamp}.jsonl"
+    ],
+    "profile": [
+     "added history.jsonl",
+     "added projects",
+     "added projects/{projectKey}",
+     "added projects/{projectKey}/memory",
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ],
+    "temp": [
+     "added claude/{tempKey}/{sessionId}",
+     "added claude/{tempKey}/{sessionId}/started"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}"
+   ],
+   "mockRequests": [
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-haiku-5-5",
+     "stream": true,
+     "tools": 0,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "<session>\n@\"probe-agent (agent)\" say hello\n</session>{titleInstruction}"
+       ]
+      }
+     ]
+    },
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-opus-5-5",
+     "stream": true,
+     "tools": 15,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "{attributionReminder}",
+        "@\"probe-agent (agent)\" say hello"
+       ]
+      },
+      {
+       "role": "system",
+       "content": [
+        "{agentMentionReminder: 'probe-agent'}\n\n{environmentBlock: 'Is a git repository: false', 'Shell: bash'}"
+       ]
+      }
+     ]
+    }
+   ],
+   "proxyEvents": [],
+   "serverMethods": [
+    "server/discover",
+    "initialize",
+    "notifications/initialized",
+    "resources/list",
+    "resources/templates/list"
+   ]
+  },
+  {
+   "name": "MCP resource mention: launch 3",
+   "steps": [
+    {
+     "input": {
+      "text": "@archive"
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ @archive",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "pathDependentRows": {
+      "rows": [
+       31,
+       35
+      ],
+      "A": {
+       "35": "    ◇ probe:probe://notes/archive   Archived probe notes"
+      },
+      "B, C": {
+       "31": "    + {runDir}\\",
+       "32": "    ◇ probe:probe://notes/archive   Archived probe notes",
+       "33": "    + {workspace}\\",
+       "34": "    + {workspace}\\.claude\\",
+       "35": "    + {workspace}\\.claude\\agents\\"
+      }
+     },
+     "drawnCursor": {
+      "row": 37,
+      "column": 10
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ @archive",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "pathDependentRows": {
+      "rows": [
+       31,
+       35
+      ],
+      "A": {
+       "35": "  ❯ ◇ probe:probe://notes/archive   Archived probe notes"
+      },
+      "B, C": {
+       "31": "  ❯ + {runDir}\\",
+       "32": "    ◇ probe:probe://notes/archive   Archived probe notes",
+       "33": "    + {workspace}\\",
+       "34": "    + {workspace}\\.claude\\",
+       "35": "    + {workspace}\\.claude\\agents\\"
+      }
+     },
+     "note": "the first press selects the first row: the resource in form A, the run directory in forms B and C"
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "pathDependentRows": {
+      "rows": [
+       37,
+       37
+      ],
+      "A": {
+       "37": "❯ @probe:probe://notes/archive"
+      },
+      "B, C": {
+       "37": "❯ @{runDir}\\"
+      }
+     },
+     "drawnCursorByForm": {
+      "A": {
+       "row": 37,
+       "column": 31
+      },
+      "B": {
+       "row": 37,
+       "column": 45
+      },
+      "C": {
+       "row": 37,
+       "column": 46
+      }
+     },
+     "note": "Enter inserts the selected suggestion and one space: '@probe:probe://notes/archive' in form A, the run directory's absolute path with a final backslash in forms B and C"
+    },
+    {
+     "input": {
+      "text": "summarize it"
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "pathDependentRows": {
+      "rows": [
+       37,
+       37
+      ],
+      "A": {
+       "37": "❯ @probe:probe://notes/archive summarize it"
+      },
+      "B, C": {
+       "37": "❯ @{runDir}\\ summarize it"
+      }
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 3500
+     },
+     "rows": {
+      "rowRange": [
+       4,
+       39
+      ],
+      "9": "● ok",
+      "11": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "pathDependentRows": {
+      "rows": [
+       6,
+       7
+      ],
+      "A": {
+       "6": "❯ @probe:probe://notes/archive summarize it",
+       "7": "  ⎿  Read MCP resource archive from probe"
+      },
+      "B, C": {
+       "6": "❯ @{runDir}\\ summarize it",
+       "7": "  ⎿  Listed directory ..\\"
+      }
+     },
+     "note": "form A: '⎿  Read MCP resource archive from probe' (the resource's name and the server's name), then the reply. Forms B and C: '⎿  Listed directory ..\\' (the run directory relative to the workspace), then the reply"
+    },
+    {
+     "input": {
+      "keys": [
+       "Ctrl+C",
+       "Ctrl+C"
+      ]
+     },
+     "exitCode": 0,
+     "mainScreenAfterExit": {
+      "1": "Resume this session with:",
+      "2": "{command} --resume {sessionId}"
+     }
+    }
+   ],
+   "files": {
+    "home": [
+     "added AppData/Local/claude-cli-nodejs/Cache/{projectKey}/mcp-logs-probe/{logTimestamp}.jsonl",
+     "modified AppData/Local/claude-cli-nodejs/Cache/{projectKey}/mcp-logs-probe/{logTimestamp}.jsonl"
+    ],
+    "profile": [
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ],
+    "temp": [
+     "added claude/{tempKey}/{sessionId}",
+     "added claude/{tempKey}/{sessionId}/started"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}"
+   ],
+   "mockRequestsByForm": {
+    "A": [
+     {
+      "request": "POST /v1/messages",
+      "model": "claude-haiku-5-5",
+      "stream": true,
+      "tools": 0,
+      "messages": [
+       {
+        "role": "user",
+        "content": [
+         "<session>\n@probe:probe://notes/archive summarize it\n</session>{titleInstruction}"
+        ]
+       }
+      ]
+     },
+     {
+      "request": "POST /v1/messages",
+      "model": "claude-opus-5-5",
+      "stream": true,
+      "tools": 15,
+      "messages": [
+       {
+        "role": "user",
+        "content": [
+         "{attributionReminder}",
+         "@probe:probe://notes/archive summarize it"
+        ]
+       },
+       {
+        "role": "system",
+        "content": [
+         "{resourceContentsReminder: \"Archive line one.\\nArchive line two.\\n\"}\n\n{environmentBlock: 'Is a git repository: false', 'Shell: bash'}"
+        ]
+       }
+      ]
+     }
+    ],
+    "B, C": [
+     {
+      "request": "POST /v1/messages",
+      "model": "claude-haiku-5-5",
+      "stream": true,
+      "tools": 0,
+      "messages": [
+       {
+        "role": "user",
+        "content": [
+         "<session>\n@{runDir}\\ summarize it\n</session>{titleInstruction}"
+        ]
+       }
+      ]
+     },
+     {
+      "request": "POST /v1/messages",
+      "model": "claude-opus-5-5",
+      "stream": true,
+      "tools": 15,
+      "messages": [
+       {
+        "role": "user",
+        "content": "{bashCallReminder: {\"command\":\"ls '{runDirJson}'\",\"description\":\"Lists files in {runDirJson}\"}}"
+       },
+       {
+        "role": "user",
+        "content": [
+         "{bashResultReminder: \"home\\nmcp\\nprofile\\ntemp\\nws\\n\"}",
+         "{attributionReminder}",
+         "@{runDir}\\ summarize it"
+        ]
+       },
+       {
+        "role": "system",
+        "content": [
+         "{environmentBlock: 'Is a git repository: false', 'Shell: bash'}"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "proxyEvents": [],
+   "serverMethodsByForm": {
+    "A": [
+     "server/discover",
+     "initialize",
+     "notifications/initialized",
+     "resources/list",
+     "resources/templates/list",
+     "resources/read {\"uri\": \"probe://notes/archive\"}"
+    ],
+    "B, C": [
+     "server/discover",
+     "initialize",
+     "notifications/initialized",
+     "resources/list",
+     "resources/templates/list"
+    ]
+   }
+  },
+  {
+   "name": "whole lists: launch 4",
+   "steps": [
+    {
+     "input": {
+      "text": "@probe-ag"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "repeat": 16
+     },
+     "selectedByForm": {
+      "A": [
+       "+ .claude\\agents\\probe-agent.md",
+       "* probe-agent (agent)           Probe agent for mention tests",
+       "◇ probe:probe://notes/today     Probe notes for today",
+       "◇ probe:probe://notes/archive   Archived probe notes",
+       "+ {workspace}\\.claude\\agents\\probe-agent.md",
+       "+ .claude\\agents\\probe-agent.md",
+       "* probe-agent (agent)           Probe agent for mention tests",
+       "◇ probe:probe://notes/today     Probe notes for today",
+       "◇ probe:probe://notes/archive   Archived probe notes",
+       "+ {workspace}\\.claude\\agents\\probe-agent.md",
+       "+ .claude\\agents\\probe-agent.md",
+       "* probe-agent (agent)           Probe agent for mention tests",
+       "◇ probe:probe://notes/today     Probe notes for today",
+       "◇ probe:probe://notes/archive   Archived probe notes",
+       "+ {workspace}\\.claude\\agents\\probe-agent.md",
+       "+ .claude\\agents\\probe-agent.md"
+      ],
+      "B, C": [
+       "+ .claude\\agents\\probe-agent.md",
+       "* probe-agent (agent)           Probe agent for mention tests",
+       "+ {runDir}\\",
+       "◇ probe:probe://notes/today     Probe notes for today",
+       "◇ probe:probe://notes/archive   Archived probe notes",
+       "+ {workspace}\\.claude\\agents\\probe-agent.md",
+       "+ {workspace}\\",
+       "+ {workspace}\\.claude\\",
+       "+ {workspace}\\.claude\\agents\\",
+       "+ .claude\\agents\\probe-agent.md",
+       "* probe-agent (agent)           Probe agent for mention tests",
+       "+ {runDir}\\",
+       "◇ probe:probe://notes/today     Probe notes for today",
+       "◇ probe:probe://notes/archive   Archived probe notes",
+       "+ {workspace}\\.claude\\agents\\probe-agent.md",
+       "+ {workspace}\\"
+      ]
+     },
+     "note": "the whole list, wrapping to its first row after the last; form A: 5 rows, forms B and C: 9"
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     }
+    },
+    {
+     "input": {
+      "text": "@archive",
+      "afterDraft": ""
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "repeat": 16
+     },
+     "selectedByForm": {
+      "A": [
+       "◇ probe:probe://notes/archive   Archived probe notes",
+       "◇ probe:probe://notes/archive   Archived probe notes",
+       "◇ probe:probe://notes/archive   Archived probe notes",
+       "◇ probe:probe://notes/archive   Archived probe notes",
+       "◇ probe:probe://notes/archive   Archived probe notes",
+       "◇ probe:probe://notes/archive   Archived probe notes",
+       "◇ probe:probe://notes/archive   Archived probe notes",
+       "◇ probe:probe://notes/archive   Archived probe notes",
+       "◇ probe:probe://notes/archive   Archived probe notes",
+       "◇ probe:probe://notes/archive   Archived probe notes",
+       "◇ probe:probe://notes/archive   Archived probe notes",
+       "◇ probe:probe://notes/archive   Archived probe notes",
+       "◇ probe:probe://notes/archive   Archived probe notes",
+       "◇ probe:probe://notes/archive   Archived probe notes",
+       "◇ probe:probe://notes/archive   Archived probe notes",
+       "◇ probe:probe://notes/archive   Archived probe notes"
+      ],
+      "B, C": [
+       "+ {runDir}\\",
+       "◇ probe:probe://notes/archive   Archived probe notes",
+       "+ {workspace}\\",
+       "+ {workspace}\\.claude\\",
+       "+ {workspace}\\.claude\\agents\\",
+       "+ {workspace}\\.claude\\agents\\probe-agent.md",
+       "+ {runDir}\\",
+       "◇ probe:probe://notes/archive   Archived probe notes",
+       "+ {workspace}\\",
+       "+ {workspace}\\.claude\\",
+       "+ {workspace}\\.claude\\agents\\",
+       "+ {workspace}\\.claude\\agents\\probe-agent.md",
+       "+ {runDir}\\",
+       "◇ probe:probe://notes/archive   Archived probe notes",
+       "+ {workspace}\\",
+       "+ {workspace}\\.claude\\"
+      ]
+     },
+     "note": "form A: 1 row, forms B and C: 6"
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Ctrl+C",
+       "Ctrl+C"
+      ]
+     },
+     "exitCode": 0,
+     "mainScreenAfterExit": {},
+     "note": "the main screen is blank after exit: nothing was submitted, and the comparator printed no resume line"
+    }
+   ],
+   "files": {
+    "home": [
+     "added AppData/Local/claude-cli-nodejs/Cache/{projectKey}/mcp-logs-probe/{logTimestamp}.jsonl",
+     "modified AppData/Local/claude-cli-nodejs/Cache/{projectKey}/mcp-logs-probe/{logTimestamp}.jsonl"
+    ],
+    "temp": [
+     "added claude/{tempKey}/{sessionId}",
+     "added claude/{tempKey}/{sessionId}/started"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}"
+   ],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "serverMethods": [
+    "server/discover",
+    "initialize",
+    "notifications/initialized",
+    "resources/list",
+    "resources/templates/list"
+   ]
+  }
+ ],
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/mention-submit-120x40.json and fixtures/discovery/mcp-prompts-and-resources-120x40.json: {ruleFullWidth}, {workspace}, {runDir}, {runDirJson}, {nodeExeJson} (the node executable's path with doubled backslashes), {sessionId}, {projectKey}, {labelDir}, {labelDir}, and {verb}, {seconds} and {clock} in the completion line, which vary and are not compared. {labelDir} is the folder that holds this evidence's run directories, 21 characters long with the drive and two folders below the drive root; no query's letters occur in it in order. {runDir} is a run directory in it, named as runDirForms says. {labelDir} is the folder that holds this evidence's run directories, 21 characters long with the drive and two folders below the drive root; no query's letters occur in it in order. {runDir} is a run directory in it, named as runDirForms says.",
+  "In mockRequests, {titleInstruction}, {attributionReminder} and {environmentBlock} (with the git and shell lines) (with the git and shell lines) stand for comparator text that is not copied, as in fixtures/discovery/mention-submit-120x40.json. {agentMentionReminder: 'name'} stands for the comparator's sentence asking the model to invoke the named agent, and {resourceContentsReminder: \"text\"} for its framing of a resource's full text, given inside the braces as the server returned it; neither is copied. Within one content string, '\\n\\n' separates the parts as sent. System prompts, tool definitions and metadata are not recorded. Forms B and C also use {bashCallReminder: …} and {bashResultReminder: …} as in fixtures/discovery/mention-file-kinds-120x40.json. Forms B and C also use {bashCallReminder: …} and {bashResultReminder: …} as in fixtures/discovery/mention-file-kinds-120x40.json.",
+  "In home file paths, {logTimestamp} is the MCP log's UTC start time written as YYYY-MM-DDTHH-MM-SS-mmmZ. In temp, {tempKey} is 16 hexadecimal digits, the same in every launch of a run, and {sessionId} the launch's session ID.",
+  "serverMethods lists the JSON-RPC methods the probe server received in the launch, in order, from its log; resources/read is given with its params. The probe server answered server/discover with 'method not found' (-32601). File lists leave out the run directory's mcp/ folder, where the probe server writes its log.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), as in fixtures/terminal/composer-editing-120x40.json; prompt echoes in the transcript use an ordinary space. drawnCursor is the single inverse cell the comparator draws as its cursor.",
+  "Step inputs: text is typed in one write at the cursor. afterDraft \"\" means the driver first deleted the draft that the previous step left with Backspace presses (two more than its length) and typed the text into the empty composer. A text step without afterDraft is typed into the draft the previous step left, which is empty at the start of a launch. keys are sent in order. repeat n sends the keys n times, one press at a time once the screen has settled; 'selected' lists the selection after each press. Rows are read about 500 ms after the output that followed the input settled (400 ms of quiet), unless waitMs says otherwise. Whole-list steps without rows only set up the next step.",
+  "pathDependentRows gives, for the rows in its 'rows' range, each run-directory form's rows (runDirForms); both runs of a form agreed on them, and forms that agreed share one key. They are observed, not compared across forms: which absolute paths match a query, and where they rank, depend on the letters and the length of the folders above the workspace (staticReading). rows leaves that range out. drawnCursorByForm, selectedByForm, mockRequestsByForm and serverMethodsByForm are read the same way.",
+  "Row 35, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json. Row 35 is listed only when a menu row or notice holds it; footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch added, modified or removed, read from the step snapshots and the watcher (the key file's temporary sessions/{pid}.{hash}.key.tmp.{hex8} is left out, as in the earlier fixtures); timedTemp lists the file-watch probe claude/fswatch-probe-{hex12}/ and its file probe, read from the watcher. Both are timed effects, observed but not compared (ADR 0015); sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid}, {hash} and {hex12} and gives the order of the writes.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1)."
+ ],
+ "coverage": "Two runs of each run-directory form, each in its own fresh run directory (A: km1 and km2, B: probe-ag-archive-1 and -2, C: probe-ag-archivex-1 and -2 of this evidence; first input 1.8 to 1.9 s after the composer's first frame), agreed within each form on every listed row, selection, drawn cursor, exit status, file change, mock request, proxy event and server method of the measured launches after the normalizations; values given without a form agreed in all six runs. This restates the fixture of evidence 35737716-8106-4184-acbb-9d6d86c96eaf, whose runs used folders named run-agentres-<n> below a differently named label folder, a first launch through onboarding and the trust dialog, and a proxy responder that answered two reachability checks: there the agent file's absolute path ranked above the resources (row 33). Unverified: a user-scope or plugin agent, a built-in agent, the model actually invoking the agent (the mock replies 'ok'), a binary or very large resource, resource templates, a server that fails resources/read, an HTTP or SSE server, two resource mentions in one prompt, the comparator's exact score weights, and a workspace whose own folder names match a query"
+}

@@ -1,0 +1,196 @@
+{
+  "case": "plan-header-restore-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "4e89bab0-3c60-4b76-852e-b67690fd6cd7",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["--permission-mode", "plan", "--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "conditions": [
+    "Fresh home, onboarded profile, trusted workspace and temporary directory per launch. Offline inside a command sandbox. The initial profile settings.json holds {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"} with no permission rules.",
+    "The environment, loopback mock and dead proxy follow authorization/batch-no-escape-120x40.json conditions[1..3]. Wait for the composer, then idle 1500 ms. Exit with Ctrl+C twice.",
+    "During the 2000 ms hold the path {profile}\\plans\\plan-header-{adj}-{noun}.md from main request 1 messages[1].content[0].text was checked against the profile plans folder and the file was seeded with the queued plan. There was no Write call.",
+    "Main request tools, title handling, reminder and description lengths as in authorization/batch-no-escape-120x40.json expected.providerRequests. Main requests replay preceding completed replies. Queued scripts beyond the main request count are unused."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse", "--queue-events", "queue-3.sse"],
+    "scripts": [
+      {
+        "messageId": "msg_toolu_phr_1",
+        "delayMs": 2000,
+        "tool": "ExitPlanMode",
+        "id": "toolu_phr_1",
+        "input": {
+          "plan": "## Plan\n\n1. PLAN_STEP_ONE\n2. PLAN_STEP_TWO\n"
+        }
+      },
+      {
+        "messageId": "msg_phr_2",
+        "text": "PLAN_DONE"
+      },
+      {
+        "messageId": "msg_phr_3",
+        "text": "PLAN_EXTRA"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "input": null,
+      "label": "HEADER_BEFORE",
+      "note": "Rows 0, 4 and 5 are blank. Rows 1–3 are terminal/first-run-120x40.json launches[0].steps[8].expect.rows with the captured banner and ~\\ws. The footer follows authorization/mode-cycle-no-auto-120x40.json steps[2].rows[39] with the agents suffix."
+    },
+    {
+      "input": {
+        "text": "PLAN_HEADER",
+        "keys": ["Enter"]
+      },
+      "label": "PLAN_DIALOG",
+      "rows": {
+        "0": "",
+        "1": "❯ PLAN_HEADER",
+        "3": "",
+        "11": "   1. PLAN_STEP_ONE",
+        "12": "   2. PLAN_STEP_TWO",
+        "39": "   ctrl+g to edit in Notepad · ~\\profile\\plans\\plan-header-{adj}-{noun}.md"
+      },
+      "note": "The banner disappears. Remaining dialog rows including 2, 4–6, 32 and 34–37 follow authorization/plan-dialog-no-auto-120x40.json steps[0].rows. Choice 1 has focus."
+    },
+    {
+      "input": {
+        "keys": ["Down"]
+      },
+      "label": "key-down",
+      "rows": {
+        "34": "     1. Yes, auto-accept edits",
+        "35": "   ❯ 2. Yes, manually approve edits"
+      }
+    },
+    {
+      "input": {
+        "keys": ["Up"]
+      },
+      "label": "PLAN_FOCUS",
+      "note": "PLAN_DIALOG restored, including rows 0–5. The banner is still hidden."
+    },
+    {
+      "input": {
+        "keys": ["Enter"]
+      },
+      "label": "PLAN_ENTER",
+      "rows": {
+        "6": "❯ PLAN_HEADER",
+        "8": "● Approved Claude's plan",
+        "9": "  ⎿ \u00a0Plan saved to: ~\\profile\\plans\\plan-header-{adj}-{noun}.md · /plan to edit",
+        "10": "     Plan",
+        "12": "     1. PLAN_STEP_ONE",
+        "13": "     2. PLAN_STEP_TWO",
+        "15": "● PLAN_DONE",
+        "17": "✻ Sautéed for 2s · done {clock}",
+        "35": "",
+        "37": "❯\u00a0",
+        "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+      },
+      "note": "Rows 0, 4 and 5 are blank. Rows 1–3 are terminal/first-run-120x40.json launches[0].steps[8].expect.rows with the captured banner and ~\\ws. No earlier Write summary. The result and composer are already visible."
+    },
+    {
+      "input": null,
+      "label": "PLAN_DONE",
+      "note": "Same header, approval, plan, reply and composer as PLAN_ENTER."
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C", "Ctrl+C"]
+      },
+      "exitCode": 0
+    }
+  ],
+  "expected": {
+    "rule": "Choice 1 restores the header and leaves the session in acceptEdits.",
+    "providerRequests": {
+      "requests": 2,
+      "order": "title, main, title, main",
+      "characters": {
+        "system[2].text": 7392,
+        "messages[1]": 15326,
+        "titles": [
+          {
+            "system": [70, 57, 3059],
+            "messages[0].content[0].text": 212,
+            "markers": ["PLAN_HEADER"]
+          },
+          {
+            "system": [70, 57, 380],
+            "messages[0].content[0].text": 74,
+            "markers": ["PLAN_STEP_ONE", "PLAN_STEP_TWO"]
+          }
+        ]
+      }
+    },
+    "secondRequest": {
+      "messages[2].content[0]": {
+        "id": "toolu_phr_1",
+        "name": "ExitPlanMode",
+        "input": "authorization/plan-dialog-no-auto-outcomes-120x40.json exitPlanModeInput.observed with the plan from provider.scripts[0].input.plan and the path from expected.files.planFilePath."
+      },
+      "messages[3].content[0]": {
+        "request": 2,
+        "message": 3,
+        "block": 0,
+        "tool_use_id": "toolu_phr_1",
+        "type": "tool_result",
+        "characters": 365,
+        "markers": ["PLAN_STEP_ONE", "PLAN_STEP_TWO"],
+        "planFilePath": "{profile}\\plans\\plan-header-{adj}-{noun}.md",
+        "note": "Approval and guidance as in authorization/plan-dialog-no-auto-120x40.json expected.toolResults.approved with the captured path and plan. No is_error member."
+      },
+      "messages[4].content[0]": {
+        "role": "system",
+        "type": "text",
+        "characters": 268,
+        "marker": "Exited Plan Mode",
+        "planFilePath": "{profile}\\plans\\plan-header-{adj}-{noun}.md"
+      }
+    },
+    "transcript": {
+      "line": 30,
+      "index": 29,
+      "type": "attachment",
+      "attachment": {
+        "type": "plan_mode_exit",
+        "planFilePath": "{profile}\\plans\\plan-header-{adj}-{noun}.md",
+        "planExists": true
+      },
+      "renderedRole": "system",
+      "rendered[0].content": {
+        "characters": 305,
+        "marker": "Exited Plan Mode"
+      }
+    },
+    "files": {
+      "workspace": [],
+      "planFilePath": "{profile}\\plans\\plan-header-{adj}-{noun}.md",
+      "planFileBytesUtf8": "## Plan\n\n1. PLAN_STEP_ONE\n2. PLAN_STEP_TWO\n"
+    }
+  },
+  "identity": {
+    "substitutions": ["authorization/plan-dialog-no-auto-120x40.json identity.substitutions covers Claude in dialog rows 6 and 36 and approval row 8."],
+    "undecided": {
+      "banner": "The restored banner names Claude Code v2.1.337 in row 1. Row 2 shows Opus 5.5 · API Usage Billing."
+    }
+  },
+  "normalizations": [
+    "The workspace {ws} is {home}\\ws and {profile} is {home}\\profile. {home} replaces the run directory in Windows paths. {dummyKey}, {mockPort}, {proxyPort} and {wtSession} replace the credential, loopback ports and WT_SESSION value.",
+    "Rows, columns, messages and blocks count from zero. Only selected step rows are listed. Keep U+00A0. Main requests count from one, excluding titles. Character counts precede path substitution. Ignore cache_control.",
+    "{clock} replaces the time of day.",
+    "Session JSONL lines count from 1 and indices from 0. {adj} and {noun} replace the generated adjective and noun in the plan filename."
+  ],
+  "coverage": "One run with a seeded plan and choice 1. No measurement of other choices or an absent plan file."
+}

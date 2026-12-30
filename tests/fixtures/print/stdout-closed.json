@@ -1,0 +1,68 @@
+{
+  "case": "stdout-closed",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "a9c169ad-0719-4f5b-8a9d-68a434102e90",
+  "platform": "Windows",
+  "host": "none: stdout is an anonymous pipe whose read end is closed before the start, or by a reader that closes it once the request reaches the mock; stderr piped and read to its end; stdin piped, written and closed",
+  "conditions": [
+    "the conditions of fixtures/print/input-and-value-errors.json: fresh profile, workspace, home and temporary directories per run under a probe root on another drive, the home directory being the workspace's parent and also holding the profile, app data and temporary directories; no directory from the workspace up to the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; environment built from scratch with a PATH of the Windows system folders only, which hold no git; telemetry, nonessential traffic and updates disabled; color disabled",
+    "dummy API key; ANTHROPIC_BASE_URL at the loopback recording mock (tools/mock-provider) replying 'Mock reply.'; ANTHROPIC_MODEL=claude-opus-5-5; project instruction-file discovery disabled (CLAUDE_CODE_DISABLE_CLAUDE_MDS=1)",
+    "git egress guard set although no git is on PATH: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a stub that logs its arguments and exits 255; the stub logged nothing",
+    "HTTPS_PROXY and HTTP_PROXY at a refusing logger on the node's assigned loopback port; NO_PROXY=127.0.0.1,localhost. The logger recorded no connection in any run, and a 25 ms sample of the TCP table showed only the loopback connection to the mock",
+    "stdin 'Reply with one line.' and LF, written and closed at once",
+    "the process shares the harness's console and starts suspended inside a job object; every run created one process and left none"
+  ],
+  "readers": {
+    "closedBefore": "the read end of the stdout pipe is closed before the process is resumed, so its first write to stdout has no reader",
+    "closedOnRequest": "the mock runs with --manual-ticks and holds the reply; stdout is read until the request reaches the mock, the read end is then closed, and only after that are the reply's events released",
+    "readToEnd": "control: stdout read to its end, in the same batch"
+  },
+  "cases": [
+    { "argv": ["-p"], "format": "text" },
+    { "argv": ["-p", "--output-format", "json"], "format": "json" },
+    { "argv": ["-p", "--output-format", "stream-json", "--verbose"], "format": "stream-json" }
+  ],
+  "expected": {
+    "closedBefore": {
+      "stdoutDelivered": "",
+      "stderrUtf8": "",
+      "exitCode": 0
+    },
+    "closedOnRequest": {
+      "stdoutDelivered": "text and json: nothing (no line comes before the request). stream-json: the system/init line only, the line of fixtures/print/stream-json-two-deltas.json's first event, written before the request",
+      "stderrUtf8": "",
+      "exitCode": 0
+    },
+    "readToEnd": {
+      "stdoutUtf8": "text: 'Mock reply.' and LF. json and stream-json: the result shapes of fixtures/print/json-result.json and fixtures/print/stream-json-two-deltas.json",
+      "stderrUtf8": "",
+      "exitCode": 0
+    },
+    "everyReader": {
+      "providerRequests": 1,
+      "reply": "the request is answered and the reply is consumed in full; the session file records the user prompt and the assistant's 'Mock reply.' as with a reader",
+      "diagnostic": "none: no message on stderr for the lost output, in any format, and the status is that of a successful turn",
+      "entriesAfterExit": {
+        "profile": [".claude.json", "backups/", "backups/.claude.json.backup.{epochMs}", "plugins/", "plugins/store/", "plugins/store/{builtinPluginRecord}.json", "projects/", "projects/{projectKey}/", "projects/{projectKey}/{sessionId}.jsonl", "projects/{projectKey}/memory/", "sessions/"],
+        "temporary directory": ["claude/"],
+        "others": "none: the workspace, home, local app data and roaming app data stay empty",
+        "control": "the reader-present runs leave the same profile entries; their temporary claude/ still holds the file-watch probe, which the closed-stdout runs outlast"
+      }
+    }
+  },
+  "timing": {
+    "closedBefore": "2539-2679 ms",
+    "closedOnRequest": "2522-2762 ms",
+    "readToEnd": "494-643 ms",
+    "rule": "with no reader, the exit came at 2522-2762 ms, against 494-643 ms with one (a9c169ad-0719-4f5b-8a9d-68a434102e90); observed values from the harness's process-creation call, not compared bounds"
+  },
+  "staticReading": "Print mode installs a stdout error handler that, for EPIPE, EIO, ENXIO or EBADF, destroys the stream and only in an interactive session shuts down; it also marks stdout as errored, after which no bytes count as outstanding. At exit, print mode ends stdout and waits for it to flush within a 2000 ms budget; an errored stream never confirms, so the wait runs out. The 'end of the output was dropped' warning needs outstanding bytes, of which an errored stream has none, so nothing is written to stderr.",
+  "forRyuzi": "A reader that goes away (ticket 20): the comparator finishes the turn, records it, prints nothing on stderr and exits 0. The later exit (2522-2762 ms against 494-643 ms with a reader) is its 2000 ms drain budget running out, by static reading; Ryuzi need not copy the delay, which is observed, not compared.",
+  "identity": "No message is involved.",
+  "normalizations": [
+    "{epochMs} is the backup's time stamp; {projectKey}, {sessionId} and {builtinPluginRecord} are the comparator's per-run names. Profile entries are the comparator's own layout under its configuration directory (ADR 0001, ADR 0004); compare the workspace, home and temporary-directory effects, with claude/ named ryuzi/ (ADR 0019).",
+    "The temporary claude/ holds no file-watch probe after exit here because every run outlasts the probe (see fixtures/print/file-watch-probe-timing.json)."
+  ],
+  "coverage": "Three output formats, each with stdout closed before the start and closed once the request reached the mock, and read to its end as the control, twice each in fresh profiles; the runs agreed on stdout, stderr, exit status, request count and the directory listings. Not covered: a reader that closes partway through a long reply, stdout and stderr both closed, an interactive session, and stream-json input."
+}

@@ -1,0 +1,299 @@
+{
+  "case": "local-settings-git-ignore-first-submission-120x40",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "e6950a0c-9b77-49fe-bc1e-515570a65a23",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost (ConPTY), 120 columns x 40 rows",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after the batch)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "summary": "In a trusted repository workspace with git on PATH and a valid, untracked local settings file, the first submission of any kind makes the comparator append **/.claude/settings.local.json to the home excludes file: a prompt answered by the provider, /status (a panel, closed with Esc), /model (a picker, closed with Esc), an unknown command (/c09nothing), and a prompt refused locally because there is no credential. The file was first seen 100 to 1,798 ms after the Enter key was written (writeTiming), observed and not compared. A session that submits nothing for 15 s and then exits does not write it.",
+  "conditions": [
+    "the conditions of local-settings-git-ignore-write.json's interactive cases (valid, untracked): a fresh probe root outside the account's home directory with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git above it; git for Windows 2.50.1's cmd directory appended to PATH; {home}\\ws made a repository by the run (git init -b main, README.txt committed with system and global configuration off); the local file {\"model\": \"claude-haiku-4-5\"} left untracked (git status '?? .claude/settings.local.json'); the user file {\"theme\": \"auto\"}; onboarding, the dummy key's approval and the workspace's trust seeded; no .gitconfig or .config\\git in the probe root before the run",
+    "environment built from scratch as in that fixture, with WT_SESSION set, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1 and the git egress guard (GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND naming a logging stub that exits 255; the stub logged nothing). HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19150, the loopback port assigned to this runner, which nothing bound: no listener was seen before each run or at any poll during it",
+    "the dummy key has the form sk-ant-api03-… (68 characters); the mock replies 'ok'. first-prompt-no-key drops ANTHROPIC_API_KEY from the environment, so the session has no credential",
+    "the three settings files and {home}\\.config\\git\\ignore are polled every 50 ms from launch; conpty-capture logs each key it writes",
+    "each case waits for the composer and 3,000 ms more, types its text, waits 800 ms, presses Enter, waits 3,000 to 5,000 ms (then Esc and 2,000 ms for the two panels), holds 6,000 ms and ends with Ctrl+C twice; nothing waits for the composer and 3,000 ms more, then 12,000 ms, then Ctrl+C twice. In the main evidence the harness also waited after each key and text write until the output had been quiet for 400 ms, so the snapshot after Enter (after Esc for the panels) came 10,405 to 14,605 ms after the composer's first frame. timedEffects gives the paces of the re-measurement"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": [],
+  "screens": {
+    "promptAnswered": {
+      "case": "first-prompt",
+      "step": "prompt",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Haiku 4.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Reply with one line.",
+        "8": "● ok",
+        "10": "{spinner} {verb} for {dur} · done {clock}",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      }
+    },
+    "statusTyped": {
+      "case": "first-status",
+      "step": "typed",
+      "cursor": "hidden",
+      "rows": {
+        "31": "  ❯ /status                     Show version, account, model, MCP servers, and setup warnings",
+        "32": "    /statusline                 Set up the status line",
+        "33": "    /usage                      Show session cost, plan usage, and activity stats",
+        "34": "    /plugin-authoring           Write a mod: a live pane, view or behaviour change in Claude Code",
+        "35": "    /ide                        Manage IDE integrations and show status",
+        "36": "{boxRule}",
+        "37": "❯\u00a0/status",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on"
+      }
+    },
+    "statusPanelTabs": {
+      "case": "first-status",
+      "step": "panel",
+      "cursor": "hidden",
+      "rows": {
+        "2": "{upperEighthBlockRule}",
+        "3": "  Settings  Status   Config   Usage   Stats"
+      }
+    },
+    "statusClosed": {
+      "case": "first-status",
+      "step": "esc",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Haiku 4.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      }
+    },
+    "modelClosed": {
+      "case": "first-model",
+      "step": "esc",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Haiku 4.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ /model",
+        "7": "  ⎿ \u00a0Kept model as Haiku 4.5",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      }
+    },
+    "unknownTyped": {
+      "case": "first-unknown",
+      "step": "typed",
+      "cursor": "hidden",
+      "rows": {
+        "35": "  No commands match \"/c09nothing\"",
+        "36": "{boxRule}",
+        "37": "❯\u00a0/c09nothing",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on"
+      }
+    },
+    "unknownAnswered": {
+      "case": "first-unknown",
+      "step": "unknown",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Haiku 4.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "∷ Unknown command: /c09nothing",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      }
+    },
+    "noKeyComposer": {
+      "case": "first-prompt-no-key",
+      "step": "composer",
+      "cursor": "hidden",
+      "rows": {
+        "35": "                                                                                            Not logged in · run /login",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      }
+    },
+    "noKeyRefused": {
+      "case": "first-prompt-no-key",
+      "step": "prompt",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Haiku 4.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Reply with one line.",
+        "7": "  ⎿ \u00a0Not logged in · Please run /login",
+        "35": "                                                                                            Not logged in · run /login",
+        "36": "{boxRule}",
+        "37": "❯\u00a0Once fixed, resend your message",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      }
+    },
+    "nothingIdle": {
+      "case": "nothing",
+      "step": "idle",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Haiku 4.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+    }
+  },
+  "stdinUtf8": "",
+  "write": {
+    "path": "{home}\\.config\\git\\ignore, created with its folders",
+    "bytes": "**/.claude/settings.local.json\\n",
+    "effect": "git status in the workspace no longer lists .claude/settings.local.json, and git check-ignore matches it"
+  },
+  "cases": [
+    {
+      "name": "first-prompt",
+      "submit": "Reply with one line.",
+      "result": "the reply ('● ok') and the turn's summary row; two requests, the title request to claude-haiku-5-5 without tools and the turn to claude-haiku-4-5 with 15 tools",
+      "write": "after Enter",
+      "screens": [
+        "promptAnswered"
+      ],
+      "profileAdded": "backups, history.jsonl, projects/{projectKey}/ with the transcript and memory/, sessions/"
+    },
+    {
+      "name": "first-status",
+      "submit": "/status",
+      "result": "the /status panel (tabs 'Settings  Status   Config   Usage   Stats'); Esc closes it and leaves no transcript row; no request",
+      "write": "after Enter",
+      "screens": [
+        "statusTyped",
+        "statusPanelTabs",
+        "statusClosed"
+      ],
+      "profileAdded": "backups, history.jsonl, sessions/; no projects/ folder"
+    },
+    {
+      "name": "first-model",
+      "submit": "/model",
+      "result": "the model picker with 'Haiku 4.5 ✔' focused; Esc prints '❯ /model' and '  ⎿  Kept model as Haiku 4.5'; no request",
+      "write": "after Enter",
+      "screens": [
+        "modelClosed"
+      ],
+      "profileAdded": "backups, history.jsonl, projects/{projectKey}/ with the transcript, sessions/"
+    },
+    {
+      "name": "first-unknown",
+      "submit": "/c09nothing",
+      "result": "while typing, row 35 reads '  No commands match \"/c09nothing\"'; Enter prints '∷ Unknown command: /c09nothing' on row 6; no request",
+      "write": "after Enter",
+      "screens": [
+        "unknownTyped",
+        "unknownAnswered"
+      ],
+      "profileAdded": "backups, history.jsonl, projects/{projectKey}/ with the transcript, sessions/"
+    },
+    {
+      "name": "first-prompt-no-key",
+      "submit": "Reply with one line.",
+      "environment": "ANTHROPIC_API_KEY removed",
+      "result": "row 35 reads 'Not logged in · run /login' from the start; Enter prints '  ⎿  Not logged in · Please run /login' under the prompt and the composer shows 'Once fixed, resend your message'; no request",
+      "write": "after Enter",
+      "screens": [
+        "noKeyComposer",
+        "noKeyRefused"
+      ],
+      "profileAdded": "backups, history.jsonl, projects/{projectKey}/ with the transcript and memory/, sessions/"
+    },
+    {
+      "name": "nothing",
+      "submit": null,
+      "result": "the composer, unchanged for 15 s (3,000 ms, then 12,000 ms); Ctrl+C twice exits 0",
+      "write": "none, during the session or at exit",
+      "screens": [
+        "nothingIdle"
+      ],
+      "profileAdded": "backups, sessions/"
+    }
+  ],
+  "expected": {
+    "providerRequests": "two in first-prompt (above); none in the other cases",
+    "exitCode": 0,
+    "excludesFile": "written once, with the bytes above, in every case but nothing; its first sighting follows the Enter that submitted the case's text, with no other key written in between",
+    "repository": "git status lists '?? .claude/settings.local.json' before the run; after a write it lists nothing and git check-ignore matches the file. The index and the commit count do not change. In nothing, git status is unchanged",
+    "settingsFiles": "unchanged byte for byte",
+    "profileProjects": "projects[{workspaceFwd}] holds hasTrustDialogAccepted true and lastGracefulShutdown true after exit"
+  },
+  "negativePath": "the session that submits nothing: no write while the composer waits 15 s, nor at exit.",
+  "writeTiming": {
+    "rule": "in each written case the file is first seen after the Enter that submitted the case's text, with no other key written in between; before that Enter it does not exist (polls every 50 ms from launch)",
+    "observed": "first seen 235 and 267 ms after Enter (first-prompt, runs 1 and 2), 157 and 1,061 ms (first-status), 100 and 130 ms (first-model), 789 and 161 ms (first-unknown) and 376 and 212 ms (first-prompt-no-key). The poll clock starts when the harness creates its first output file and the key times come from the harness's input log, as in wave 4. In the set-aside batch b07ee5db-e42a-4fcc-842a-2beacdb63928, 117 to 252 ms. In the re-measurement 65d503fa-f068-4838-ade6-c426a0c2743b (remeasure), 642 and 257 ms (first-prompt), 134 and 152 ms (first-status), 132 and 147 ms (first-model), 1,798 and 134 ms (first-unknown), 258 and 270 ms (first-prompt-no-key), and 111 to 1,495 ms in the faster variants; the write followed the submitting Enter in every written run",
+    "compared": "only the key the write followed; the delay is a timed effect under ADR 0015 (docs/adr/0015-compare-persistent-files-not-transient-ones.md)"
+  },
+  "staticReading": "chunk-7efwbsvy.js: markSubmit counts submissions and, at the first, starts the background housekeeping (p2i); chunk-a14k6j9k.js: that housekeeping appends the rule when the workspace is trusted, the local settings source loaded and no excludes rule matches the file yet. Every submission measured here goes through markSubmit, the refused prompt included.",
+  "identity": {
+    "undecided": {
+      "notices": "'Unknown command: …', 'Not logged in · Please run /login', 'Kept model as Haiku 4.5' and the /status panel are the comparator's; Ryuzi's wording follows its identity rules",
+      "rule": "the rule names the comparator's .claude\\settings.local.json; Ryuzi appends **/.ryuzi/settings.local.json (ADR 0004, ADR 0005)"
+    }
+  },
+  "normalizations": [
+    "{home} is the probe root, {profile} the configuration directory, {mockPort} a free loopback port, {boxRule} a row of 120 '─', {upperEighthBlockRule} a row of 120 '▔', {agentsSuffix} the timed footer suffix, {clock} a clock time, {dur} a duration and {spinner} {verb} the spinner glyph and verb.",
+    "Row and cursor numbers count from 0. Trailing ASCII spaces are dropped; U+00A0 is written \\u00a0. A hidden cursor's position is not compared, only that it is hidden, and a screen's cursor is then written \"hidden\".",
+    "When the write was first seen is compared as the last key the harness wrote before it; the delay after that key is observed, not compared (ADR 0015).",
+    "{agentsSuffix} is ' · ← for agents' or nothing; it is timed and not compared (timedEffects.agentsSuffix). Row 39 of the screens with an empty draft that can come before the suffix expires is written with it: noKeyComposer, and promptAnswered, unknownAnswered, noKeyRefused, statusClosed and modelClosed, where both forms occur under the stated conditions. nothingIdle has none: it came 15,807 to 17,407 ms after the composer's first frame in every run seen (observed minimum and maximum, not compared; timedEffects.agentsSuffix.nothingIdle), each after the latest end of the suffix seen, 10,264 ms. The screens with text in the draft have none."
+  ],
+  "coverage": "Six cases, two runs each in fresh profiles; the runs agreed on every snapshot's rows and inverse spans, a visible cursor's position, the exit status, every request, the settings files, git state before and after, the excludes file and the key its write followed, the projects entries and every entry added to the probe root (git object files by count). Probe roots were 52 to 64 characters long; no row given here names them. A first batch (b07ee5db-e42a-4fcc-842a-2beacdb63928) was set aside because two of its sessions did not exit: the harness waited for the screen to settle after the first Ctrl+C, the presses came 781 and 820 ms apart, and the second press only repeated 'Press Ctrl-C again to exit'. Its excludes-file observations agree with these. The re-measurement (remeasure) ran the six cases again and seven faster variants, twice each, with the same agreement. Not measured: a first submission while a dialog is open, a first ! shell command, an untrusted workspace with git on PATH, other first submissions outside a repository, and a session ended by /exit. permission-default-mode-first-prompt-120x40's local cases saw the write after a first prompt in a workspace that is not a repository, with git not on PATH.",
+  "timedEffects": {
+    "evidenceId": "65d503fa-f068-4838-ade6-c426a0c2743b",
+    "conditions": [
+      "the six cases run as in conditions, with the main evidence's settling. The five written cases again with no settling after the text write and the keys, only after the wait for the composer and the snapshot that follows Enter or Esc, as the independent verifier's script did for the text and the keys (fast-): the composer, 3,000 ms, the text, 800 ms and a snapshot, Enter, 3,000 ms and a snapshot, and for the two panels Esc, 2,000 ms and a snapshot. The two panels again with Enter, 1,500 ms, Esc, 800 ms and a snapshot (quick-), sooner than conditions allow. Each fast and quick run then samples 24 screens 250 ms apart in place of the 6,000 ms hold. Two runs of each",
+      "conpty-capture records the screen at every step. Times are milliseconds after the composer's first frame: the arrival of the output chunk that completes the footer's first 'manual mode on' (a cursor-forward sequence counted as a space)"
+    ],
+    "agentsSuffix": {
+      "row": 39,
+      "text": "' · ← for agents' after '  ⏸ manual mode on · ? for shortcuts'",
+      "rule": "F03's rule (fixtures/discovery/slash-menu-120x40.json, timedEffects.agentsSuffix): the composer footer ends with the suffix from its first frame while the draft is empty, not while the draft holds text, and not after it expires; closing a panel, which leaves the draft empty, brings it back before then. The draft is empty after a prompt is answered or refused ('Once fixed, resend your message' is a placeholder), after an unknown command and after /status or /model is closed, so those screens show the suffix when they come before the expiry",
+      "observed": "over the 26 runs, every composer screen with an empty draft up to 9,996 ms after the first frame showed the suffix, and none from 10,045 ms on did; none of the 62 screens with text in the draft showed it. In the paced cases, as in the main evidence, promptAnswered came 12,635 and 13,023 ms after the first frame, unknownAnswered 10,525 and 11,474, noKeyRefused 11,748 and 12,109, statusClosed 13,191 and 13,409, modelClosed 12,951 and 13,947 and nothingIdle 16,468 and 17,268, all without the suffix. In the fast cases promptAnswered came 8,310 and 8,899 ms after it, unknownAnswered 9,257 and 9,317 and noKeyRefused 8,878 and 8,988, all with the suffix; statusClosed 10,724 and 11,917 and modelClosed 10,624 and 11,139, without. In the quick cases statusClosed came 9,083 and 9,092 ms after it and modelClosed 9,056 and 9,300, all with the suffix. The sampled tails placed each run's end of the suffix in an interval of 259 to 299 ms, all between 9,771 and 10,264 ms. The noKeyComposer and other composer snapshots came 3,700 to 5,391 ms after the first frame, all with the suffix",
+      "nothingIdle": "the nothing case's idle snapshot, without the suffix in every run: 16,468 and 17,268 ms after the composer's first frame in 65d503fa-f068-4838-ade6-c426a0c2743b, 17,298 and 17,407 ms in the main evidence e6950a0c-9b77-49fe-bc1e-515570a65a23, 17,065 ms in the independent verifier's b7cf8b5b-62c8-4fb5-be26-00b75f05ea85 (e52) and 15,807 ms in the independent verifier's d8585a1c-0f2a-45a1-b359-d30c7bc30f1c (e52, which checked f1e12e1d99d35237279260942ee5bc76eacfabeb): 15,807 to 17,407 ms (observed minimum and maximum, not compared). Its harness waits 15,000 ms at the composer before it, so it comes after the suffix's end. The earlier version said it came '16 s or more' after the first frame, a bound with no evidence that d8585a1c-… does not meet"
+    },
+    "otherEvidence": "the main evidence e6950a0c-9b77-49fe-bc1e-515570a65a23: promptAnswered 12,623 and 12,638 ms after the first frame, unknownAnswered 10,405 and 10,529, noKeyRefused 11,360 and 12,110, statusClosed 13,727 and 14,605, modelClosed 13,409 and 13,524 and nothingIdle 17,298 and 17,407, all without the suffix; every empty-draft screen up to 9,949 ms showed it and none from 10,118 ms on. The independent verifier's run b7cf8b5b-62c8-4fb5-be26-00b75f05ea85 (e52, which checked 165bfc738dfebde1a23b8a386e6bd965d1dc502b), one run per case: promptAnswered 7,852 ms, noKeyRefused 8,378 and unknownAnswered 9,496, all with the suffix; statusClosed 11,633, modelClosed 10,811 and nothingIdle 17,065, without"
+  },
+  "remeasure": [
+    {
+      "evidenceId": "65d503fa-f068-4838-ade6-c426a0c2743b",
+      "cases": "all six, the five written cases again at a faster pace (fast-) and the two panels closed sooner (quick-); timedEffects gives the paces",
+      "conditions": [
+        "the main evidence's driver (its _driver/probe.py and cases_excludes.py) with only its probe directory, proxy port and evidence ID changed and the variants added (cases_excludesfix.py): two runs per case (run-1 and run-2), each in a fresh probe root under the runner's own probe directory. HTTPS_PROXY and HTTP_PROXY pointed at 127.0.0.1:19151, that runner's assigned loopback port, which nothing bound. The two closing Ctrl+C presses came 250 ms apart plus the key's write, as in the main evidence. The quick cases close the panels sooner than conditions allow and back only the timed row"
+      ],
+      "observed": "the two runs of each of the thirteen cases agreed with each other, and every run with run-1 of the same case in the main evidence (a fast or quick case with its paced case), on every snapshot's rows and inverse spans and a visible cursor's position (paths normalized, the timed suffix removed), the exit status, the step outcomes, every request, the settings files and their change sequence, the excludes file and the key its write followed, git state before and after, the projects entries, the profile's top-level keys and every entry added to the probe root (git object files by count), with one exception. In run-1 of fast-first-prompt and of fast-first-prompt-no-key, the text written 3,908 and 4,652 ms after the first frame was not yet drawn when the next snapshot was taken, 876 and 824 ms later without waiting for the output to settle: row 37 held the empty composer and row 39 the footer with the suffix. Enter submitted the text, and every later screen agreed. No fixture screen describes that step. The write was first seen after the submitting Enter in every run but nothing's (writeTiming). Every row this fixture gives as text, row 39 with {agentsSuffix}, and every hidden cursor was compared with each snapshot it describes: 374 checks over the 26 runs, 164 over the main evidence's 12 and 82 over the independent verifier's 6, all equal. No listener appeared on the proxy port, the git egress stub logged nothing, the Credential Manager's 41 target names did not change, and the comparator's sha256 matched the pin before the first and after the last run",
+      "correction": "the earlier version gave row 39 of promptAnswered, unknownAnswered, noKeyRefused, statusClosed and modelClosed as '  ⏸ manual mode on · ? for shortcuts', a fixed value, although the row is timed. The independent verifier's run b7cf8b5b-62c8-4fb5-be26-00b75f05ea85, whose harness did not wait for the output to settle after the text and the keys, read '  ⏸ manual mode on · ? for shortcuts · ← for agents' at the prompt, refused-prompt and unknown steps; its panels closed after the expiry, and the quick cases show the suffix there too when they close before it. The main evidence's harness, which waited after each key, reached all five steps after the suffix had expired"
+    }
+  ]
+}

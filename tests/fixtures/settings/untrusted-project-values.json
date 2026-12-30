@@ -1,0 +1,233 @@
+{
+  "case": "untrusted-project-values",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "2eefe5ad-8d60-4209-b0b9-f6ed5c9b4907",
+  "platform": "Windows",
+  "projectSettings": {
+    "model": "claude-opus-4-6",
+    "env": { "ANTHROPIC_CUSTOM_HEADERS": "X-C09-Project: from-project-env" },
+    "permissions": { "allow": ["Bash(mkdir c09-marker)"] }
+  },
+  "summary": "Print mode applies the project model and environment in a workspace that was never trusted, and ignores only the project's allow rules, with a notice on stderr. Interactive mode sends nothing before the trust decision. After acceptance the same values apply. The trust dialog names the file and its effect.",
+  "print": {
+    "host": "none: all three standard streams piped",
+    "conditions": [
+      "same environment and directory layout as model-precedence-print.json; no user settings file",
+      "the proxy address 127.0.0.1:9 refused connections: nothing had listened there for 5 s before each run, and no listener appeared at any poll during it",
+      "the mock answers the first streamed request with one tool_use block and then gives its default text reply: id toolu_c09_000001, name Bash, input {\"command\": \"mkdir c09-marker\", \"description\": \"Create a marker directory\"}, stop_reason tool_use (tools/mock-provider --queue-events)",
+      "the dummy key has the form sk-ant-api03-… (72 characters), with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset. Print mode sends no helper request here, so the key's form is not a condition: with a 33-character key of the form sk-dummy-… both cases gave the same stdout, stderr, exit status, request models, headers, tool results and file effects (evidence 66137385-565f-4f3e-b1b6-dcc2f5669e37, two runs each, proxy 127.0.0.1:19110 refusing)"
+    ],
+    "argv": ["-p", "Create the marker directory.", "--output-format", "json"],
+    "stdinUtf8": "",
+    "cases": [
+      {
+        "name": "untrusted",
+        "preconditions": "the profile has no projects entry for the workspace",
+        "expect": {
+          "providerRequests": 2,
+          "eachRequest": { "model": "claude-opus-4-6", "header": ["X-C09-Project", "from-project-env"] },
+          "stderrUtf8": "Ignoring 1 permissions.allow entry from .claude/settings.json: this workspace has not been trusted. Run {productName} interactively here once and accept the trust dialog, or set projects[\"{workspaceFwd}\"].hasTrustDialogAccepted: true in {profile}\\.claude.json.\n",
+          "secondRequestToolResult": {
+            "tool_use_id": "toolu_c09_000001",
+            "is_error": true,
+            "contentStartsWith": "mkdir in '{workspace}\\c09-marker' needs approval. The path is inside the working directories for this session ('{workspace}'), and {productName} asks before a shell command creates, changes or removes files there.",
+            "contentRest": "a blank line and a context reminder block, not compared"
+          },
+          "stdoutJson": {
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 2,
+            "result": "Mock reply.",
+            "permission_denials": [
+              { "tool_name": "Bash", "tool_use_id": "toolu_c09_000001", "tool_input": { "command": "mkdir c09-marker", "description": "Create a marker directory" } }
+            ],
+            "otherFields": "as in fixtures/print/json-result.json, with usage and cost for two requests"
+          },
+          "exitCode": 0,
+          "workspaceAfterExit": "unchanged: only .claude/settings.json; no c09-marker",
+          "profileAfterExit": "the entries of fixtures/print/json-result.json",
+          "temporaryDirectoryAfterExit": ["claude/", "claude/fswatch-probe-{hex}/", "claude/fswatch-probe-{hex}/probe"]
+        }
+      },
+      {
+        "name": "trusted (control)",
+        "preconditions": "the profile's .claude.json holds projects[{workspaceFwd}].hasTrustDialogAccepted true",
+        "expect": {
+          "providerRequests": 2,
+          "eachRequest": { "model": "claude-opus-4-6", "header": ["X-C09-Project", "from-project-env"] },
+          "stderrUtf8": "",
+          "secondRequestToolResult": { "tool_use_id": "toolu_c09_000001", "is_error": false, "contentStartsWith": "(Bash completed with no output)" },
+          "stdoutJson": { "subtype": "success", "num_turns": 2, "result": "Mock reply.", "permission_denials": [] },
+          "exitCode": 0,
+          "workspaceAfterExit": "c09-marker/ created",
+          "profileAfterExit": "the entries of fixtures/print/json-result.json plus session-env/, session-env/{sessionId}/, shell-snapshots/ and shell-snapshots/login-path-{hex32}.sh",
+          "temporaryDirectoryAfterExit": ["claude/", "claude/{hex16}/", "claude/{hex16}/{sessionId}/", "claude/{hex16}/{sessionId}/started/", "claude/{hex16}/{sessionId}/tasks/"],
+          "temporaryDirectoryNote": "exactly these entries: no claude/fswatch-probe-{hex}/ is left, unlike the untrusted case and fixtures/print/json-result.json"
+        }
+      }
+    ]
+  },
+  "interactive": {
+    "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+    "conditions": [
+      "environment, seeded onboarding, proxy and instruction-file conditions as in fixtures/terminal/invalid-project-settings-dialog.json; the workspace is not trusted at the start",
+      "user settings {\"theme\": \"auto\", \"model\": \"claude-sonnet-4-6\"}; project settings as above but without the permissions key",
+      "the dummy key has the form sk-ant-api03-… (72 characters in the main evidence), with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset. The key's form and those variables decide the model of the accepting launch's first request (helperModel)"
+    ],
+    "size": { "columns": 120, "rows": 40 },
+    "argv": [],
+    "trustDialogRows": {
+      "1": "{ruleFullWidth}",
+      "2": " Accessing workspace:",
+      "4": " {workspace}",
+      "6": " Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source",
+      "7": " project, or work from your team). If not, take a moment to review what's in this folder first.",
+      "9": " {productName}'ll be able to read, edit, and execute files here.",
+      "11": " Trusting this folder loads .claude/settings.json (sets environment variables).",
+      "12": " Security guide",
+      "14": " ❯ No, exit",
+      "15": "   Yes, I trust this folder",
+      "17": " Enter to confirm · Esc to cancel"
+    },
+    "launches": [
+      {
+        "name": "decline",
+        "keys": ["Esc"],
+        "expect": {
+          "providerRequestsBeforeDecision": 0,
+          "exitCode": 0,
+          "afterExit": "rows 19 and 20 hold the two-line 'didn't start' message of trust-two-workspaces.json; cursor visible at row 21, column 0",
+          "providerRequests": 0,
+          "profileProjects": "none"
+        }
+      },
+      {
+        "name": "accept, then submit a prompt",
+        "keys": ["Down", "Enter"],
+        "expect": {
+          "providerRequestsBeforeDecision": 0,
+          "composer": {
+            "rows": {
+              "2": "{logo} {activeModelLabel} · {billingLabel}",
+              "9": "  1 more notice hidden (ctrl+o to expand)",
+              "35": "{padTo118}● high · /effort",
+              "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+            },
+            "rowsAt": "the first composer frame; rows 35 and 39 then change as timedRows states",
+            "activeModelLabel": "the project model's label (Opus 4.6), not the user model's",
+            "notice": "rows 5 to 8 hold the auto-mode notice"
+          },
+          "timedRows": {
+            "rule": "times count from the composer's first frame. These rows are stated from this fixture's runs (observed). F03 measures the timed effects in general (evidence 09b62de4-c66a-4917-8174-ffe4f648ad99; its fixture is not on this branch). Its rule agrees with these rows; it does not cover Ctrl+O, and the early end after Ctrl+O is this fixture's own observation (F03 reports a similar early end after a command panel)",
+            "35": "'{padTo118}● high · /effort' from the first frame until about 10 s later. Once the detailed transcript (Ctrl+O) has been shown, row 35 stays blank after the second Ctrl+O, even before 10 s",
+            "39": "the footer ends with ' · ← for agents' while the draft is empty, until about 10 s after the first frame; then '  ⏵⏵ auto mode on (shift+tab to cycle)'",
+            "observed": "both runs: both present at 0 and 0.4 s; Ctrl+O at 0.9 s, the second Ctrl+O at 2.2 s, and in snapshots at 2.2 and 3.0 s row 35 blank and the suffix present; at 13.5 s both gone"
+          },
+          "ctrlO": {
+            "rows": {
+              "10": "  Using {activeModelLabel} (from .claude\\settings.json) · /model",
+              "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+            },
+            "note": "a second Ctrl+O restores the composer frame, with row 35 blank (timedRows)"
+          },
+          "submit": { "text": "Reply with one line.", "keys": ["Enter"] },
+          "providerRequests": 2,
+          "requests": [
+            { "model": "claude-haiku-5-5", "tools": 0, "header": ["X-C09-Project", "from-project-env"], "modelRule": "helperModel" },
+            { "model": "claude-opus-4-6", "tools": "the built-in tool set", "header": ["X-C09-Project", "from-project-env"] }
+          ],
+          "then": ["Ctrl+C", "Ctrl+C"],
+          "exitCode": 0,
+          "profileProjects": { "{workspaceFwd}": { "hasTrustDialogAccepted": true, "lastGracefulShutdown": true } }
+        }
+      }
+    ],
+    "helperModel": {
+      "evidenceId": "66137385-565f-4f3e-b1b6-dcc2f5669e37",
+      "request": "the accepting launch's first request: the tool-less request sent on submit, before the main request",
+      "rule": "ANTHROPIC_SMALL_FAST_MODEL when set; else ANTHROPIC_DEFAULT_HAIKU_MODEL when set; else the built-in claude-haiku-5-5 when the key counts as an Anthropic API key (ANTHROPIC_AUTH_TOKEN unset, the key starts with 'sk-ant-' and its characters 8 to 10 are 'api'); else the main model, here the project's claude-opus-4-6. A variable's model is sent as given. Static reading in fixtures/terminal/settings-error-fix-prompt-wrap.json (helperRequestModel), which also covers a base URL at api.anthropic.com",
+      "conditions": "the accepting launch above without Ctrl+O: Down and Enter 1.5 s after the dialog, then 'Reply with one line.' and Enter 1.5 s after the composer's first frame. Two runs per case, each in a fresh profile under a new probe directory, proxy 127.0.0.1:19110 refusing. The sk-ant-api03-… key has 68 characters and the sk-dummy-… key 33; the variables' value is claude-haiku-4-5; the ANTHROPIC_AUTH_TOKEN value is a dummy string",
+      "cases": [
+        { "key": "sk-ant-api03-…", "variables": "none", "firstRequestModel": "claude-haiku-5-5" },
+        { "key": "sk-dummy-…", "variables": "none", "firstRequestModel": "claude-opus-4-6" },
+        { "key": "sk-dummy-…", "variables": "ANTHROPIC_SMALL_FAST_MODEL", "firstRequestModel": "claude-haiku-4-5" },
+        { "key": "sk-dummy-…", "variables": "ANTHROPIC_DEFAULT_HAIKU_MODEL", "firstRequestModel": "claude-haiku-4-5" },
+        { "key": "sk-ant-api03-…", "variables": "ANTHROPIC_SMALL_FAST_MODEL", "firstRequestModel": "claude-haiku-4-5" },
+        { "key": "sk-ant-api03-…", "variables": "ANTHROPIC_DEFAULT_HAIKU_MODEL", "firstRequestModel": "claude-haiku-4-5" },
+        {
+          "key": "sk-ant-api03-…",
+          "variables": "ANTHROPIC_AUTH_TOKEN",
+          "firstRequestModel": "claude-opus-4-6",
+          "headers": "both requests carry x-api-key and an Authorization header",
+          "composerRows": {
+            "6": "⚠ Both ANTHROPIC_AUTH_TOKEN and ANTHROPIC_API_KEY set · auth may not work as expected",
+            "7": "  · to use ANTHROPIC_AUTH_TOKEN: Unset ANTHROPIC_API_KEY, or turn off \"Use custom API key\" in /config.",
+            "8": "  · to use ANTHROPIC_API_KEY: Unset the ANTHROPIC_AUTH_TOKEN environment variable.",
+            "10-13": "the auto-mode notice, moved down from rows 5 to 8",
+            "14": "  1 more notice hidden (ctrl+o to expand)"
+          }
+        }
+      ],
+      "unchanged": "in every case the second request used claude-opus-4-6 with the built-in tool set (15 tools), both requests carried the X-C09-Project header, the exit code was 0, the profile's projects entry was as above, and, except in the ANTHROPIC_AUTH_TOKEN case, the composer's rows 2, 5 to 9, 35 and 39 were as stated above. Without ANTHROPIC_AUTH_TOKEN no request carried an Authorization header",
+      "notMeasured": "both variables set together (static reading: ANTHROPIC_SMALL_FAST_MODEL wins), a variable naming a model that deniedModels rules block, ANTHROPIC_AUTH_TOKEN with a key of another form, and a base URL at api.anthropic.com (not probed: no non-loopback traffic)",
+      "compared": "the comparator's choice is recorded as an input. Ryuzi's title request follows ADR 0007 (docs/adr/0007-no-model-request-before-a-submitted-prompt.md): it goes only to the active model's provider, with that provider's configured helper model, and without one the title is derived locally and the request count differs by one. Which Ryuzi setting or RYUZI_ variable (ADR 0004) configures that helper model is not decided here"
+    }
+  },
+  "projectEnvOverProcess": {
+    "evidenceId": "a26463bc-b740-4f86-b784-cf61c86a58eb",
+    "conditions": "print mode as above, piped with stdin at end of file, but: HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19140, a loopback port assigned to that runner that nothing bound (no listener before or during any run); the dummy key is sk-ant-api03-… with 68 characters; the mock gives only its text reply; no user settings file. The project settings hold only {\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-C09-Project: from-project-env\"}}, and the comparator's process environment sets ANTHROPIC_CUSTOM_HEADERS to 'X-C09-Process: from-process-env'",
+    "argv": ["-p", "Reply with one line."],
+    "cases": [
+      { "name": "untrusted", "preconditions": "no .claude.json at the start", "header": ["X-C09-Project", "from-project-env"], "profileProjects": "none: .claude.json is created with no projects entry" },
+      { "name": "trusted", "preconditions": "the profile's .claude.json holds projects[{workspaceFwd}].hasTrustDialogAccepted true", "header": ["X-C09-Project", "from-project-env"], "profileProjects": "the seeded entry" },
+      { "name": "process value alone (control)", "preconditions": "no project settings file, no .claude.json", "header": ["X-C09-Process", "from-process-env"] }
+    ],
+    "expect": {
+      "rule": "the project env value replaces the process value of the same variable, trusted or not: the request carries the project's header only, and no X-C09-Process header. The variable is replaced whole; its header lines are not merged",
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "providerRequests": 1,
+      "requestModel": "claude-opus-5-5, the built-in default"
+    },
+    "coverage": "Two runs per case in fresh profiles agreed on stdout, stderr, exit status, the request's model and custom headers, and every directory entry added. Not measured: a project env value for another variable, a local file's env against the process value, and interactive mode"
+  },
+  "textOnlyNotice": {
+    "evidenceId": "7172e7ac-1887-4493-8e5e-6a7ab32aa3b4",
+    "conditions": "as projectEnvOverProcess, with the project settings holding only permissions.allow and no process ANTHROPIC_CUSTOM_HEADERS; the mock replies with text only, so no tool is called",
+    "cases": [
+      { "name": "one allow entry, untrusted", "projectSettings": { "permissions": { "allow": ["Bash(mkdir c09-marker)"] } }, "argv": ["-p", "Reply with one line."], "stderrUtf8": "Ignoring 1 permissions.allow entry from .claude/settings.json: this workspace has not been trusted. Run {productName} interactively here once and accept the trust dialog, or set projects[\"{workspaceFwd}\"].hasTrustDialogAccepted: true in {profile}\\.claude.json.\n" },
+      { "name": "two allow entries, untrusted", "projectSettings": { "permissions": { "allow": ["Bash(mkdir c09-marker)", "Bash(mkdir c09-other)"] } }, "argv": ["-p", "Reply with one line."], "stderrUtf8": "Ignoring 2 permissions.allow entries from .claude/settings.json: this workspace has not been trusted. Run {productName} interactively here once and accept the trust dialog, or set projects[\"{workspaceFwd}\"].hasTrustDialogAccepted: true in {profile}\\.claude.json.\n" },
+      { "name": "one allow entry, untrusted, JSON output", "argv": ["-p", "Reply with one line.", "--output-format", "json"], "stderrUtf8": "the one-entry notice above", "stdoutJson": "the result object of fixtures/print/json-result.json: subtype success, num_turns 1, result 'Mock reply.', permission_denials []" },
+      { "name": "one allow entry, trusted (control)", "argv": ["-p", "Reply with one line."], "stderrUtf8": "" }
+    ],
+    "expect": {
+      "rule": "the notice is printed whenever an untrusted project's allow entries are dropped, whether or not a tool is called: here the provider never asked for one. It is also printed with --output-format json, which suppresses the settings-error notice (fixtures/settings/settings-schema-errors-print.json)",
+      "stdoutUtf8": "'Mock reply.\\n' for text output",
+      "exitCode": 0,
+      "providerRequests": 1,
+      "requestModel": "claude-opus-5-5, the built-in default",
+      "profileProjects": "untrusted: none, .claude.json created by the run; trusted: the seeded entry"
+    },
+    "coverage": "Two runs per case in fresh profiles agreed on stdout (the JSON result without usage, cost, timing and identifiers), stderr, exit status, the request and every directory entry added. Not measured: an untrusted local file's allow entries (entry 13 of the F09 ticket: no notice), additionalDirectories, and stream-json output"
+  },
+  "identity": {
+    "undecided": {
+      "settingsPath": "the comparator's file is .claude/settings.json; Ryuzi's is .ryuzi/settings.json (ADR 0005, docs/adr/0005-project-settings-under-ryuzi-directory.md), also in the trust dialog's sentence and the stderr notice",
+      "trustRemedy": "the stderr remedy names the comparator's .claude.json key; Ryuzi names its own global state file ~/.ryuzi.json, in its own format (ADR 0004, docs/adr/0004-own-profile-and-environment-namespace.md)",
+      "ANTHROPIC_CUSTOM_HEADERS": "the probe uses the comparator's custom-header variable only to make the env value visible at the provider",
+      "models": "claude-haiku-5-5 is the comparator's built-in helper model, which serves the tool-less request here because the dummy key starts with sk-ant-api03- and no helper or Haiku model variable is set (interactive.helperModel). The other IDs, including claude-haiku-4-5 in helperModel, are probe inputs",
+      "authTokenWarning": "the ANTHROPIC_AUTH_TOKEN warning names the comparator's variables and /config option; Ryuzi names its own (ADR 0004, docs/adr/0004-own-profile-and-environment-namespace.md)"
+    }
+  },
+  "normalizations": [
+    "{workspace} uses backslashes; {workspaceFwd} is the same path with forward slashes; {profile} is the configuration directory.",
+    "The tool_result content's trailing reminder and the usage and cost figures are not compared.",
+    "{sessionId} is the result's session_id; {hex16} is 16 hex digits that differ between fresh profiles. The profile's seeded .claude.json counts among the json-result.json entries.",
+    "shell-snapshots/login-path-{hex32}.sh is the remembered Git Bash login PATH described in permission-allow-vs-deny-print.json. It was left after all 4 trusted runs here (runs 1 to 4), written 96 to 122 ms before the second request.",
+    "claude/fswatch-probe-{hex}/ is the comparator's file-watch probe, removed once the probe settles (static reading), so a process that exits earlier leaves it. It was left after every untrusted run (about 0.6 s) and gone after every trusted run (about 1.0 to 1.2 s). Compare the temporary directory without it, as in permission-allow-vs-deny-print.json.",
+    "Interactive placeholders as in fixtures/terminal/first-run-120x40.json; byte sequences and timing are not compared."
+  ],
+  "coverage": "Two runs per mode in separate fresh profiles, and two more runs of the trusted print control, agreed on stdout, stderr, exit status, request models and headers, tool results, the drawn rows and the file effects. The key-form and variable runs (evidence 66137385-565f-4f3e-b1b6-dcc2f5669e37) agreed within each case on the same items. Not measured: project hooks, MCP servers and additionalDirectories before trust (the bundle drops additionalDirectories with the allow rules). Wave 6 added projectEnvOverProcess and textOnlyNotice above; print mode in a folder below a trusted parent is the parent-folder case of print-trust-home-and-repo-subfolder.json (evidence a26463bc-b740-4f86-b784-cf61c86a58eb)."
+}

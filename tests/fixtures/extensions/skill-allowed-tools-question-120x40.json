@@ -1,0 +1,214 @@
+{
+  "case": "skill-allowed-tools-question-120x40",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "edef1d48-6409-4297-9835-f4cb1a2a6f8b",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Each run took place inside a command sandbox with a fresh home, profile, temporary directory and trusted workspace {ws}. The profile's .claude.json holds completed onboarding, approval for the dummy key and the workspace's trusted projects entry. No permission rules or project settings are seeded.",
+    "User settings in {profileDir}\\settings.json are {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}. The Provider is a loopback mock. Both proxy variables point to the same dead loopback proxy. PATH contains system32, Windows, Wbem and WindowsPowerShell. Git is off PATH, GIT_ALLOW_PROTOCOL is file, GIT_TERMINAL_PROMPT is 0 and GIT_SSH_COMMAND points to a local stub.",
+    "For replay, use tools/mock-provider with --reply ok --target-model claude-opus-5-5 and one --queue-events option per file from queue-1.sse through queue-5.sse in numerical order. Each file supplies one block. The queue is [Skill (id toolu_s2_q_1, input {\"skill\":\"q-skill\"}), 'Q-FIRST-DONE', Skill (id toolu_s2_q_3, input {\"skill\":\"q-skill\"}), 'Q-SECOND-DONE', 'LATER'].",
+    "Wait for the composer and pause 1500 ms before input. Wait for the question after each submission and for Q-FIRST-DONE after choosing Yes. Pause 1500 ms before each snapshot. The allowed-tools entry belongs to the skill. There is no permission rule or shell call."
+  ],
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "WT_SESSION": "{wtSession}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--permission-mode",
+    "default",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "contributions": {
+    "workspace": {
+      ".claude/skills/q-skill/SKILL.md": "---\nname: q-skill\ndescription: Q_SKILL_DESC\nallowed-tools: Bash(mkdir *)\n---\nQ_SKILL_BODY\n"
+    }
+  },
+  "launches": [
+    {
+      "name": "s2-question",
+      "steps": [
+        {
+          "input": {
+            "text": "Run q-skill.",
+            "then": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "6": "❯ Run q-skill.",
+            "8": "● Skill(q-skill)",
+            "27": " Use skill \"q-skill\"?",
+            "28": " Claude may use instructions, code, or files from this Skill.",
+            "31": " Q_SKILL_DESC",
+            "36": "   2. Yes, and don't ask again for q-skill in {ws}"
+          },
+          "cursorVisible": false,
+          "inverse": [],
+          "note": "The remaining question rows are fixtures/authorization/grep-glob-default-mode-120x40.json cases[3].steps[0].rows at the same indexes 30, 32, 34, 35, 37 and 39. The full-width rule from row 27 there is on row 26 here. Rows 29, 33 and 38 are blank. The apostrophe in choice 2 is U+0027."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "9": "  ⎿ \u00a0Loaded skill · 1 tool allowed",
+            "11": "● Q-FIRST-DONE"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "note": "Enter chooses the selected first option. Rows 6 and 8 remain."
+        },
+        {
+          "input": {
+            "text": "Run q-skill again.",
+            "then": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "15": "❯ Run q-skill again.",
+            "17": "● Skill(q-skill)"
+          },
+          "cursorVisible": false,
+          "inverse": [],
+          "note": "The first transcript remains. Rows 26 through 39 repeat the complete question from steps[0] with Yes selected."
+        }
+      ],
+      "providerRequests": 5,
+      "exit": "Ctrl+C twice with the second question still open. The exit wait did not match. The harness terminated the process (code 49374)."
+    }
+  ],
+  "expected": {
+    "titleRequests": {
+      "request": [
+        1,
+        4
+      ],
+      "form": "fixtures/context/compact-120x40.json steps[0].requests[0] with the corresponding prompt. The mock answers each with 'ok' outside the queue.",
+      "system[].text": [
+        70,
+        57,
+        3059
+      ],
+      "messages[0].content[0].text": [
+        213,
+        219
+      ]
+    },
+    "toolsOffered": "fixtures/authorization/plan-mode-questions-120x40.json provider.tools",
+    "descriptionLengths": "fixtures/extensions/skill-front-matter-120x40.json expected.descriptionLengths",
+    "inputTypes": "fixtures/extensions/skill-discovery-and-invocation-print.json expected.inputTypes.Skill",
+    "requests": [
+      {
+        "request": 2,
+        "system[].text": [
+          70,
+          57,
+          7382
+        ],
+        "messages[0].content[0]": "The attribution reminder, 580 characters.",
+        "messages[1].content[0]": {
+          "role": "system",
+          "type": "text",
+          "characters": 10389,
+          "listing": [
+            "- q-skill: Q_SKILL_DESC"
+          ]
+        },
+        "reply": "The first queued Skill call."
+      },
+      {
+        "request": 3,
+        "messages[2].content[0]": "The call from the reply to request 2.",
+        "messages[3]": {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_s2_q_1",
+              "content": "Launching skill: q-skill"
+            },
+            {
+              "type": "text",
+              "text": "Base directory for this skill: {ws}\\.claude\\skills\\q-skill\n\nQ_SKILL_BODY\n",
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ]
+        },
+        "reply": "Q-FIRST-DONE"
+      },
+      {
+        "request": 5,
+        "messages[4].content[0]": {
+          "type": "text",
+          "text": "Q-FIRST-DONE"
+        },
+        "messages[5].content[0]": {
+          "type": "text",
+          "text": "Run q-skill again.",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        },
+        "reply": "The second Skill call. No further request carries a result for it."
+      }
+    ],
+    "note": "Requests 3 and 5 retain the three system text lengths and the attribution reminder of request 2. The environment is now a string in messages[1].content. Request 5 still carries the first result and body in messages[3]. Q-SECOND-DONE and LATER remain queued."
+  },
+  "entriesAfterExit": {
+    "workspace": "The skill file only."
+  },
+  "identity": {
+    "substitutions": {
+      "projectPaths": "The workspace's .claude/ directory follows ADR 0005. Profile paths and environment names follow ADR 0004.",
+      "branding": "Claude in row 28 of both questions names the assistant, as in fixtures/extensions/hooks-panel-120x40.json identity.substitutions.branding."
+    },
+    "undecided": {
+      "model": "The model IDs in argv, provider arguments, requests and any model front matter are the comparator's.",
+      "skillText": "The Skill result and base-directory line are provider-facing text. See fixtures/extensions/slash-skill-and-command-print.json identity.undecided.providerText."
+    }
+  },
+  "normalizations": [
+    "{home} is the run root, {ws} is {home}\\ws and {profileDir} is {home}\\profile. Absolute paths use backslashes. Contribution keys use forward slashes relative to the named directory.",
+    "{dummyKey} replaces the dummy API key. {mockPort} and {proxyPort} replace the mock and dead proxy ports.",
+    "Request numbers are one-based capture sequence numbers. Message, block and tool indexes are zero-based. Character counts are Unicode code points before path substitution. Counts of bundled prose describe these captures only.",
+    "{wtSession} replaces the fixed WT_SESSION value. Rows are zero-based with trailing ASCII spaces removed. Preserve U+00A0 after the composer prompt and after '⎿ '. Inverse spans give row, first column and exclusive end column.",
+    "Only listed rows and referenced rows are compared. The initial footer is fixtures/authorization/mode-cycle-no-auto-120x40.json steps[0].rows[39]. Timed hints follow fixtures/discovery/slash-menu-120x40.json timedEffects.",
+    "The question uses the full-width solid and dashed rules of fixtures/authorization/grep-glob-default-mode-120x40.json normalizations[1]. The workspace path in choice 2 is 67 characters before substitution."
+  ],
+  "coverage": "One partial run of s2-question inside a command sandbox, zero completed runs. Choice 1 loaded the skill. The second question remained open after two Ctrl+C presses. The exit wait failed and the process was terminated. No repeat comparison. Not covered are the second choice, the rule it would write and its location, rejection, amendment or running a command under the skill's grant."
+}

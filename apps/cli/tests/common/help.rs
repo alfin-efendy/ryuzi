@@ -1,0 +1,187 @@
+//! Root help as Ryuzi prints it: the comparator's rows from the fixtures, with ADR 0003's
+//! wording in place of each span that `fixtures/cli/root-help.json` lists under
+//! `identity.undecided`, and Ryuzi's own commands in alphabetical order.
+
+/// The term column of the root help layout rule, which every identity row's term fits.
+const TERM_WIDTH: usize = 36;
+/// Where a row's description starts: the two-space indent, the term column and a two-space gap.
+const DESCRIPTION_COLUMN: usize = TERM_WIDTH + 4;
+/// Below this many cells beside the term column, a term stands alone on its row.
+const MIN_DESCRIPTION_WIDTH: usize = 30;
+/// Where the description of a term that stands alone starts.
+const ALONE_COLUMN: usize = 6;
+
+/// Ryuzi's wording for each identity span, as the ADR 0003 table maps it. This is Ryuzi's own
+/// text; only the rows around it and the layout rule are parity.
+const WORDING: &[(&str, &str)] = &[
+    ("CLAUDE_CODE_SIMPLE=1", "RYUZI_SIMPLE=1"),
+    (
+        "Anthropic auth is strictly ANTHROPIC_API_KEY or apiKeyHelper via --settings (OAuth and keychain are never read). Third-party providers (Bedrock/Vertex/Foundry) use their own credentials.",
+        "Provider credentials come only from environment variables or apiKeyHelper via --settings (Ryuzi's saved credential store is never read).",
+    ),
+    ("Claude in Chrome", "browser integration"),
+    ("claude.ai/code URL", "hosted session URL"),
+    ("Claude Desktop app", "desktop app"),
+    ("(ccpool_...)", "(hosted environment ID)"),
+    (
+        "Use an alias for the latest model (e.g. 'fable', 'opus', or 'sonnet') or a model's full name.",
+        "Use a provider catalog model ID or provider::model-id.",
+    ),
+    ("CLAUDE_CODE_SAFE_MODE=1", "RYUZI_SAFE_MODE=1"),
+    ("~/.claude.json", "~/.ryuzi.json"),
+    ("Claude subscription", "an account plan"),
+];
+
+/// Rows a decision changes beyond identity: the row's term, the span and what replaces it.
+/// ADR 0025: `--permission-mode` drops `auto`, which Ryuzi does not offer, and the row re-wraps.
+const DECIDED: &[(&str, &str, &str)] = &[("--permission-mode <mode>", "\"auto\", ", "")];
+
+/// Help lines that the comparator laid out `columns` wide, with each identity span replaced by
+/// Ryuzi's wording and every row holding one re-wrapped by the same rule: from 70 columns the
+/// description sits beside the term and wraps greedily at spaces to `columns` minus the
+/// description column; below that the term stands alone and the description follows at indent 6,
+/// wrapped to `columns` minus 6. Insert Ryuzi's two commands by the same rule and keep
+/// every other line verbatim.
+pub fn expected_help(lines: &[String], columns: usize) -> Vec<String> {
+    let root_help = super::fixture("cli/root-help.json");
+    let spans: Vec<(String, String)> = root_help["identity"]["undecided"]
+        .array()
+        .iter()
+        .map(|entry| {
+            (
+                entry["row"].str().to_owned(),
+                entry["span"].str().to_owned(),
+            )
+        })
+        .collect();
+    for (span, _) in WORDING {
+        assert!(
+            spans.iter().any(|(_, listed)| listed == span),
+            "{span:?} is not an identity span"
+        );
+    }
+
+    let beside = beside(columns);
+    let column = if beside {
+        DESCRIPTION_COLUMN
+    } else {
+        ALONE_COLUMN
+    };
+    let continuation = " ".repeat(column);
+    let mut replaced = 0;
+    let mut decided = 0;
+    let mut out = Vec::new();
+    let mut lines = lines.iter().peekable();
+    while let Some(line) = lines.next() {
+        let starts = |row: &str| match beside {
+            true => line.starts_with(&format!("  {row:<TERM_WIDTH$}  ")),
+            false => *line == format!("  {row}"),
+        };
+        if starts("doctor") {
+            push_row(&mut out, columns, "combo", "List, set or delete Combos");
+        }
+        let row_spans: Vec<&str> = spans
+            .iter()
+            .filter(|(row, _)| starts(row))
+            .map(|(_, span)| span.as_str())
+            .collect();
+        let row_decided: Vec<(&str, &str)> = DECIDED
+            .iter()
+            .filter(|(row, _, _)| starts(row))
+            .map(|(_, span, with)| (*span, *with))
+            .collect();
+        let add_yolo = starts("--dangerously-skip-permissions");
+        if row_spans.is_empty() && row_decided.is_empty() && !add_yolo {
+            out.push(line.clone());
+            continue;
+        }
+        let (term, first) = line.split_at(if beside { column } else { line.len() });
+        let mut description = first.to_owned();
+        while let Some(next) = lines.next_if(|next| next.starts_with(&continuation)) {
+            if !description.is_empty() {
+                description.push(' ');
+            }
+            description.push_str(&next[column..]);
+        }
+        for span in row_spans {
+            assert!(description.contains(span), "{span:?} is not in {term:?}");
+            description = description.replacen(span, wording(span), 1);
+            replaced += 1;
+        }
+        for (span, with) in row_decided {
+            assert!(description.contains(span), "{span:?} is not in {term:?}");
+            description = description.replacen(span, with, 1);
+            decided += 1;
+        }
+        let mut wrapped = wrap(&description, columns - column).into_iter();
+        match beside {
+            true => out.push(format!("{term}{}", wrapped.next().unwrap())),
+            false => out.push(term.to_owned()),
+        }
+        out.extend(wrapped.map(|line| format!("{continuation}{line}")));
+        if add_yolo {
+            push_row(
+                &mut out,
+                columns,
+                "--yolo",
+                "Same as --dangerously-skip-permissions.",
+            );
+        }
+    }
+    assert_eq!(replaced, spans.len(), "identity spans replaced");
+    assert_eq!(decided, DECIDED.len(), "decided rows replaced");
+    push_row(
+        &mut out,
+        columns,
+        "usage",
+        "Show the quota of the signed-in subscription accounts",
+    );
+    out
+}
+
+fn push_row(out: &mut Vec<String>, columns: usize, term: &str, description: &str) {
+    let beside = beside(columns);
+    let column = if beside {
+        DESCRIPTION_COLUMN
+    } else {
+        ALONE_COLUMN
+    };
+    let continuation = " ".repeat(column);
+    let mut wrapped = wrap(description, columns - column).into_iter();
+    let first = wrapped.next().unwrap();
+    match beside {
+        true => out.push(format!("  {term:<TERM_WIDTH$}  {first}")),
+        false => out.extend([format!("  {term}"), format!("{continuation}{first}")]),
+    }
+    out.extend(wrapped.map(|line| format!("{continuation}{line}")));
+}
+
+/// Whether descriptions sit beside their terms `columns` wide.
+fn beside(columns: usize) -> bool {
+    columns >= DESCRIPTION_COLUMN + MIN_DESCRIPTION_WIDTH
+}
+
+fn wording(span: &str) -> &'static str {
+    WORDING
+        .iter()
+        .find(|(listed, _)| *listed == span)
+        .map(|(_, wording)| *wording)
+        .unwrap_or_else(|| panic!("no Ryuzi wording for {span:?}"))
+}
+
+/// Greedy wrapping at spaces; a word wider than `limit` keeps a line to itself.
+fn wrap(text: &str, limit: usize) -> Vec<String> {
+    let mut lines = vec![String::new()];
+    for word in text.split(' ') {
+        let line = lines.last_mut().unwrap();
+        if line.is_empty() {
+            line.push_str(word);
+        } else if line.chars().count() + 1 + word.chars().count() <= limit {
+            line.push(' ');
+            line.push_str(word);
+        } else {
+            lines.push(word.to_owned());
+        }
+    }
+    lines
+}

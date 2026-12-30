@@ -1,0 +1,44 @@
+{
+  "case": "paste-threshold-short-screens",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "08447610-07ac-4665-9cc8-438d24119783",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the probe directories, environment and seeded onboarding of fixtures/terminal/lone-esc-hold-120x40.json: trusted workspace, default fullscreen renderer, no arguments, no connection opened (the loopback logger used as proxy and base URL logged none)",
+    "five sizes, two runs each in fresh profiles: 120x12, 120x11, 120x10, 120x9 and 120x8 (paste-rows-12 to paste-rows-8, r01 and r02 of evidenceId)",
+    "steps: the composer idles 2.5 s after its first frame; then four bracketed pastes into an empty draft, each followed by 0.4 s and a snapshot, Ctrl+C (which clears the draft) and 1.2 s: 'one line paste' (no line break), 'line one\\nline two' (one break), three lines (two breaks) and four lines (three breaks). Ctrl+C twice to exit"
+  ],
+  "sizes": [
+    { "columns": 120, "rows": 12 },
+    { "columns": 120, "rows": 11 },
+    { "columns": 120, "rows": 10 },
+    { "columns": 120, "rows": 9 },
+    { "columns": 120, "rows": 8 }
+  ],
+  "argv": [],
+  "stdinUtf8": null,
+  "expected": {
+    "rule": "a bracketed paste of at most 800 characters is inserted as text when its line breaks are no more than max(0, min(rows − 10, 2)), and becomes a placeholder '[Pasted text #{n} +{breaks} lines]' otherwise. At 12 rows and more two breaks are inserted, at 11 rows one, at 10 rows and fewer none: every paste with a line break becomes a placeholder",
+    "byRows": {
+      "12": { "inline": ["no break", "1 break", "2 breaks"], "placeholder": ["3 breaks: '[Pasted text #1 +3 lines]'"] },
+      "11": { "inline": ["no break", "1 break"], "placeholder": ["2 breaks: '[Pasted text #1 +2 lines]'", "3 breaks: '[Pasted text #2 +3 lines]'"] },
+      "10": { "inline": ["no break"], "placeholder": ["1 break: '[Pasted text #1 +1 lines]'", "2 breaks: '#2 +2 lines'", "3 breaks: '#3 +3 lines'"] },
+      "9": { "inline": ["no break"], "placeholder": ["1, 2 and 3 breaks, numbered #1 to #3"] },
+      "8": { "inline": ["no break"], "placeholder": ["1, 2 and 3 breaks, numbered #1 to #3"] }
+    },
+    "screens": {
+      "inline": "the pasted lines are the draft's lines ('❯ line one', '  line two', ...) between the composer's rules; with more than one line the indicator row above the upper rule shows 'ctrl+g to edit in Notepad'. When the inline lines fill the screen the footer row is not drawn: at 12 rows three lines end at row 10 with the lower rule on row 11, at 11 rows two lines end at row 9 with the lower rule on row 10",
+      "placeholder": "one draft row '❯ [Pasted text #{n} +{breaks} lines]' with the drawn cursor after it; where a footer row is drawn (12, 11 and 10 rows) it shows '  paste again to expand'",
+      "layout": "the composer keeps its rows at the bottom: at 12, 11 and 10 rows with a one-row draft the footer is the last row (row 11, 10 and 9), below the lower rule; at 9 and 8 rows no footer row is drawn at all, so neither the footer nor the paste hint shows, and the frame ends with the lower rule (at 8 rows: row 4 indicator, 5 rule, 6 draft, 7 rule). The header and the auto-mode notice above the frame are cut at the top"
+    },
+    "numbering": "placeholder numbers count up within a launch, also across drafts cleared by Ctrl+C",
+    "negativePath": "the 40-row screens of fixtures/terminal/composer-editing-120x40.json insert two breaks and make three into a placeholder, as at 12 rows"
+  },
+  "staticReading": "the paste handler computes max(0, min(rows − 10, 2)) from the terminal's rows and makes a placeholder when the paste is longer than 800 characters, has more line breaks than that number, or holds content it treats as special; otherwise it inserts the text",
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/composer-editing-120x40.json; trailing spaces are ignored. Only the draft rows, the indicator row's hint and the footer row are compared; the cut header rows above the frame are not."
+  ],
+  "coverage": "Two runs per size agreed on every snapshot's draft and footer rows. Not covered: pastes longer than 800 characters at these sizes, CR or CRLF line breaks, the classic renderer, heights between 12 and 40 other than 12."
+}

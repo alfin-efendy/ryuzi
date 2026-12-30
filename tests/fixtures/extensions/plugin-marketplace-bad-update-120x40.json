@@ -1,0 +1,381 @@
+{
+  "case": "plugin-marketplace-bad-update-120x40",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "d46a3e6d-de23-4544-a664-986597f0635e",
+  "platform": "Windows",
+  "host": "conhost through ConPTY (tools/conpty-capture), 120 columns by 40 rows",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Both plugin-bad-update and the separate plugin-bad-update-cli ran inside a command sandbox.",
+    "Each run starts in {ws} with its own home, profile, workspace, AppData and temp directories. Launches within a run share them. PATH contains system32, Windows, Wbem and WindowsPowerShell in that order. The mock Provider is on loopback and the proxy points to a closed loopback port.",
+    "For terminal launches the profile backup has hasCompletedOnboarding true, lastOnboardingVersion \"2.1.337\", the approved dummy key tail in customApiKeyResponses and projects[\"{wsFwd}\"].hasTrustDialogAccepted true. User settings are in {profileDir}\\settings.json. Project and local settings, plugin records, cache and data are absent initially.",
+    "Each named snapshot follows a 1500 ms pause. Each interactive launch waits for the composer before start and ends with two Ctrl+C keys. The other terminal launches only wait for exit.",
+    "The separate CLI run has stdin, stdout and stderr piped. It uses a fresh home with the same source edits and user settings. The initial .claude.json backup has only projects[\"{wsFwd}\"].hasTrustDialogAccepted set to true. Its comparatorEnvironment omits WT_SESSION and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL. It runs only the plugin CLI argv in the same order, with no input or requests. The piped fields give its stdout and stderr. Terminal rows and files are from the ConPTY launches.",
+    "No request used either the title reply ok or the queued message.",
+    "Provider args give replay options. The mock command line was not captured. The six events in queue-1.sse follow fixtures/extensions/plugin-marketplace-installed-init-print.json#/provider/scriptedReplies/0/events with the message ID and text given here."
+  ],
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitDirFwd}/bin/sh.exe' '{guardDirFwd}/ssh-stub.sh'",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "WT_SESSION": "{wtSession}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse"
+    ],
+    "scripts": "queue-1 (msg_pbu_1) text 'GOOD_PLUGIN_DONE'"
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": "",
+  "contributions": {
+    "userSettings": "{\r\n  \"disableAutoMode\": \"disable\"\r\n}",
+    "{home}/bad-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"bad-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"valid\",\n      \"source\": \"./plugins/valid\"\n    },\n    {\n      \"name\": \"broken\",\n      \"source\": \"./plugins/broken\"\n    }\n  ]\n}",
+    "{home}/bad-market/plugins/valid/.claude-plugin/plugin.json": "{\n  \"name\": \"valid\",\n  \"version\": \"1.0.0\"\n}",
+    "{home}/bad-market/plugins/valid/commands/good.md": "---\ndescription: GOOD_PLUGIN_DESC\n---\nGOOD_PLUGIN_BODY\n",
+    "{home}/bad-market/plugins/broken/.claude-plugin/plugin.json": "{\n  \"name\": \"broken\",\n  \"version\": \"1.0.0\"\n}"
+  },
+  "launches": [
+    {
+      "name": "plugin marketplace add (1)",
+      "argv": [
+        "plugin",
+        "marketplace",
+        "add",
+        "{home}\\bad-market"
+      ],
+      "rows": {
+        "0": "✔ Added marketplace: bad-market (declared in user settings)"
+      },
+      "exitCode": 0,
+      "piped": {
+        "stdoutUtf8": "As in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/0/stdoutUtf8 with bad-market in place of c10-market.",
+        "stdoutBytes": 96,
+        "stdoutLineLengths": [
+          91
+        ],
+        "stderrBytes": 0,
+        "stderrUtf8": "",
+        "exitCode": 0
+      },
+      "files": {
+        "userSettings": "disableAutoMode remains first. extraKnownMarketplaces is appended with bad-market and the directory source {home}\\bad-market.",
+        "profile": "As in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/afterPrep/profile/0 with bad-market and both paths {home}\\bad-market. No installed_plugins.json, cache or data.",
+        "projectSettings": "absent"
+      }
+    },
+    {
+      "name": "plugin install (2)",
+      "argv": [
+        "plugin",
+        "install",
+        "valid@bad-market",
+        "--scope",
+        "project"
+      ],
+      "rows": {
+        "0": "✔ Installed plugin: valid@bad-market (scope: project)"
+      },
+      "exitCode": 0,
+      "piped": {
+        "stdoutUtf8": "As in fixtures/extensions/plugin-marketplace-project-install-bytes-print.json#/cases/0/launches/1/stdoutUtf8 with valid@bad-market in both positions.",
+        "stdoutBytes": 108,
+        "stdoutLineLengths": [
+          105
+        ],
+        "stderrBytes": 0,
+        "stderrUtf8": "",
+        "exitCode": 0
+      },
+      "files": {
+        "projectSettings": "As in fixtures/extensions/plugin-marketplace-project-install-bytes-print.json#/cases/0/launches/1/files/workspace with valid@bad-market enabled.",
+        "installedPlugins": "As in fixtures/extensions/plugin-marketplace-project-install-bytes-print.json#/expected/recordBytes/plugins~1installed_plugins.json for the version 2 file layout and record keys. The only plugin is valid@bad-market with one project record, projectPath {ws}, installPath {profileDir}\\plugins\\cache\\bad-market\\valid\\1.0.0 and version 1.0.0. installedAt equals lastUpdated.",
+        "installedBytes": 500,
+        "cache": "The 1.0.0 directory contains .claude-plugin/plugin.json and commands/good.md. The known marketplace is unchanged."
+      }
+    },
+    {
+      "name": "plugin marketplace update (3)",
+      "beforeLaunch": {
+        "{home}/bad-market/plugins/valid/.claude-plugin/plugin.json": "{BROKEN_UPDATE",
+        "{home}/bad-market/plugins/broken/": "removed"
+      },
+      "argv": [
+        "plugin",
+        "marketplace",
+        "update",
+        "bad-market"
+      ],
+      "rows": {
+        "0": "Validating local marketplace",
+        "1": "✔ Updated marketplace: bad-market"
+      },
+      "exitCode": 0,
+      "piped": {
+        "stdoutUtf8": "Updating marketplace: bad-market...Validating local marketplace\n√ Successfully updated marketplace: bad-market\n",
+        "stdoutBytes": 113,
+        "stdoutLineLengths": [
+          63,
+          46
+        ],
+        "stderrBytes": 0,
+        "stderrUtf8": "",
+        "exitCode": 0
+      },
+      "files": "Only lastUpdated advances in plugins/known_marketplaces.json. Project enabledPlugins, the 1.0.0 record and the cache tree are unchanged."
+    },
+    {
+      "name": "plugin update (4)",
+      "argv": [
+        "plugin",
+        "update",
+        "valid@bad-market",
+        "--scope",
+        "project"
+      ],
+      "rows": {
+        "0": "Checking for updates for plugin \"valid@bad-market\" at project scope…"
+      },
+      "wrapped": {
+        "rows": [
+          1,
+          2
+        ],
+        "text": "✔ Plugin \"valid\" updated from 1.0.0 to unknown for scope project ({ws}). Restart to apply changes."
+      },
+      "exitCode": 0,
+      "piped": {
+        "stdout": {
+          "line": 1,
+          "text": "Checking for updates for plugin \"valid@bad-market\" at project scope…",
+          "secondLine": {
+            "line": 2,
+            "prefix": "√ Plugin \"valid\" updated from 1.0.0 to unknown for scope project ({ws}).",
+            "omitted": {
+              "offset": [
+                142,
+                168
+              ],
+              "length": 26
+            }
+          }
+        },
+        "stdoutBytes": 242,
+        "stdoutLineLengths": [
+          68,
+          168
+        ],
+        "stderrBytes": 0,
+        "stderrUtf8": "",
+        "exitCode": 0
+      },
+      "files": {
+        "projectSettings": "unchanged, valid@bad-market true",
+        "knownMarketplaces": "unchanged since marketplace update",
+        "installedPlugins": {
+          "version": 2,
+          "plugins": {
+            "valid@bad-market": [
+              {
+                "scope": "project",
+                "projectPath": "{ws}",
+                "installPath": "{profileDir}\\plugins\\cache\\bad-market\\valid\\unknown",
+                "version": "unknown",
+                "installedAt": "{installTime}",
+                "lastUpdated": "{updateTime}"
+              }
+            ]
+          }
+        },
+        "installedBytes": 504,
+        "cache": "Under plugins/cache/bad-market/valid/ the 1.0.0 files remain with a new 13-byte .orphaned_at. The new unknown directory contains the same file names with the literal {BROKEN_UPDATE manifest and the original good.md.",
+        "data": "absent"
+      }
+    },
+    {
+      "name": "plugin install (5)",
+      "argv": [
+        "plugin",
+        "install",
+        "broken@bad-market",
+        "--scope",
+        "project"
+      ],
+      "rows": {
+        "0": "Installing plugin \"broken@bad-market\"..."
+      },
+      "wrapped": {
+        "rows": [
+          1,
+          2
+        ],
+        "text": "As in fixtures/extensions/plugin-marketplace-entry-paths-print.json#/expected/missing/stderrUtf8 with leading ✘ instead of ×, operand broken@bad-market and source path {home}\\bad-market\\plugins\\broken without a trailing separator or LF."
+      },
+      "exitCode": 1,
+      "piped": {
+        "stdoutUtf8": "As in fixtures/extensions/plugin-marketplace-entry-paths-print.json#/expected/outside/stdoutUtf8 for broken@bad-market.",
+        "stderrUtf8": "As in fixtures/extensions/plugin-marketplace-entry-paths-print.json#/expected/missing/stderrUtf8 for broken@bad-market with path {home}\\bad-market\\plugins\\broken and no trailing separator.",
+        "stdoutBytes": 41,
+        "stdoutLineLengths": [
+          40
+        ],
+        "stderrBytes": 175,
+        "stderr": {
+          "line": 1,
+          "length": 173
+        },
+        "exitCode": 1
+      },
+      "files": "No change to project or user settings, either registry or the cache tree. The only installed plugin remains valid@bad-market with version unknown."
+    },
+    {
+      "name": "plugin-bad-update",
+      "argv": [
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "steps": [
+        {
+          "input": [],
+          "snapshot": "start",
+          "rows": "As in fixtures/extensions/skill-tool-and-slash-120x40.json#/expected/start/rows with rows 35 and 39 from fixtures/extensions/skill-tool-and-slash-120x40.json#/launches/0/steps/0/rows.",
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ]
+        },
+        {
+          "input": {
+            "text": "/valid:good"
+          },
+          "snapshot": "good-after-failure",
+          "rows": {
+            "35": "  No commands match \"/valid:good\"",
+            "37": "❯ /valid:good",
+            "39": "As in fixtures/access/no-key-prompt-refusal-120x40.json#/cases/0/steps/2/rows/39."
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              13,
+              14
+            ]
+          ],
+          "note": "As in fixtures/extensions/plugin-dir-120x40.json#/launches/1/steps/1/rows for the no-match layout with the draft and manual footer shown here."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ]
+          },
+          "snapshot": "after-good-submit",
+          "rows": {
+            "6": "∷ Unknown command: /valid:good",
+            "35": "",
+            "37": "❯ ",
+            "39": "As in fixtures/extensions/pretooluse-refusal-and-hooks-panel-120x40.json#/launches/0/steps/3/rows/39."
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "note": "The optional 30000 ms wait for GOOD_PLUGIN_DONE did not match. The notice and cleared draft follow fixtures/discovery/unknown-command.json#/steps/1/rows with /valid:good and the manual footer."
+        }
+      ],
+      "exit": "Ctrl+C twice, then wait for exit. Exit code 0.",
+      "expect": {
+        "providerRequests": 0,
+        "request": "No command block, GOOD_PLUGIN_DESC or GOOD_PLUGIN_BODY was sent. GOOD_PLUGIN_DONE remained queued.",
+        "entriesAfterExit": {
+          "profile": "The unknown record and both cache directories remain. No plugins/data directory."
+        }
+      }
+    }
+  ],
+  "expected": {
+    "piped": {
+      "name": "plugin-bad-update-cli",
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": [
+          "--reply",
+          "ok"
+        ],
+        "scriptedReplies": []
+      },
+      "requests": [],
+      "knownMarketplaceBytes": 347,
+      "installedBytesAfterInstall": 508,
+      "installedBytesAfterUpdate": 512
+    },
+    "knownMarketplaceBytes": 339,
+    "files": "File observations are cumulative. Project settings are {ws}\\.claude\\settings.json. Registry and cache paths are under {profileDir}\\plugins. No local settings were written. At update projectPath moved from the last key of the record to the second.",
+    "captureStderr": "",
+    "stepFailures": [],
+    "network": "No non-loopback endpoint was recorded.",
+    "processes": "No leftover process was recorded."
+  },
+  "identity": {
+    "substitutions": {
+      "profile": ".claude.json, CLAUDE_CONFIG_DIR and CLAUDE_CODE_* follow ADR 0004.",
+      "pluginDirectory": ".claude-plugin/ and the profile plugins/ layout follow ADR 0046.",
+      "projectSettingsPath": ".claude/settings.json and .claude/settings.local.json follow ADR 0005.",
+      "branding": "Claude Code in the startup header follow ADR 0001."
+    },
+    "undecided": {
+      "model": "Opus 5.5 in the header."
+    },
+    "provider": "ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL are captured environment names. claude-opus-5-5 in argv is the captured model identifier."
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} is {home}\\ws and {profileDir} is {home}\\profile. {wsFwd} is the workspace with forward slashes. File labels use / and decoded Windows paths use backslashes.",
+    "{dummyKey} replaces the API key. {mockPort} and {proxyPort} replace the loopback ports. {gitDirFwd} and {guardDirFwd} stand for the Git installation and guard directories with forward slashes.",
+    "Stream byte counts include the final LF. Lines start at 1. Line lengths and half-open offsets count Unicode characters before path substitution, excluding LF. Array indices start at 0.",
+    "{wtSession} is the fixed WT_SESSION value. {installTime} is the original installedAt, retained on update. {updateTime} is the later lastUpdated. File byte counts include the original paths.",
+    "Rows and columns start at zero. Trailing spaces are removed, preserving U+00A0 after ❯ in the composer. Interactive steps give changed rows or a panel range with unlisted rows blank. Inverse spans give the row, first column and exclusive end column. Wrapped CLI rows are joined before substituting paths.",
+    "The {{model}} value in the referenced queue stands for the model in argv. Queue message IDs are fixed inputs. Referenced known marketplace timestamps are generated per run."
+  ],
+  "coverage": "f10/R57, f10/R61, f10/R58. One plugin-bad-update run and one plugin-bad-update-cli run. They agreed on the five CLI exit codes, updated marketplace, switch to unknown, old and new cache directories, and unchanged state after the refused install. Only the terminal run submitted the command. No successful invocation, Provider turn or repeat was measured."
+}

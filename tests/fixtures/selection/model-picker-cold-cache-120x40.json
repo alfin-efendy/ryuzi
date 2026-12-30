@@ -1,0 +1,186 @@
+{
+  "case": "model-picker-cold-cache-120x40",
+  "family": "F04",
+  "status": "characterized",
+  "evidenceId": "082dfa90-0a76-4449-8d9b-5dabbfafa977",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "directories, environment, seeded profile and endpoint sampling as in model-picker-populated-120x40.json, except that HTTPS_PROXY and HTTP_PROXY point at http://127.0.0.1:19130, where a loopback guard logged each request line with its client process and answered 403 without forwarding",
+    "API key profile without an account; no model in any settings file, no --model and no ANTHROPIC_MODEL; the mock answers every Messages request with the streamed reply 'Mock reply.'",
+    "case 'cold': one prompt is answered, then no input for 330000 ms; /model is opened about 334 s and Enter pressed on Sonnet about 338.6 s after the reply appeared",
+    "case 'warm then cold': one prompt is answered; about 8 s after the reply the same choice shows the confirmation, which is cancelled (Esc, Esc); after 315000 ms more without input the same choice is made again, about 334.5 s after the reply",
+    "the main-thread request of prompt 1 carries cache_control {\"type\": \"ephemeral\"} with no ttl (3 markers), so the cache TTL in effect is 300000 ms (see staticOnly)"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "More than the cache TTL after the last reply, choosing a different model in /model applies it at once, with no 'Switch model?' confirmation. The result line, the settings write and the next request are the same as after confirming in the warm case. A cancelled warm confirmation does not change this.",
+  "cases": [
+    {
+      "name": "cold",
+      "steps": [
+        {
+          "input": { "text": "Reply with one line.", "then": ["Enter"] },
+          "rows": {
+            "10": "❯ Reply with one line.",
+            "12": "● Mock reply.",
+            "14": "✻ {verb} for {seconds}s · done {clock}"
+          },
+          "requests": [
+            { "model": "claude-haiku-5-5", "tools": 0, "purpose": "session naming" },
+            { "model": "claude-opus-5-5", "tools": 15, "purpose": "the turn", "effort": "medium", "maxTokens": 128000 }
+          ]
+        },
+        {
+          "input": { "sleepMs": 330000 },
+          "requests": [],
+          "files": { "profile": ["modified .claude.json"] },
+          "note": "no request reached the mock between about 4 s and about 347 s after launch, so nothing renewed the cache. The single .claude.json write is the boot write at about 10 s (timedEffects)"
+        },
+        {
+          "input": { "text": "/model", "then": ["Enter"] },
+          "rows": "rows 26-39 are identical to the Enter step of model-picker-empty-120x40.json: Default (recommended) ✔ focused, the same five entries, '◐ Medium effort (default) ←/→ to adjust' and the footer",
+          "note": "the transcript rows 10-14 stay visible above the picker"
+        },
+        { "input": { "keys": ["Down", "Down", "Down"] }, "focus": 4 },
+        {
+          "input": { "keys": ["Enter"] },
+          "rows": {
+            "2": "{logo} Sonnet 5.5 · {billingLabel}",
+            "10": "❯ Reply with one line.",
+            "12": "● Mock reply.",
+            "14": "✻ {verb} for {seconds}s · done {clock}",
+            "16": "❯ /model",
+            "17": "  ⎿  Set model to Sonnet 5.5 and saved as your default for new sessions",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "files": {
+            "profile": ["modified .claude.json", "added backups/.claude.json.backup.{epochMs}", "modified projects/{projectKey}/{sessionId}.jsonl", "modified sessions/{pid}.json", "modified settings.json"]
+          },
+          "settingsAfter": { "theme": "auto", "model": "sonnet" },
+          "settingsBytes": "{\n  \"theme\": \"auto\",\n  \"model\": \"sonnet\"\n}\n",
+          "note": "no confirmation: the picker closes and the model applies on the first Enter. settings.json is rewritten with LF line endings (the seeded file had CRLF) and the new key last"
+        },
+        {
+          "input": { "text": "Second prompt.", "then": ["Enter"] },
+          "rows": {
+            "19": "❯ Second prompt.",
+            "21": "● Mock reply.",
+            "23": "✻ {verb} for {seconds}s · done {clock}"
+          },
+          "requests": [
+            { "model": "claude-haiku-5-5", "tools": 0, "purpose": "session naming; the <session> block holds only 'Second prompt.'" },
+            {
+              "model": "claude-sonnet-5-5",
+              "tools": 15,
+              "purpose": "the turn",
+              "effort": "medium",
+              "maxTokens": 128000,
+              "messageRoles": ["user", "system", "assistant", "user", "system"],
+              "history": "prompt 1 and its reply 'Mock reply.', then in the last user message: a context reminder, the local-command caveat, the /model command record, '<local-command-stdout>Set model to `Sonnet 5.5` and saved as your default for new sessions</local-command-stdout>' and 'Second prompt.'. A final system-role message names the new model and its ID (bundled text, not recorded)",
+              "cacheControl": "3 markers {\"type\": \"ephemeral\"}, no ttl, as in prompt 1"
+            }
+          ]
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0,
+          "afterExit": "'Resume this session with:' and '{command} --resume {sessionId}' on the main screen"
+        }
+      ]
+    },
+    {
+      "name": "warm then cold",
+      "steps": [
+        { "input": { "text": "Reply with one line.", "then": ["Enter"] }, "rows": "as in case 'cold'" },
+        {
+          "input": { "text": "/model", "then": ["Enter", "Down", "Down", "Down", "Enter"] },
+          "rows": {
+            "rowRange": [26, 39],
+            "30": "{overlineFullWidth}",
+            "31": "  Switch model?",
+            "32": "  Your next response will be slower and use more tokens",
+            "34": "  This conversation is cached for the current model. Switching to Sonnet 5.5 means the full history gets re-read.",
+            "36": "  ❯ 1. Yes, switch to Sonnet 5.5",
+            "37": "    2. No, go back",
+            "39": "  Enter to confirm · Esc to cancel"
+          },
+          "note": "about 8 s after the reply: the warm confirmation of model-picker-populated-120x40.json, row for row"
+        },
+        { "input": { "keys": ["Esc"] }, "rows": "the picker again, Default (recommended) ✔ focused" },
+        {
+          "input": { "keys": ["Esc"] },
+          "rows": {
+            "16": "❯ /model",
+            "17": "  ⎿  Kept model as Opus 5.5 (default)"
+          },
+          "files": { "profile": ["modified .claude.json", "modified projects/{projectKey}/{sessionId}.jsonl", "modified sessions/{pid}.json"] }
+        },
+        { "input": { "sleepMs": 315000 }, "requests": [] },
+        {
+          "input": { "text": "/model", "then": ["Enter", "Down", "Down", "Down", "Enter"] },
+          "rows": {
+            "2": "{logo} Sonnet 5.5 · {billingLabel}",
+            "16": "❯ /model",
+            "17": "  ⎿  Kept model as Opus 5.5 (default)",
+            "19": "❯ /model",
+            "20": "  ⎿  Set model to Sonnet 5.5 and saved as your default for new sessions"
+          },
+          "settingsAfter": { "theme": "auto", "model": "sonnet" },
+          "note": "about 334.5 s after the reply: applied at once, no confirmation"
+        },
+        {
+          "input": { "text": "Second prompt.", "then": ["Enter"] },
+          "rows": { "22": "❯ Second prompt.", "24": "● Mock reply.", "26": "✻ {verb} for {seconds}s · done {clock}" },
+          "requests": [
+            { "model": "claude-haiku-5-5", "tools": 0, "purpose": "session naming" },
+            {
+              "model": "claude-sonnet-5-5",
+              "tools": 15,
+              "purpose": "the turn",
+              "messageRoles": ["user", "system", "assistant", "user", "system"],
+              "history": "as in case 'cold', with the cancelled /model record and '<local-command-stdout>Kept model as `Opus 5.5 (default)`</local-command-stdout>' before the caveat, the second /model record and its 'Set model to' result"
+            }
+          ]
+        },
+        { "input": { "keys": ["Ctrl+C", "Ctrl+C"] }, "exitCode": 0 }
+      ]
+    }
+  ],
+  "differenceFromWarm": [
+    "warm (model-picker-populated-120x40.json, about 3 to 8 s after the reply): 'Switch model?' first; cold (more than 330 s after the reply and the last request): no confirmation",
+    "the result line, the alias written to settings, the header and the next request (model ID, whole history with the /model records, final system-role message) are the same either way"
+  ],
+  "expected": {
+    "providerRequests": 4,
+    "modelIdsInOrder": ["claude-haiku-5-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-sonnet-5-5"],
+    "proxyRequests": "0 from the comparator; the guard entries in the same time window came from the concurrently running piped probes of auth-logout-no-credential.json and from the driver's own liveness checks",
+    "nonLoopbackConnections": 0,
+    "credentialStore": "no Windows Credential Manager entry whose target starts with this profile's service name",
+    "workspace": "unchanged (empty)"
+  },
+  "negativePath": "The warm case shows the confirmation, and Esc there keeps the model (model-picker-populated-120x40.json). In the cold case there is no confirmation to cancel; Esc in the picker still keeps the model and writes nothing (model-picker-empty-120x40.json).",
+  "staticOnly": "The bundle shows the confirmation only while less than the cache TTL has passed since the latest of the last assistant reply, the last main-thread request and the last cache renewal, and only when output tokens are above 0 and differ from the count at the last confirmed switch, and the target resolves to a different model from the current one and from the last reply's. The TTL is the one recorded for the last main-thread request: 300000 ms without a ttl, 3600000 ms when the one-hour TTL applies to the REPL main thread. Only about 3 to 8 s and more than 330 s after the reply were measured; the boundary at 300000 ms, the one-hour TTL and a PreModelSwitch hook are not.",
+  "multiProvider": "As in model-picker-populated-120x40.json: the comparator's confirmation is about cache and cost within one Provider, and the cold case shows it can disappear while the whole history is still sent to the new model. ADR 0001 requires informed consent before history goes to a different Provider regardless of cache state. Ryuzi keeps the same-Provider interaction as the reference; the consent trigger is an intentional difference. Ryuzi does not send the /model records as history (ADR 0013, D11).",
+  "identity": {
+    "undecided": {
+      "catalog": "entry labels, descriptions, prices and model IDs as in model-picker-empty-120x40.json",
+      "helperModel": "the session-naming request's small model (ADR 0007, D5)"
+    }
+  },
+  "keyForm": {
+    "dummyKey": "sk-ant-api03-{hex80}-{tag}: 'api' at characters 7-9 in every run",
+    "haikuOccurrences": "every claude-haiku-5-5 request here (the session-naming request before each prompt, and the haiku entries of modelIdsInOrder) is a helper request and depends on the key form (session-naming-key-form-120x40.json); the selected models claude-opus-5-5 and claude-sonnet-5-5 do not"
+  },
+  "normalizations": [
+    "Placeholders and row conventions as in fixtures/access/login-menu-cancel-120x40.json and model-picker-populated-120x40.json. {verb}, {seconds} and {clock} in completion rows vary. Unlisted rows of a step are as in the previous step unless the step lists a rowRange.",
+    "Request bodies are compared only in the fields listed; system prompts, tool definitions, reminders and the model-naming system message are bundled assets and are not recorded.",
+    "Row 35, the footer suffix ' · ← for agents' and .claude.json backups follow timedEffects in fixtures/discovery/slash-menu-120x40.json.",
+    "Sleep lengths are the driver's; the times after the reply are measured from the capture steps."
+  ],
+  "coverage": "Case 'cold': runs 3 and 4, started by the final driver in separate fresh profiles, agreed on every captured screen, cursor visibility, exit status, file change, settings content and request after the timed normalizations. Runs 1 and 2 of 'cold' and both runs of 'warm then cold' were started by an earlier driver that was stopped mid-run after it had killed an unrelated probe through PID reuse (it could have done the same at their exit). Their capture harness kept running, and a finisher completed the summaries: they agree with runs 3 and 4 ('cold') and with each other ('warm then cold') on every compared value, but their TCP endpoint sampling covers only the period after the finisher started (268 to 277 s after launch), and their credential check is by the profile's service name only. No run left a credential entry."
+}

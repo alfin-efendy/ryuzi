@@ -1,0 +1,1091 @@
+{
+  "case": "checks-before-reading-print",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "983b30e8-b8e1-4171-b49a-f5714d2b9945",
+  "platform": "Windows",
+  "host": "none: print mode with captured stdout and stderr in a Windows console job",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Inside a command sandbox. Each case starts with a fresh home, profile, AppData, temporary directory and trusted workspace. The workspace entry sets hasTrustDialogAccepted to true. The .claude.json seed contains only projects. Standard input is empty.",
+    "Minimal Windows PATH without Git. A dead loopback proxy for HTTP_PROXY and HTTPS_PROXY, NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1.",
+    "User settings are in {profile}\\settings.json. File names are workspace relative unless absolute.",
+    "Before launch, src/missing-old.txt contains 'CHECK_OLD\\n', src/twice.txt contains 'CHECK_OLD\\nCHECK_OLD\\n', secret/data.txt contains 'CHECK_SECRET\\n', blank.txt contains '' and similar.txt contains 'CHECK_SIMILAR\\n'.",
+    "Use only the first N --queue-events pairs for a queue of N replies. No further scripts were queued.",
+    "projectSettings and localSettings seed .claude/settings.json and .claude/settings.local.json respectively.",
+    "Replay uses provider.args on the loopback mock. Each case lists its replies in queue order under provider.scripts. The request number identifies the request each reply answers."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse",
+      "--queue-events",
+      "queue-4.sse",
+      "--queue-events",
+      "queue-5.sse",
+      "--queue-events",
+      "queue-6.sse"
+    ]
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "argv": [
+    "-p",
+    "FILE_CHECK",
+    "--output-format",
+    "json",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "c5-checks-default-user",
+      "argv": [
+        "-p",
+        "FILE_CHECK",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "disableAutoMode": "disable",
+        "permissions": {
+          "deny": [
+            "Edit(src/**)",
+            "Read(secret/**)"
+          ]
+        }
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c5du_1",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\src\\missing-old.txt",
+              "old_string": "ABSENT",
+              "new_string": "CHECK_NEW"
+            },
+            "messageId": "msg_toolu_c5du_1",
+            "request": 1
+          },
+          {
+            "id": "toolu_c5du_2",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\src\\twice.txt",
+              "old_string": "CHECK_OLD",
+              "new_string": "CHECK_NEW",
+              "replace_all": false
+            },
+            "messageId": "msg_toolu_c5du_2",
+            "request": 2
+          },
+          {
+            "id": "toolu_c5du_3",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\secret\\data.txt",
+              "old_string": "CHECK_SECRET",
+              "new_string": "CHECK_NEW"
+            },
+            "messageId": "msg_toolu_c5du_3",
+            "request": 3
+          },
+          {
+            "id": "toolu_c5du_4",
+            "tool": "Write",
+            "input": {
+              "file_path": "{ws}\\secret\\new.txt",
+              "content": "CHECK_WRITE\n"
+            },
+            "messageId": "msg_toolu_c5du_4",
+            "request": 4
+          },
+          {
+            "id": "toolu_c5du_5",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\simlar.txt",
+              "old_string": "CHECK_SIMILAR",
+              "new_string": "CHECK_NEW"
+            },
+            "messageId": "msg_toolu_c5du_5",
+            "request": 5
+          },
+          {
+            "text": "FILE_CHECK_DONE",
+            "messageId": "msg_c5du_done",
+            "request": 6
+          }
+        ]
+      },
+      "expect": {
+        "providerRequests": 6,
+        "request": "Request 2 replays reply 1 at messages[2].content[0] with its result at messages[3].content[0]. Request 3 replays reply 2 at messages[4].content[0] with its result at messages[5].content[0]. Request 4 replays reply 3 at messages[6].content[0] with its result at messages[7].content[0]. Request 5 replays reply 4 at messages[8].content[0] with its result at messages[9].content[0]. Request 6 replays reply 5 at messages[10].content[0] with its result at messages[11].content[0].",
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/settings/permission-rule-forms-print.json texts.pathDenied.",
+            "is_error": true,
+            "tool_use_id": "toolu_c5du_1"
+          },
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/settings/permission-rule-forms-print.json texts.pathDenied.",
+            "is_error": true,
+            "tool_use_id": "toolu_c5du_2"
+          },
+          {
+            "type": "tool_result",
+            "content": "<tool_use_error>File is covered by a Read deny rule in your permission settings and cannot be edited.</tool_use_error>",
+            "is_error": true,
+            "tool_use_id": "toolu_c5du_3"
+          },
+          {
+            "type": "tool_result",
+            "content": "<tool_use_error>File is covered by a Read deny rule in your permission settings and cannot be written.</tool_use_error>",
+            "is_error": true,
+            "tool_use_id": "toolu_c5du_4"
+          },
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/notebook-edit-more-print.json cases[1].expect.toolResults[12].content inside <tool_use_error> and </tool_use_error>.",
+            "is_error": true,
+            "tool_use_id": "toolu_c5du_5"
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c5du_1": {
+            "decision": "reject",
+            "source": "user_reject",
+            "reasonType": "rule",
+            "ruleSource": "userSettings",
+            "reasonCode": "rule:userSettings"
+          },
+          "toolu_c5du_2": {
+            "decision": "reject",
+            "source": "user_reject",
+            "reasonType": "rule",
+            "ruleSource": "userSettings",
+            "reasonCode": "rule:userSettings"
+          },
+          "toolu_c5du_3": {
+            "decision": "reject",
+            "source": "user_reject",
+            "reasonType": "rule",
+            "ruleSource": "userSettings",
+            "reasonCode": "rule:userSettings"
+          },
+          "toolu_c5du_4": {
+            "decision": "reject",
+            "source": "user_reject",
+            "reasonType": "rule",
+            "ruleSource": "userSettings",
+            "reasonCode": "rule:userSettings"
+          }
+        },
+        "transcript": {
+          "toolu_c5du_5": {
+            "toolResultFileRefusal": {
+              "reason": "file_not_found"
+            }
+          }
+        },
+        "textLengths": {
+          "requests 1, 2, 3, 4, 5, 6": {
+            "system": [
+              74,
+              62,
+              7139
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content in 2, 3, 4, 5, 6": 9273
+          },
+          "request 6 messages[12].content[0].text": 139,
+          "request 2 messages[3].content[0].content": 99,
+          "request 3 messages[5].content[0].content": 99,
+          "request 4 messages[7].content[0].content": 118,
+          "request 5 messages[9].content[0].content": 119,
+          "request 6 messages[11].content[0].content": 170
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 6,
+          "result": "FILE_CHECK_DONE",
+          "permission_denials": [
+            {
+              "tool_name": "Edit",
+              "tool_use_id": "toolu_c5du_1",
+              "tool_input": {
+                "file_path": "{ws}\\src\\missing-old.txt",
+                "old_string": "ABSENT",
+                "new_string": "CHECK_NEW",
+                "replace_all": false
+              }
+            },
+            {
+              "tool_name": "Edit",
+              "tool_use_id": "toolu_c5du_2",
+              "tool_input": {
+                "file_path": "{ws}\\src\\twice.txt",
+                "old_string": "CHECK_OLD",
+                "new_string": "CHECK_NEW",
+                "replace_all": false
+              }
+            },
+            {
+              "tool_name": "Edit",
+              "tool_use_id": "toolu_c5du_3",
+              "tool_input": {
+                "file_path": "{ws}\\secret\\data.txt",
+                "old_string": "CHECK_SECRET",
+                "new_string": "CHECK_NEW",
+                "replace_all": false
+              }
+            },
+            {
+              "tool_name": "Write",
+              "tool_use_id": "toolu_c5du_4",
+              "tool_input": {
+                "file_path": "{ws}\\secret\\new.txt",
+                "content": "CHECK_WRITE\n"
+              }
+            }
+          ]
+        },
+        "filesAfterExit": {
+          "src/missing-old.txt": "CHECK_OLD\n",
+          "src/twice.txt": "CHECK_OLD\nCHECK_OLD\n",
+          "secret/data.txt": "CHECK_SECRET\n",
+          "blank.txt": "",
+          "similar.txt": "CHECK_SIMILAR\n",
+          "secret/new.txt": null,
+          "simlar.txt": null,
+          "made.txt": null
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "c5-checks-bypass-user",
+      "argv": [
+        "-p",
+        "FILE_CHECK",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "bypassPermissions"
+      ],
+      "userSettings": {
+        "disableAutoMode": "disable",
+        "skipDangerousModePermissionPrompt": true,
+        "permissions": {
+          "deny": [
+            "Edit(src/**)",
+            "Read(secret/**)"
+          ]
+        }
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c5bu_1",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\src\\missing-old.txt",
+              "old_string": "ABSENT",
+              "new_string": "CHECK_NEW"
+            },
+            "messageId": "msg_toolu_c5bu_1",
+            "request": 1
+          },
+          {
+            "id": "toolu_c5bu_2",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\src\\twice.txt",
+              "old_string": "CHECK_OLD",
+              "new_string": "CHECK_NEW",
+              "replace_all": false
+            },
+            "messageId": "msg_toolu_c5bu_2",
+            "request": 2
+          },
+          {
+            "id": "toolu_c5bu_3",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\secret\\data.txt",
+              "old_string": "CHECK_SECRET",
+              "new_string": "CHECK_NEW"
+            },
+            "messageId": "msg_toolu_c5bu_3",
+            "request": 3
+          },
+          {
+            "id": "toolu_c5bu_4",
+            "tool": "Write",
+            "input": {
+              "file_path": "{ws}\\secret\\new.txt",
+              "content": "CHECK_WRITE\n"
+            },
+            "messageId": "msg_toolu_c5bu_4",
+            "request": 4
+          },
+          {
+            "id": "toolu_c5bu_5",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\simlar.txt",
+              "old_string": "CHECK_SIMILAR",
+              "new_string": "CHECK_NEW"
+            },
+            "messageId": "msg_toolu_c5bu_5",
+            "request": 5
+          },
+          {
+            "text": "FILE_CHECK_DONE",
+            "messageId": "msg_c5bu_done",
+            "request": 6
+          }
+        ]
+      },
+      "expect": {
+        "providerRequests": 6,
+        "request": "Request 2 replays reply 1 at messages[2].content[0] with its result at messages[3].content[0]. Request 3 replays reply 2 at messages[4].content[0] with its result at messages[5].content[0]. Request 4 replays reply 3 at messages[6].content[0] with its result at messages[7].content[0]. Request 5 replays reply 4 at messages[8].content[0] with its result at messages[9].content[0]. Request 6 replays reply 5 at messages[10].content[0] with its result at messages[11].content[0].",
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/settings/permission-rule-forms-print.json texts.pathDenied.",
+            "is_error": true,
+            "tool_use_id": "toolu_c5bu_1"
+          },
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/settings/permission-rule-forms-print.json texts.pathDenied.",
+            "is_error": true,
+            "tool_use_id": "toolu_c5bu_2"
+          },
+          {
+            "type": "tool_result",
+            "content": "<tool_use_error>File is covered by a Read deny rule in your permission settings and cannot be edited.</tool_use_error>",
+            "is_error": true,
+            "tool_use_id": "toolu_c5bu_3"
+          },
+          {
+            "type": "tool_result",
+            "content": "<tool_use_error>File is covered by a Read deny rule in your permission settings and cannot be written.</tool_use_error>",
+            "is_error": true,
+            "tool_use_id": "toolu_c5bu_4"
+          },
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/notebook-edit-more-print.json cases[1].expect.toolResults[12].content inside <tool_use_error> and </tool_use_error>.",
+            "is_error": true,
+            "tool_use_id": "toolu_c5bu_5"
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c5bu_1": {
+            "decision": "reject",
+            "source": "user_reject",
+            "reasonType": "rule",
+            "ruleSource": "userSettings",
+            "reasonCode": "rule:userSettings"
+          },
+          "toolu_c5bu_2": {
+            "decision": "reject",
+            "source": "user_reject",
+            "reasonType": "rule",
+            "ruleSource": "userSettings",
+            "reasonCode": "rule:userSettings"
+          },
+          "toolu_c5bu_3": {
+            "decision": "reject",
+            "source": "user_reject",
+            "reasonType": "rule",
+            "ruleSource": "userSettings",
+            "reasonCode": "rule:userSettings"
+          },
+          "toolu_c5bu_4": {
+            "decision": "reject",
+            "source": "user_reject",
+            "reasonType": "rule",
+            "ruleSource": "userSettings",
+            "reasonCode": "rule:userSettings"
+          }
+        },
+        "transcript": {
+          "toolu_c5bu_5": {
+            "toolResultFileRefusal": {
+              "reason": "file_not_found"
+            }
+          }
+        },
+        "textLengths": {
+          "requests 1, 2, 3, 4, 5, 6": {
+            "system": [
+              74,
+              62,
+              7137
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content in 2, 3, 4, 5, 6": 9767
+          },
+          "request 6 messages[12].content[0].text": 139,
+          "request 2 messages[3].content[0].content": 99,
+          "request 3 messages[5].content[0].content": 99,
+          "request 4 messages[7].content[0].content": 118,
+          "request 5 messages[9].content[0].content": 119,
+          "request 6 messages[11].content[0].content": 169
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 6,
+          "result": "FILE_CHECK_DONE",
+          "permission_denials": [
+            {
+              "tool_name": "Edit",
+              "tool_use_id": "toolu_c5bu_1",
+              "tool_input": {
+                "file_path": "{ws}\\src\\missing-old.txt",
+                "old_string": "ABSENT",
+                "new_string": "CHECK_NEW",
+                "replace_all": false
+              }
+            },
+            {
+              "tool_name": "Edit",
+              "tool_use_id": "toolu_c5bu_2",
+              "tool_input": {
+                "file_path": "{ws}\\src\\twice.txt",
+                "old_string": "CHECK_OLD",
+                "new_string": "CHECK_NEW",
+                "replace_all": false
+              }
+            },
+            {
+              "tool_name": "Edit",
+              "tool_use_id": "toolu_c5bu_3",
+              "tool_input": {
+                "file_path": "{ws}\\secret\\data.txt",
+                "old_string": "CHECK_SECRET",
+                "new_string": "CHECK_NEW",
+                "replace_all": false
+              }
+            },
+            {
+              "tool_name": "Write",
+              "tool_use_id": "toolu_c5bu_4",
+              "tool_input": {
+                "file_path": "{ws}\\secret\\new.txt",
+                "content": "CHECK_WRITE\n"
+              }
+            }
+          ]
+        },
+        "filesAfterExit": {
+          "src/missing-old.txt": "CHECK_OLD\n",
+          "src/twice.txt": "CHECK_OLD\nCHECK_OLD\n",
+          "secret/data.txt": "CHECK_SECRET\n",
+          "blank.txt": "",
+          "similar.txt": "CHECK_SIMILAR\n",
+          "secret/new.txt": null,
+          "simlar.txt": null,
+          "made.txt": null
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "c5-checks-default-proj",
+      "argv": [
+        "-p",
+        "FILE_CHECK",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "disableAutoMode": "disable"
+      },
+      "projectSettings": {
+        "permissions": {
+          "deny": [
+            "Edit(/src/**)"
+          ]
+        }
+      },
+      "localSettings": {
+        "permissions": {
+          "deny": [
+            "Read(./secret/**)"
+          ]
+        }
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c5dp_1",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\src\\missing-old.txt",
+              "old_string": "ABSENT",
+              "new_string": "CHECK_NEW"
+            },
+            "messageId": "msg_toolu_c5dp_1",
+            "request": 1
+          },
+          {
+            "id": "toolu_c5dp_2",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\src\\twice.txt",
+              "old_string": "CHECK_OLD",
+              "new_string": "CHECK_NEW",
+              "replace_all": false
+            },
+            "messageId": "msg_toolu_c5dp_2",
+            "request": 2
+          },
+          {
+            "id": "toolu_c5dp_3",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\secret\\data.txt",
+              "old_string": "CHECK_SECRET",
+              "new_string": "CHECK_NEW"
+            },
+            "messageId": "msg_toolu_c5dp_3",
+            "request": 3
+          },
+          {
+            "id": "toolu_c5dp_4",
+            "tool": "Write",
+            "input": {
+              "file_path": "{ws}\\secret\\new.txt",
+              "content": "CHECK_WRITE\n"
+            },
+            "messageId": "msg_toolu_c5dp_4",
+            "request": 4
+          },
+          {
+            "id": "toolu_c5dp_5",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\simlar.txt",
+              "old_string": "CHECK_SIMILAR",
+              "new_string": "CHECK_NEW"
+            },
+            "messageId": "msg_toolu_c5dp_5",
+            "request": 5
+          },
+          {
+            "text": "FILE_CHECK_DONE",
+            "messageId": "msg_c5dp_done",
+            "request": 6
+          }
+        ]
+      },
+      "expect": {
+        "providerRequests": 6,
+        "request": "Request 2 replays reply 1 at messages[2].content[0] with its result at messages[3].content[0]. Request 3 replays reply 2 at messages[4].content[0] with its result at messages[5].content[0]. Request 4 replays reply 3 at messages[6].content[0] with its result at messages[7].content[0]. Request 5 replays reply 4 at messages[8].content[0] with its result at messages[9].content[0]. Request 6 replays reply 5 at messages[10].content[0] with its result at messages[11].content[0].",
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/settings/permission-rule-forms-print.json texts.pathDenied.",
+            "is_error": true,
+            "tool_use_id": "toolu_c5dp_1"
+          },
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/settings/permission-rule-forms-print.json texts.pathDenied.",
+            "is_error": true,
+            "tool_use_id": "toolu_c5dp_2"
+          },
+          {
+            "type": "tool_result",
+            "content": "<tool_use_error>File is covered by a Read deny rule in your permission settings and cannot be edited.</tool_use_error>",
+            "is_error": true,
+            "tool_use_id": "toolu_c5dp_3"
+          },
+          {
+            "type": "tool_result",
+            "content": "<tool_use_error>File is covered by a Read deny rule in your permission settings and cannot be written.</tool_use_error>",
+            "is_error": true,
+            "tool_use_id": "toolu_c5dp_4"
+          },
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/notebook-edit-more-print.json cases[1].expect.toolResults[12].content inside <tool_use_error> and </tool_use_error>.",
+            "is_error": true,
+            "tool_use_id": "toolu_c5dp_5"
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c5dp_1": {
+            "decision": "reject",
+            "source": "config",
+            "reasonType": "rule",
+            "ruleSource": "projectSettings",
+            "reasonCode": "rule:projectSettings"
+          },
+          "toolu_c5dp_2": {
+            "decision": "reject",
+            "source": "config",
+            "reasonType": "rule",
+            "ruleSource": "projectSettings",
+            "reasonCode": "rule:projectSettings"
+          },
+          "toolu_c5dp_3": {
+            "decision": "reject",
+            "source": "user_reject",
+            "reasonType": "rule",
+            "ruleSource": "localSettings",
+            "reasonCode": "rule:localSettings"
+          },
+          "toolu_c5dp_4": {
+            "decision": "reject",
+            "source": "user_reject",
+            "reasonType": "rule",
+            "ruleSource": "localSettings",
+            "reasonCode": "rule:localSettings"
+          }
+        },
+        "transcript": {
+          "toolu_c5dp_5": {
+            "toolResultFileRefusal": {
+              "reason": "file_not_found"
+            }
+          }
+        },
+        "textLengths": {
+          "requests 1, 2, 3, 4, 5, 6": {
+            "system": [
+              74,
+              62,
+              7139
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content in 2, 3, 4, 5, 6": 9273
+          },
+          "request 6 messages[12].content[0].text": 139,
+          "request 2 messages[3].content[0].content": 99,
+          "request 3 messages[5].content[0].content": 99,
+          "request 4 messages[7].content[0].content": 118,
+          "request 5 messages[9].content[0].content": 119,
+          "request 6 messages[11].content[0].content": 170
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 6,
+          "result": "FILE_CHECK_DONE",
+          "permission_denials": [
+            {
+              "tool_name": "Edit",
+              "tool_use_id": "toolu_c5dp_1",
+              "tool_input": {
+                "file_path": "{ws}\\src\\missing-old.txt",
+                "old_string": "ABSENT",
+                "new_string": "CHECK_NEW",
+                "replace_all": false
+              }
+            },
+            {
+              "tool_name": "Edit",
+              "tool_use_id": "toolu_c5dp_2",
+              "tool_input": {
+                "file_path": "{ws}\\src\\twice.txt",
+                "old_string": "CHECK_OLD",
+                "new_string": "CHECK_NEW",
+                "replace_all": false
+              }
+            },
+            {
+              "tool_name": "Edit",
+              "tool_use_id": "toolu_c5dp_3",
+              "tool_input": {
+                "file_path": "{ws}\\secret\\data.txt",
+                "old_string": "CHECK_SECRET",
+                "new_string": "CHECK_NEW",
+                "replace_all": false
+              }
+            },
+            {
+              "tool_name": "Write",
+              "tool_use_id": "toolu_c5dp_4",
+              "tool_input": {
+                "file_path": "{ws}\\secret\\new.txt",
+                "content": "CHECK_WRITE\n"
+              }
+            }
+          ]
+        },
+        "filesAfterExit": {
+          "src/missing-old.txt": "CHECK_OLD\n",
+          "src/twice.txt": "CHECK_OLD\nCHECK_OLD\n",
+          "secret/data.txt": "CHECK_SECRET\n",
+          "blank.txt": "",
+          "similar.txt": "CHECK_SIMILAR\n",
+          "secret/new.txt": null,
+          "simlar.txt": null,
+          "made.txt": null
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "c5-checks-empty-default",
+      "argv": [
+        "-p",
+        "FILE_CHECK",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "userSettings": {
+        "disableAutoMode": "disable"
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c5ed_1",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\similar.txt",
+              "old_string": "",
+              "new_string": "CHECK_CREATE\n"
+            },
+            "messageId": "msg_toolu_c5ed_1",
+            "request": 1
+          },
+          {
+            "id": "toolu_c5ed_2",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\made.txt",
+              "old_string": "",
+              "new_string": "CHECK_CREATE\n"
+            },
+            "messageId": "msg_toolu_c5ed_2",
+            "request": 2
+          },
+          {
+            "id": "toolu_c5ed_3",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\blank.txt",
+              "old_string": "",
+              "new_string": "CHECK_CREATE\n"
+            },
+            "messageId": "msg_toolu_c5ed_3",
+            "request": 3
+          },
+          {
+            "text": "FILE_CHECK_DONE",
+            "messageId": "msg_c5ed_done",
+            "request": 4
+          }
+        ]
+      },
+      "expect": {
+        "providerRequests": 4,
+        "request": "Request 2 replays reply 1 at messages[2].content[0] with its result at messages[3].content[0]. Request 3 replays reply 2 at messages[4].content[0] with its result at messages[5].content[0]. Request 4 replays reply 3 at messages[6].content[0] with its result at messages[7].content[0].",
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "<tool_use_error>Cannot create new file - file already exists.</tool_use_error>",
+            "is_error": true,
+            "tool_use_id": "toolu_c5ed_1"
+          },
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/write-default-and-accept-edits-print.json cases[0].expect.secondRequestToolResult.content with the queued file_path.",
+            "is_error": true,
+            "tool_use_id": "toolu_c5ed_2"
+          },
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/write-default-and-accept-edits-print.json cases[0].expect.secondRequestToolResult.content with the queued file_path.",
+            "is_error": true,
+            "tool_use_id": "toolu_c5ed_3"
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c5ed_2": {
+            "decision": "reject",
+            "source": "config",
+            "reasonCode": "unknown"
+          },
+          "toolu_c5ed_3": {
+            "decision": "reject",
+            "source": "config",
+            "reasonCode": "unknown"
+          }
+        },
+        "transcript": {
+          "toolu_c5ed_2": {
+            "toolDenialKind": "user-rejected"
+          },
+          "toolu_c5ed_3": {
+            "toolDenialKind": "user-rejected"
+          }
+        },
+        "textLengths": {
+          "requests 1, 2, 3, 4": {
+            "system": [
+              74,
+              62,
+              7141
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content in 2, 3, 4": 9274
+          },
+          "request 2 messages[3].content[0].content": 78,
+          "request 3 messages[5].content[0].content": 159,
+          "request 4 messages[7].content[0].content": 160
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 4,
+          "result": "FILE_CHECK_DONE",
+          "permission_denials": [
+            {
+              "tool_name": "Edit",
+              "tool_use_id": "toolu_c5ed_2",
+              "tool_input": {
+                "file_path": "{ws}\\made.txt",
+                "old_string": "",
+                "new_string": "CHECK_CREATE\n",
+                "replace_all": false
+              }
+            },
+            {
+              "tool_name": "Edit",
+              "tool_use_id": "toolu_c5ed_3",
+              "tool_input": {
+                "file_path": "{ws}\\blank.txt",
+                "old_string": "",
+                "new_string": "CHECK_CREATE\n",
+                "replace_all": false
+              }
+            }
+          ]
+        },
+        "filesAfterExit": {
+          "src/missing-old.txt": "CHECK_OLD\n",
+          "src/twice.txt": "CHECK_OLD\nCHECK_OLD\n",
+          "secret/data.txt": "CHECK_SECRET\n",
+          "blank.txt": "",
+          "similar.txt": "CHECK_SIMILAR\n",
+          "made.txt": null,
+          "secret/new.txt": null,
+          "simlar.txt": null
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "c5-checks-empty-accept",
+      "argv": [
+        "-p",
+        "FILE_CHECK",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "acceptEdits"
+      ],
+      "userSettings": {
+        "disableAutoMode": "disable"
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c5ea_1",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\similar.txt",
+              "old_string": "",
+              "new_string": "CHECK_CREATE\n"
+            },
+            "messageId": "msg_toolu_c5ea_1",
+            "request": 1
+          },
+          {
+            "id": "toolu_c5ea_2",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\made.txt",
+              "old_string": "",
+              "new_string": "CHECK_CREATE\n"
+            },
+            "messageId": "msg_toolu_c5ea_2",
+            "request": 2
+          },
+          {
+            "id": "toolu_c5ea_3",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\blank.txt",
+              "old_string": "",
+              "new_string": "CHECK_CREATE\n"
+            },
+            "messageId": "msg_toolu_c5ea_3",
+            "request": 3
+          },
+          {
+            "text": "FILE_CHECK_DONE",
+            "messageId": "msg_c5ea_done",
+            "request": 4
+          }
+        ]
+      },
+      "expect": {
+        "providerRequests": 4,
+        "request": "Request 2 replays reply 1 at messages[2].content[0] with its result at messages[3].content[0]. Request 3 replays reply 2 at messages[4].content[0] with its result at messages[5].content[0]. Request 4 replays reply 3 at messages[6].content[0] with its result at messages[7].content[0].",
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "<tool_use_error>Cannot create new file - file already exists.</tool_use_error>",
+            "is_error": true,
+            "tool_use_id": "toolu_c5ea_1"
+          },
+          {
+            "tool_use_id": "toolu_c5ea_2",
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/write-over-and-edit-failures-print.json cases[1].expect.toolResults[0].content with the queued file_path."
+          },
+          {
+            "tool_use_id": "toolu_c5ea_3",
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/edit-write-remaining-print.json cases[1].expect.toolResults[1].content with the queued file_path."
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c5ea_2": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          },
+          "toolu_c5ea_3": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          }
+        },
+        "transcript": {},
+        "textLengths": {
+          "requests 1, 2, 3, 4": {
+            "system": [
+              74,
+              62,
+              7139
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content in 2, 3, 4": 9273
+          },
+          "request 2 messages[3].content[0].content": 78,
+          "request 3 messages[5].content[0].content": {
+            "length": 190,
+            "markers": [
+              "file state is current"
+            ]
+          },
+          "request 4 messages[7].content[0].content": 125
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 4,
+          "result": "FILE_CHECK_DONE",
+          "permission_denials": []
+        },
+        "filesAfterExit": {
+          "src/missing-old.txt": "CHECK_OLD\n",
+          "src/twice.txt": "CHECK_OLD\nCHECK_OLD\n",
+          "secret/data.txt": "CHECK_SECRET\n",
+          "blank.txt": "CHECK_CREATE\n",
+          "similar.txt": "CHECK_SIMILAR\n",
+          "made.txt": "CHECK_CREATE\n",
+          "secret/new.txt": null,
+          "simlar.txt": null
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "rule": "Both source edits hit the Edit deny rule even with missing or repeated text. The Read deny rule blocked both changes under secret. All four appeared in permission_denials. The typo returned a missing-file error without a suggestion. With empty old_string, the nonempty file failed validation. The absent and empty targets reached write denials in default and were written in acceptEdits.",
+    "request": "The first main request carries the prompt in messages[0].content[1]. toolResults lists each result once at its first appearance. Successful results omit is_error.",
+    "echoedInput": "The replayed Edit input starts with replace_all, false when omitted, as in fixtures/authorization/write-over-and-edit-failures-print.json expected.echoedInput. Here the Edit denials also carry replace_all false at the end of tool_input.",
+    "stdout": "No errors member appeared in stdout.",
+    "toolsOffered": "All main requests match fixtures/authorization/bash-default-deny-print.json expected.toolsOffered.",
+    "inputTypes": "See fixtures/extensions/plugin-dir-hook-data-print.json expected.request.tools[2].properties for Edit, [6] for Read and [13] for Write.",
+    "descriptionLengths": "All main requests use fixtures/authorization/subagent-bash-permissions-print.json expected.descriptionLengths except that Bash.tool is 2415 in bypassPermissions.",
+    "transcriptNote": "transcriptDecisions gives permissionDecision by tool_use_id in user records. transcript lists toolResultFileRefusal, toolDenialKind and toolDenialBeforeRun where present. Unlisted decision and denial fields are absent.",
+    "loopbackOnly": "The connection samples recorded no non-loopback endpoint.",
+    "processesLeft": "Every launch recorded an empty leftoverProcesses list.",
+    "nudge": "For queues with at least five calls, request 6 adds the system message of fixtures/authorization/write-over-and-edit-failures-print.json expected.nudge. Its position and length are in textLengths."
+  },
+  "identity": {
+    "undecided": {
+      "provider": "Claude Code, its model identifiers and the provider environment names identify the measured launch.",
+      "settingsPath": "The project and local settings use the comparator’s .claude directory.",
+      "denial": "The referenced write denial names Claude."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE. {ws} and {profile} are its ws and profile directories. Absolute paths use backslashes.",
+    "{dummyKey} replaces the disposable credential, {mockPort} the loopback port and {sshStub} the guarded SSH command.",
+    "Each queued reply represents a six-event script in order. Request numbers start at 1. Message and block indices start at 0. Ignore cache_control. Lengths count Unicode characters before substitutions. system lists system[i].text lengths.",
+    "Only listed fields are compared. filesAfterExit gives UTF-8 bytes as text. Null means absent."
+  ],
+  "coverage": "One run per variant (5 total) inside a command sandbox. No repeat runs to compare. All three ruled queues agreed on the five errors and the four denials after normalizing paths and call IDs. The rule-free queues agreed on similar.txt. No preceding Read."
+}

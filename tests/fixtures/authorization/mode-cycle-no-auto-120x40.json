@@ -1,0 +1,113 @@
+{
+  "case": "mode-cycle-no-auto-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "81f3d67c-a5e3-4ae9-b135-2772a82f89fb",
+  "fixEvidenceId": "2b762f92-bd35-4da2-9eae-a7c2bb56ffee",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run)",
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--permission-mode", "default"],
+  "stdinUtf8": null,
+  "conditions": [
+    "the conditions of authorization/grant-update-request-120x40.json (fresh directories, environment, git egress guard, refusing logger on 127.0.0.1:19120, seeded onboarding and trust, no permission rule, the mock with --reply ok --target-model claude-opus-5-5), except the user settings",
+    "auto mode is unavailable: the profile's settings.json is {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}; no --allow-dangerously-skip-permissions",
+    "no prompt is submitted, so no request reaches the mock",
+    "probe roots of 41 and 42 characters (no path is drawn)",
+    "fixEvidenceId's runs: the same scenarios, settings and driver, with HTTPS_PROXY and HTTP_PROXY at 127.0.0.1:19121 (the re-measuring node's assigned port, held by a logger that refuses every request; it recorded only the driver's own port checks), the same git egress guard (the stub logged nothing) and probe roots of 45 characters"
+  ],
+  "provider": { "tool": "tools/mock-provider", "args": ["--reply", "ok", "--target-model", "claude-opus-5-5"] },
+  "steps": [
+    {
+      "input": null,
+      "label": "composer",
+      "rows": {
+        "35": "{padTo100}◐ medium · /effort",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+      },
+      "note": "the snapshot 1.940–1.944 s after the step record that first saw the composer; row 35 and row 39's suffix are F08's timed rows"
+    },
+    { "input": { "keys": ["Shift+Tab"] }, "rows": { "39": "  ⏵⏵ accept edits on (shift+tab to cycle){agentsSuffix}" } },
+    { "input": { "keys": ["Shift+Tab"] }, "rows": { "39": "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}" } },
+    {
+      "input": { "keys": ["Shift+Tab"] },
+      "rows": {
+        "35": "{autoModeNotice}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      },
+      "note": "back to the default mode: the cycle has three steps, with no auto step. This first return to the default mode queues the notice of expected.autoModeNotice. Here the press came inside the effort notice's window, so the notice took row 35 in the redraw that ended that window, right-aligned so that it ends in column 117. In every run this snapshot came after that redraw and showed the notice"
+    },
+    { "input": { "keys": ["Shift+Tab"] }, "rows": { "35": "{autoModeNotice}", "39": "  ⏵⏵ accept edits on (shift+tab to cycle){agentsSuffix}" } },
+    { "input": { "keys": ["Shift+Tab"] }, "rows": { "35": "{autoModeNotice}", "39": "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}" } },
+    {
+      "input": { "keys": ["Shift+Tab"] },
+      "rows": { "35": "{autoModeNotice}", "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}" },
+      "note": "a second return to the default mode does not draw the notice again. Row 35 shows the notice drawn after the third press only while it lasts: this snapshot came 7.67–8.42 s after that notice was first drawn, and it showed the notice in the five runs below 8.00 s and a blank row 35 in the three above (cases[0])"
+    },
+    { "input": null, "label": "12 s later", "rows": { "35": "", "39": "  ⏸ manual mode on · ? for shortcuts" }, "note": "the notice is gone (20.09–20.84 s after it was first drawn)" }
+  ],
+  "cases": [
+    {
+      "name": "the cycle, each press followed by a 1.5 s wait and a snapshot (w10-e3-cycle)",
+      "keys": "Shift+Tab six times, each followed by a 1.5 s wait and a snapshot (one press to the next: 2.40–2.76 s in evidenceId's runs, 2.38–2.43 s in fixEvidenceId's); then 12 s idle",
+      "expect": "the steps above. The suffix ' · ← for agents' was on row 39 in the snapshots after the first two presses and gone after the third. The third press went out 7.66–8.59 s after the composer's first frame, inside the effort notice's window. The redraw that erased the effort notice drew 'auto mode disabled by settings' in its place, 9.943–9.969 s after the composer's first frame and 1.38–2.31 s after the third press. That redraw still had the suffix on row 39, and a later one erased it. Snapshots, in seconds after the notice was first drawn: press 3 at 0.43–1.01, press 4 at 2.84–3.42 and press 5 at 5.25–5.82 showed it in all eight runs. Press 6 at 7.67–7.83 showed it in five runs: evidenceId's runs 2 and 3, fixEvidenceId's runs 2 and 3, and 5e787a16's e3-cycle. At 8.40–8.42 row 35 was blank in three: fixEvidenceId's run 1, and 5e787a16's e3-cycle-b and e3-cycle-lock. The notice lasted 8.000–8.002 s, and '12 s later' came 20.09–20.84 s after it was drawn, with row 35 blank (timing.autoModeNotice)"
+    },
+    {
+      "name": "the same after 14 s idle (w10-e3-idle)",
+      "keys": "no key for 14 s, then Shift+Tab three times, each followed by a 2.5 s wait and a snapshot; then exit",
+      "expect": "after the 14 s the composer shows neither timed row (row 35 blank, row 39 '  ⏸ manual mode on · ? for shortcuts'). The first two presses draw the accept-edits and plan footers with row 35 blank. The third draws '  ⏸ manual mode on · ? for shortcuts' and, in the same redraw, 'auto mode disabled by settings' on row 35, 0.010–0.553 s after the press. Four runs were measured: evidenceId's two, and 5e787a16's e3-idle and e3-idle-b. In evidenceId's run 1 the two earlier footer changes also came 0.37–0.43 s after their presses. The notice comes from the return to the default mode, not from the time, and was still drawn when the run exited 3.17–3.74 s later"
+    },
+    {
+      "name": "a second return to the default mode after the notice has gone (w10-e3-twice, fixEvidenceId)",
+      "keys": "no key for 14 s; Shift+Tab three times, each followed by a 2.5 s wait and a snapshot (3.37–3.42 s from one press to the next); 10 s idle and a snapshot; Shift+Tab three more times the same way; then exit",
+      "rows": {
+        "after the third press": { "35": "{padTo88}auto mode disabled by settings", "39": "  ⏸ manual mode on · ? for shortcuts" },
+        "after the 10 s": { "35": "", "39": "  ⏸ manual mode on · ? for shortcuts" },
+        "after the fourth press": { "35": "", "39": "  ⏵⏵ accept edits on (shift+tab to cycle)" },
+        "after the fifth press": { "35": "", "39": "  ⏸ plan mode on (shift+tab to cycle)" },
+        "after the sixth press": { "35": "", "39": "  ⏸ manual mode on · ? for shortcuts" }
+      },
+      "expect": "the third press's redraw draws the default footer and the notice, 0.009–0.010 s after the press, and the notice is erased 8.000–8.001 s later, leaving row 35 blank. The sixth press returns to the default mode once more, after the notice has gone, and draws nothing on row 35: the notice is drawn once per session (two runs)"
+    }
+  ],
+  "expected": {
+    "rule": "With auto mode unavailable and no bypassPermissions, Shift+Tab in the composer cycles default ('⏸ manual mode on · ? for shortcuts'), acceptEdits ('⏵⏵ accept edits on (shift+tab to cycle)') and plan ('⏸ plan mode on (shift+tab to cycle)'), then default again. The first time the cycle comes back to default from another mode, the comparator shows 'auto mode disabled by settings' on row 35 for a limited time (autoModeNotice). It is not drawn again in that session, even after it has gone",
+    "autoModeNotice": "'auto mode disabled by settings' in columns 88 to 117 of row 35. It is shown only once the composer's effort notice has gone (F08's window, written out in authorization/bash-prompt-amend-120x40.json's timed rows rule). If the return to default comes inside that window, the redraw that erases the effort notice draws the notice in its place: 9.943–9.969 s after the composer's first frame in eight runs. If it comes after the window, the redraw that draws the default footer draws the notice too: 0.009–0.553 s after the press in six runs. The notice lasts 8.000–8.002 s (the ten runs that kept the session open that long), and row 35 is then blank. Before it is drawn, row 35 shows the effort notice",
+    "staticReading": "chunk-7efwbsvy.js registers a notification 'auto-mode-unavailable' that fires once per session when the mode becomes default from a mode other than default or auto while auto mode is unavailable, with the text chunk-7n4mfxe1.js gives for the reason ('auto mode disabled by settings' for disableAutoMode; 'auto mode is unavailable for your plan', 'auto mode unavailable while fast mode is on · run /fast off' and 'auto mode unavailable for this model' for the others). It has priority 'medium' and no timeoutMs. The queue in chunk-n8rb8454.js shows one notification at a time, and one added while another is shown waits until that one's timer ends. A notification without timeoutMs gets the default, 8000 ms. The effort notice is notification 'effort-level' (chunk-7efwbsvy.js), with priority 'high' and timeoutMs 1e4",
+    "requests": "none",
+    "files": "the cycle writes nothing: the profile's settings.json and the workspace are unchanged"
+  },
+  "timing": {
+    "autoModeNotice": {
+      "evidenceIds": ["2b762f92-bd35-4da2-9eae-a7c2bb56ffee", "81f3d67c-a5e3-4ae9-b135-2772a82f89fb", "5e787a16-d6af-4296-a468-83c5cec1a1df"],
+      "conditions": "times come from the raw output. raw.vt is replayed chunk by chunk through wave 9's screen model, which matched every step record's screen in all 14 captures read. A time is the arrival of the chunk after which the screen showed the change, on the capture's clock. The composer's first frame is the first chunk with '❯' on row 37 and 'manual mode on' on row 39, and a press is its input write. 2b762f92-bd35-4da2-9eae-a7c2bb56ffee ran w10-e3-cycle three times and w10-e3-twice twice. 81f3d67c-a5e3-4ae9-b135-2772a82f89fb is the author's capture (w10-e3-cycle and w10-e3-idle, two runs each). 5e787a16-d6af-4296-a468-83c5cec1a1df is the independent check of 152b979 (e3-cycle, e3-cycle-b, e3-cycle-lock, e3-idle and e3-idle-b; e3-cycle-lock held the serial lock). The last two were read in place. 2b762f92's PROBE.md lists every run",
+      "observed": [
+        "w10-e3-cycle (eight runs): the third press went out 7.66–8.59 s after the composer's first frame. The notice was drawn 9.943–9.969 s after that frame, 1.38–2.31 s after the press, in the chunk that erased the effort notice. It was erased 8.000–8.002 s later",
+        "w10-e3-idle (four runs) and w10-e3-twice (two runs): the third press went out 21.72–25.27 s after the composer's first frame. The notice was drawn 0.009–0.553 s after the press, in the chunk that changed row 39 to the default footer. In w10-e3-twice it was erased 8.000–8.001 s later. In w10-e3-idle the run exited first, 3.17–3.74 s after it was drawn",
+        "no run drew the notice twice; in w10-e3-twice the sixth press, a return to default 12.55–12.61 s after the notice had gone, left row 35 blank",
+        "in every w10-e3-cycle run the chunk that drew the notice still had ' · ← for agents' on row 39, and a chunk 25–39 ms later erased it"
+      ],
+      "note": "observed minimum–maximum values, not compared"
+    }
+  },
+  "identity": {
+    "decided": {
+      "noAutoStep": "ADR 0025: Ryuzi offers no auto mode, so its cycle has no auto step; this fixture is the comparator's own cycle without it"
+    },
+    "undecided": {
+      "cycle": "ADR 0041's owner edit (D53) lists the composer's Shift+Tab cycle without auto mode as not ruled, waiting for this fixture",
+      "rowNotice": "ADR 0041's owner edit rules only the notice after 'Ready to code?' choice 2 (Ryuzi draws nothing there, a deliberate difference); the same notice when the composer's cycle returns to default is not ruled"
+    }
+  },
+  "normalizations": [
+    "{padToN} is the spaces that put the text's first character in column N (0-based). {ruleFullWidth} is 120 '─'.",
+    "{agentsSuffix} and the effort notice are F08's timed rows, and the comparison sets them aside. One redraw ends their window: it erases the effort notice, and the suffix goes 22–42 ms later. The effort notice went 9.952–9.975 s after the composer's first frame in authorization/bash-prompt-amend-120x40.json's timedRowsWindow, and 9.943–9.969 s after it in this fixture's eight w10-e3-cycle runs (observed, not compared). Where a row says {agentsSuffix}, the suffix ' · ← for agents' is present inside that window and absent after it.",
+    "{autoModeNotice} is a timed row, row 35 as expected.autoModeNotice gives it for the frame's time. Before the notice is drawn, the row is the effort notice. From its first frame until 8.000–8.002 s later, it is '{padTo88}auto mode disabled by settings'. After that it is ''. A frame is compared with the value for its own time. At cases[0]'s pace, the frames after presses 3 to 5 came 0.43–5.82 s after the notice was drawn, and the frame after press 6 came 7.67–8.42 s after it.",
+    "Rows not listed are blank or unchanged; the terminal cursor stays hidden."
+  ],
+  "coverage": "evidenceId: two runs of each case (w10-e3-cycle runs 2 and 3 after a single pilot; w10-e3-idle runs 1 and 2) in separate fresh profiles. They agreed on every settled frame, the exit status (0) and every directory entry, and no request was sent. fixEvidenceId: three runs of w10-e3-cycle and two of w10-e3-twice, compared the same way. The two w10-e3-twice runs agreed. The three w10-e3-cycle runs agreed with each other and with evidenceId's two in every frame but one: row 35 after press 6. There, run 1's snapshot came 8.409 s after the notice was drawn and showed a blank row, and the others came before 8.00 s and showed the notice, as {autoModeNotice} gives. Exit status 0, no request, nothing written, settings.json as seeded. Not covered: the cycle with --allow-dangerously-skip-permissions and auto mode disabled, a session started in plan or acceptEdits mode, the other reasons' notices, and another notification queued with this one."
+}

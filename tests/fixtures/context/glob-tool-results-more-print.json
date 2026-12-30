@@ -1,0 +1,68 @@
+{
+  "case": "glob-tool-results-more-print",
+  "family": "F07",
+  "status": "characterized",
+  "evidenceId": "59a5ece3-bf43-422f-a182-bc907765b852",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "directories, environment, proxy guard and mock as in glob-tool-results-print.json; stdin at end of file; no .claude.json seeded; no --allowedTools",
+    "the mock answers the first request with one streamed tool_use turn (id toolu_c07glob1, name Glob, the case's input as one input_json_delta chunk) and the next with 'Mock reply.'",
+    "the layout and modification times of glob-tool-results-print.json ({ws}\\g\\two.txt +100 s, g\\sub\\four.txt +200 s, g\\one.txt +300 s, g\\sub\\five.md +400 s, g\\three.txt +500 s) plus each case's extra files with the times given",
+    "outside a repository git is not on PATH; the repository case runs 'git init -b main' in {ws} and commits with fixed author and dates under the git egress guard (the stub logged nothing)"
+  ],
+  "provider": { "tool": "tools/mock-provider", "reply": "Mock reply.", "queuedTurns": 1 },
+  "argv": ["-p", "Reply with one line.", "--output-format", "json"],
+  "requestLayout": "as in read-tool-results-more-print.json: two requests; request 2's messages[3] holds only the tool_result with cache_control ephemeral; the json result has num_turns 2",
+  "cases": [
+    { "name": "lx1: an absolute pattern", "input": { "pattern": "{ws}\\g\\*.txt" }, "toolResult": { "content": "g\\two.txt\ng\\sub\\four.txt\ng\\one.txt\ng\\three.txt" }, "note": "the folder part is the search folder and '*.txt' then matches at any depth below it; paths relative to the working directory, least recently modified first" },
+    { "name": "lx2: a bare pattern with a path inside the workspace", "input": { "pattern": "*.txt", "path": "{ws}\\g" }, "toolResult": { "content": "g\\two.txt\ng\\sub\\four.txt\ng\\one.txt\ng\\three.txt" }, "note": "a pattern without '/' matches at any depth" },
+    { "name": "lx3: a 'sub/' pattern with a path inside the workspace", "input": { "pattern": "sub/*.txt", "path": "{ws}\\g" }, "toolResult": { "content": "No files found" }, "note": "a pattern with '/' is matched from the working directory, not from path ({ws}\\sub does not exist); 'sub' does not repeat the end of path, so it is not rewritten" },
+    { "name": "lx4: a bare '*.md' pattern", "input": { "pattern": "*.md" }, "toolResult": { "content": "g\\sub\\five.md" } },
+    { "name": "lx5: a missing path", "input": { "pattern": "*.txt", "path": "{ws}\\nosuch" }, "toolResult": { "is_error": true, "content": "Directory does not exist: {ws}\\nosuch. Note: your current working directory is {ws}." } },
+    { "name": "a pattern that repeats the last folder of path", "input": { "pattern": "g/*.txt", "path": "{ws}\\g" }, "toolResult": { "content": "g\\two.txt\ng\\one.txt\ng\\three.txt" }, "note": "rewritten to the anchored '/*.txt' under path: the top level of {ws}\\g only" },
+    { "name": "a pattern that repeats the last two folders of path", "input": { "pattern": "ws/g/*.txt", "path": "{ws}\\g" }, "toolResult": { "content": "g\\two.txt\ng\\one.txt\ng\\three.txt" } },
+    { "name": "the same with the repeated folder present under path", "files": { "{ws}\\g\\g\\inner.txt": "inner\n (+600 s)" }, "input": { "pattern": "g/*.txt", "path": "{ws}\\g" }, "toolResult": { "content": "g\\two.txt\ng\\one.txt\ng\\three.txt" }, "note": "not rewritten because {ws}\\g\\g exists; 'g/*.txt' is then matched from the working directory, which names the same three files, and g\\g\\inner.txt is not listed" },
+    { "name": "a pattern that repeats the last folder of a deeper path", "input": { "pattern": "sub/*.txt", "path": "{ws}\\g\\sub" }, "toolResult": { "content": "g\\sub\\four.txt" }, "note": "rewritten: the rewrite changes the result here, compare lx3" },
+    { "name": "the same with the repeated folder present under path", "files": { "{ws}\\g\\sub\\sub\\inner.txt": "inner\n (+600 s)" }, "input": { "pattern": "sub/*.txt", "path": "{ws}\\g\\sub" }, "toolResult": { "content": "No files found" }, "note": "not rewritten because {ws}\\g\\sub\\sub exists; matched from the working directory, it finds neither four.txt nor sub\\inner.txt" },
+    { "name": "equal modification times", "mtimes": "all five files at +50 s", "input": { "pattern": "g/**/*" }, "toolResult": { "content": "g\\one.txt\ng\\sub\\five.md\ng\\sub\\four.txt\ng\\three.txt\ng\\two.txt" }, "note": "ties are in path order" },
+    { "name": "hidden and ignored files outside a repository", "files": { "{ws}\\h\\.hidden.txt": "+610 s", "{ws}\\h\\normal.txt": "+620 s", "{ws}\\h\\ignored.txt": "+630 s", "{ws}\\h\\.gitignore": "'ignored.txt\\n', +640 s", "{ws}\\h\\.dot\\inside.txt": "+650 s" }, "input": { "pattern": "h/**/*" }, "toolResult": { "content": "h\\.hidden.txt\nh\\normal.txt\nh\\ignored.txt\nh\\.gitignore\nh\\.dot\\inside.txt" }, "note": "hidden files, a hidden folder's file and the ignored file are all listed" },
+    { "name": "hidden and ignored files inside a repository", "git": true, "files": "as the previous case", "input": { "pattern": "h/**/*" }, "toolResult": { "content": "h\\.hidden.txt\nh\\normal.txt\nh\\ignored.txt\nh\\.gitignore\nh\\.dot\\inside.txt" }, "note": ".gitignore is not applied inside a repository either" },
+    { "name": "a path in a folder allowed by --add-dir", "argv": ["-p", "Reply with one line.", "--output-format", "json", "--add-dir", "{home}\\extra"], "files": { "{home}\\extra\\x.txt": "+700 s", "{home}\\extra\\y.txt": "+710 s", "{home}\\extra\\sub\\z.txt": "+720 s" }, "input": { "pattern": "**/*.txt", "path": "{home}\\extra" }, "toolResult": { "content": "{home}\\extra\\x.txt\n{home}\\extra\\y.txt\n{home}\\extra\\sub\\z.txt" }, "note": "files outside the working directory are listed as absolute paths" },
+    { "name": "an absolute pattern in a folder allowed by --add-dir", "argv": "as the previous case", "files": "as the previous case", "input": { "pattern": "{home}\\extra\\*.txt" }, "toolResult": { "content": "{home}\\extra\\x.txt\n{home}\\extra\\y.txt\n{home}\\extra\\sub\\z.txt" } },
+    { "name": "negative: the same folder without --add-dir", "files": "as the previous case", "input": { "pattern": "**/*.txt", "path": "{home}\\extra" }, "toolResult": { "is_error": true, "content": "Claude requested permissions to read from {home}\\extra, but you haven't granted it yet." }, "stdout.permission_denials": [ { "tool_name": "Glob", "tool_use_id": "toolu_c07glob1", "tool_input": { "pattern": "**/*.txt", "path": "{home}\\extra" } } ] }
+  ],
+  "staticReading": {
+    "source": "chunk-apeq4vjx.js (the Glob tool)",
+    "notes": [
+      "the rewrite drops the pattern's leading literal folders when they equal the last folders of path, and anchors the rest ('/…') under path; it is skipped when those folders exist under path",
+      "an anchored pattern is then re-rooted at the search's working folder, which is why the results stay relative to the working directory",
+      "CLAUDE_CODE_GLOB_NO_IGNORE and CLAUDE_CODE_GLOB_HIDDEN default to true (ignore files not applied, hidden files listed)",
+      "a search that hits its time limit prefixes 'The search stopped before it finished, most likely at its time limit, so these results are incomplete: more matches may exist. Search a more specific path or pattern.' (not measured)",
+      "a path that is a file gives 'Path is not a directory: X' (not measured)"
+    ]
+  },
+  "expected": {
+    "everyCase": {
+      "providerRequests": 2,
+      "model": "claude-opus-5-5",
+      "tools": 14,
+      "stdout": "one json result record: is_error false, num_turns 2, result 'Mock reply.', permission_denials [] except where the case gives one",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "workspaceAfterExit": "unchanged",
+      "profileAfterExit": "the entries of instruction-files-print.json"
+    }
+  },
+  "negativePath": "A missing path is an error result; a folder outside the workspace without --add-dir is denied with a permission_denials entry; a slashed pattern that is not rewritten and names nothing from the working directory gives 'No files found'. Every run exits 0.",
+  "ryuziDifference": {
+    "adr": "docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md and docs/adr/0003-substitute-identity-in-root-help.md",
+    "decided": [
+      "The tool name Glob, its inputs, the rewrite, the result order and these texts are the tool interface Ryuzi keeps (ADR 0025, parity). The permission message names the comparator's assistant; ADR 0025 substitutes product-identity spans by ADR 0003's rule (as in glob-tool-results-print.json)."
+    ]
+  },
+  "normalizations": [
+    "{home}, {ws} and {profile} as in instruction-files-print.json; {t0} is a fixed probe time; the tool_result is compared member for member, in wire order and byte for byte; the transient fswatch probe in the temporary directory (ADR 0015) is not compared."
+  ],
+  "coverage": "Two runs per case (run-1 and run-2), each in a fresh home under its own probe directory, agreed on stdout, stderr, exit status, the request count, both request bodies and the files each run added. The two deeper-path rewrite cases ran in a second batch of the same evidence ID under the same conditions, after the first batch showed the rewrite gave the same files as no rewrite. No listener appeared on the proxy port, the Credential Manager target names did not change (41 before and after), the git stub logged nothing, and the comparator's sha256 matched the pin before and after each batch. Not measured: CLAUDE_CODE_GLOB_NO_IGNORE or CLAUDE_CODE_GLOB_HIDDEN set to false, a path that is a file, a time-limited search, a link in the path, and interactive rows."
+}

@@ -1,0 +1,108 @@
+{
+  "case": "session-naming-key-form-120x40",
+  "family": "F04",
+  "status": "characterized",
+  "evidenceId": "c3f62b8b-0506-4dbe-af53-049ee164aba1",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself (interactive cases); piped stdio in a hidden console (print cases)",
+  "conditions": [
+    "interactive cases: directories, environment, seeded profile, proxy guard at 127.0.0.1:19150 and endpoint sampling as in model-picker-effort-nondefault-120x40.json; one prompt ('Reply with one line.') after the composer settled, then Ctrl+C twice",
+    "print cases (evidence 200bc685-57b2-4436-95ad-1cba6ef1e8b8): directories, environment and mock as in print-model-alias-and-unknown.json (fresh unseeded profile, no settings file, untrusted workspace, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, stdin at EOF), with the proxy guard at 127.0.0.1:19150; argv '-p --model haiku \"Reply with one line.\"' or '-p \"Reply with one line.\"'",
+    "each run has a fresh random dummy key in ANTHROPIC_API_KEY of one of three forms: 'api03' sk-ant-api03-{hex80}-{tag} ('api' at characters 7-9, the form every earlier F04 fixture used), 'ant-dummy' sk-ant-dummy-{hex80}-{tag} (sk-ant- without 'api' there), 'sk-dummy' sk-dummy-{hex80}-{tag} (not sk-ant-). In the interactive cases the seeded .claude.json approves the key's last 20 characters",
+    "no ANTHROPIC_SMALL_FAST_MODEL, ANTHROPIC_DEFAULT_HAIKU_MODEL, ANTHROPIC_MODEL or settings model"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "The model of the interactive session-naming (helper) request depends on the form of the API key: with an sk-ant-api… key it is claude-haiku-5-5; with an sk-ant- key without 'api' at characters 7-9, or a key that is not sk-ant-, it is the main model (claude-opus-5-5) and its beta list gains a leading claude-code-20250219. The turn request, every screen and every file change are the same for all three forms. A selected model does not depend on the key form: '-p --model haiku' sends claude-haiku-5-5 and '-p' sends claude-opus-5-5 with every form, and print mode makes no helper request.",
+  "cases": [
+    {
+      "name": "interactive, by key form",
+      "steps": [
+        { "input": null, "rows": "the composer as in model-picker-empty-120x40.json before /model: header '{logo} Opus 5.5 · {billingLabel}', the Auto mode banner, row 35 the start-up notice" },
+        {
+          "input": { "text": "Reply with one line.", "then": ["Enter"] },
+          "rows": { "10": "❯ Reply with one line.", "12": "● Mock reply.", "14": "✻ {verb} for {seconds}s · done {clock}" },
+          "files": { "profile": ["added history.jsonl", "added projects/", "added projects/{projectKey}/", "added projects/{projectKey}/memory/", "added projects/{projectKey}/{sessionId}.jsonl", "modified .claude.json", "modified sessions/{pid}.json"] },
+          "requestsByKeyForm": {
+            "api03": [
+              {
+                "model": "claude-haiku-5-5",
+                "tools": 0,
+                "purpose": "session naming",
+                "outputConfig": { "effort": "medium", "format": { "type": "json_schema", "schema": { "type": "object", "properties": { "title": { "type": "string" } }, "required": ["title"], "additionalProperties": false } } },
+                "maxTokens": 128000,
+                "thinking": null,
+                "messageRoles": ["user"],
+                "anthropicBeta": "interleaved-thinking-2025-05-14,redact-thinking-2026-02-12,context-management-2025-06-27,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,thinking-token-count-2026-05-13,effort-2025-11-24,structured-outputs-2025-12-15"
+              },
+              { "model": "claude-opus-5-5", "tools": 15, "purpose": "the turn", "outputConfig": { "effort": "medium" }, "thinking": { "type": "adaptive", "display": "updates" }, "maxTokens": 128000, "messageRoles": ["user", "system"] }
+            ],
+            "ant-dummy": [
+              {
+                "model": "claude-opus-5-5",
+                "tools": 0,
+                "purpose": "session naming",
+                "differenceFromApi03": "the model, and 'claude-code-20250219,' added at the front of anthropic-beta; output_config (effort and title schema), max_tokens, thinking and message roles are the same",
+                "anthropicBeta": "claude-code-20250219,interleaved-thinking-2025-05-14,redact-thinking-2026-02-12,context-management-2025-06-27,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,thinking-token-count-2026-05-13,effort-2025-11-24,structured-outputs-2025-12-15"
+              },
+              { "model": "claude-opus-5-5", "tools": 15, "purpose": "the turn", "note": "the same fields and beta list as with api03" }
+            ],
+            "sk-dummy": "as ant-dummy"
+          },
+          "turnBeta": "claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24,dangerous-tool-use-2026-09-03,thinking-display-updates-2026-08-18,afk-mode-2026-01-31"
+        },
+        { "input": { "keys": ["Ctrl+C", "Ctrl+C"] }, "exitCode": 0, "afterExit": "'Resume this session with:' and '{command} --resume {sessionId}'" }
+      ],
+      "screensAcrossKeyForms": "identical at every step for all three forms, and file changes identical apart from the per-run project key"
+    },
+    {
+      "name": "print, by key form",
+      "evidenceId": "200bc685-57b2-4436-95ad-1cba6ef1e8b8",
+      "results": [
+        { "argv": ["-p", "--model", "haiku", "Reply with one line."], "keyForms": ["api03", "ant-dummy", "sk-dummy"], "stdoutUtf8": "Mock reply.\n", "stderrUtf8": "", "exitCode": 0, "requests": [{ "model": "claude-haiku-5-5", "tools": 14, "outputConfig": { "effort": "medium" }, "maxTokens": 128000, "anthropicBeta": "interleaved-thinking-2025-05-14,context-management-2025-06-27,claude-code-20250219,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24" }], "note": "the 'haiku' case of print-model-alias-and-unknown.json, unchanged by the key form" },
+        { "argv": ["-p", "Reply with one line."], "keyForms": ["api03", "ant-dummy"], "stdoutUtf8": "Mock reply.\n", "stderrUtf8": "", "exitCode": 0, "requests": [{ "model": "claude-opus-5-5", "tools": 14, "outputConfig": { "effort": "medium" }, "maxTokens": 128000, "anthropicBeta": "claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24" }], "note": "exactly one request with either form: print mode makes no helper request" }
+      ],
+      "entriesAfterExit": "the same listing for every key form after normalization; the temporary directory as in print-model-full-id.json"
+    }
+  ],
+  "classification": {
+    "rule": "a claude-haiku-5-5 request with 0 tools and the title schema (session naming) is a helper request and depends on the key form; a claude-haiku-5-5 request chosen with '--model haiku' or a picker entry is a selected model and does not; the '5. Haiku' picker rows are catalog entries",
+    "fixtures": {
+      "env-model-120x40.json": "expected.helperRequest: helper, depends on the key form",
+      "launch-model-flag-120x40.json": "the session-naming requests: helper; the '5. Haiku' picker rows: catalog",
+      "model-picker-cold-cache-120x40.json": "both session-naming requests in each case and the two haiku entries of modelIdsInOrder: helper",
+      "model-picker-effort-120x40.json": "the session-naming request and the haiku entry of modelIdsInOrder: helper; the '5. Haiku' picker row: catalog",
+      "model-picker-populated-120x40.json": "both session-naming requests and the two haiku entries of modelIdsInOrder: helper; identity.modelIds: catalog",
+      "model-picker-session-only-120x40.json": "the session-naming request and the haiku entry of modelIdsInOrder: helper; the '5. Haiku' picker row: catalog",
+      "print-model-alias-and-unknown.json": "the 'haiku' alias request: selected model, independent of the key form (case 'print, by key form'); no helper request in print mode"
+    },
+    "driverEvidence": "the drivers of those fixtures' evidence (df24dfe1, f4e0d346, 082dfa90, 724fb162, b5f5084e, d78c4f44, 9858189d, 57e29576) build the key as 'sk-ant-api03-' + 80 hex digits + a tag; the re-verification runs of 2c95ffbb use 'sk-ant-api03-' + a URL-safe random string. Every one has 'api' at characters 7-9"
+  },
+  "expected": {
+    "proxyRequests": 0,
+    "nonLoopbackConnections": 0,
+    "credentialStore": "no Windows Credential Manager target added or removed",
+    "workspace": "unchanged (empty)"
+  },
+  "negativePath": "With the api03 form the helper request goes to claude-haiku-5-5 (the earlier fixtures); the other two forms are the contrasting path. A selected model is the control that does not change.",
+  "staticOnly": "The bundle picks the small helper model as follows: ANTHROPIC_SMALL_FAST_MODEL if set; otherwise ANTHROPIC_DEFAULT_HAIKU_MODEL or the built-in Haiku when ANTHROPIC_DEFAULT_HAIKU_MODEL is set, when a gateway or provider check passes, or, with the first-party provider, when an account check passes or the key is a first-party API key; otherwise the main model (Bedrock and Vertex have a further branch). It treats a key as a first-party API key when ANTHROPIC_AUTH_TOKEN is unset, the key's source is not '/login managed key', and the key starts with 'sk-ant-' with 'api' at characters 7-9. The gateway, provider and account checks were not read in full; the variables, gateways, other providers and accounts were not measured, and ANTHROPIC_AUTH_TOKEN was unset in every run.",
+  "multiProvider": "Ryuzi sends a title request only to the Active Model's Provider with its configured helper model, and never before a submitted prompt (ADR 0007, D5). A helper model chosen from the form of a credential has no counterpart there; this fixture records which comparator requests in earlier fixtures were helper requests and which were selections.",
+  "identity": {
+    "undecided": {
+      "keyPrefixes": "sk-ant- and the 'api' marker are the comparator vendor's key format",
+      "helperModel": "claude-haiku-5-5 as the session-naming model (ADR 0007, D5)",
+      "betaName": "claude-code-20250219 carries the comparator's name"
+    }
+  },
+  "keyForm": {
+    "dummyKey": "three forms, as in conditions",
+    "haikuOccurrences": "see classification"
+  },
+  "normalizations": [
+    "Placeholders and row conventions as in model-picker-effort-nondefault-120x40.json and print-model-alias-and-unknown.json.",
+    "Request bodies are compared only in the fields listed; the session-naming request's system text and the prompt inside it are bundled assets or the user's prompt and are not recorded.",
+    "Row 35, the footer suffix ' · ← for agents', the boot write and .claude.json backups follow timedEffects in fixtures/discovery/slash-menu-120x40.json. The project key differs by run directory name and is normalized."
+  ],
+  "coverage": "Interactive: two runs per key form in separate fresh profiles; the two runs of each form agreed on every captured screen, cursor visibility, exit status, file change, settings bytes and request, and all six runs had identical screens and file changes apart from the project key. Print: two runs per case (ten runs) agreed on stdout, stderr, exit status, every request's model, tool count, output_config, max_tokens and anthropic-beta, and on the listings after normalization. No run sent a request to the proxy, connected beyond loopback, or added or removed a credential target."
+}

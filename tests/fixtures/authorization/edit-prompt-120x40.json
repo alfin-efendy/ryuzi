@@ -1,0 +1,210 @@
+{
+  "case": "edit-prompt-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "010d0b95-b21e-4d28-90ae-fc1eb10cd82a",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["--permission-mode", "default"],
+  "stdinUtf8": null,
+  "conditions": [
+    "the environment, directory layout, onboarding seed and scenario timing of authorization/bash-prompt-deny-120x40.json; no permission rule exists",
+    "before the launch the driver writes {ws}\\target.txt as 'alpha\\nbeta\\ngamma\\n' and {ws}\\other.txt as 'beta stays\\n' (UTF-8, LF)",
+    "the mock answers title requests to claude-haiku-5-5 with 'ok'. The first claude-opus-5-5 request gets a Read tool_use (id toolu_c08_000031, {\"file_path\": \"{ws}\\\\target.txt\"}), the second an Edit tool_use (id toolu_c08_000032, {\"file_path\": \"{ws}\\\\target.txt\", \"old_string\": \"beta\", \"new_string\": \"BETA\"}), and the third a text: 'Second answer.' in the deny case, 'Edit done.' in the approve case. Each tool_use script is the six-event shape of authorization/bash-default-deny-print.json"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse", "--queue-events", "queue-3.sse"]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "Edit the target file.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "6": "❯ Edit the target file.",
+        "8": "  Read 1 file",
+        "10": "● Update(target.txt)",
+        "23": "{ruleFullWidth}",
+        "24": " Edit file",
+        "25": " target.txt",
+        "27": "{dashedRuleFullWidth}",
+        "28": " 1  alpha",
+        "29": " 2 -beta",
+        "30": " 2 +BETA",
+        "31": " 3  gamma",
+        "32": "{dashedRuleFullWidth}",
+        "34": " Do you want to make this edit to target.txt?",
+        "35": " ❯ 1. Yes",
+        "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+        "37": "   3. No",
+        "39": " Esc to cancel · Tab to amend"
+      },
+      "styles": [
+        { "row": 28, "columns": [0, 3], "style": "dim" },
+        { "row": 29, "columns": [0, 4], "style": "fg=167,bg=52" },
+        { "row": 29, "columns": [4, 120], "style": "fg=231,bg=52" },
+        { "row": 30, "columns": [0, 4], "style": "fg=77,bg=22" },
+        { "row": 30, "columns": [4, 120], "style": "fg=231,bg=22" },
+        { "row": 31, "columns": [0, 3], "style": "dim" }
+      ],
+      "drawnCursor": null,
+      "note": "the Read ran without a prompt and its result was sent before the Edit arrived. The preview names the file relative to the workspace and shows the whole three-line file with line numbers; the removed and added lines fill the row with 256-color backgrounds although NO_COLOR=1 is set. Nothing has been written: target.txt is unchanged"
+    }
+  ],
+  "cases": [
+    {
+      "name": "deny with Esc, then a second prompt",
+      "steps": [
+        {
+          "input": { "keys": ["Esc"] },
+          "rows": {
+            "10": "● Update(target.txt)",
+            "11": "  ⎿  Rejected update to target.txt",
+            "12": "      1  alpha",
+            "13": "      2 -beta",
+            "14": "      2 +BETA",
+            "15": "      3  gamma",
+            "23": "",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+          },
+          "styles": [
+            { "row": 12, "columns": [5, 14], "style": "dim" },
+            { "row": 13, "columns": [5, 9], "style": "dim,fg=167,bg=52" },
+            { "row": 13, "columns": [9, 113], "style": "dim,fg=231,bg=52" },
+            { "row": 14, "columns": [5, 9], "style": "dim,fg=77,bg=22" },
+            { "row": 14, "columns": [9, 113], "style": "dim,fg=231,bg=22" },
+            { "row": 15, "columns": [5, 14], "style": "dim" }
+          ],
+          "drawnCursor": { "row": 37, "column": 2 },
+          "note": "rows 24 to 35 are blank. The rejected diff stays in the transcript, dimmed; no request is sent"
+        },
+        {
+          "input": { "text": "Second prompt.", "keys": ["Enter"] },
+          "rows": {
+            "17": "❯ Second prompt.",
+            "19": "● Second answer.",
+            "21": "✻ {pastVerb} for {seconds}s · done {clock}"
+          }
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": "five: title, Read tool_use, Edit tool_use (after the Read result), title, second answer",
+        "fifthRequestToolResults": [
+          { "tool_use_id": "toolu_c08_000031", "type": "tool_result", "content": "1\talpha\n2\tbeta\n3\tgamma\n4\t" },
+          {
+            "type": "tool_result",
+            "content": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.",
+            "is_error": true,
+            "tool_use_id": "toolu_c08_000032"
+          }
+        ],
+        "fifthRequestAfterResults": "in the same user message, a text block '[Request interrupted by user for tool use]\\n', then 'Second prompt.'",
+        "filesAfterExit": {
+          "target.txt": "alpha\nbeta\ngamma\n",
+          "other.txt": "beta stays\n",
+          "workspace": ["other.txt", "target.txt"],
+          "profile": [".claude.json", "backups/", "backups/.claude.json.backup.{epochMs}", "history.jsonl", "projects/", "projects/{projectKey}/", "projects/{projectKey}/{sessionId}.jsonl", "projects/{projectKey}/memory/", "sessions/", "settings.json"],
+          "temporaryDirectory": ["claude/"]
+        },
+        "transcriptDecisions": [
+          { "decision": "accept", "source": "config", "reasonType": "mode" }
+        ],
+        "transcriptNote": "the only recorded decision is the Read's; the rejected Edit records none"
+      }
+    },
+    {
+      "name": "approve with '1. Yes'",
+      "steps": [
+        {
+          "input": { "keys": ["Enter"] },
+          "rows": {
+            "10": "● Update(target.txt)",
+            "11": "  ⎿  Added 1 line, removed 1 line",
+            "12": "      1  alpha",
+            "13": "      2 -beta",
+            "14": "      2 +BETA",
+            "15": "      3  gamma",
+            "17": "● Edit done.",
+            "19": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "23": "",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+          },
+          "styles": [
+            { "row": 12, "columns": [5, 8], "style": "dim" },
+            { "row": 13, "columns": [5, 9], "style": "fg=167,bg=52" },
+            { "row": 13, "columns": [9, 13], "style": "fg=231,bg=52" },
+            { "row": 13, "columns": [13, 113], "style": "bg=52" },
+            { "row": 14, "columns": [5, 9], "style": "fg=77,bg=22" },
+            { "row": 14, "columns": [9, 13], "style": "fg=231,bg=22" },
+            { "row": 14, "columns": [13, 113], "style": "bg=22" },
+            { "row": 15, "columns": [5, 8], "style": "dim" }
+          ],
+          "drawnCursor": { "row": 37, "column": 2 },
+          "note": "the edit is applied and the model's reply follows without a new prompt"
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": "four: title, Read tool_use, Edit tool_use, then 'Edit done.'",
+        "fourthRequestToolResults": [
+          { "tool_use_id": "toolu_c08_000031", "type": "tool_result", "content": "1\talpha\n2\tbeta\n3\tgamma\n4\t" },
+          { "tool_use_id": "toolu_c08_000032", "type": "tool_result", "content": "The file {ws}\\target.txt has been updated successfully. (file state is current in your context — no need to Read it back)" }
+        ],
+        "filesAfterExit": {
+          "target.txt": "alpha\nBETA\ngamma\n",
+          "other.txt": "beta stays\n",
+          "workspace": ["other.txt", "target.txt"],
+          "profile": [".claude.json", "backups/", "backups/.claude.json.backup.{epochMs}", "file-history/", "file-history/{sessionId}/", "file-history/{sessionId}/{pathHash16}@v1", "history.jsonl", "projects/", "projects/{projectKey}/", "projects/{projectKey}/{sessionId}.jsonl", "projects/{projectKey}/memory/", "sessions/", "settings.json"],
+          "fileHistoryBackupBytesUtf8": "alpha\nbeta\ngamma\n",
+          "temporaryDirectory": ["claude/"]
+        },
+        "transcriptDecisions": [
+          { "decision": "accept", "source": "config", "reasonType": "mode" },
+          { "decision": "accept", "source": "user_temporary", "grantScope": "once", "reasonCode": "unknown" }
+        ]
+      }
+    }
+  ],
+  "expected": {
+    "rule": "In the default mode a Read inside the workspace runs without asking, and an Edit shows a preview of the whole change before anything is written. Esc writes nothing and the model is told the edit was rejected; '1. Yes' changes only the target file's matched text and keeps a backup of its previous bytes in the profile.",
+    "toolsOffered": "every claude-opus-5-5 request offers the 15 tool names of authorization/bash-prompt-deny-120x40.json and carries no safeguards member",
+    "toolResultKeyOrder": "Read and applied Edit: tool_use_id, type, content (no is_error); rejected Edit: type, content, is_error, tool_use_id. A cache_control member, when a result has one, comes last and is not compared (the rejected result had none, the applied Edit's had one)",
+    "untouched": "other.txt, which also contains 'beta', keeps its bytes in both cases; no other workspace entry appears",
+    "home": "no entries outside the probe directories",
+    "credentialManager": "no target added or removed"
+  },
+  "identity": {
+    "undecided": {
+      "toolVocabulary": "'Edit file', 'Update(…)', 'Read 1 file' and the tool names and input keys in history are the comparator's tool vocabulary; Ryuzi's is not decided (raised with this wave's F08 entries)",
+      "rejectionText": "the tool_result texts and the interruption marker are the comparator's provider-facing strings",
+      "fileHistory": "the backup location file-history/{sessionId}/ lies in the comparator's profile; Ryuzi's profile is ~/.ryuzi/ (ADR 0004)"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in authorization/bash-prompt-deny-120x40.json. {pathHash16} is the first 16 hex digits of SHA-256 over the target's absolute path in UTF-8, as checked for both approve runs.",
+    "Style spans give a row, a half-open column range and the cell attributes recorded by conpty-capture; spans for the drawn cursor are given as drawnCursor.",
+    "Rows not listed are blank or unchanged from the previous step. Trailing spaces are ignored.",
+    "Frames are compared after the screen settled; timing within a step is not compared."
+  ],
+  "coverage": "Two runs of each case in separate fresh profiles agreed on every settled frame and its style spans, exit status, every request's tool names, roles and tool_results, the transcript decisions, both files' bytes and every directory entry. Not covered: Windows Terminal itself, choice 2 (accept edits for the session), choice 3 with Enter, Tab to amend, an Edit with several matches or replace_all, a file outside the workspace, Write and MultiEdit prompts, and the backup's later use by rewind (F06)."
+}

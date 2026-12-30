@@ -1,0 +1,720 @@
+{
+  "case": "combined-continue-prompt",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "ac8ea854-3241-4d13-bb6c-45048e9fc800",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "SHA-256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Inside a command sandbox. Each run has a fresh home, profile, temporary directory and trusted workspace. HOME and USERPROFILE name {home}. TEMP and TMP name {home}\\temp. The working directory is {ws}.",
+    "The initial {profile}\\.claude.json contains only projects with hasTrustDialogAccepted true under the forward-slash spelling of {ws}. User settings in {profile}\\settings.json are {\"disableAutoMode\":\"disable\"}.",
+    "System PATH, color off, telemetry, nonessential traffic and updates disabled. HTTP_PROXY and HTTPS_PROXY point at a dead loopback proxy. NO_PROXY=127.0.0.1,localhost. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND points at a stub.",
+    "Dummy API key and a loopback mock. The default reply for a title request is ok. Launches within a run share the profile, workspace and queue. Stdin is at EOF on each launch.",
+    "Each queued stream starts with 12 input tokens and 1 output token, sends one block in one delta and finishes with 5 output tokens. The mock substitutes the requested model."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "c1-pc",
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse"
+        ],
+        "usage": {
+          "input_tokens": 12,
+          "output_tokens": 5
+        },
+        "queuedReplies": [
+          {
+            "file": "queue-1.sse",
+            "id": "msg_c1_pc_1",
+            "text": "CONTINUE_FIRST_DONE",
+            "stop_reason": "end_turn",
+            "requestSeq": 1
+          },
+          {
+            "file": "queue-2.sse",
+            "id": "msg_c1_pc_2",
+            "text": "CONTINUE_SECOND_DONE",
+            "stop_reason": "end_turn",
+            "requestSeq": 2
+          }
+        ]
+      },
+      "seed": {
+        "argv": [
+          "-p",
+          "CONTINUE_FIRST",
+          "--output-format",
+          "json",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "expect": {
+          "stdoutJson": {
+            "session_id": "{sessionId}",
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "result": "CONTINUE_FIRST_DONE"
+          },
+          "stderrUtf8": "",
+          "exitCode": 0,
+          "providerRequests": 1,
+          "request": {
+            "seq": 1,
+            "messageRoles": [
+              "user",
+              "system"
+            ],
+            "markers": {
+              "messages[0].content[1]": "CONTINUE_FIRST"
+            },
+            "proseCharacters": {
+              "systemTextCharacters": [
+                74,
+                62,
+                7105
+              ],
+              "messages[0].content[0].text": 580,
+              "messages[1].content[0].text": 9256
+            }
+          }
+        },
+        "observed": {
+          "stdoutBytes": 1695,
+          "stderrBytes": 0,
+          "seconds": 1.79,
+          "stdoutPrefix60": "{\"duration_api_ms\":21,\"stop_reason\":\"end_turn\",\"session_id\":"
+        }
+      },
+      "argv": [
+        "-pc",
+        "CONTINUE_SECOND",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "stdoutJson": {
+          "session_id": "{sessionId}",
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "CONTINUE_SECOND_DONE"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 1,
+        "request": {
+          "seq": 2,
+          "messageRoles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ],
+          "markers": {
+            "messages[0].content[1]": "CONTINUE_FIRST",
+            "messages[2].content[0]": "CONTINUE_FIRST_DONE",
+            "messages[3].content[0]": "CONTINUE_SECOND"
+          },
+          "proseCharacters": {
+            "systemTextCharacters": [
+              74,
+              62,
+              7105
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content": 9256
+          }
+        }
+      },
+      "observed": {
+        "stdoutBytes": 1692,
+        "stderrBytes": 0,
+        "seconds": 1.74,
+        "stdoutPrefix60": "{\"duration_api_ms\":41,\"stop_reason\":\"end_turn\",\"session_id\":"
+      },
+      "note": "Both stdout results name the same Session. Request 1 of launch 2 (seq 2) carries the reply to the seed."
+    },
+    {
+      "name": "c1-cp",
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse"
+        ],
+        "usage": {
+          "input_tokens": 12,
+          "output_tokens": 5
+        },
+        "queuedReplies": [
+          {
+            "file": "queue-1.sse",
+            "id": "msg_c1_cp_1",
+            "text": "CONTINUE_FIRST_DONE",
+            "stop_reason": "end_turn",
+            "requestSeq": 1
+          },
+          {
+            "file": "queue-2.sse",
+            "id": "msg_c1_cp_2",
+            "text": "CONTINUE_SECOND_DONE",
+            "stop_reason": "end_turn",
+            "requestSeq": 2
+          }
+        ]
+      },
+      "seed": {
+        "argv": [
+          "-p",
+          "CONTINUE_FIRST",
+          "--output-format",
+          "json",
+          "--model",
+          "claude-opus-5-5"
+        ],
+        "expect": {
+          "stdoutJson": {
+            "session_id": "{sessionId}",
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "result": "CONTINUE_FIRST_DONE"
+          },
+          "stderrUtf8": "",
+          "exitCode": 0,
+          "providerRequests": 1,
+          "request": {
+            "seq": 1,
+            "messageRoles": [
+              "user",
+              "system"
+            ],
+            "markers": {
+              "messages[0].content[1]": "CONTINUE_FIRST"
+            },
+            "proseCharacters": {
+              "systemTextCharacters": [
+                74,
+                62,
+                7105
+              ],
+              "messages[0].content[0].text": 580,
+              "messages[1].content[0].text": 9256
+            }
+          }
+        },
+        "observed": {
+          "stdoutBytes": 1695,
+          "stderrBytes": 0,
+          "seconds": 1.7,
+          "stdoutPrefix60": "{\"duration_api_ms\":26,\"stop_reason\":\"end_turn\",\"session_id\":"
+        }
+      },
+      "argv": [
+        "-cp",
+        "CONTINUE_SECOND",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "stdoutJson": {
+          "session_id": "{sessionId}",
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "CONTINUE_SECOND_DONE"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 1,
+        "request": {
+          "seq": 2,
+          "messageRoles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ],
+          "markers": {
+            "messages[0].content[1]": "CONTINUE_FIRST",
+            "messages[2].content[0]": "CONTINUE_FIRST_DONE",
+            "messages[3].content[0]": "CONTINUE_SECOND"
+          },
+          "proseCharacters": {
+            "systemTextCharacters": [
+              74,
+              62,
+              7105
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content": 9256
+          }
+        }
+      },
+      "observed": {
+        "stdoutBytes": 1692,
+        "stderrBytes": 0,
+        "seconds": 1.69,
+        "stdoutPrefix60": "{\"duration_api_ms\":45,\"stop_reason\":\"end_turn\",\"session_id\":"
+      },
+      "note": "Both stdout results name the same Session. Request 1 of launch 2 (seq 2) carries the reply to the seed."
+    },
+    {
+      "name": "c1-pc-noprior",
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse"
+        ],
+        "usage": {
+          "input_tokens": 12,
+          "output_tokens": 5
+        },
+        "queuedReplies": [
+          {
+            "file": "queue-1.sse",
+            "id": "msg_c1_np_1",
+            "text": "CONTINUE_SECOND_DONE",
+            "stop_reason": "end_turn",
+            "requestSeq": 1
+          }
+        ]
+      },
+      "argv": [
+        "-pc",
+        "CONTINUE_SECOND",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "stdoutJson": {
+          "session_id": "{sessionId}",
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "CONTINUE_SECOND_DONE"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 1,
+        "request": {
+          "seq": 1,
+          "messageRoles": [
+            "user",
+            "system"
+          ],
+          "markers": {
+            "messages[0].content[1]": "CONTINUE_SECOND"
+          },
+          "proseCharacters": {
+            "systemTextCharacters": [
+              74,
+              62,
+              7121
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text": 9264
+          }
+        }
+      },
+      "observed": {
+        "stdoutBytes": 1696,
+        "stderrBytes": 0,
+        "seconds": 1.67,
+        "stdoutPrefix60": "{\"duration_api_ms\":21,\"stop_reason\":\"end_turn\",\"session_id\":"
+      },
+      "note": "Fresh Session without a seed launch."
+    }
+  ],
+  "expected": {
+    "stdoutFraming": "fixtures/print/json-result.json expected.stdoutFraming",
+    "stdoutJsonTemplate": "fixtures/print/json-result.json expected.stdoutJsonTemplate for key order. The fields recorded here are the ones compared.",
+    "request": {
+      "model": "claude-opus-5-5",
+      "toolsOffered": "fixtures/authorization/bash-default-deny-print.json expected.toolsOffered",
+      "descriptionCharacters": [
+        3225,
+        2741,
+        360,
+        140,
+        477,
+        1433,
+        790,
+        574,
+        3396,
+        1417,
+        952,
+        3496,
+        83,
+        240
+      ],
+      "inputProperties": "In tools order, each input_schema.properties key maps to its type and description length in characters. findingProperties gives tools[7].input_schema.properties.findings.items.properties.",
+      "propertiesInOrder": [
+        {
+          "description": [
+            "string",
+            42
+          ],
+          "prompt": [
+            "string",
+            33
+          ],
+          "subagent_type": [
+            "string",
+            50
+          ],
+          "model": [
+            "string",
+            358
+          ],
+          "effort": [
+            "string",
+            341
+          ],
+          "run_in_background": [
+            "boolean",
+            286
+          ],
+          "isolation": [
+            "string",
+            221
+          ]
+        },
+        {
+          "command": [
+            "string",
+            22
+          ],
+          "timeout": [
+            "number",
+            70
+          ],
+          "description": [
+            "string",
+            926
+          ],
+          "run_in_background": [
+            "boolean",
+            181
+          ],
+          "dangerouslyDisableSandbox": [
+            "boolean",
+            90
+          ]
+        },
+        {
+          "file_path": [
+            "string",
+            39
+          ],
+          "old_string": [
+            "string",
+            19
+          ],
+          "new_string": [
+            "string",
+            63
+          ],
+          "replace_all": [
+            "boolean",
+            53
+          ]
+        },
+        {
+          "pattern": [
+            "string",
+            39
+          ],
+          "path": [
+            "string",
+            268
+          ]
+        },
+        {
+          "pattern": [
+            "string",
+            61
+          ],
+          "path": [
+            "string",
+            80
+          ],
+          "glob": [
+            "string",
+            76
+          ],
+          "output_mode": [
+            "string",
+            246
+          ],
+          "-B": [
+            "number",
+            102
+          ],
+          "-A": [
+            "number",
+            101
+          ],
+          "-C": [
+            "number",
+            18
+          ],
+          "context": [
+            "number",
+            112
+          ],
+          "-n": [
+            "boolean",
+            106
+          ],
+          "-i": [
+            "boolean",
+            31
+          ],
+          "-o": [
+            "boolean",
+            187
+          ],
+          "type": [
+            "string",
+            125
+          ],
+          "head_limit": [
+            "number",
+            303
+          ],
+          "offset": [
+            "number",
+            140
+          ],
+          "multiline": [
+            "boolean",
+            118
+          ]
+        },
+        {
+          "channel": [
+            "string",
+            41
+          ],
+          "q": [
+            "string",
+            41
+          ],
+          "cursor": [
+            "string",
+            96
+          ]
+        },
+        {
+          "file_path": [
+            "string",
+            37
+          ],
+          "offset": [
+            "integer",
+            92
+          ],
+          "limit": [
+            "integer",
+            83
+          ],
+          "pages": [
+            "string",
+            113
+          ],
+          "allow_large": [
+            "boolean",
+            281
+          ]
+        },
+        {
+          "level": [
+            "string",
+            30
+          ],
+          "findings": [
+            "array",
+            60
+          ]
+        },
+        {
+          "delaySeconds": [
+            "number",
+            98
+          ],
+          "reason": [
+            "string",
+            136
+          ],
+          "prompt": [
+            "string",
+            355
+          ],
+          "stop": [
+            "boolean",
+            154
+          ],
+          "noop": [
+            "boolean",
+            307
+          ]
+        },
+        {
+          "skill": [
+            "string",
+            71
+          ],
+          "args": [
+            "string",
+            32
+          ]
+        },
+        {
+          "query": [
+            "string",
+            99
+          ],
+          "max_results": [
+            "number",
+            48
+          ]
+        },
+        {
+          "script": [
+            "string",
+            207
+          ],
+          "name": [
+            "string",
+            105
+          ],
+          "description": [
+            "string",
+            68
+          ],
+          "title": [
+            "string",
+            62
+          ],
+          "args": [
+            "type absent",
+            280
+          ],
+          "scriptPath": [
+            "string",
+            329
+          ],
+          "resumeFromRunId": [
+            "string",
+            568
+          ]
+        },
+        {},
+        {
+          "file_path": [
+            "string",
+            71
+          ],
+          "content": [
+            "string",
+            32
+          ]
+        }
+      ],
+      "findingProperties": {
+        "file": [
+          "string",
+          48
+        ],
+        "line": [
+          "integer",
+          37
+        ],
+        "summary": [
+          "string",
+          23
+        ],
+        "short_summary": [
+          "string",
+          96
+        ],
+        "failure_scenario": [
+          "string",
+          42
+        ],
+        "category": [
+          "string",
+          110
+        ],
+        "severity": [
+          "string",
+          166
+        ],
+        "verdict": [
+          "string",
+          57
+        ],
+        "outcome": [
+          "string",
+          78
+        ]
+      },
+      "history": "fixtures/sessions/print-continue.json steps[1].expected.requestMessages for launch 2 and steps[2].expected.requestMessages for a fresh Session, with the markers shown here."
+    },
+    "combinedFlags": "fixtures/cli/combined-short-and-verbose-forms.json cases[0] and [1] cover these words without a prompt.",
+    "processes": {
+      "runningAfterExit": 0
+    },
+    "nonLoopback": []
+  },
+  "identity": {
+    "undecided": {
+      "model": "claude-opus-5-5 is the supplied model ID.",
+      "profile": ".claude.json and CLAUDE_CONFIG_DIR are comparator names."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws directory and {profile} its profile directory. {dummyKey} and {mockPort} stand for the per-run key and loopback port.",
+    "Queue filenames are relative to each capture. requestSeq counts requests from one across a run. A null value marks an unused reply.",
+    "Elapsed seconds and stream byte counts are observations before normalization.",
+    "Message, block and tool indexes start at zero. Prose lengths count Unicode code points before substitutions. systemTextCharacters follows system[].text in order. Tool description lengths follow tools[].description in every request. No case markers occur in those descriptions or the system text.",
+    "{sessionId} is local to one run. Profile path substitutions follow fixtures/print/stdin-text.json normalizations."
+  ],
+  "coverage": "3 variants of combined-continue-prompt, one run each inside a command sandbox. No repeat runs to compare. Exact pipe closure times and onboarding status are unverified. The two seeded runs each have two launches. Both reuse their own Session. No fresh -cp control was measured."
+}

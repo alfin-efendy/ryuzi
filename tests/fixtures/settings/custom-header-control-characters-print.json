@@ -1,0 +1,187 @@
+{
+  "case": "custom-header-control-characters-print",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "0639319f-e5c3-4e05-a37c-f83c8bd8481b",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped, stdin at end of file",
+  "summary": "ANTHROPIC_CUSTOM_HEADERS is split into lines at LF (or CRLF) only, each line at its first colon, with name and value trimmed. A lone CR left inside a value stops the run before any request, with a one-line message on stdout and exit 1. An LF ends the value there and the rest is dropped as a line without a colon. TAB and DEL are sent as they are. A NUL in a settings env value drops that env entry silently, so the header is not sent. The same rules hold for the process environment and a trusted project's env.",
+  "conditions": [
+    "each run has a fresh probe root under a dedicated probe directory outside the account's home directory, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any directory between it and the drive root. HOME and USERPROFILE are the probe root; the workspace is {home}\\ws",
+    "the environment is built from scratch: PATH holds only the System32 and Windows directories (git is not on PATH), NO_COLOR=1, telemetry, nonessential traffic and the autoupdater off",
+    "HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19140, a loopback port assigned to this runner that nothing bound: no listener was seen before each run or at any poll during it",
+    "the dummy key has the form sk-ant-api03-… (68 characters); ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL are unset; no settings file sets a model",
+    "ANTHROPIC_BASE_URL points at a raw TCP relay on 127.0.0.1 that forwards every byte to the loopback mock (tools/mock-provider) and records each request's head as received, so header bytes are read before any parser trims them. The mock replies 'Mock reply.'",
+    "process cases: the variable is set in the comparator's process environment, with no project settings file and no .claude.json (an untrusted workspace that holds nothing). Project cases: the project settings file is {\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-C09-Ctl: a{ch}b\"}} written as JSON with the character escaped (\\r, \\n, \\u0000, \\t, \\u007f), the process environment does not set the variable, and the workspace is trusted (the profile's .claude.json holds only projects[{workspaceFwd}].hasTrustDialogAccepted true)",
+    "the value is always 'X-C09-Ctl: a' + {ch} + 'b', 14 bytes, where {ch} is the one control character of the case"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{relayPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["-p", "Reply with one line."],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "CR (U+000D)",
+      "sources": ["process", "project"],
+      "expect": {
+        "stdoutUtf8": "Invalid ANTHROPIC_CUSTOM_HEADERS · Fix the environment variable · Invalid value for distinct header 1 of 1 parsed from ANTHROPIC_CUSTOM_HEADERS: it contains a line break at character 2 (3 characters on 2 lines).\n",
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "note": "the same text for both sources, although the project value is not an environment variable of the process; character 2 counts the trimmed value 'a\\rb' from 1"
+      }
+    },
+    {
+      "name": "LF (U+000A)",
+      "sources": ["process", "project"],
+      "expect": {
+        "stdoutUtf8": "Mock reply.\n",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 1,
+        "headerLineReceived": "X-C09-Ctl: a",
+        "headerLineHex": "582d4330392d43746c3a2061",
+        "note": "the line 'b' after the LF has no colon and is skipped; no other custom header is sent"
+      }
+    },
+    {
+      "name": "TAB (U+0009)",
+      "sources": ["process", "project"],
+      "expect": {
+        "stdoutUtf8": "Mock reply.\n",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 1,
+        "headerLineReceived": "X-C09-Ctl: a\tb",
+        "headerLineHex": "582d4330392d43746c3a20610962"
+      }
+    },
+    {
+      "name": "DEL (U+007F)",
+      "sources": ["process", "project"],
+      "expect": {
+        "stdoutUtf8": "Mock reply.\n",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 1,
+        "headerLineReceived": "X-C09-Ctl: a\u007fb",
+        "headerLineHex": "582d4330392d43746c3a20617f62"
+      }
+    },
+    {
+      "name": "NUL (U+0000), project",
+      "sources": ["project"],
+      "expect": {
+        "stdoutUtf8": "Mock reply.\n",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 1,
+        "headerLineReceived": "none: no X-C09-Ctl header and no other custom header",
+        "staticReading": "settings env values are checked before they are applied; a value containing NUL drops that env key with the reason 'its value contains a NUL character', written to the debug log at warning level and not printed"
+      }
+    }
+  ],
+  "notConstructible": {
+    "case": "NUL (U+0000), process environment",
+    "reason": "a Windows environment block ends each NAME=value string at a NUL, so a process cannot be started with a NUL inside a variable's value; the case cannot be built on this platform",
+    "staticReading": "if a value with NUL reached the header parser, the header check would reject it with 'it contains a NUL byte at character {n} ({length} characters)' in the same message as the CR case"
+  },
+  "expected": {
+    "requestHeaders": "when sent, the custom header keeps its name's case and comes right after User-Agent and before X-Claude-Code-Session-Id; the other headers are those of fixtures/print/json-result.json, in its order",
+    "requestModel": "claude-opus-5-5, the built-in default",
+    "files": {
+      "profile": "the entries of fixtures/print/json-result.json, the CR cases included: they also write the session transcript projects/{projectKey}/{sessionId}.jsonl though no request is sent. Process cases create .claude.json; project cases rewrite the seeded one",
+      "workspace": "unchanged",
+      "home": "unchanged",
+      "settingsFile": "unchanged byte for byte"
+    }
+  },
+  "staticReading": {
+    "split": "the variable is split at /\\r?\\n/; each line's name is the text before the first ':' and its value the text after it, both trimmed; a line without a name is skipped. A lone CR is not a separator",
+    "validation": "each parsed header is checked with the HTTP runtime's header rules; a value it refuses stops the run with 'Invalid value for distinct header {i} of {n} parsed from ANTHROPIC_CUSTOM_HEADERS: {description}.', where the description names a line break, a NUL byte, a control character, whitespace or a non-ASCII character and its 1-based position, or an over-long value, with the value's length and line count (CR, LF and CRLF each count as one break)",
+    "acceptedHere": "TAB and DEL pass the runtime's rules and are sent unchanged"
+  },
+  "negativePath": "CR is the negative path: the run stops with exit 1 before any request, and the message goes to stdout, not stderr. LF and NUL are silent losses: part or all of the header is not sent, with no message and exit 0.",
+  "identity": {
+    "undecided": {
+      "variable": "ANTHROPIC_CUSTOM_HEADERS is the comparator's variable; whether Ryuzi reads it or a RYUZI_ name for its own provider adapter is not decided here (ADR 0004, docs/adr/0004-own-profile-and-environment-namespace.md)",
+      "message": "the stdout message names the comparator's variable and its fix hint"
+    }
+  },
+  "normalizations": [
+    "{relayPort} and {mockPort} are loopback ports chosen per run; {projectKey} and {sessionId} as in fixtures/print/json-result.json.",
+    "The relay's recorded bytes are the comparison for header values; the mock's own parse is not, because it trims and decodes header values.",
+    "The Host header names the relay's port; it is not compared."
+  ],
+  "coverage": "Two runs per case, each in a fresh profile under a new probe directory, agreed on stdout, stderr, exit status, the request count and model, the raw bytes of every X-C09 header line the relay recorded, and every directory entry added. Not measured: CRLF and LF at the start or end of the value (trimmed by static reading), other C0 controls, characters above U+00FF, a control character in a header name, an untrusted project's env, and interactive mode. The prompt on stdin and JSON output are in promptOnStdinAndJson below.",
+  "promptOnStdinAndJson": {
+    "evidenceId": "dc53f39e-253d-4781-8cb8-a9aa1e451f92",
+    "summary": "With the prompt on stdin and -p alone every case gives the same result as with the prompt as an argument. With --output-format json the CR case writes one JSON result carrying the same message as result, with is_error true, subtype success, terminal_reason api_error, and exit 1.",
+    "conditions": [
+      "the conditions above, with these differences: HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19130, a loopback port assigned to this runner that nothing bound (no listener seen before each run or at any poll during it)",
+      "stdin cases: argv is -p alone, and the prompt 'Reply with one line.' and LF is written to stdin, which is then closed"
+    ],
+    "cases": [
+      { "name": "CR, LF, TAB and DEL, process; CR, LF, NUL, TAB and DEL, project", "argv": ["-p"], "stdinUtf8": "Reply with one line.\n", "expect": "each case as above: the same stdout, stderr, exit status, request count and raw X-C09-Ctl header bytes" },
+      {
+        "name": "CR, JSON output",
+        "sources": ["process", "project"],
+        "forms": [
+          { "argv": ["-p", "--output-format", "json"], "stdinUtf8": "Reply with one line.\n" },
+          { "argv": ["-p", "Reply with one line.", "--output-format", "json"], "stdinUtf8": "", "sources": ["process"] }
+        ],
+        "expect": {
+          "stdoutFraming": "one compact JSON object, then one LF",
+          "stdoutJsonKeysInOrder": ["duration_api_ms", "stop_reason", "session_id", "total_cost_usd", "usage", "modelUsage", "permission_denials", "terminal_reason", "fast_mode_state", "fast_mode_disabled_reason", "subagent_stats", "safety_stops", "is_error", "num_turns", "subtype", "api_error_status", "result", "type", "duration_ms", "uuid", "queued_turn_count", "result_index"],
+          "stdoutJson": {
+            "duration_api_ms": 0,
+            "stop_reason": "stop_sequence",
+            "session_id": "{sessionId}",
+            "total_cost_usd": 0,
+            "usage": {
+              "output_tokens_details": { "thinking_tokens": 0 },
+              "input_tokens": 0,
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "output_tokens": 0,
+              "server_tool_use": { "web_search_requests": 0, "web_fetch_requests": 0 },
+              "service_tier": "standard",
+              "cache_creation": { "ephemeral_1h_input_tokens": 0, "ephemeral_5m_input_tokens": 0 },
+              "inference_geo": "",
+              "iterations": [],
+              "speed": "standard",
+              "fallback_credit": null
+            },
+            "modelUsage": {},
+            "permission_denials": [],
+            "terminal_reason": "api_error",
+            "fast_mode_state": "off",
+            "fast_mode_disabled_reason": "sdk_opt_in_required",
+            "subagent_stats": "as in fixtures/print/json-result.json, all counts 0",
+            "safety_stops": 0,
+            "is_error": true,
+            "num_turns": 1,
+            "subtype": "success",
+            "api_error_status": null,
+            "result": "Invalid ANTHROPIC_CUSTOM_HEADERS · Fix the environment variable · Invalid value for distinct header 1 of 1 parsed from ANTHROPIC_CUSTOM_HEADERS: it contains a line break at character 2 (3 characters on 2 lines).",
+            "type": "result",
+            "duration_ms": "{ms}",
+            "uuid": "{uuid}",
+            "queued_turn_count": 0,
+            "result_index": 0
+          },
+          "stderrUtf8": "",
+          "exitCode": 1,
+          "providerRequests": 0,
+          "note": "no ttft or frame timing fields, unlike a successful result; usage begins with output_tokens_details"
+        }
+      }
+    ],
+    "files": "as above: the CR cases, JSON included, write the session transcript though no request is sent; process cases create .claude.json and project cases rewrite the seeded one",
+    "negativePath": "CR is the negative path in every form: exit 1 and no request. In text form the message is stdout's only line; in JSON form it is the result field.",
+    "coverage": "Two runs per case, each in a fresh profile under a new probe directory, agreed on stdout (JSON without session_id, uuid and timing fields), stderr, exit status, the request count and model, the raw X-C09-Ctl header bytes and every directory entry added. Not measured: stream-json output, LF, TAB, DEL or NUL with JSON output, and interactive mode."
+  }
+}

@@ -1,0 +1,566 @@
+{
+  "case": "reply-line-before-block",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "2ddffa4d-be82-41a8-aff7-575e14bfb49e",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself. Rows are the harness's screen model of conhost's output",
+  "comparator": {
+    "product": "Claude Code",
+    "version": "2.1.337",
+    "sha256": "22c67de30d21ccd540329b9c81d045f023338be79ebfbce700be8656bae44a9a"
+  },
+  "summary": "A paragraph line of w cells followed directly (no blank line) by a list item, an ATX heading or a fenced code block, with zero, one or two trailing spaces, and line ends of CR LF, at 120x40 and 80x24 (wave 9 finding 1b: lane 9bcb0f54 iw-sp5-m, iw-sp6-m and iw-sp7-m). The block starts on the next row with no blank row between: the list item as '- item…' at the indent, the heading's text without its '#', the fence's code without the fence lines. Before a list item the line's trailing spaces leave no row; before a heading or a fence one or two trailing spaces wrap to one blank row. CR LF is read as LF: two spaces and CR LF make a hard break with no blank row, one space and CR LF wrap to a blank row before the next line.",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under the node's probe root on a drive other than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor (checked before each run and each batch); the workspace, home, profile and temp directories are siblings in the run's directory; instruction-file discovery is left on",
+    "the environment is built from scratch: SystemRoot, windir, SystemDrive, ComSpec, PATHEXT, OS, PROCESSOR_ARCHITECTURE and NUMBER_OF_PROCESSORS passed through, a minimal PATH (System32, Windows, Wbem, WindowsPowerShell; no git), HOME and USERPROFILE at the run's home, APPDATA and LOCALAPPDATA under it, TEMP and TMP at the run's temp directory, CLAUDE_CONFIG_DIR at the run's profile, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05wXAA in ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19100 (the node's assigned port), WT_SESSION and NO_COLOR=1; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_MODEL, ANTHROPIC_SMALL_FAST_MODEL, ANTHROPIC_DEFAULT_HAIKU_MODEL and ProgramFiles are not set",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND at a probe stub that logs its arguments and exits 255; the stub logged nothing",
+    "127.0.0.1:19100 is held by the probe's logger for each batch; it resets every connection. Each launch made one connection to it, a CONNECT to downloads.claude.ai:443 (in some launches the logger read no bytes before its 0.5 s read timeout), and none other; no request reached any other address than the mock",
+    "the profile is seeded before the launch instead of an onboarding launch: .claude.json with hasCompletedOnboarding and hasSeenAutoDefaultNotice true, lastOnboardingVersion 2.1.337, the key's last 20 characters approved in customApiKeyResponses and the workspace trusted (hasTrustDialogAccepted), and settings.json {\"theme\": \"auto\"}",
+    "conpty-capture at 120x40 or 80x24 (the variant's size), 2000 lines of scrollback, no answers to terminal queries, the default renderer (alternate screen) and no arguments",
+    "steps: wait for the composer's '❯'; 2.5 s; snapshot 'idle'; type 'Show the reply.' (one key press per character); 300 ms; Enter; 3.5 s; snapshot 'reply'; 1.5 s; snapshot 'reply2'; PageUp, 0.6 s, snapshot; Ctrl+End, 0.6 s, snapshot; Ctrl+C, 300 ms, Ctrl+C; wait for the exit",
+    "the loopback mock is tools/mock-provider as on main (sources unchanged on this branch), built outside the repository, started per run as `--reply ok --target-model claude-opus-5-5 --respond reply:{replyUtf8}`: the main request (claude-opus-5-5) gets the variant's replyUtf8 as one text block in the mock's default stream (message_start, content_block_start, one text_delta per piece, each piece a run of non-whitespace with the whitespace after it, content_block_stop, message_delta end_turn, message_stop), with no tick between events; the session-title request (claude-haiku-5-5) gets 'ok'",
+    "w is the reply's row width: 118 cells at 120x40, 78 at 80x24. full(w) is 'x'×(w/2−1), a space and 'y'×(w−w/2): exactly w cells"
+  ],
+  "argv": [],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--respond",
+      "reply:{replyUtf8}"
+    ]
+  },
+  "variants": [
+    {
+      "variant": "two-spaces-before-each-block-120",
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "runs": [
+        "sp5-120/r1",
+        "sp5-120/r2"
+      ],
+      "replyUtf8": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt  \n- item after two spaces\n\nuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu  \n# Heading after two spaces\n\nvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv  \n```\ncode after two spaces\n```\n\nend",
+      "replyForm": "'t'×118 + '  ' LF '- item after two spaces' ¶ 'u'×118 + '  ' LF '# Heading after two spaces' ¶ 'v'×118 + '  ' LF '```' LF 'code after two spaces' LF '```' ¶ 'end'",
+      "lines": [
+        "list item: no blank row",
+        "heading: one blank row (the spaces' wrap row)",
+        "fence: one blank row (the spaces' wrap row)"
+      ],
+      "rows": {
+        "6": "❯ Show the reply.",
+        "7": "",
+        "8": "● tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+        "9": "  - item after two spaces",
+        "10": "",
+        "11": "  uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu",
+        "12": "",
+        "13": "  Heading after two spaces",
+        "14": "",
+        "15": "  vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
+        "16": "",
+        "17": "  code after two spaces",
+        "18": "",
+        "19": "  end",
+        "20": "",
+        "21": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        10,
+        12,
+        14,
+        16,
+        18,
+        20
+      ],
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "no-spaces-before-each-block-120",
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "runs": [
+        "sp6-120/r1",
+        "sp6-120/r2"
+      ],
+      "replyUtf8": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\n- item after no spaces\n\nuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu\n# Heading after no spaces\n\nvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv\n```\ncode after no spaces\n```\n\nwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww \n# Heading after one space\n\nend",
+      "replyForm": "'t'×118 LF '- item after no spaces' ¶ 'u'×118 LF '# Heading after no spaces' ¶ 'v'×118 LF '```' LF 'code after no spaces' LF '```' ¶ 'w'×118 + ' ' LF '# Heading after one space' ¶ 'end'",
+      "lines": [
+        "list item: no blank row",
+        "heading: no blank row",
+        "fence: no blank row",
+        "one space before a heading: one blank row"
+      ],
+      "rows": {
+        "6": "❯ Show the reply.",
+        "7": "",
+        "8": "● tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+        "9": "  - item after no spaces",
+        "10": "",
+        "11": "  uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu",
+        "12": "  Heading after no spaces",
+        "13": "",
+        "14": "  vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
+        "15": "  code after no spaces",
+        "16": "",
+        "17": "  wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
+        "18": "",
+        "19": "  Heading after one space",
+        "20": "",
+        "21": "  end",
+        "22": "",
+        "23": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        10,
+        13,
+        16,
+        18,
+        20,
+        22
+      ],
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "list-item-after-full-row-120",
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "runs": [
+        "blk-list-120/r1",
+        "blk-list-120/r2"
+      ],
+      "replyUtf8": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n- item after no spaces\n\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb \n- item after one space\n\ncccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  \n- item after two spaces\n\nend",
+      "replyForm": "'a'×w LF '- item after no spaces' ¶ 'b'×w + ' ' LF '- item after one space' ¶ 'c'×w + '  ' LF '- item after two spaces' ¶ 'end'",
+      "lines": [
+        "no spaces: the item on the next row",
+        "one space: the same, no blank row",
+        "two spaces: the same, no blank row"
+      ],
+      "rows": {
+        "6": "❯ Show the reply.",
+        "7": "",
+        "8": "● aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "9": "  - item after no spaces",
+        "10": "",
+        "11": "  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "12": "  - item after one space",
+        "13": "",
+        "14": "  cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "15": "  - item after two spaces",
+        "16": "",
+        "17": "  end",
+        "18": "",
+        "19": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        10,
+        13,
+        16,
+        18
+      ],
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "heading-after-full-row-120",
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "runs": [
+        "blk-head-120/r1",
+        "blk-head-120/r2"
+      ],
+      "replyUtf8": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n# Heading after no spaces\n\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb \n# Heading after one space\n\ncccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  \n# Heading after two spaces\n\nend",
+      "replyForm": "'a'×w LF '# Heading after no spaces' ¶ 'b'×w + ' ' LF '# …' ¶ 'c'×w + '  ' LF '# …' ¶ 'end'",
+      "lines": [
+        "no spaces: the heading on the next row",
+        "one space: one blank row, then the heading",
+        "two spaces: one blank row, then the heading"
+      ],
+      "rows": {
+        "6": "❯ Show the reply.",
+        "7": "",
+        "8": "● aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "9": "  Heading after no spaces",
+        "10": "",
+        "11": "  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "12": "",
+        "13": "  Heading after one space",
+        "14": "",
+        "15": "  cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "16": "",
+        "17": "  Heading after two spaces",
+        "18": "",
+        "19": "  end",
+        "20": "",
+        "21": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        10,
+        12,
+        14,
+        16,
+        18,
+        20
+      ],
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "fence-after-full-row-120",
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "runs": [
+        "blk-fence-120/r1",
+        "blk-fence-120/r2"
+      ],
+      "replyUtf8": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n```\ncode after no spaces\n```\n\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb \n```\ncode after one space\n```\n\ncccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  \n```\ncode after two spaces\n```\n\nend",
+      "replyForm": "'a'×w LF '```' LF 'code after no spaces' LF '```' ¶ 'b'×w + ' ' LF fence ¶ 'c'×w + '  ' LF fence ¶ 'end'",
+      "lines": [
+        "no spaces: the code on the next row",
+        "one space: one blank row, then the code",
+        "two spaces: one blank row, then the code"
+      ],
+      "rows": {
+        "6": "❯ Show the reply.",
+        "7": "",
+        "8": "● aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "9": "  code after no spaces",
+        "10": "",
+        "11": "  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "12": "",
+        "13": "  code after one space",
+        "14": "",
+        "15": "  cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "16": "",
+        "17": "  code after two spaces",
+        "18": "",
+        "19": "  end",
+        "20": "",
+        "21": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        10,
+        12,
+        14,
+        16,
+        18,
+        20
+      ],
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "cr-lf-at-full-width-120",
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "runs": [
+        "crlf-120/r1",
+        "crlf-120/r2"
+      ],
+      "replyUtf8": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm  \r\nafter two spaces and CR LF\n\noooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo \r\nafter one space and CR LF\n\nend",
+      "replyForm": "'m'×w + '  ' CR LF 'after two spaces and CR LF' ¶ 'o'×w + ' ' CR LF 'after one space and CR LF' ¶ 'end'",
+      "lines": [
+        "two spaces and CR LF: a hard break, no blank row",
+        "one space and CR LF: the space wraps to a blank row before the next line"
+      ],
+      "rows": {
+        "6": "❯ Show the reply.",
+        "7": "",
+        "8": "● mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+        "9": "  after two spaces and CR LF",
+        "10": "",
+        "11": "  oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+        "12": "",
+        "13": "  after one space and CR LF",
+        "14": "",
+        "15": "  end",
+        "16": "",
+        "17": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        10,
+        12,
+        14,
+        16
+      ],
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "list-item-after-full-row-80",
+      "size": {
+        "columns": 80,
+        "rows": 24
+      },
+      "runs": [
+        "blk-list-80/r1",
+        "blk-list-80/r2"
+      ],
+      "replyUtf8": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n- item after no spaces\n\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb \n- item after one space\n\ncccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  \n- item after two spaces\n\nend",
+      "replyForm": "'a'×w LF '- item after no spaces' ¶ 'b'×w + ' ' LF '- item after one space' ¶ 'c'×w + '  ' LF '- item after two spaces' ¶ 'end'",
+      "lines": [
+        "no spaces: the item on the next row",
+        "one space: the same, no blank row",
+        "two spaces: the same, no blank row"
+      ],
+      "rows": {
+        "5": "❯ Show the reply.",
+        "6": "",
+        "7": "● aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "8": "  - item after no spaces",
+        "9": "",
+        "10": "  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "11": "  - item after one space",
+        "12": "",
+        "13": "  cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "14": "  - item after two spaces",
+        "15": "",
+        "16": "  end",
+        "17": "",
+        "18": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        6,
+        9,
+        12,
+        15,
+        17
+      ],
+      "drawnCursor": {
+        "row": 21,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "heading-after-full-row-80",
+      "size": {
+        "columns": 80,
+        "rows": 24
+      },
+      "runs": [
+        "blk-head-80/r1",
+        "blk-head-80/r2"
+      ],
+      "replyUtf8": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n# Heading after no spaces\n\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb \n# Heading after one space\n\ncccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  \n# Heading after two spaces\n\nend",
+      "replyForm": "'a'×w LF '# Heading after no spaces' ¶ 'b'×w + ' ' LF '# …' ¶ 'c'×w + '  ' LF '# …' ¶ 'end'",
+      "lines": [
+        "no spaces: the heading on the next row",
+        "one space: one blank row, then the heading",
+        "two spaces: one blank row, then the heading"
+      ],
+      "rows": {
+        "3": "❯ Show the reply.",
+        "4": "",
+        "5": "● aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "6": "  Heading after no spaces",
+        "7": "",
+        "8": "  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "9": "",
+        "10": "  Heading after one space",
+        "11": "",
+        "12": "  cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "13": "",
+        "14": "  Heading after two spaces",
+        "15": "",
+        "16": "  end",
+        "17": "",
+        "18": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        4,
+        7,
+        9,
+        11,
+        13,
+        15,
+        17
+      ],
+      "drawnCursor": {
+        "row": 21,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "fence-after-full-row-80",
+      "size": {
+        "columns": 80,
+        "rows": 24
+      },
+      "runs": [
+        "blk-fence-80/r1",
+        "blk-fence-80/r2"
+      ],
+      "replyUtf8": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n```\ncode after no spaces\n```\n\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb \n```\ncode after one space\n```\n\ncccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  \n```\ncode after two spaces\n```\n\nend",
+      "replyForm": "'a'×w LF '```' LF 'code after no spaces' LF '```' ¶ 'b'×w + ' ' LF fence ¶ 'c'×w + '  ' LF fence ¶ 'end'",
+      "lines": [
+        "no spaces: the code on the next row",
+        "one space: one blank row, then the code",
+        "two spaces: one blank row, then the code"
+      ],
+      "rows": {
+        "3": "❯ Show the reply.",
+        "4": "",
+        "5": "● aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "6": "  code after no spaces",
+        "7": "",
+        "8": "  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "9": "",
+        "10": "  code after one space",
+        "11": "",
+        "12": "  cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "13": "",
+        "14": "  code after two spaces",
+        "15": "",
+        "16": "  end",
+        "17": "",
+        "18": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        4,
+        7,
+        9,
+        11,
+        13,
+        15,
+        17
+      ],
+      "drawnCursor": {
+        "row": 21,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "cr-lf-at-full-width-80",
+      "size": {
+        "columns": 80,
+        "rows": 24
+      },
+      "runs": [
+        "crlf-80/r1",
+        "crlf-80/r2"
+      ],
+      "replyUtf8": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm  \r\nafter two spaces and CR LF\n\noooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo \r\nafter one space and CR LF\n\nend",
+      "replyForm": "'m'×w + '  ' CR LF 'after two spaces and CR LF' ¶ 'o'×w + ' ' CR LF 'after one space and CR LF' ¶ 'end'",
+      "lines": [
+        "two spaces and CR LF: a hard break, no blank row",
+        "one space and CR LF: the space wraps to a blank row before the next line"
+      ],
+      "rows": {
+        "6": "❯ Show the reply.",
+        "7": "",
+        "8": "● mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+        "9": "  after two spaces and CR LF",
+        "10": "",
+        "11": "  oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+        "12": "",
+        "13": "  after one space and CR LF",
+        "14": "",
+        "15": "  end",
+        "16": "",
+        "17": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        10,
+        12,
+        14,
+        16
+      ],
+      "drawnCursor": {
+        "row": 21,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    }
+  ],
+  "expected": {
+    "exitCode": 0,
+    "terminatedByHarness": false,
+    "requests": "two Messages requests per run: the main request (claude-opus-5-5), answered with the reply, and the session-title request (claude-haiku-5-5); nothing else reaches the mock",
+    "snapshotsStable": "the 'reply' and 'reply2' snapshots are equal in every run: the reply is complete 3.5 s after Enter",
+    "negativePath": "with no trailing spaces no block start adds a blank row; a blank line between the paragraph and the block (every 'end' paragraph here) gives the usual one blank row",
+    "static": "chunk-3ng23a62.js: the lexer first replaces CR LF and a lone CR by LF (lex); a hard break is a backslash or two or more spaces directly before LF (Hi = /(?:\\\\|  +)\\n/y), and not at the end of the paragraph's content (gt); the inline text before a hard break ends before its spaces (Tt), so they are not drawn; a 'br' token renders as a line end (chunk-8ztk2q1k.js). Any other whitespace before LF stays in the text, which is drawn with the LF as a row break, so at the full width it wraps to a row of its own. Where the row wrapper takes a break's space and keeps further spaces was not traced. A list item, an ATX heading and a fence interrupt the paragraph (no blank line needed); why the spaces before a list item leave no row while those before a heading or a fence do was not traced"
+  },
+  "normalizations": [
+    "Rows are 0-based screen rows as the harness's screen model reads them, with trailing blank cells removed, so a blank row is \"\" and a space at a row's end is not visible; columns are 0-based cells. 'rows' runs from the prompt's echo row to the completion row and lists every row between them; 'blankRows' lists the blank ones. The reply area is the transcript: '● ' before the reply's first row and two spaces of indent before every other row, so a reply row holds 118 cells of text at 120x40 and 78 at 80x24.",
+    "'✻ {pastVerb} for {seconds}s · done {clock}' is the completion row: a random past-tense verb, the Turn's seconds and the clock time (h:mm AM/PM).",
+    "drawnCursor is the composer's inverse cell (the terminal cursor itself is hidden).",
+    "Each run's 'reply' snapshot (3.5 s after Enter) and 'reply2' snapshot (5 s after Enter) are equal, and r1 and r2 are equal on both after these normalizations; the session-title and main requests arrive in either order, so requestModels is sorted."
+  ],
+  "coverage": "120x40 and 80x24, conhost, the default renderer, NO_COLOR, so the heading's bold and the code's colors are not drawn. Not covered: ordered list items, setext headings, block quotes and tables after a full row, tildes fences, Windows Terminal itself and the classic renderer"
+}

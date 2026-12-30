@@ -1,0 +1,691 @@
+{
+  "case": "ask-user-question-other-navigation-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "bda57d27-b1ae-49a7-a3b9-ca09ad04bb1d",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set, 120 columns by 40 rows; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Four fresh runs (run-1 each), one per key: k-m16-tab, k-m16-shifttab, k-m16-left and k-m16-right. Each has its own home {home}, workspace {ws} = {home}\\ws, profile {profile} = {home}\\profile, app data and temporary directory {home}\\temp. {ws} stays empty; {profile} holds only .claude.json and settings.json before launch.",
+    "The profile's .claude.json holds completed onboarding (lastOnboardingVersion 2.1.337), the dummy key's approved suffix and {ws} trusted (hasTrustDialogAccepted true). User settings in {profile}\\settings.json are {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The environment is built from scratch: minimal PATH (system32, Windows, Wbem, WindowsPowerShell), HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP and TMP under {home}, CLAUDE_CONFIG_DIR {profile}, dummy key in ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL at the loopback mock, HTTPS_PROXY and HTTP_PROXY at a dead loopback port, NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND to the harness stub, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1 and WT_SESSION. EDITOR and VISUAL are {python} -I {home}\\editor_stub.py, an editor stand-in that logs its arguments and exits.",
+    "The mock is started with --reply ok --target-model claude-opus-5-5 and two queued scripts per run: queue-1.sse (message msg_toolu_m16_<tag>, tool_use toolu_m16_<tag>) with AskUserQuestion holding the three questions of fixtures/authorization/ask-user-question-three-questions-120x40.json cases[0].scriptedReplies[0].toolUse.input, then queue-2.sse (message msg_m16_<tag>) with the text 'MULTI-DONE'. Title requests would get ok.",
+    "Keys use win32-input-mode; typed text is sent in one write. Each run waits for the composer, types 'Ask me.', presses Enter, waits for 'Which color?', presses Enter on question 1, pauses 1200 ms, presses Down three times with 300, 300 and 500 ms pauses, presses Enter on '4. [ ] Type something' to open the Other input and pauses 1200 ms before the before-key snapshot. The named key is followed by 1500 ms before the after-key snapshot. Two Ctrl+C presses follow the last snapshot."
+  ],
+  "summary": "In the Other input on question 2 of AskUserQuestion, Tab moves focus to Next, Shift+Tab moves focus up to '3. [ ] C' and drops the ctrl+g hint, and Left and Right do nothing; the dialog stays open and no new request is sent.",
+  "expected": {
+    "k-m16-tab": "Tab moves focus from '4. [✔] Type something' to Next; Other stays [✔] with unchanged text; the dialog stays open on Which parts; no new request; no workspace file changed (profile changes over the launch; the steps snapshots have empty filesystem records, so their timing is not established).",
+    "k-m16-shifttab": "Shift+Tab moves focus up to '3. [ ] C' and the hint drops '· ctrl+g to edit in Python.exe'; Other stays [✔] with unchanged text; the dialog stays open; no new request; no workspace file changed (profile changes over the launch; the steps snapshots have empty filesystem records, so their timing is not established).",
+    "k-m16-left": "Left does nothing: identical rows, cursor and styles; the dialog stays open; no new request; no workspace file changed (profile changes over the launch; the steps snapshots have empty filesystem records, so their timing is not established).",
+    "k-m16-right": "Right does nothing: identical rows, cursor and styles; the dialog stays open; no new request; no workspace file changed (profile changes over the launch; the steps snapshots have empty filesystem records, so their timing is not established).",
+    "files": {
+      "workspace": "empty before and after in all four runs; no workspace file changed",
+      "profile": "settings.json unchanged; .claude.json rewritten and backups/, history.jsonl, projects/ and sessions/ added in each run",
+      "editorCalls": "none"
+    }
+  },
+  "identity": {
+    "substitutions": {
+      "paths": "Profile and workspace .claude names follow ADR 0004 and ADR 0005 as in fixtures/authorization/ask-user-question-three-questions-120x40.json."
+    },
+    "undecided": {
+      "productName": "The window title is '✳ Claude Code'; header rows 1-2 name Claude Code v2.1.337 and Opus 5.5 · API Usage Billing; kept as captured.",
+      "editorName": "'Python.exe' in '· ctrl+g to edit in Python.exe' is the editor the environment resolves to; kept as captured."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory and HOME/USERPROFILE, {ws} is {home}\\ws, {profile} is {home}\\profile. Absolute paths use backslashes as captured. Rows and columns count from 0; trailing ASCII spaces are ignored. The composer prompt is ❯ followed by U+00A0 and result rows put U+00A0 after '⎿ '.",
+    "{dummyKey}, {mockPort}, {proxyPort}, {wtSession}, {sshStub} and {python} replace the dummy API key, the loopback mock port, the dead loopback proxy port, the fixed WT_SESSION value, the GIT_SSH_COMMAND stub and the absolute Python executable path (backslashes as captured).",
+    "<tag> in conditions stands for tab, shifttab, left or right; the captured queue files hold the expanded IDs msg_toolu_m16_<tag>, toolu_m16_<tag> and msg_m16_<tag>.",
+    "Only listed rows and referenced rows are compared; unlisted rows are blank or as in the previous step. inverse lists [row, first column, exclusive end column] spans in reverse video; the cursor stays hidden in the alternate buffer.",
+    "Longer prose in the request bodies is omitted and given by place and length only: the main request carries the 580-character attribution reminder at messages[0].content[0].text, the environment text at messages[1].content[0].text (length per launch in observed.requests.main), system[0..2].text (lengths per launch) and the 15 tool descriptions; no tool results are sent."
+  ],
+  "coverage": "One run of each key (run-1 for tab, shifttab, left and right; 4 runs total), each a fresh reach of the Other input; no repeat, so no run-to-run agreement to report. The one request per run carries 'Ask me.' and queue-1; queue-2 'MULTI-DONE' is unused. Not covered: typing text into the Other input, Space toggling it, Submit, Esc, answers on later pages, other terminal sizes, and a key pressed after the Other input already holds text.",
+  "cases": [
+    {
+      "name": "k-m16-tab",
+      "environment": {},
+      "mockTargetModel": "claude-opus-5-5",
+      "scriptedReplies": [
+        {
+          "toolUse": {
+            "id": "toolu_m16_tab",
+            "name": "AskUserQuestion",
+            "input": {
+              "questions": [
+                {
+                  "question": "Which color?",
+                  "header": "Color",
+                  "options": [
+                    {
+                      "label": "Red",
+                      "description": "Red option"
+                    },
+                    {
+                      "label": "Blue",
+                      "description": "Blue option"
+                    }
+                  ],
+                  "multiSelect": false
+                },
+                {
+                  "question": "Which parts?",
+                  "header": "Parts",
+                  "options": [
+                    {
+                      "label": "A",
+                      "description": "A option"
+                    },
+                    {
+                      "label": "B",
+                      "description": "B option"
+                    },
+                    {
+                      "label": "C",
+                      "description": "C option"
+                    }
+                  ],
+                  "multiSelect": true
+                },
+                {
+                  "question": "Which size?",
+                  "header": "Size",
+                  "options": [
+                    {
+                      "label": "Small",
+                      "description": "Small option"
+                    },
+                    {
+                      "label": "Large",
+                      "description": "Large option"
+                    }
+                  ],
+                  "multiSelect": false
+                }
+              ]
+            }
+          }
+        },
+        {
+          "text": "MULTI-DONE"
+        }
+      ],
+      "observed": {
+        "launches": [
+          {
+            "argv": [
+              "--model",
+              "claude-opus-5-5",
+              "--permission-mode",
+              "default"
+            ],
+            "steps": [
+              {
+                "input": {
+                  "text": "Ask me.",
+                  "keys": [
+                    "Enter"
+                  ],
+                  "waitFor": "Which color?"
+                },
+                "rows": "As in fixtures/authorization/ask-user-question-three-questions-120x40.json cases[0].observed.launches[0].steps[1].rows (q-dialog).",
+                "note": "Request 1 carries 'Ask me.'; queue-1 opens the three-question dialog on question 1."
+              },
+              {
+                "input": {
+                  "keys": [
+                    "Enter"
+                  ]
+                },
+                "rows": "As in that fixture cases[0].observed.launches[0].steps[2].rows (q1-enter): question 1 answered Red, question 2 'Which parts?' focused on '1. [ ] A', hint without ctrl+g."
+              },
+              {
+                "input": {
+                  "keys": [
+                    "Down",
+                    "Down",
+                    "Down"
+                  ]
+                },
+                "rows": {
+                  "28": "  1. [ ] A",
+                  "34": "❯ 4. [ ] Type something",
+                  "39": "Enter to select · Tab/Arrow keys to navigate · ctrl+g to edit in Python.exe · Esc to cancel"
+                },
+                "rowsFrom": "Other rows of the question page are as in fixtures/authorization/ask-user-question-three-questions-120x40.json cases[0].observed.launches[0].steps[2].rows; row 35 remains '     Next'.",
+                "cursorVisible": false,
+                "inverse": [
+                  [
+                    34,
+                    9,
+                    10
+                  ]
+                ],
+                "note": "Focus reaches '4. [ ] Type something'; the hint gains '· ctrl+g to edit in Python.exe'."
+              },
+              {
+                "input": {
+                  "keys": [
+                    "Enter"
+                  ]
+                },
+                "rows": {
+                  "34": "❯ 4. [✔] Type something"
+                },
+                "rowsFrom": "Other rows as in the step before; row 35 remains '     Next' and row 39 still has ctrl+g.",
+                "cursorVisible": false,
+                "inverse": [
+                  [
+                    34,
+                    9,
+                    10
+                  ]
+                ],
+                "note": "Enter opens the Other input: the row is checked [✔] with the unchanged placeholder text 'Type something', and the drawn cursor is the inverse cell at row 34, columns 9 to 10."
+              },
+              {
+                "input": {
+                  "keys": [
+                    "Tab"
+                  ]
+                },
+                "rows": {
+                  "34": "  4. [✔] Type something",
+                  "35": "❯    Next"
+                },
+                "rowsFrom": "Other rows as in the step before; row 39 is unchanged with ctrl+g.",
+                "cursorVisible": false,
+                "inverse": [],
+                "note": "Tab moves focus down to Next; Other stays [✔] with unchanged text. The dialog stays open on 'Which parts?'; no new request; no workspace file changed (profile changes over the launch; the steps snapshots have empty filesystem records, so their timing is not established)."
+              }
+            ],
+            "providerRequests": 1,
+            "exit": "Two Ctrl+C presses after the last snapshot; the wait for exit did not match and the harness terminated the process (exit code 49374, terminatedByHarness true)."
+          }
+        ],
+        "requests": {
+          "count": "1",
+          "main": "claude-opus-5-5: 2 messages; system[0..2].text lengths 70, 57, 7376; messages[0] is a user message with the 580-character attribution reminder at content[0].text and 'Ask me.' at content[1].text; messages[1] is a system-role message whose content[0].text is the 10362-character environment text; 15 tools in the order of fixtures/authorization/ask-user-question-three-questions-120x40.json cases[0].observed.launches[0].requests[0].tools, with tools[*].description lengths [3047, 2083, 2669, 360, 140, 477, 1433, 790, 574, 3396, 1417, 952, 3496, 83, 240]; no tool results. The reminder, environment text and 15 tool descriptions are longer prose and are omitted; only their places and lengths are given."
+        }
+      }
+    },
+    {
+      "name": "k-m16-shifttab",
+      "environment": {},
+      "mockTargetModel": "claude-opus-5-5",
+      "scriptedReplies": [
+        {
+          "toolUse": {
+            "id": "toolu_m16_shifttab",
+            "name": "AskUserQuestion",
+            "input": {
+              "questions": [
+                {
+                  "question": "Which color?",
+                  "header": "Color",
+                  "options": [
+                    {
+                      "label": "Red",
+                      "description": "Red option"
+                    },
+                    {
+                      "label": "Blue",
+                      "description": "Blue option"
+                    }
+                  ],
+                  "multiSelect": false
+                },
+                {
+                  "question": "Which parts?",
+                  "header": "Parts",
+                  "options": [
+                    {
+                      "label": "A",
+                      "description": "A option"
+                    },
+                    {
+                      "label": "B",
+                      "description": "B option"
+                    },
+                    {
+                      "label": "C",
+                      "description": "C option"
+                    }
+                  ],
+                  "multiSelect": true
+                },
+                {
+                  "question": "Which size?",
+                  "header": "Size",
+                  "options": [
+                    {
+                      "label": "Small",
+                      "description": "Small option"
+                    },
+                    {
+                      "label": "Large",
+                      "description": "Large option"
+                    }
+                  ],
+                  "multiSelect": false
+                }
+              ]
+            }
+          }
+        },
+        {
+          "text": "MULTI-DONE"
+        }
+      ],
+      "observed": {
+        "launches": [
+          {
+            "argv": [
+              "--model",
+              "claude-opus-5-5",
+              "--permission-mode",
+              "default"
+            ],
+            "steps": [
+              {
+                "input": {
+                  "text": "Ask me.",
+                  "keys": [
+                    "Enter"
+                  ],
+                  "waitFor": "Which color?"
+                },
+                "rows": "As in k-m16-tab step 1.",
+                "note": "Fresh reach; request 1 gets queue-1."
+              },
+              {
+                "input": {
+                  "keys": [
+                    "Enter"
+                  ]
+                },
+                "rows": "As in k-m16-tab step 2."
+              },
+              {
+                "input": {
+                  "keys": [
+                    "Down",
+                    "Down",
+                    "Down"
+                  ]
+                },
+                "rows": "As in k-m16-tab step 3.",
+                "cursorVisible": false,
+                "inverse": [
+                  [
+                    34,
+                    9,
+                    10
+                  ]
+                ]
+              },
+              {
+                "input": {
+                  "keys": [
+                    "Enter"
+                  ]
+                },
+                "rows": "As in k-m16-tab step 4 (Other input open with [✔]).",
+                "cursorVisible": false,
+                "inverse": [
+                  [
+                    34,
+                    9,
+                    10
+                  ]
+                ]
+              },
+              {
+                "input": {
+                  "keys": [
+                    "Shift+Tab"
+                  ]
+                },
+                "rows": {
+                  "32": "❯ 3. [ ] C",
+                  "33": "         C option",
+                  "34": "  4. [✔] Type something",
+                  "39": "Enter to select · Tab/Arrow keys to navigate · Esc to cancel"
+                },
+                "rowsFrom": "Other rows as before; row 35 remains '     Next'.",
+                "cursorVisible": false,
+                "inverse": [],
+                "note": "Shift+Tab moves focus up to '3. [ ] C'; the hint drops '· ctrl+g to edit in Python.exe'; Other stays [✔] with unchanged text. The dialog stays open; no new request; no workspace file changed (profile changes over the launch; the steps snapshots have empty filesystem records, so their timing is not established)."
+              }
+            ],
+            "providerRequests": 1,
+            "exit": "Two Ctrl+C presses after the last snapshot; the wait for exit did not match and the harness terminated the process (exit code 49374, terminatedByHarness true)."
+          }
+        ],
+        "requests": {
+          "count": "1",
+          "main": "claude-opus-5-5: 2 messages; system[0..2].text lengths 70, 57, 7386; messages[0] is a user message with the 580-character attribution reminder at content[0].text and 'Ask me.' at content[1].text; messages[1] is a system-role message whose content[0].text is the 10367-character environment text; 15 tools in the order of fixtures/authorization/ask-user-question-three-questions-120x40.json cases[0].observed.launches[0].requests[0].tools, with tools[*].description lengths [3047, 2083, 2669, 360, 140, 477, 1433, 790, 574, 3396, 1417, 952, 3496, 83, 240]; no tool results. The reminder, environment text and 15 tool descriptions are longer prose and are omitted; only their places and lengths are given."
+        }
+      }
+    },
+    {
+      "name": "k-m16-left",
+      "environment": {},
+      "mockTargetModel": "claude-opus-5-5",
+      "scriptedReplies": [
+        {
+          "toolUse": {
+            "id": "toolu_m16_left",
+            "name": "AskUserQuestion",
+            "input": {
+              "questions": [
+                {
+                  "question": "Which color?",
+                  "header": "Color",
+                  "options": [
+                    {
+                      "label": "Red",
+                      "description": "Red option"
+                    },
+                    {
+                      "label": "Blue",
+                      "description": "Blue option"
+                    }
+                  ],
+                  "multiSelect": false
+                },
+                {
+                  "question": "Which parts?",
+                  "header": "Parts",
+                  "options": [
+                    {
+                      "label": "A",
+                      "description": "A option"
+                    },
+                    {
+                      "label": "B",
+                      "description": "B option"
+                    },
+                    {
+                      "label": "C",
+                      "description": "C option"
+                    }
+                  ],
+                  "multiSelect": true
+                },
+                {
+                  "question": "Which size?",
+                  "header": "Size",
+                  "options": [
+                    {
+                      "label": "Small",
+                      "description": "Small option"
+                    },
+                    {
+                      "label": "Large",
+                      "description": "Large option"
+                    }
+                  ],
+                  "multiSelect": false
+                }
+              ]
+            }
+          }
+        },
+        {
+          "text": "MULTI-DONE"
+        }
+      ],
+      "observed": {
+        "launches": [
+          {
+            "argv": [
+              "--model",
+              "claude-opus-5-5",
+              "--permission-mode",
+              "default"
+            ],
+            "steps": [
+              {
+                "input": {
+                  "text": "Ask me.",
+                  "keys": [
+                    "Enter"
+                  ],
+                  "waitFor": "Which color?"
+                },
+                "rows": "As in k-m16-tab step 1.",
+                "note": "Fresh reach; request 1 gets queue-1."
+              },
+              {
+                "input": {
+                  "keys": [
+                    "Enter"
+                  ]
+                },
+                "rows": "As in k-m16-tab step 2."
+              },
+              {
+                "input": {
+                  "keys": [
+                    "Down",
+                    "Down",
+                    "Down"
+                  ]
+                },
+                "rows": "As in k-m16-tab step 3.",
+                "cursorVisible": false,
+                "inverse": [
+                  [
+                    34,
+                    9,
+                    10
+                  ]
+                ]
+              },
+              {
+                "input": {
+                  "keys": [
+                    "Enter"
+                  ]
+                },
+                "rows": "As in k-m16-tab step 4 (Other input open with [✔]).",
+                "cursorVisible": false,
+                "inverse": [
+                  [
+                    34,
+                    9,
+                    10
+                  ]
+                ]
+              },
+              {
+                "input": {
+                  "keys": [
+                    "Left"
+                  ]
+                },
+                "rows": "As in the before-key snapshot: identical rows.",
+                "cursorVisible": false,
+                "inverse": [
+                  [
+                    34,
+                    9,
+                    10
+                  ]
+                ],
+                "note": "Left does nothing: identical rows, cursor and styles; the Other input stays [✔] and the dialog stays open. No new request; no workspace file changed (profile changes over the launch; the steps snapshots have empty filesystem records, so their timing is not established)."
+              }
+            ],
+            "providerRequests": 1,
+            "exit": "Two Ctrl+C presses after the last snapshot; the wait for exit did not match and the harness terminated the process (exit code 49374, terminatedByHarness true)."
+          }
+        ],
+        "requests": {
+          "count": "1",
+          "main": "claude-opus-5-5: 2 messages; system[0..2].text lengths 70, 57, 7378; messages[0] is a user message with the 580-character attribution reminder at content[0].text and 'Ask me.' at content[1].text; messages[1] is a system-role message whose content[0].text is the 10363-character environment text; 15 tools in the order of fixtures/authorization/ask-user-question-three-questions-120x40.json cases[0].observed.launches[0].requests[0].tools, with tools[*].description lengths [3047, 2083, 2669, 360, 140, 477, 1433, 790, 574, 3396, 1417, 952, 3496, 83, 240]; no tool results. The reminder, environment text and 15 tool descriptions are longer prose and are omitted; only their places and lengths are given."
+        }
+      }
+    },
+    {
+      "name": "k-m16-right",
+      "environment": {},
+      "mockTargetModel": "claude-opus-5-5",
+      "scriptedReplies": [
+        {
+          "toolUse": {
+            "id": "toolu_m16_right",
+            "name": "AskUserQuestion",
+            "input": {
+              "questions": [
+                {
+                  "question": "Which color?",
+                  "header": "Color",
+                  "options": [
+                    {
+                      "label": "Red",
+                      "description": "Red option"
+                    },
+                    {
+                      "label": "Blue",
+                      "description": "Blue option"
+                    }
+                  ],
+                  "multiSelect": false
+                },
+                {
+                  "question": "Which parts?",
+                  "header": "Parts",
+                  "options": [
+                    {
+                      "label": "A",
+                      "description": "A option"
+                    },
+                    {
+                      "label": "B",
+                      "description": "B option"
+                    },
+                    {
+                      "label": "C",
+                      "description": "C option"
+                    }
+                  ],
+                  "multiSelect": true
+                },
+                {
+                  "question": "Which size?",
+                  "header": "Size",
+                  "options": [
+                    {
+                      "label": "Small",
+                      "description": "Small option"
+                    },
+                    {
+                      "label": "Large",
+                      "description": "Large option"
+                    }
+                  ],
+                  "multiSelect": false
+                }
+              ]
+            }
+          }
+        },
+        {
+          "text": "MULTI-DONE"
+        }
+      ],
+      "observed": {
+        "launches": [
+          {
+            "argv": [
+              "--model",
+              "claude-opus-5-5",
+              "--permission-mode",
+              "default"
+            ],
+            "steps": [
+              {
+                "input": {
+                  "text": "Ask me.",
+                  "keys": [
+                    "Enter"
+                  ],
+                  "waitFor": "Which color?"
+                },
+                "rows": "As in k-m16-tab step 1.",
+                "note": "Fresh reach; request 1 gets queue-1."
+              },
+              {
+                "input": {
+                  "keys": [
+                    "Enter"
+                  ]
+                },
+                "rows": "As in k-m16-tab step 2."
+              },
+              {
+                "input": {
+                  "keys": [
+                    "Down",
+                    "Down",
+                    "Down"
+                  ]
+                },
+                "rows": "As in k-m16-tab step 3.",
+                "cursorVisible": false,
+                "inverse": [
+                  [
+                    34,
+                    9,
+                    10
+                  ]
+                ]
+              },
+              {
+                "input": {
+                  "keys": [
+                    "Enter"
+                  ]
+                },
+                "rows": "As in k-m16-tab step 4 (Other input open with [✔]).",
+                "cursorVisible": false,
+                "inverse": [
+                  [
+                    34,
+                    9,
+                    10
+                  ]
+                ]
+              },
+              {
+                "input": {
+                  "keys": [
+                    "Right"
+                  ]
+                },
+                "rows": "As in the before-key snapshot: identical rows.",
+                "cursorVisible": false,
+                "inverse": [
+                  [
+                    34,
+                    9,
+                    10
+                  ]
+                ],
+                "note": "Right does nothing: identical rows, cursor and styles; the Other input stays [✔] and the dialog stays open. No new request; no workspace file changed (profile changes over the launch; the steps snapshots have empty filesystem records, so their timing is not established)."
+              }
+            ],
+            "providerRequests": 1,
+            "exit": "Two Ctrl+C presses after the last snapshot; the wait for exit did not match and the harness terminated the process (exit code 49374, terminatedByHarness true)."
+          }
+        ],
+        "requests": {
+          "count": "1",
+          "main": "claude-opus-5-5: 2 messages; system[0..2].text lengths 70, 57, 7380; messages[0] is a user message with the 580-character attribution reminder at content[0].text and 'Ask me.' at content[1].text; messages[1] is a system-role message whose content[0].text is the 10364-character environment text; 15 tools in the order of fixtures/authorization/ask-user-question-three-questions-120x40.json cases[0].observed.launches[0].requests[0].tools, with tools[*].description lengths [3047, 2083, 2669, 360, 140, 477, 1433, 790, 574, 3396, 1417, 952, 3496, 83, 240]; no tool results. The reminder, environment text and 15 tool descriptions are longer prose and are omitted; only their places and lengths are given."
+        }
+      }
+    }
+  ]
+}

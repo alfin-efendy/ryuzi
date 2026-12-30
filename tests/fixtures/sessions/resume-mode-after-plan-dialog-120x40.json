@@ -1,0 +1,389 @@
+{
+  "case": "resume-mode-after-plan-dialog-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "abf96116-3738-4d39-9cf4-4f6a955c218e",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set for both launches",
+  "comparator": "Claude Code 2.1.337 (22c67de30d21ccd5)",
+  "conditions": [
+    "Each run takes place inside a command sandbox with a fresh home, profile, app data and temporary directory. Both launches use the same onboarded profile and trusted {ws} (~\\ws), with no workspace files seeded. {profile}\\settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "Empty inheritEnv, Windows system paths only, HOME and USERPROFILE set to {home}, NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1. HTTP_PROXY and HTTPS_PROXY point to a dead loopback proxy, NO_PROXY=127.0.0.1,localhost. Git has GIT_ALLOW_PROTOCOL=file and GIT_TERMINAL_PROMPT=0. GIT_SSH_COMMAND names a stub.",
+    "One loopback mock per run. Each scriptedReplies list gives the queue files in argument order. Each file supplies one six-event reply, 12 input and 5 output tokens. Title requests get ok without consuming a queued reply. The last reply was unused in every run.",
+    "Each interactive launch waits for one of “for shortcuts”, “/effort” or “shift+tab to cycle”, then 1500 ms for the start snapshot. Launch 2 sends no prompt and makes no request. Both launches exit 0.",
+    "Take a snapshot 1500 ms after a mode key, dialog wait or Down, 2500 ms after the choice’s Enter and 1500 ms after the wait for the final reply.",
+    "The top-level provider serves both runs of r6-plan-choices. The other case uses its own four replies. Read {profile}/projects/{projectKey}/{S1}.jsonl after launch 1, before reopening. {projectKey} is the workspace key of fixtures/sessions/print-create.json expected.sessionFile.projectKey. For permission-mode records, the keys in order are type, permissionMode, sessionId. The values listed are permissionMode in file order, all with sessionId {S1}."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse", "--queue-events", "queue-3.sse"],
+    "scriptedReplies": {
+      "r6-plan-choices": [
+        {
+          "messageId": "msg_toolu_n34_epm8",
+          "toolUse": {
+            "id": "toolu_n34_epm8",
+            "name": "ExitPlanMode",
+            "input": { "plan": "1. Create a short note file.\n" }
+          }
+        },
+        { "messageId": "msg_n34_c8_2", "text": "PLAN_CHOICES_DONE" },
+        { "messageId": "msg_n34_c8_extra", "text": "EXTRA_FALLBACK" }
+      ]
+    }
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5", "--resume", "{S1}"],
+  "stdinUtf8": null,
+  "summary": "Both paths into plan mode produced the same two choices. Choice 1 switched to default, which persisted on --resume even after a prior Turn in acceptEdits. Choice 2 kept plan mode through --resume.",
+  "cases": {
+    "r6-plan-choices": {
+      "note": "The reject and approve launches are each followed by a separate --resume launch."
+    },
+    "r6-plan-from-accept": {
+      "note": "The from-accept launch enters plan mode after a Turn in acceptEdits. The from-accept-resume launch reopens that Session.",
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse", "--queue-events", "queue-3.sse", "--queue-events", "queue-4.sse"],
+        "scriptedReplies": {
+          "r6-plan-from-accept": [
+            { "messageId": "msg_n34_c9_1", "text": "ACCEPT_TURN_ONE" },
+            {
+              "messageId": "msg_toolu_n34_epm9",
+              "toolUse": {
+                "id": "toolu_n34_epm9",
+                "name": "ExitPlanMode",
+                "input": { "plan": "1. Create a short note file.\n" }
+              }
+            },
+            { "messageId": "msg_n34_c9_2", "text": "PLAN_FROM_ACCEPT_DONE" },
+            { "messageId": "msg_n34_c9_extra", "text": "EXTRA_FALLBACK" }
+          ]
+        }
+      }
+    }
+  },
+  "launches": [
+    {
+      "n": 1,
+      "label": "reject",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5"],
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "label": "start",
+          "rows": "as fixtures/authorization/mode-cycle-no-auto-120x40.json $.steps[0].rows with U+00A0 in place of U+0020 after ❯ on row 37"
+        },
+        {
+          "input": { "keys": ["Shift+Tab"] },
+          "label": "mode-1",
+          "rows": { "39": "as fixtures/authorization/mode-cycle-no-auto-120x40.json steps[1].rows.39 with {agentsSuffix} present" },
+          "mode": "acceptEdits"
+        },
+        {
+          "input": { "keys": ["Shift+Tab"] },
+          "label": "mode-2",
+          "rows": { "39": "as fixtures/authorization/mode-cycle-no-auto-120x40.json steps[2].rows.39 with {agentsSuffix} present" },
+          "mode": "plan"
+        },
+        {
+          "input": {
+            "text": "Make a plan.",
+            "keys": ["Enter"],
+            "waitFor": ["auto-accept", "manually approve", "proceed", "PLAN_CHOICES_DONE"],
+            "timeoutMs": 20000,
+            "required": false
+          },
+          "label": "plan-dialog",
+          "rows": { "6": "❯ Make a plan." },
+          "note": "Dialog as expected.dialog. The optional wait did not match. The snapshot shows both choices."
+        },
+        {
+          "input": { "keys": ["Down"] },
+          "label": "choice-down-1",
+          "rows": { "38": "     1. Yes, and switch to default (ask each time) for this session", "39": "   ❯ 2. No" }
+        },
+        {
+          "input": { "keys": ["Enter"] },
+          "label": "choice-enter",
+          "rows": {
+            "7": "  ⎿  Rejected Claude's plan:",
+            "8": "     ╭──────────────────────────────╮",
+            "9": "     │ 1. Create a short note file. │",
+            "10": "     ╰──────────────────────────────╯",
+            "39": "as fixtures/authorization/mode-cycle-no-auto-120x40.json steps[2].rows.39 with {agentsSuffix} absent"
+          },
+          "mode": "plan"
+        },
+        {
+          "input": { "waitFor": "PLAN_CHOICES_DONE", "timeoutMs": 20000, "required": false },
+          "label": "after-turn",
+          "rows": "listed choice-enter rows unchanged",
+          "note": "No match. Both text replies remained queued."
+        },
+        { "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true }, "exitCode": 0 }
+      ],
+      "expected": {
+        "requests": [
+          "1 title for “Make a plan.”",
+          "2 carries “Make a plan.” in messages[0].content[1] and plan instructions in messages[1].content[0]. The reply calls ExitPlanMode."
+        ],
+        "characters": {
+          "1 messages[0].content[0].text": 213,
+          "2 system[*].text": [70, 57, 7382],
+          "2 messages[1].content[0].text": 15318
+        },
+        "permissionModeRecords": ["plan", "plan", "plan"],
+        "sessionRecordsAfterLastUser": ["last-prompt", "mode", "permission-mode", "atis-latch", "api-request-route", "cost-state", "cost-state"],
+        "sessionFile": "No request followed rejection. In the penultimate user record, message.content[0] is a tool_result with is_error true and tool_use_id toolu_n34_epm8. Its message.content[0].content is 225 characters. The first 52 are “The user doesn't want to proceed with this tool use.” as in the first sentence of fixtures/authorization/edit-write-remaining-120x40.json $.expected.denial.content. The remaining 173 characters are one space and 172 characters of guidance, ending with a 73-character instruction to stop and wait. The last user record holds the text marker in fixtures/sessions/tty-reopen-refused-call-120x40.json $.steps[4].sessionFile without a trailing LF."
+      }
+    },
+    {
+      "n": 2,
+      "label": "reject-resume",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5", "--resume", "{S1}"],
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "label": "start",
+          "rows": {
+            "6": "❯ Make a plan.",
+            "7": "as launch 1 choice-enter row 7",
+            "9": "     │ 1. Create a short note file. │",
+            "39": "as fixtures/authorization/mode-cycle-no-auto-120x40.json steps[2].rows.39 with {agentsSuffix} present"
+          },
+          "mode": "plan"
+        },
+        { "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true }, "exitCode": 0 }
+      ],
+      "requests": 0
+    },
+    {
+      "n": 1,
+      "label": "approve",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5"],
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "label": "start",
+          "rows": "as fixtures/authorization/mode-cycle-no-auto-120x40.json $.steps[0].rows with U+00A0 in place of U+0020 after ❯ on row 37"
+        },
+        {
+          "input": { "keys": ["Shift+Tab"] },
+          "label": "mode-1",
+          "rows": { "39": "as fixtures/authorization/mode-cycle-no-auto-120x40.json steps[1].rows.39 with {agentsSuffix} present" },
+          "mode": "acceptEdits"
+        },
+        {
+          "input": { "keys": ["Shift+Tab"] },
+          "label": "mode-2",
+          "rows": { "39": "as fixtures/authorization/mode-cycle-no-auto-120x40.json steps[2].rows.39 with {agentsSuffix} present" },
+          "mode": "plan"
+        },
+        {
+          "input": {
+            "text": "Make a plan.",
+            "keys": ["Enter"],
+            "waitFor": ["Exit plan mode?", "auto-accept", "manually approve", "proceed", "PLAN_CHOICES_DONE"],
+            "timeoutMs": 20000,
+            "required": false
+          },
+          "label": "plan-dialog",
+          "rows": { "6": "❯ Make a plan." },
+          "note": "Dialog as expected.dialog. The optional wait matched."
+        },
+        {
+          "input": { "keys": ["Enter"] },
+          "label": "choice-enter",
+          "rows": {
+            "8": "as fixtures/authorization/plan-mode-120x40.json cases[3].rows[\"after Enter\"].16",
+            "10": "● PLAN_CHOICES_DONE",
+            "35": "as fixtures/authorization/mode-cycle-no-auto-120x40.json cases[2].rows after the third press, row 35",
+            "39": "as fixtures/authorization/mode-cycle-no-auto-120x40.json steps[3].rows.39 with {agentsSuffix} absent"
+          },
+          "mode": "default"
+        },
+        {
+          "input": { "waitFor": "PLAN_CHOICES_DONE", "timeoutMs": 20000, "required": false },
+          "label": "after-turn",
+          "rows": "listed choice-enter rows unchanged",
+          "note": "The final reply matched."
+        },
+        { "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true }, "exitCode": 0 }
+      ],
+      "expected": {
+        "requests": [
+          "1 title for “Make a plan.”",
+          "2 carries “Make a plan.” in messages[0].content[1] and plan instructions in messages[1].content[0]. The reply calls ExitPlanMode.",
+          "3 replays that call in messages[2].content[0], then the approval in messages[3].content[0] and the exit notice in messages[4].content[0]. The reply is PLAN_CHOICES_DONE."
+        ],
+        "characters": {
+          "1 messages[0].content[0].text": 213,
+          "2 and 3 system[*].text": [70, 57, 7382],
+          "2 messages[1].content[0].text and 3 messages[1].content": 15318,
+          "3 messages[4].content[0].text": 100
+        },
+        "permissionModeRecords": ["plan", "plan", "default"],
+        "sessionRecordsAfterLastUser": ["attachment", "attachment", "api-request-blob", "api-request", "assistant", "system", "last-prompt", "mode", "permission-mode", "atis-latch", "api-request-route", "cost-state", "cost-state"]
+      }
+    },
+    {
+      "n": 2,
+      "label": "approve-resume",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5", "--resume", "{S1}"],
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "label": "start",
+          "rows": {
+            "6": "❯ Make a plan.",
+            "10": "● PLAN_CHOICES_DONE",
+            "39": "as fixtures/authorization/mode-cycle-no-auto-120x40.json steps[0].rows.39"
+          },
+          "mode": "default"
+        },
+        { "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true }, "exitCode": 0 }
+      ],
+      "requests": 0
+    },
+    {
+      "n": 1,
+      "label": "from-accept",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5"],
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "label": "start",
+          "rows": "as fixtures/authorization/mode-cycle-no-auto-120x40.json $.steps[0].rows with U+00A0 in place of U+0020 after ❯ on row 37"
+        },
+        {
+          "input": { "keys": ["Shift+Tab"] },
+          "label": "mode-accept",
+          "rows": { "39": "as fixtures/authorization/mode-cycle-no-auto-120x40.json steps[1].rows.39 with {agentsSuffix} present" },
+          "mode": "acceptEdits"
+        },
+        {
+          "input": { "text": "Say accept.", "keys": ["Enter"], "waitFor": "ACCEPT_TURN_ONE", "timeoutMs": 30000, "required": false },
+          "label": "p1",
+          "rows": {
+            "6": "❯ Say accept.",
+            "8": "● ACCEPT_TURN_ONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "39": "as fixtures/authorization/mode-cycle-no-auto-120x40.json steps[1].rows.39 with {agentsSuffix} present"
+          },
+          "note": "Snapshot 1500 ms after the reply wait."
+        },
+        {
+          "input": { "keys": ["Shift+Tab"] },
+          "label": "mode-plan",
+          "rows": { "39": "as fixtures/authorization/mode-cycle-no-auto-120x40.json steps[2].rows.39 with {agentsSuffix} absent" },
+          "mode": "plan"
+        },
+        {
+          "input": {
+            "text": "Make a plan.",
+            "keys": ["Enter"],
+            "waitFor": ["auto-accept", "manually approve", "proceed", "PLAN_FROM_ACCEPT_DONE"],
+            "timeoutMs": 20000,
+            "required": false
+          },
+          "label": "plan-dialog",
+          "rows": { "12": "❯ Make a plan." },
+          "note": "Dialog as expected.dialog. The optional wait did not match. The snapshot shows both choices. Rows 6, 8 and 10 retain the first Turn shown in p1."
+        },
+        {
+          "input": { "keys": ["Enter"] },
+          "label": "choice-enter",
+          "rows": {
+            "14": "as fixtures/authorization/plan-mode-120x40.json cases[3].rows[\"after Enter\"].16",
+            "16": "● PLAN_FROM_ACCEPT_DONE",
+            "35": "as fixtures/authorization/mode-cycle-no-auto-120x40.json cases[2].rows after the third press, row 35",
+            "39": "as fixtures/authorization/mode-cycle-no-auto-120x40.json steps[3].rows.39 with {agentsSuffix} absent"
+          },
+          "mode": "default"
+        },
+        {
+          "input": { "waitFor": "PLAN_FROM_ACCEPT_DONE", "timeoutMs": 20000, "required": false },
+          "label": "after-turn",
+          "rows": "listed choice-enter rows unchanged",
+          "note": "The final reply matched."
+        },
+        { "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true }, "exitCode": 0 }
+      ],
+      "expected": {
+        "requests": [
+          "1 title for “Say accept.”",
+          "2 carries “Say accept.” in messages[0].content[1]. The reply is ACCEPT_TURN_ONE.",
+          "3 title for “Make a plan.”",
+          "4 replays ACCEPT_TURN_ONE in messages[2].content[0], then “Make a plan.” as messages[3].content and plan instructions in messages[4].content[0]. The reply calls ExitPlanMode.",
+          "5 replays that call in messages[5].content[0], then the approval in messages[6].content[0] and the exit notice in messages[7].content[0]. The reply is PLAN_FROM_ACCEPT_DONE."
+        ],
+        "characters": {
+          "1 messages[0].content[0].text": 212,
+          "3 messages[0].content[0].text": 213,
+          "2, 4 and 5 system[*].text": [70, 57, 7390],
+          "2 messages[1].content[0].text and 4, 5 messages[1].content": 10369,
+          "4 messages[4].content[0].text and 5 messages[4].content": 4952,
+          "5 messages[7].content[0].text": 100
+        },
+        "permissionModeRecords": ["acceptEdits", "acceptEdits", "default"],
+        "sessionRecordsAfterLastUser": ["attachment", "api-request-blob", "api-request", "assistant", "system", "cost-state", "last-prompt", "permission-mode", "api-request-route", "cost-state"]
+      }
+    },
+    {
+      "n": 2,
+      "label": "from-accept-resume",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5", "--resume", "{S1}"],
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "label": "start",
+          "rows": {
+            "6": "❯ Say accept.",
+            "8": "● ACCEPT_TURN_ONE",
+            "12": "❯ Make a plan.",
+            "16": "● PLAN_FROM_ACCEPT_DONE",
+            "39": "as fixtures/authorization/mode-cycle-no-auto-120x40.json steps[0].rows.39"
+          },
+          "mode": "default"
+        },
+        { "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true }, "exitCode": 0 }
+      ],
+      "requests": 0
+    }
+  ],
+  "expected": {
+    "dialog": "Rows 1–3 are the header as in fixtures/sessions/resume-picker-and-continue-120x40.json launches[4].steps[1].rows with the workspace shown as ~\\ws. Above the dialog only the header and listed Turn rows are nonblank. Rows 31–39 as fixtures/authorization/plan-mode-120x40.json cases[3].rows.dialog, including both rules and the assistant name on row 36. Choice 1 is focused. No acceptEdits option appears.",
+    "titles": "Each title request is as fixtures/sessions/resume-picker-and-continue-120x40.json launches[0].expected.requests[0] (title request only). The prompt named in requests is in messages[0].content[0].text. The three system[*].text lengths are 70, 57 and 3059.",
+    "tools": "Each non-title request has the names and description lengths of fixtures/sessions/resume-mode-after-write-120x40.json expected.tools and a 580-character reminder in messages[0].content[0].text. ExitPlanMode has a string plan input. No request includes safeguards.",
+    "approval": "The approval tool_result is as fixtures/authorization/plan-mode-120x40.json cases[3].expect with the case’s tool_use_id. The following system block with cache_control.type ephemeral is recorded by length only. EXTRA_FALLBACK was never used.",
+    "files": { "workspaceAfterExit": [], "profile": "No plans directory in the captured profile." }
+  },
+  "identity": {
+    "undecided": {
+      "productName": "Claude Code in comparator and in header row 1 is the captured product name.",
+      "planDialog": "Claude in “Claude wants to exit plan mode” on row 36 and “Rejected Claude's plan:” on row 7 names the assistant, as in fixtures/authorization/plan-mode-120x40.json identity.undecided.planDialog.",
+      "approvalText": "The approval and rejection texts are comparator strings."
+    }
+  },
+  "normalizations": [
+    "{home} is the per-run home, {ws} its ws directory and {profile} its profile directory. {dummyKey} replaces the dummy API key and {mockPort} the loopback mock port. {S1} is the Session ID in the first launch’s journal filename. {projectKey} is the per-run workspace key described in conditions.",
+    "Rows and JSON indices are zero-based. Requests are numbered from 1 in capture order, including titles. Text lengths count Unicode characters before substitutions. Only selected rows are given. Row 39 refers to the captured point in time, with the timed {agentsSuffix} as in fixtures/authorization/mode-cycle-no-auto-120x40.json normalizations[1].",
+    "Dialog rules follow fixtures/authorization/plan-mode-120x40.json normalizations[0]. The composer prompt on row 37 ends in a no-break space (U+00A0). The second space after ⎿ is a no-break space. {verb} is the completion verb and {clock} the time of day. Header placeholders follow fixtures/sessions/resume-picker-and-continue-120x40.json normalizations[0].",
+    "On row 35, {padTo100} and {padTo88} are spaces up to zero-based columns 100 and 88 respectively, where the effort notice and the auto-mode notice begin. {ruleFullWidth} is 120 copies of ─."
+  ],
+  "coverage": "Two runs of r6-plan-choices agreed on the initial mode cycle, dialog rows and first two request shapes. Each selection was measured once. In run-1, Down and Enter selected No (reject and reject-resume). In run-2, Enter selected choice 1 (approve and approve-resume). One run of r6-plan-from-accept, also choice 1. Two launches per run inside a command sandbox, no shell action. Not covered are plan approval with another starting mode set in settings and a dialog offering a choice to accept edits."
+}

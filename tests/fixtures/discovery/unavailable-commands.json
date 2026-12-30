@@ -1,0 +1,261 @@
+{
+  "case": "unavailable-commands",
+  "family": "F03",
+  "status": "characterized",
+  "evidenceId": "aa66389b-d319-46f2-8880-15f9b9d5e7a1",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the environment of fixtures/terminal/first-run-120x40.json: fresh profile, home, app data, temporary and workspace directories for each run, all under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; a dummy API key; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok'); a loopback responder on the mandated proxy address that answers only the two startup reachability checks",
+    "every measured launch is a relaunch in a profile and workspace prepared by a first launch that completed onboarding (theme Auto, key approved) and trusted the workspace",
+    "API key profile without a claude.ai account; default model and effort; default fullscreen renderer; only built-in commands and bundled skills",
+    "keys are win32-input-mode records; typed text is sent in one write",
+    "minimal PATH without git; the workspace is not a git repository",
+    "launches 2 and 3 of each run in order, in a profile with an approved API key and no claude.ai account"
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "Commands when slash commands are disabled, and account-gated commands in an API key profile",
+  "launches": [
+    {
+      "name": "--disable-slash-commands",
+      "argv": [
+        "--disable-slash-commands"
+      ],
+      "steps": [
+        {
+          "input": {
+            "text": "/"
+          },
+          "rows": {
+            "rowRange": [
+              31,
+              39
+            ],
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          },
+          "note": "no menu opens"
+        },
+        {
+          "input": {
+            "text": "help"
+          },
+          "rows": {
+            "rowRange": [
+              31,
+              39
+            ],
+            "35": "  No commands match \"/help\"",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /help",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "note": "a name after '/' gets the no-match row"
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "6": "∷ Unknown command: /help",
+            "37": "❯ ",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "files": {
+            "profile": [
+              "modified .claude.json",
+              "added history.jsonl",
+              "added projects",
+              "added projects/{projectKey}",
+              "added projects/{projectKey}/{sessionId}.jsonl"
+            ]
+          },
+          "note": "built-in commands are unknown too"
+        },
+        {
+          "input": {
+            "text": "/usage",
+            "then": "Enter"
+          },
+          "rows": {
+            "6": "∷ Unknown command: /help",
+            "8": "∷ Unknown command: /usage",
+            "37": "❯ ",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ]
+    },
+    {
+      "name": "account-gated commands without an account",
+      "steps": [
+        {
+          "input": {
+            "text": "/usage"
+          },
+          "rows": {
+            "rowRange": [
+              31,
+              39
+            ],
+            "34": "  ❯ /usage                      Show session cost, plan usage, and activity stats",
+            "35": "    /team-onboarding            Help teammates ramp on {productName} with a guide from your usage",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /usage",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "complete": true,
+            "0": "{logo} {workspace}",
+            "2": "{overlineFullWidth}",
+            "3": "  Settings  Status   Config   Usage   Stats",
+            "5": "  Session",
+            "6": "  Estimated cost:         $0.0000",
+            "7": "  Total duration (API):   0s",
+            "8": "  Total duration (wall):  {wallSeconds}s",
+            "9": "  Total code changes:     0 lines added, 0 lines removed",
+            "10": "  Usage:                  0 input, 0 output, 0 cache read, 0 cache write",
+            "12": "  ←/→ to switch · Esc to close"
+          },
+          "drawnCursor": "none; ' Usage ' (row 3, cells 29-35) is the only inverse span",
+          "note": "/usage is offered and opens the settings panel on its Usage tab. Without an account it shows only this session's figures; there is no plan or rate-limit section"
+        },
+        {
+          "input": {
+            "keys": [
+              "Esc"
+            ]
+          },
+          "rows": {
+            "37": "❯ ",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "note": "the panel closes; nothing is recorded in the transcript"
+        },
+        {
+          "input": {
+            "text": "/upgrade"
+          },
+          "rows": {
+            "rowRange": [
+              31,
+              39
+            ],
+            "35": "  No commands match \"/upgrade\"",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /upgrade",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "note": "hidden from the menu"
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "6": "∷ /upgrade needs a {assistantName} subscription. This session uses ANTHROPIC_API_KEY instead.",
+            "37": "❯ ",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "note": "typed in full it is still recognised and refused with a reason"
+        },
+        {
+          "input": {
+            "text": "/extra-usage"
+          },
+          "rows": {
+            "rowRange": [
+              31,
+              39
+            ],
+            "35": "  No commands match \"/extra-usage\"",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /extra-usage",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "6": "∷ /upgrade needs a {assistantName} subscription. This session uses ANTHROPIC_API_KEY instead.",
+            "8": "∷ Unknown command: /extra-usage",
+            "37": "❯ ",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "note": "this one is treated as unknown"
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0,
+          "files": {
+            "profile": [
+              "modified .claude.json",
+              "modified projects/{projectKey}/{sessionId}.jsonl"
+            ]
+          },
+          "timedFiles": [
+            "removed sessions/{pid}.json",
+            "removed sessions/{pid}.{hash}.key"
+          ]
+        }
+      ]
+    }
+  ],
+  "mockRequests": "none in launches 2 and 3",
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/first-run-120x40.json and fixtures/discovery/slash-menu-120x40.json ({productName}, {assistantName}, {activeModelLabel}, {instructionsFile}, {command}, {workspace}, {ruleFullWidth}, {padTo118}). Command menu rows not listed follow fixtures/discovery/slash-menu-120x40.json.",
+    "{logo}, {version} and {billingLabel} follow fixtures/terminal/relaunch-trusted-workspace.json. {verb}, {seconds} and {clock} in completion lines, {sessionId}, {projectKey} (the profile's per-workspace directory), {pid}, {hash} and {timestamp} vary and are not compared. sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid}, {hash} and {timestamp} in a backup name.",
+    "A step without rows describes only the fields it lists. Trailing spaces are ignored. The hidden terminal cursor is not compared; drawnCursor is the inverse cell.",
+    "Byte sequences, repaint order and timing are not compared.",
+    "Rows are keyed by screen row. A plain rows object lists every non-blank row except the header rows 1-3 and the composer rules on rows 36 and 38, which keep the layout of fixtures/terminal/relaunch-trusted-workspace.json unless listed ('' means blank); unlisted rows are blank. With rowRange [a, b] only rows a to b are described: unlisted rows in the range are blank and rows outside it are as in the previous step. With complete: true every non-blank row of the screen is listed.",
+    "Row 35, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time. They follow timedEffects in fixtures/discovery/slash-menu-120x40.json and are not compared per step. Row 35 is listed only when a menu row, a 'No commands match' row or 'esc again to clear' holds it; otherwise it holds the effort notice or nothing. Footer rows are listed without the suffix. File lists leave out the boot write, backups and the transient .claude.json.lock and .claude.json.tmp.* files of a write.",
+    "{wallSeconds} is the session's wall time in whole seconds.",
+    "'ANTHROPIC_API_KEY' names the comparator's key variable; Ryuzi names its own provider's key source here.",
+    "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch or step added, modified or removed. They are timed effects, observed but not compared (ADR 0015), and stay out of files. sessionFiles in fixtures/discovery/slash-menu-120x40.json gives their timeline: in the fullscreen renderer the key file is written before the first screen (the composer in a relaunch, the theme picker in a first launch), sessions/{pid}.json is created without a status before the composer's first frame, in first launches too, and rewritten with status idle shortly after that frame and again when the status, the name or the session ID changes, and both are removed at exit. The times sessionFiles gives are the smallest and largest values observed, not bounds. Whether a step's snapshot shows a rewrite depends on when the snapshot is taken. Each launch also adds, rewrites and removes the file-watch probe claude/fswatch-probe-{hex12}/probe in the temporary directory within the first second after the composer's first frame, before the first step, so no step lists it (sessionFiles.fswatchProbe in fixtures/discovery/slash-menu-120x40.json gives the times observed). It is observed but not compared (ADR 0015)."
+  ],
+  "coverage": "Two runs in fresh directories under a probe root outside the account's home directory (run-disabled-1 of this evidence, first input 1.4 s after the composer was first seen, and run-disabled-2, first input 12.4 s after, once the timed effects had expired) agreed on every captured screen, file change and on zero requests, after the timed normalizations. Earlier evidence (30ea7256-1b0a-4acc-8328-814f44801e2a, and the first measurement d7bf73e0-1dc9-4c9f-bea0-7ad1adc07430) kept the profile, home and temporary directories under the account's home directory, outside the probe discipline; it is superseded, and the account name has been redacted from it. Unverified: profiles signed in to an account, the Status, Config and Stats tabs, and --disable-slash-commands combined with skills."
+}

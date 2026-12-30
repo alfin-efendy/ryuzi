@@ -1,0 +1,273 @@
+{
+  "case": "stream-and-esc-80x24",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "8dff0b7a-1eec-40d2-b324-12552ab19fb5",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "size": {
+    "columns": 80,
+    "rows": 24
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor; the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on (CLAUDE_CODE_DISABLE_CLAUDE_MDS is not set)",
+    "the environment is built from scratch: a minimal PATH (system32, Windows, Wbem, WindowsPowerShell), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05w3AA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19140 and NO_COLOR=1",
+    "127.0.0.1:19140 is owned by the probe. During the first launch it terminates CONNECT to api.anthropic.com:443 and platform.claude.com:443 with a probe CA (NODE_EXTRA_CA_CERTS) and answers the two reachability GETs; it refuses every other request with 403 (each first launch also tried CONNECT downloads.claude.ai:443). During the measured relaunch it logs and refuses everything; it saw no connection in any measured relaunch",
+    "a first launch in the same run at 80x24 completes the theme, custom-key approval, security notes and workspace trust, then exits with Ctrl+C twice; only the relaunch (no arguments) is described here",
+    "the loopback mock (tools/mock-provider) answers requests for other models (the session-title request to claude-haiku-5-5) at once with a streamed 'ok'; plans given with --respond apply, in order, to requests for claude-opus-5-5 only",
+    "the session-title request is a helper request. With a base URL other than Anthropic's, the comparator sends helper requests to claude-haiku-5-5 only while ANTHROPIC_AUTH_TOKEN is unset and the key (not a /login managed key) starts with 'sk-ant-' and has 'api' as its 8th-10th characters; with any other key form, or with ANTHROPIC_AUTH_TOKEN set, they go to the main model, claude-opus-5-5, and take that model's --respond plans in turn. ANTHROPIC_SMALL_FAST_MODEL, or else ANTHROPIC_DEFAULT_HAIKU_MODEL, names the helper model instead (static reading, chunk-48dbct1s.js and chunk-gx03qqms.js). Every run here had such a key and none of those variables, and every claude-haiku-5-5 request it logged was the session-naming request, one per submitted prompt, sent with the main request (wave-4 key-form sweep, read from each run's driver and request log)",
+    "with --manual-ticks the mock holds each claude-opus-5-5 stream and releases one SSE event per tick; the harness posts each tick with its 'post' step",
+    "main replies, in order: 'Hello world.' (pieces 'Hello ' and 'world.'), 'Alpha\\nBravo.' (pieces 'Alpha\\n' and 'Bravo.'), 'Second answer.'; one event per tick, ticks 1.5-2.5 s apart. Esc is pressed about 0.5 s after the first delta of the second reply; one late tick follows 0.5 s later",
+    "keys are win32-input-mode records; terminal queries are left unanswered"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--manual-ticks",
+      "--respond",
+      "reply:Hello world.",
+      "--respond",
+      "reply:Alpha\nBravo.",
+      "--respond",
+      "reply:Second answer."
+    ]
+  },
+  "steps": [
+    {
+      "before": "input",
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} {workspace}",
+        "19": "{padTo78}◐ medium · /effort",
+        "20": "{ruleFullWidth}",
+        "21": "❯ ",
+        "22": "{ruleFullWidth}",
+        "23": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+      },
+      "drawnCursor": {
+        "row": 21,
+        "column": 2
+      },
+      "note": "the 120x40 layout on 24 rows: composer rules on rows 20 and 22, effort notice on row 19 (timed), footer on row 23"
+    },
+    {
+      "input": {
+        "text": "Say hello.",
+        "keys": [
+          "Enter"
+        ]
+      },
+      "rows": {
+        "6": "❯ Say hello.",
+        "18": "{spinner} {verb}…",
+        "19": "{effortNotice}",
+        "20": "{ruleFullWidth}",
+        "21": "❯ ",
+        "22": "{ruleFullWidth}",
+        "23": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt{agentsSuffix}"
+      },
+      "title": "{titleSpinner} {productName}"
+    },
+    {
+      "after": "first delta 'Hello '",
+      "rows": {
+        "18": "{spinner} {verb}… ({seconds}s · ↓ 2 tokens)"
+      },
+      "replyRows": "none"
+    },
+    {
+      "after": "second delta 'world.'",
+      "rows": {
+        "18": "{spinner} {verb}… ({seconds}s · ↓ 3 tokens)"
+      },
+      "replyRows": "none"
+    },
+    {
+      "after": "content_block_stop",
+      "rows": {
+        "8": "● Hello world."
+      }
+    },
+    {
+      "after": "message_stop",
+      "rows": {
+        "6": "❯ Say hello.",
+        "8": "● Hello world.",
+        "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "18": "",
+        "20": "{ruleFullWidth}",
+        "21": "❯ ",
+        "22": "{ruleFullWidth}",
+        "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "title": "✳ {productName}"
+    },
+    {
+      "input": {
+        "text": "First prompt.",
+        "keys": [
+          "Enter"
+        ]
+      },
+      "rows": {
+        "12": "❯ First prompt.",
+        "17": "{spinner} {verb}…",
+        "18": "  ⎿  Tip: {tip}",
+        "20": "{ruleFullWidth}",
+        "21": "❯ ",
+        "22": "{ruleFullWidth}",
+        "23": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+      }
+    },
+    {
+      "after": "first delta 'Alpha\\n'",
+      "rows": {
+        "17": "{spinner} {verb}… ({seconds}s · ↓ 2 tokens)"
+      },
+      "replyRows": "none"
+    },
+    {
+      "input": {
+        "keys": [
+          "Esc"
+        ]
+      },
+      "rows": {
+        "12": "❯ First prompt.",
+        "14": "● Alpha",
+        "16": "∷ Interrupted · What should Claude do instead?",
+        "17": "",
+        "18": "",
+        "20": "{ruleFullWidth}",
+        "21": "❯ ",
+        "22": "{ruleFullWidth}",
+        "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "title": "✳ {productName}",
+      "drawnCursor": {
+        "row": 21,
+        "column": 2
+      },
+      "provider": "the client closes the stream after the key; the mock had written 3 of 7 events",
+      "note": "as at 120x40 (terminal/esc-interrupt-then-second-prompt-120x40.json): the partial text is committed and the interruption row replaces the spinner",
+      "timing": "not compared. Observed delay to the close: 79 and 103 ms after the key's write in the two runs (capture and mock clocks aligned by one sync tick at the start of the relaunch), 84 and 108 ms after the last frame taken before the key"
+    },
+    {
+      "after": "the late tick",
+      "rows": "unchanged",
+      "provider": "nothing is written on the closed connection"
+    },
+    {
+      "input": {
+        "text": "Second prompt.",
+        "keys": [
+          "Enter"
+        ]
+      },
+      "rows": {
+        "1": "",
+        "2": "❯ Say hello.",
+        "4": "● Hello world.",
+        "6": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "8": "❯ First prompt.",
+        "10": "● Alpha",
+        "12": "∷ Interrupted · What should Claude do instead?",
+        "14": "❯ Second prompt.",
+        "16": "{spinner} {verb}…",
+        "17": "  ⎿  Tip: {tip2}",
+        "18": "{tip2Wrap}",
+        "20": "{ruleFullWidth}",
+        "21": "❯ ",
+        "22": "{ruleFullWidth}",
+        "23": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+      },
+      "scroll": "the transcript no longer fits above the composer, so the fullscreen view shows its bottom: the header and first rows leave the view and everything moves up four rows. Nothing reaches the terminal's scrollback (alternate buffer, 0 scrollback lines)",
+      "note": "a two-row tip ('Use Plan Mode to prepare for a complex request before making changes.' then '     Press shift+tab twice to enable.') was shown in both runs"
+    },
+    {
+      "after": "first and second delta",
+      "rows": {
+        "16": "{spinner} {verb}… ({seconds}s · ↓ 4 tokens)"
+      },
+      "replyRows": "none"
+    },
+    {
+      "after": "content_block_stop",
+      "rows": {
+        "2": "● Hello world.",
+        "4": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "6": "❯ First prompt.",
+        "8": "● Alpha",
+        "10": "∷ Interrupted · What should Claude do instead?",
+        "12": "❯ Second prompt.",
+        "14": "● Second answer.",
+        "16": "{spinner} {verb}… ({seconds}s · ↓ 4 tokens)",
+        "17": "  ⎿  Tip: {tip2}",
+        "18": "{tip2Wrap}"
+      },
+      "note": "the new reply row pushes the view up two more rows"
+    },
+    {
+      "after": "message_stop",
+      "rows": {
+        "2": "❯ Say hello.",
+        "4": "● Hello world.",
+        "6": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "8": "❯ First prompt.",
+        "10": "● Alpha",
+        "12": "∷ Interrupted · What should Claude do instead?",
+        "14": "❯ Second prompt.",
+        "16": "● Second answer.",
+        "17": "",
+        "18": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "20": "{ruleFullWidth}",
+        "21": "❯ ",
+        "22": "{ruleFullWidth}",
+        "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "title": "✳ {productName}",
+      "note": "with the spinner and tip rows gone, the view moves back down and row 2 again shows the first prompt"
+    },
+    {
+      "input": {
+        "keys": [
+          "Ctrl+C",
+          "Ctrl+C"
+        ]
+      },
+      "exitCode": 0,
+      "buffer": "main",
+      "mainScreen": {
+        "1": "Resume this session with:",
+        "2": "{command} --resume {sessionId}"
+      },
+      "note": "the first Ctrl+C shows '  Press Ctrl-C again to exit' on row 23; the second exits"
+    }
+  ],
+  "expected": {
+    "providerRequests": "one title and one main request per prompt: six in all",
+    "thirdRequest": "the history holds 'Hello world.', then 'First prompt.', the partial assistant text 'Alpha\\n', a user message '[Request interrupted by user]\\n' and 'Second prompt.'",
+    "files": {
+      "workspace": "no entries",
+      "home": "no entries outside the probe directories",
+      "credentialManager": "no target added or removed"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in terminal/stream-two-chunks-120x40.json: {spinner} is one animation frame of · ✢ ✳ ✶ ✻ ✽ *; {titleSpinner} is ◐ or ◑; {verb} is a random present-participle verb and {pastVerb} a random past-tense verb; {seconds} is elapsed whole seconds; {clock} is local time as h:mm AM/PM; {sessionId} is the session UUID; {productName} is the comparator's name in the title. {logo}, {version}, {activeModelLabel}, {billingLabel}, {workspace} ('~\\workspace' here), {command}, {ruleFullWidth} and {padTo118} are as in terminal/first-run-120x40.json.",
+    "Rows not listed are blank or unchanged from the previous step. Trailing spaces are ignored. The composer prompt is ❯ followed by U+00A0. In rows that start with '  ⎿', the space after ⎿ is U+00A0 in committed rows and in tip rows and U+0020 while a tool runs; both are compared as a space.",
+    "Timed rows: row 19 shows the effort notice '{padTo78}◐ medium · /effort' from the composer's first frame until about 10 s later, and the footer ends with ' · ← for agents' only while the draft is empty and only until about 10 s after that frame. This is the rule F03 recorded for the composer (evidence 09b62de4-c66a-4917-8174-ffe4f648ad99). Neither row is tied to the Turn's events. {effortNotice} matches the notice or a blank row 19 and {agentsSuffix} matches the suffix or nothing; they are written in every step where either state can occur under the stated conditions, and a step that gives row 19 as '' or the footer without {agentsSuffix} always comes more than 10 s after the composer's first frame.",
+    "A drawn cursor is an inverse one-cell span (NO_COLOR leaves no other style). The terminal cursor stays hidden in the alternate buffer.",
+    "Frames are compared after the screen settled; byte sequences, repaint order and timing within a step are not compared unless a step gives a time.",
+    "{padTo78} pads the effort notice so it ends at column 78, as {padTo118} does at 120 columns; at this size {effortNotice} matches '{padTo78}◐ medium · /effort' or a blank row 19. {tip}, {tip2} and {tip2Wrap} are tip text and its continuation row; both runs showed the same tips."
+  ],
+  "coverage": "Two runs in separate fresh profiles (runs tty-80x24-3 and tty-80x24-4) agreed on every listed row, title, drawn cursor, exit status and the third request's history, except the timed effort notice and agents suffix in one held frame. Not covered: a reply longer than the screen, resize during a Turn, and the classic renderer."
+}

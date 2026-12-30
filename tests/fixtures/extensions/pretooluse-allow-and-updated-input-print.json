@@ -1,0 +1,202 @@
+{
+  "case": "pretooluse-allow-and-updated-input-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "343eb7fd-8e57-4a7f-b7a3-59b6de3ee10d",
+  "platform": "Windows",
+  "host": "none: print with captured stdout and stderr",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Each run has its own home, profile, app data, temporary directory and trusted workspace. Run 1 was inside a command sandbox. Run 2 was outside it with the same offline harness.",
+    "The profile’s .claude.json starts with only the workspace entry in projects with hasTrustDialogAccepted true. User settings are in {profileDir}\\settings.json.",
+    "PATH contains System32, Windows, Wbem and WindowsPowerShell. The Provider is on loopback. Both proxies point to a dead loopback port.",
+    "Provider args describe replay of the captured six-event streams in queue order. The original mock command line is absent.",
+    "The top-level argv is the first case’s. Each case lists its complete arguments."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse"
+    ],
+    "scripts": {
+      "h2-allow-asked": "queue-1 (msg_toolu_h2_aa_1) Bash tool_use toolu_h2_aa_1 {\"command\": \"mkdir probe-dir-1\", \"description\": \"Create probe-dir-1\"}. queue-2 (msg_h2_aa_2) text 'Done.'",
+      "h2-updated-input": "queue-1 (msg_toolu_h2_ui_1) Bash tool_use toolu_h2_ui_1 {\"command\": \"echo original\", \"description\": \"Echo original\"}. queue-2 (msg_h2_ui_2) text 'Done.'"
+    }
+  },
+  "contributions": {
+    "{home}/hook.py": "Reads JSON on stdin. The arguments after the script path are the run directory, event label, mode and optional text or seconds. After the selected action it appends one line to {home}/hook-log.jsonl with the event, start and end times, stdin keys and values, environment names starting with CLAUDE, process ID and exit code. The configured json-* mode prints the listed hookSpecificOutput inside one JSON object and exits 0.",
+    "h2-allow-asked": {
+      "userSettings": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} PreToolUse json-allow\"\n          }\n        ],\n        \"matcher\": \"Bash\"\n      }\n    ]\n  }\n}"
+    },
+    "h2-updated-input": {
+      "userSettings": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} PreToolUse json-updated-input echo CHANGED_TWO\"\n          }\n        ],\n        \"matcher\": \"Bash\"\n      }\n    ]\n  }\n}",
+      "workspace": {
+        ".claude/settings.local.json": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(echo *)\"\n    ]\n  }\n}"
+      }
+    }
+  },
+  "argv": [
+    "-p",
+    "Run the mkdir command.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "h2-allow-asked",
+      "contributions": "h2-allow-asked",
+      "action": "json-allow",
+      "hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "allow"
+      },
+      "argv": [
+        "-p",
+        "Run the mkdir command.",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ],
+      "expect": {
+        "secondRequestToolResult": "Without an allow rule, content and is_error match fixtures/extensions/pretooluse-hook-bounds-and-json-print.json cases[7].expect. Here tool_use_id is toolu_h2_aa_1.",
+        "workspaceGains": "probe-dir-1/",
+        "note": "Here the hook omits permissionDecisionReason and there is no PostToolUse hook.",
+        "request": {
+          "main": "Requests 1, 2. system[0..2].text lengths 74, 62, 7121. messages[0].content[0].text is the 580-character attribution reminder. Request 1 messages[1].content[0].text 9264, Request 2 messages[1].content (string) 9264."
+        },
+        "stdoutJson": {
+          "num_turns": 2,
+          "result": "Done.",
+          "permission_denials": []
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "h2-updated-input",
+      "contributions": "h2-updated-input",
+      "action": "json-updated-input",
+      "hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "allow",
+        "updatedInput": {
+          "command": "echo CHANGED_TWO"
+        }
+      },
+      "argv": [
+        "-p",
+        "Run the echo command.",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ],
+      "expect": {
+        "secondRequestToolResult": {
+          "tool_use_id": "toolu_h2_ui_1",
+          "type": "tool_result",
+          "content": "CHANGED_TWO",
+          "is_error": false
+        },
+        "workspaceGains": "nothing",
+        "note": "Only command is supplied in updatedInput. The local rule covers both commands. The result is from echo CHANGED_TWO while request 2 replays echo original with description Echo original.",
+        "request": {
+          "main": "Requests 1, 2. system[0..2].text lengths 74, 62, 7125. messages[0].content[0].text is the 580-character attribution reminder. Request 1 messages[1].content[0].text 9266, Request 2 messages[1].content (string) 9266."
+        },
+        "stdoutJson": {
+          "num_turns": 2,
+          "result": "Done.",
+          "permission_denials": []
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "providerRequests": 2,
+    "requestModel": "claude-opus-5-5",
+    "requests": "Request 2 replays queue-1 at messages[2].content[0] with the original input. messages[3].content[0] is the tool_result. Request 1 receives the tool call and request 2 gets the final text.",
+    "request": {
+      "toolsOffered": "fixtures/authorization/bash-default-deny-print.json expected.toolsOffered",
+      "descriptionCharacters": [
+        3225,
+        2741,
+        360,
+        140,
+        477,
+        1433,
+        790,
+        574,
+        3396,
+        1417,
+        952,
+        3496,
+        83,
+        240
+      ],
+      "inputSchema": {
+        "Agent": "description string 42, prompt string 33, subagent_type string 50, model string 358, effort string 341, run_in_background boolean 286, isolation string 221",
+        "Bash": "command string 22, timeout number 70, description string 926, run_in_background boolean 181, dangerouslyDisableSandbox boolean 90",
+        "Edit": "file_path string 39, old_string string 19, new_string string 63, replace_all boolean 53",
+        "Glob": "pattern string 39, path string 268",
+        "Grep": "pattern string 61, path string 80, glob string 76, output_mode string 246, -B number 102, -A number 101, -C number 18, context number 112, -n boolean 106, -i boolean 31, -o boolean 187, type string 125, head_limit number 303, offset number 140, multiline boolean 118",
+        "ListAgents": "channel string 41, q string 41, cursor string 96",
+        "Read": "file_path string 37, offset integer 92, limit integer 83, pages string 113, allow_large boolean 281",
+        "ReportFindings": "level string 30, findings array 60, findings[].file string 48, findings[].line integer 37, findings[].summary string 23, findings[].short_summary string 96, findings[].failure_scenario string 42, findings[].category string 110, findings[].severity string 166, findings[].verdict string 57, findings[].outcome string 78",
+        "ScheduleWakeup": "delaySeconds number 98, reason string 136, prompt string 355, stop boolean 154, noop boolean 307",
+        "Skill": "skill string 71, args string 32",
+        "ToolSearch": "query string 99, max_results number 48",
+        "Workflow": "script string 207, name string 105, description string 68, title string 62, args (no type) 280, scriptPath string 329, resumeFromRunId string 568",
+        "DeferredToolPlaceholder": "no properties",
+        "Write": "file_path string 71, content string 32"
+      }
+    },
+    "hookRuns": [
+      {
+        "event": "PreToolUse",
+        "stdinJson": "fixtures/extensions/tool-use-hooks-print.json expected.hookRuns[0].stdinJson with tool_input and tool_use_id from queue-1",
+        "exitCode": 0
+      }
+    ]
+  },
+  "identity": {
+    "substitutions": {
+      "productName": "Claude Code in the comparator version.",
+      "paths": "The .claude.json profile file and CLAUDE_* variables follow ADR 0004. The .claude settings path follows ADR 0005."
+    },
+    "parity": "Hook event names, stdin members and hook output keys follow ADR 0046. Model IDs in argv and requests are Provider values."
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE, {homeFwd} the same with forward slashes, {ws} is {home}\\ws and {profileDir} is {home}\\profile. {python} is the absolute executable path with forward slashes.",
+    "{dummyKey} replaces the API key, {mockPort} and {proxyPort} replace the two loopback ports and {sshStub} replaces the git SSH stub command.",
+    "Requests count from 1 across launches. Message, block and tool indices start at 0. Lengths count Unicode characters before path substitution. Description lengths follow the referenced tool order. Input schema entries give property path, JSON type and description length where present.",
+    "Only the listed stdout values are compared. The key order is fixtures/print/json-result.json expected.stdoutJsonTemplate. Tool results omit cache_control.",
+    "Referenced hook stdin uses the session, prompt, transcript and workspace substitutions of the cited fixture."
+  ],
+  "coverage": "Two runs per case. Run 1 inside a command sandbox and run 2 outside it agreed on argv, queued replies, exit status 0 and no processes left. Both runs had the same request count. Hook and shell observations are from run 2 alone. These runs do not cover a deny answer alongside an allow rule or an update where only one command matches the rule."
+}

@@ -1,0 +1,145 @@
+{
+  "case": "model-picker-empty-120x40",
+  "family": "F04",
+  "status": "characterized",
+  "evidenceId": "b385672f-451e-4b8a-8dec-211c9d3b404d",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "directories, environment, seeded profile, mock, proxy guard and endpoint sampling as in fixtures/access/login-menu-cancel-120x40.json",
+    "an empty session: no prompt is submitted before or during the measurement, so no provider request is made",
+    "API key profile without an account; no model in any settings file, no --model and no ANTHROPIC_MODEL, so the comparator's built-in default applies"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "/model opens a picker of five built-in entries with the current one (Default) checked and focused. Up and Down move the focus and wrap; Esc keeps the model and says so; choosing another entry with Enter applies it at once, saves its alias to user settings and updates the header. No confirmation is asked in an empty session.",
+  "steps": [
+    {
+      "input": { "text": "/model" },
+      "rows": {
+        "rowRange": [31, 39],
+        "31": "  ❯ /model                      Switch model (currently {activeModelLabel})",
+        "32": "    /auto-mode-setup            Teach auto mode about your environment",
+        "33": "    /code-review                {bundledSkillDescription '/code-review'}",
+        "34": "    /effort                     Set the model's effort level",
+        "35": "    /update-config              {bundledSkillDescription '/update-config'}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ /model",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      }
+    },
+    {
+      "input": { "keys": ["Enter"] },
+      "rows": {
+        "rowRange": [26, 39],
+        "26": "{overlineFullWidth}",
+        "27": "  Select model",
+        "28": "  Your pick is the default for new sessions. For other models, use --model.",
+        "30": "  ❯ 1. Default (recommended) ✔  Use the default model (currently Opus 5.5) · $4/$20 per Mtok",
+        "31": "    2. Opus                     Opus 5.5 · Best for everyday, complex tasks · $4/$20 per Mtok",
+        "32": "    3. Fable                    Fable 5.2 · Most capable for your hardest and longest-running tasks · $8/$40 per Mtok",
+        "33": "    4. Sonnet                   Sonnet 5.5 · Efficient for routine tasks · $2/$10 per Mtok",
+        "34": "    5. Haiku                    Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts",
+        "35": "                                over 100k)",
+        "37": "  ◐ Medium effort (default) ←/→ to adjust",
+        "39": "  ↑/↓ to navigate · s to use this session only · Enter to save · Esc to cancel"
+      },
+      "drawnCursor": null,
+      "note": "the picker replaces the composer. The current model is marked ✔ and focused. A description longer than the row wraps under the description column (column 32). Focus is shown only by ❯ under NO_COLOR"
+    },
+    { "input": { "keys": ["Up"] }, "focus": 5, "note": "Up on the first entry wraps to the last" },
+    { "input": { "keys": ["Down"] }, "focus": 1, "note": "Down on the last entry wraps to the first" },
+    { "input": { "keys": ["Down"] }, "focus": 2 },
+    { "input": { "keys": ["Down"] }, "focus": 3 },
+    { "input": { "keys": ["Up"] }, "focus": 2 },
+    { "input": { "keys": ["Up"] }, "focus": 1, "note": "moving the focus changes only the ❯ marker; the ✔ stays on the current model and nothing is written" },
+    {
+      "input": { "keys": ["Esc"] },
+      "rows": {
+        "10": "❯ /model",
+        "11": "  ⎿  Kept model as {activeModelLabel} (default)",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "files": {
+        "profile": [
+          "modified .claude.json",
+          "added projects",
+          "added projects/{projectKey}",
+          "added projects/{projectKey}/{sessionId}.jsonl",
+          "modified sessions/{pid}.json"
+        ]
+      },
+      "note": "settings.json is not written. The session file records the command and 'Kept model as `Opus 5.5 (default)`' as system local-command records"
+    },
+    {
+      "input": { "text": "/model", "then": ["Enter", "Down", "Down", "Down"] },
+      "focus": 4,
+      "note": "the picker reopens with Default checked and focused; three Downs focus Sonnet"
+    },
+    {
+      "input": { "keys": ["Enter"] },
+      "rows": {
+        "2": "{logo} Sonnet 5.5 · {billingLabel}",
+        "10": "❯ /model",
+        "11": "  ⎿  Kept model as {activeModelLabel} (default)",
+        "13": "❯ /model",
+        "14": "  ⎿  Set model to Sonnet 5.5 and saved as your default for new sessions",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "files": {
+        "profile": [
+          "modified .claude.json",
+          "modified projects/{projectKey}/{sessionId}.jsonl",
+          "modified sessions/{pid}.json",
+          "modified settings.json"
+        ]
+      },
+      "settingsAfter": { "theme": "auto", "model": "sonnet" },
+      "note": "no confirmation dialog in an empty session. User settings get the alias 'sonnet', not a full model ID; the header's model label changes at once. The session file records a local-command caveat, the command and '<local-command-stdout>Set model to `Sonnet 5.5` and saved as your default for new sessions</local-command-stdout>' as user-role records, which later requests carry (model-picker-populated-120x40.json)"
+    },
+    {
+      "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+      "exitCode": 0,
+      "afterExit": "'Resume this session with:' and '{command} --resume {sessionId}' on the main screen",
+      "files": {
+        "profile": [
+          "modified .claude.json",
+          "modified projects/{projectKey}/{sessionId}.jsonl",
+          "removed sessions/{pid}.json",
+          "removed sessions/{pid}.{hash}.key"
+        ]
+      }
+    }
+  ],
+  "expected": {
+    "providerRequests": 0,
+    "proxyRequests": 0,
+    "nonLoopbackConnections": 0,
+    "credentialStore": "no Windows Credential Manager entry whose target starts with this profile's service name",
+    "workspace": "unchanged (empty)"
+  },
+  "negativePath": "Esc in the picker keeps the current model, writes no setting and reports 'Kept model as …'. Moving the focus alone writes nothing.",
+  "staticOnly": "'s' applies the focused entry to this session only, and Left/Right change the effort row; neither was pressed. Organization or settings restrictions on available models were not measured.",
+  "multiProvider": "ADR 0001 keeps this interaction pattern but forbids a built-in model list: Ryuzi's entries come from Provider catalogs or user configuration and show each ID unchanged, so the five rows, their labels (Opus 5.5, Fable 5.2, …), descriptions and prices are an intentional difference. The comparator saves an alias ('sonnet'), while Ryuzi saves and sends the selected ID unchanged; alias wording is open under D1. With several Providers the picker must say which Provider each entry belongs to; that is not shown by the comparator.",
+  "identity": {
+    "undecided": {
+      "catalog": "rows 30-35: the comparator's built-in catalog, labels, descriptions and prices",
+      "savedValue": "the alias 'sonnet' in settings.json and the settings file location (D3)",
+      "commandDescription": "'Switch model (currently Opus 5.5)' names the active model from the built-in catalog"
+    }
+  },
+  "normalizations": [
+    "Placeholders and row conventions as in fixtures/access/login-menu-cancel-120x40.json. {activeModelLabel} was 'Opus 5.5'.",
+    "Header rows 1, 3 and the notice rows 5-8 are as in fixtures/access/login-menu-cancel-120x40.json throughout. Row 35, the footer suffix ' · ← for agents' and .claude.json backups follow timedEffects in fixtures/discovery/slash-menu-120x40.json.",
+    "The hidden terminal cursor, byte sequences, repaint order and timing are not compared."
+  ],
+  "coverage": "Two runs in separate fresh profiles (run-2 and run-3 of this evidence) agreed on every captured screen, buffer, cursor visibility, exit status, file change and settings content after the timed normalizations. A pilot (run-1) chose 'Opus' instead and saved 'opus' with 'Set model to Opus 5.5 and saved as your default for new sessions'; it is kept as evidence but not compared."
+}

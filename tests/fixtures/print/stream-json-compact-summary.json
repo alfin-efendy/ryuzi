@@ -1,0 +1,2009 @@
+{
+  "case": "stream-json-compact-summary",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "8a46bc81-d19f-4441-a1b8-e0d61d0a9db6",
+  "platform": "Windows",
+  "host": "none: print mode with stdout and stderr captured separately, piped stdin",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "recording": {
+    "caseFile": "stock/f01-19/driver/f01_19_compact.py",
+    "command": "stock\\py314\\python.exe -I driver\\f01_19_compact.py <case>, from the case folder (cases success, failure, below, start, plan; success twice)",
+    "smokeCheck": "driver\\smoke.py printed pin 22c67de30d21ccd5"
+  },
+  "conditions": [
+    "The cases ran on the host with the offline harness. Each case has its own home, trusted workspace, profile, app data and temporary directory. PATH contains only system32, Windows, Wbem and WindowsPowerShell. The mock Provider is on loopback and both proxies point at a dead loopback port. The harness reports no non-loopback endpoint or leftover process.",
+    "Each case is three print launches in one Session: the second and third add --continue. Every launch writes stream-json with --verbose and without --replay-user-messages. stdinUtf8 is what the launch got on stdin.",
+    "The workspace holds large.txt and small.txt (contributions). The Model's replies come in the order of providerQueue; requests for another model get the fixed reply ok. A queued Read names the file by its absolute path.",
+    "CLAUDE_CODE_AUTO_COMPACT_WINDOW 150000 and CLAUDE_AUTOCOMPACT_PCT_OVERRIDE 1 put the threshold below the third launch's Read result. The case below runs without them. The case start crosses the threshold with a 60000-byte prompt on stdin, before the Turn's first request."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitSh}' '{sshStub}'",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "model": "claude-opus-5-5",
+  "contributions": {
+    "workspace": {
+      "large.txt": "\"alpha beta gamma \" 700 times, then LF",
+      "small.txt": "Second result."
+    },
+    "profile": {},
+    "note": "No settings file and no local settings. The case plan's first launch adds --permission-mode plan and writes the Session's plan file with Write."
+  },
+  "cases": {
+    "success": {
+      "source": "f01-19/success/run-1",
+      "env": {
+        "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "150000",
+        "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "1"
+      },
+      "providerQueue": [
+        "text Reply one.",
+        "text Reply two.",
+        "tool_use toolu_read Read {\"file_path\": \"{ws}\\\\large.txt\"}",
+        "text <summary>F01-19 SUMMARY MARKER</summary>",
+        "tool_use toolu_again Read {\"file_path\": \"{ws}\\\\small.txt\"}",
+        "text Done."
+      ],
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "One.",
+            "--output-format",
+            "stream-json",
+            "--verbose"
+          ],
+          "stdinUtf8": "",
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "providerRequests": 1,
+          "stdoutKinds": [
+            "system/init",
+            "system/status:compacting",
+            "system/status:failed",
+            "assistant",
+            "result/success"
+          ],
+          "userRecords": 0
+        },
+        {
+          "argv": [
+            "-p",
+            "Two.",
+            "--continue",
+            "--output-format",
+            "stream-json",
+            "--verbose"
+          ],
+          "stdinUtf8": "",
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "providerRequests": 1,
+          "stdoutKinds": [
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "userRecords": 0
+        },
+        {
+          "argv": [
+            "-p",
+            "Read large.txt.",
+            "--continue",
+            "--output-format",
+            "stream-json",
+            "--verbose"
+          ],
+          "stdinUtf8": "",
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "providerRequests": 4,
+          "stdoutKinds": [
+            "system/init",
+            "assistant",
+            "user",
+            "system/status:compacting",
+            "system/status:success",
+            "system/compact_boundary",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "result/success"
+          ],
+          "userRecords": 3,
+          "stdout": [
+            {
+              "type": "system",
+              "subtype": "init",
+              "keys": [
+                "type",
+                "subtype",
+                "cwd",
+                "session_id",
+                "tools",
+                "mcp_servers",
+                "model",
+                "permissionMode",
+                "slash_commands",
+                "terminal_slash_commands",
+                "apiKeySource",
+                "claude_code_version",
+                "output_style",
+                "agents",
+                "skills",
+                "plugins",
+                "capabilities",
+                "analytics_disabled",
+                "product_feedback_disabled",
+                "served_by_anthropic",
+                "uuid",
+                "sandbox_enabled",
+                "memory_paths",
+                "original_cwd",
+                "additional_directories",
+                "messaging_socket_path",
+                "fast_mode_state",
+                "fast_mode_disabled_reason",
+                "per_turn_effort_active",
+                "ultrathink_available",
+                "ultrathink_typed_raises",
+                "view_mode",
+                "powershell_path",
+                "written_at"
+              ],
+              "session_id": "{sessionId}",
+              "permissionMode": "default"
+            },
+            {
+              "type": "assistant",
+              "keys": [
+                "type",
+                "message",
+                "parent_tool_use_id",
+                "session_id",
+                "uuid",
+                "timestamp",
+                "request_id"
+              ],
+              "message": {
+                "id": "msg_toolu_read",
+                "content": [
+                  {
+                    "type": "tool_use",
+                    "id": "toolu_read",
+                    "name": "Read",
+                    "input": {
+                      "file_path": "{ws}\\large.txt"
+                    }
+                  }
+                ]
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid1}"
+            },
+            {
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": [
+                  {
+                    "tool_use_id": "toolu_read",
+                    "type": "tool_result",
+                    "content": "{11905 characters, starting \"1\\talpha beta gamma alpha beta gamma alph\"}"
+                  }
+                ]
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid2}",
+              "timestamp": "{timestamp}",
+              "tool_use_result": {
+                "type": "text",
+                "file": {
+                  "filePath": "{ws}\\large.txt",
+                  "content": "{11901 characters, starting \"alpha beta gamma alpha beta gamma alpha \"}",
+                  "numLines": 2,
+                  "startLine": 1,
+                  "totalLines": 2
+                }
+              },
+              "tool_result_meta": [
+                {
+                  "id": "toolu_read",
+                  "permission_decision": {
+                    "decision": "accept",
+                    "source": "config",
+                    "reason_type": "mode"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "system",
+              "subtype": "status",
+              "status": "compacting",
+              "compact_output_chars": 0,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid3}",
+              "written_at": "{writtenAt}"
+            },
+            {
+              "type": "system",
+              "subtype": "status",
+              "status": null,
+              "compact_result": "success",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid4}",
+              "written_at": "{writtenAt}"
+            },
+            {
+              "type": "system",
+              "subtype": "compact_boundary",
+              "uuid": "{uuid5}",
+              "compact_metadata": {
+                "trigger": "auto",
+                "pre_tokens": 2993,
+                "post_tokens": 5635,
+                "cumulative_dropped_tokens": 0,
+                "duration_ms": "{durationMs}",
+                "preserved_segment": {
+                  "head_uuid": "{uuid1}",
+                  "anchor_uuid": "{uuid6}",
+                  "tail_uuid": "{uuid2}"
+                },
+                "preserved_messages": {
+                  "anchor_uuid": "{uuid6}",
+                  "uuids": [
+                    "{uuid1}",
+                    "{uuid2}"
+                  ],
+                  "all_uuids": [
+                    "{uuid1}",
+                    "{uuid2}"
+                  ]
+                }
+              },
+              "logical_parent_uuid": "{uuid2}",
+              "session_id": "{sessionId}",
+              "written_at": "{writtenAt}"
+            },
+            {
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "{989 characters, starting \"This session is being continued from a p\"}"
+                  }
+                ]
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid6}",
+              "timestamp": "{timestamp}",
+              "isSynthetic": true
+            },
+            {
+              "type": "assistant",
+              "keys": [
+                "type",
+                "message",
+                "parent_tool_use_id",
+                "session_id",
+                "uuid",
+                "timestamp",
+                "request_id"
+              ],
+              "message": {
+                "id": "msg_toolu_again",
+                "content": [
+                  {
+                    "type": "tool_use",
+                    "id": "toolu_again",
+                    "name": "Read",
+                    "input": {
+                      "file_path": "{ws}\\small.txt"
+                    }
+                  }
+                ]
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid7}"
+            },
+            {
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": [
+                  {
+                    "tool_use_id": "toolu_again",
+                    "type": "tool_result",
+                    "content": "1\tSecond result."
+                  }
+                ]
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid8}",
+              "timestamp": "{timestamp}",
+              "tool_use_result": {
+                "type": "text",
+                "file": {
+                  "filePath": "{ws}\\small.txt",
+                  "content": "Second result.",
+                  "numLines": 1,
+                  "startLine": 1,
+                  "totalLines": 1
+                }
+              },
+              "tool_result_meta": [
+                {
+                  "id": "toolu_again",
+                  "permission_decision": {
+                    "decision": "accept",
+                    "source": "config",
+                    "reason_type": "mode"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "assistant",
+              "keys": [
+                "type",
+                "message",
+                "parent_tool_use_id",
+                "session_id",
+                "uuid",
+                "timestamp",
+                "request_id"
+              ],
+              "message": {
+                "id": "msg_done",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Done."
+                  }
+                ]
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid9}"
+            },
+            {
+              "type": "result",
+              "subtype": "success",
+              "keys": [
+                "duration_api_ms",
+                "stop_reason",
+                "session_id",
+                "total_cost_usd",
+                "usage",
+                "modelUsage",
+                "permission_denials",
+                "terminal_reason",
+                "fast_mode_state",
+                "fast_mode_disabled_reason",
+                "subagent_stats",
+                "safety_stops",
+                "is_error",
+                "num_turns",
+                "subtype",
+                "api_error_status",
+                "result",
+                "ttft_ms",
+                "type",
+                "duration_ms",
+                "uuid",
+                "ttft_stream_ms",
+                "time_to_request_ms",
+                "first_content_frame_ms",
+                "queued_turn_count",
+                "result_index",
+                "model_usage_since_last_result",
+                "written_at"
+              ],
+              "is_error": false,
+              "num_turns": 4,
+              "result": "Done.",
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "session_id": "{sessionId}"
+            }
+          ],
+          "identifiers": {
+            "summaryFollowsBoundary": true,
+            "summaryUuidIsAnchor": true,
+            "summaryUuidDiffersFromBoundary": true,
+            "allStreamUuidsDistinct": true,
+            "sessionIdSame": true,
+            "logicalParentIsLastToolResult": true,
+            "summaryTimestampBeforeBoundaryWrittenAt": true,
+            "summaryUuidInJournal": true
+          },
+          "summary": {
+            "characters": 1125,
+            "marker": "F01-19 SUMMARY MARKER",
+            "markerOccurrences": 1,
+            "markerLine": 6,
+            "lines": 12,
+            "namesTranscriptPath": "{transcriptPath}",
+            "toolsUsedBeforeSummary": [
+              "Read"
+            ],
+            "carriedAsFirstBlockOfRequests": [
+              5,
+              6
+            ],
+            "journalEntry": {
+              "type": "user",
+              "keys": [
+                "parentUuid",
+                "isSidechain",
+                "promptId",
+                "type",
+                "message",
+                "isVisibleInTranscriptOnly",
+                "isCompactSummary",
+                "uuid",
+                "timestamp",
+                "turnPosition",
+                "turnPromptId",
+                "turnOrigin",
+                "summarizedTurnPromptUuids",
+                "userType",
+                "entrypoint",
+                "cwd",
+                "sessionId",
+                "version",
+                "gitBranch",
+                "slug"
+              ],
+              "messageKeys": [
+                "role",
+                "content"
+              ],
+              "contentIs": "string",
+              "contentEqualsStdoutText": true,
+              "timestampEqualsStdout": true,
+              "isCompactSummary": true,
+              "isVisibleInTranscriptOnly": true
+            }
+          }
+        }
+      ],
+      "snapshot": {
+        "stdoutRecordsNamed": [],
+        "journalEntriesNamed": []
+      }
+    },
+    "failure": {
+      "source": "f01-19/failure/run-1",
+      "env": {
+        "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "150000",
+        "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "1"
+      },
+      "providerQueue": [
+        "text Reply one.",
+        "text Reply two.",
+        "tool_use toolu_read Read {\"file_path\": \"{ws}\\\\large.txt\"}",
+        "status 400",
+        "status 400",
+        "status 400",
+        "status 400",
+        "status 400",
+        "status 400",
+        "status 400",
+        "status 400",
+        "tool_use toolu_again Read {\"file_path\": \"{ws}\\\\small.txt\"}",
+        "text Done."
+      ],
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "One.",
+            "--output-format",
+            "stream-json",
+            "--verbose"
+          ],
+          "stdinUtf8": "",
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "providerRequests": 1,
+          "stdoutKinds": [
+            "system/init",
+            "system/status:compacting",
+            "system/status:failed",
+            "assistant",
+            "result/success"
+          ],
+          "userRecords": 0
+        },
+        {
+          "argv": [
+            "-p",
+            "Two.",
+            "--continue",
+            "--output-format",
+            "stream-json",
+            "--verbose"
+          ],
+          "stdinUtf8": "",
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "providerRequests": 1,
+          "stdoutKinds": [
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "userRecords": 0
+        },
+        {
+          "argv": [
+            "-p",
+            "Read large.txt.",
+            "--continue",
+            "--output-format",
+            "stream-json",
+            "--verbose"
+          ],
+          "stdinUtf8": "",
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "providerRequests": 11,
+          "stdoutKinds": [
+            "system/init",
+            "assistant",
+            "user",
+            "system/status:compacting",
+            "system/status:failed",
+            "assistant",
+            "user",
+            "assistant",
+            "result/success"
+          ],
+          "userRecords": 2,
+          "stdout": [
+            {
+              "type": "system",
+              "subtype": "init",
+              "keys": [
+                "type",
+                "subtype",
+                "cwd",
+                "session_id",
+                "tools",
+                "mcp_servers",
+                "model",
+                "permissionMode",
+                "slash_commands",
+                "terminal_slash_commands",
+                "apiKeySource",
+                "claude_code_version",
+                "output_style",
+                "agents",
+                "skills",
+                "plugins",
+                "capabilities",
+                "analytics_disabled",
+                "product_feedback_disabled",
+                "served_by_anthropic",
+                "uuid",
+                "sandbox_enabled",
+                "memory_paths",
+                "original_cwd",
+                "additional_directories",
+                "messaging_socket_path",
+                "fast_mode_state",
+                "fast_mode_disabled_reason",
+                "per_turn_effort_active",
+                "ultrathink_available",
+                "ultrathink_typed_raises",
+                "view_mode",
+                "powershell_path",
+                "written_at"
+              ],
+              "session_id": "{sessionId}",
+              "permissionMode": "default"
+            },
+            {
+              "type": "assistant",
+              "keys": [
+                "type",
+                "message",
+                "parent_tool_use_id",
+                "session_id",
+                "uuid",
+                "timestamp",
+                "request_id"
+              ],
+              "message": {
+                "id": "msg_toolu_read",
+                "content": [
+                  {
+                    "type": "tool_use",
+                    "id": "toolu_read",
+                    "name": "Read",
+                    "input": {
+                      "file_path": "{ws}\\large.txt"
+                    }
+                  }
+                ]
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid1}"
+            },
+            {
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": [
+                  {
+                    "tool_use_id": "toolu_read",
+                    "type": "tool_result",
+                    "content": "{11905 characters, starting \"1\\talpha beta gamma alpha beta gamma alph\"}"
+                  }
+                ]
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid2}",
+              "timestamp": "{timestamp}",
+              "tool_use_result": {
+                "type": "text",
+                "file": {
+                  "filePath": "{ws}\\large.txt",
+                  "content": "{11901 characters, starting \"alpha beta gamma alpha beta gamma alpha \"}",
+                  "numLines": 2,
+                  "startLine": 1,
+                  "totalLines": 2
+                }
+              },
+              "tool_result_meta": [
+                {
+                  "id": "toolu_read",
+                  "permission_decision": {
+                    "decision": "accept",
+                    "source": "config",
+                    "reason_type": "mode"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "system",
+              "subtype": "status",
+              "status": "compacting",
+              "compact_output_chars": 0,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid3}",
+              "written_at": "{writtenAt}"
+            },
+            {
+              "type": "system",
+              "subtype": "status",
+              "status": null,
+              "compact_result": "failed",
+              "compact_error": "API Error: 400 F01-19 SUMMARY FAIL",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid4}",
+              "written_at": "{writtenAt}"
+            },
+            {
+              "type": "assistant",
+              "keys": [
+                "type",
+                "message",
+                "parent_tool_use_id",
+                "session_id",
+                "uuid",
+                "timestamp",
+                "request_id"
+              ],
+              "message": {
+                "id": "msg_toolu_again",
+                "content": [
+                  {
+                    "type": "tool_use",
+                    "id": "toolu_again",
+                    "name": "Read",
+                    "input": {
+                      "file_path": "{ws}\\small.txt"
+                    }
+                  }
+                ]
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid5}"
+            },
+            {
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": [
+                  {
+                    "tool_use_id": "toolu_again",
+                    "type": "tool_result",
+                    "content": "1\tSecond result."
+                  }
+                ]
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid6}",
+              "timestamp": "{timestamp}",
+              "tool_use_result": {
+                "type": "text",
+                "file": {
+                  "filePath": "{ws}\\small.txt",
+                  "content": "Second result.",
+                  "numLines": 1,
+                  "startLine": 1,
+                  "totalLines": 1
+                }
+              },
+              "tool_result_meta": [
+                {
+                  "id": "toolu_again",
+                  "permission_decision": {
+                    "decision": "accept",
+                    "source": "config",
+                    "reason_type": "mode"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "assistant",
+              "keys": [
+                "type",
+                "message",
+                "parent_tool_use_id",
+                "session_id",
+                "uuid",
+                "timestamp",
+                "request_id"
+              ],
+              "message": {
+                "id": "msg_done",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Done."
+                  }
+                ]
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid7}"
+            },
+            {
+              "type": "result",
+              "subtype": "success",
+              "keys": [
+                "duration_api_ms",
+                "stop_reason",
+                "session_id",
+                "total_cost_usd",
+                "usage",
+                "modelUsage",
+                "permission_denials",
+                "terminal_reason",
+                "fast_mode_state",
+                "fast_mode_disabled_reason",
+                "subagent_stats",
+                "safety_stops",
+                "is_error",
+                "num_turns",
+                "subtype",
+                "api_error_status",
+                "result",
+                "ttft_ms",
+                "type",
+                "duration_ms",
+                "uuid",
+                "ttft_stream_ms",
+                "time_to_request_ms",
+                "first_content_frame_ms",
+                "queued_turn_count",
+                "result_index",
+                "model_usage_since_last_result",
+                "written_at"
+              ],
+              "is_error": false,
+              "num_turns": 3,
+              "result": "Done.",
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "session_id": "{sessionId}"
+            }
+          ]
+        }
+      ],
+      "snapshot": {
+        "stdoutRecordsNamed": [],
+        "journalEntriesNamed": []
+      }
+    },
+    "below": {
+      "source": "f01-19/below/run-1",
+      "env": {},
+      "providerQueue": [
+        "text Reply one.",
+        "text Reply two.",
+        "tool_use toolu_read Read {\"file_path\": \"{ws}\\\\large.txt\"}",
+        "tool_use toolu_again Read {\"file_path\": \"{ws}\\\\small.txt\"}",
+        "text Done."
+      ],
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "One.",
+            "--output-format",
+            "stream-json",
+            "--verbose"
+          ],
+          "stdinUtf8": "",
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "providerRequests": 1,
+          "stdoutKinds": [
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "userRecords": 0
+        },
+        {
+          "argv": [
+            "-p",
+            "Two.",
+            "--continue",
+            "--output-format",
+            "stream-json",
+            "--verbose"
+          ],
+          "stdinUtf8": "",
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "providerRequests": 1,
+          "stdoutKinds": [
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "userRecords": 0
+        },
+        {
+          "argv": [
+            "-p",
+            "Read large.txt.",
+            "--continue",
+            "--output-format",
+            "stream-json",
+            "--verbose"
+          ],
+          "stdinUtf8": "",
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "providerRequests": 3,
+          "stdoutKinds": [
+            "system/init",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "result/success"
+          ],
+          "userRecords": 2,
+          "stdout": [
+            {
+              "type": "system",
+              "subtype": "init",
+              "keys": [
+                "type",
+                "subtype",
+                "cwd",
+                "session_id",
+                "tools",
+                "mcp_servers",
+                "model",
+                "permissionMode",
+                "slash_commands",
+                "terminal_slash_commands",
+                "apiKeySource",
+                "claude_code_version",
+                "output_style",
+                "agents",
+                "skills",
+                "plugins",
+                "capabilities",
+                "analytics_disabled",
+                "product_feedback_disabled",
+                "served_by_anthropic",
+                "uuid",
+                "sandbox_enabled",
+                "memory_paths",
+                "original_cwd",
+                "additional_directories",
+                "messaging_socket_path",
+                "fast_mode_state",
+                "fast_mode_disabled_reason",
+                "per_turn_effort_active",
+                "ultrathink_available",
+                "ultrathink_typed_raises",
+                "view_mode",
+                "powershell_path",
+                "written_at"
+              ],
+              "session_id": "{sessionId}",
+              "permissionMode": "default"
+            },
+            {
+              "type": "assistant",
+              "keys": [
+                "type",
+                "message",
+                "parent_tool_use_id",
+                "session_id",
+                "uuid",
+                "timestamp",
+                "request_id"
+              ],
+              "message": {
+                "id": "msg_toolu_read",
+                "content": [
+                  {
+                    "type": "tool_use",
+                    "id": "toolu_read",
+                    "name": "Read",
+                    "input": {
+                      "file_path": "{ws}\\large.txt"
+                    }
+                  }
+                ]
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid1}"
+            },
+            {
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": [
+                  {
+                    "tool_use_id": "toolu_read",
+                    "type": "tool_result",
+                    "content": "{11905 characters, starting \"1\\talpha beta gamma alpha beta gamma alph\"}"
+                  }
+                ]
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid2}",
+              "timestamp": "{timestamp}",
+              "tool_use_result": {
+                "type": "text",
+                "file": {
+                  "filePath": "{ws}\\large.txt",
+                  "content": "{11901 characters, starting \"alpha beta gamma alpha beta gamma alpha \"}",
+                  "numLines": 2,
+                  "startLine": 1,
+                  "totalLines": 2
+                }
+              },
+              "tool_result_meta": [
+                {
+                  "id": "toolu_read",
+                  "permission_decision": {
+                    "decision": "accept",
+                    "source": "config",
+                    "reason_type": "mode"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "assistant",
+              "keys": [
+                "type",
+                "message",
+                "parent_tool_use_id",
+                "session_id",
+                "uuid",
+                "timestamp",
+                "request_id"
+              ],
+              "message": {
+                "id": "msg_toolu_again",
+                "content": [
+                  {
+                    "type": "tool_use",
+                    "id": "toolu_again",
+                    "name": "Read",
+                    "input": {
+                      "file_path": "{ws}\\small.txt"
+                    }
+                  }
+                ]
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid3}"
+            },
+            {
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": [
+                  {
+                    "tool_use_id": "toolu_again",
+                    "type": "tool_result",
+                    "content": "1\tSecond result."
+                  }
+                ]
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid4}",
+              "timestamp": "{timestamp}",
+              "tool_use_result": {
+                "type": "text",
+                "file": {
+                  "filePath": "{ws}\\small.txt",
+                  "content": "Second result.",
+                  "numLines": 1,
+                  "startLine": 1,
+                  "totalLines": 1
+                }
+              },
+              "tool_result_meta": [
+                {
+                  "id": "toolu_again",
+                  "permission_decision": {
+                    "decision": "accept",
+                    "source": "config",
+                    "reason_type": "mode"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "assistant",
+              "keys": [
+                "type",
+                "message",
+                "parent_tool_use_id",
+                "session_id",
+                "uuid",
+                "timestamp",
+                "request_id"
+              ],
+              "message": {
+                "id": "msg_done",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Done."
+                  }
+                ]
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid5}"
+            },
+            {
+              "type": "result",
+              "subtype": "success",
+              "keys": [
+                "duration_api_ms",
+                "stop_reason",
+                "session_id",
+                "total_cost_usd",
+                "usage",
+                "modelUsage",
+                "permission_denials",
+                "terminal_reason",
+                "fast_mode_state",
+                "fast_mode_disabled_reason",
+                "subagent_stats",
+                "safety_stops",
+                "is_error",
+                "num_turns",
+                "subtype",
+                "api_error_status",
+                "result",
+                "ttft_ms",
+                "type",
+                "duration_ms",
+                "uuid",
+                "ttft_stream_ms",
+                "time_to_request_ms",
+                "first_content_frame_ms",
+                "queued_turn_count",
+                "result_index",
+                "model_usage_since_last_result",
+                "written_at"
+              ],
+              "is_error": false,
+              "num_turns": 3,
+              "result": "Done.",
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "session_id": "{sessionId}"
+            }
+          ]
+        }
+      ],
+      "snapshot": {
+        "stdoutRecordsNamed": [],
+        "journalEntriesNamed": []
+      }
+    },
+    "start": {
+      "source": "f01-19/start/run-1",
+      "env": {
+        "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "150000",
+        "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "1"
+      },
+      "providerQueue": [
+        "text Reply one.",
+        "text Reply two.",
+        "text <summary>F01-19 SUMMARY MARKER</summary>",
+        "text After."
+      ],
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "One.",
+            "--output-format",
+            "stream-json",
+            "--verbose"
+          ],
+          "stdinUtf8": "",
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "providerRequests": 1,
+          "stdoutKinds": [
+            "system/init",
+            "system/status:compacting",
+            "system/status:failed",
+            "assistant",
+            "result/success"
+          ],
+          "userRecords": 0
+        },
+        {
+          "argv": [
+            "-p",
+            "Two.",
+            "--continue",
+            "--output-format",
+            "stream-json",
+            "--verbose"
+          ],
+          "stdinUtf8": "",
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "providerRequests": 1,
+          "stdoutKinds": [
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "userRecords": 0
+        },
+        {
+          "argv": [
+            "-p",
+            "--continue",
+            "--output-format",
+            "stream-json",
+            "--verbose"
+          ],
+          "stdinRepeat": {
+            "text": "alpha ",
+            "times": 10000
+          },
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "providerRequests": 2,
+          "stdoutKinds": [
+            "system/init",
+            "system/status:compacting",
+            "system/status:success",
+            "system/compact_boundary",
+            "user",
+            "assistant",
+            "result/success"
+          ],
+          "userRecords": 1,
+          "stdout": [
+            {
+              "type": "system",
+              "subtype": "init",
+              "keys": [
+                "type",
+                "subtype",
+                "cwd",
+                "session_id",
+                "tools",
+                "mcp_servers",
+                "model",
+                "permissionMode",
+                "slash_commands",
+                "terminal_slash_commands",
+                "apiKeySource",
+                "claude_code_version",
+                "output_style",
+                "agents",
+                "skills",
+                "plugins",
+                "capabilities",
+                "analytics_disabled",
+                "product_feedback_disabled",
+                "served_by_anthropic",
+                "uuid",
+                "sandbox_enabled",
+                "memory_paths",
+                "original_cwd",
+                "additional_directories",
+                "messaging_socket_path",
+                "fast_mode_state",
+                "fast_mode_disabled_reason",
+                "per_turn_effort_active",
+                "ultrathink_available",
+                "ultrathink_typed_raises",
+                "view_mode",
+                "powershell_path",
+                "written_at"
+              ],
+              "session_id": "{sessionId}",
+              "permissionMode": "default"
+            },
+            {
+              "type": "system",
+              "subtype": "status",
+              "status": "compacting",
+              "compact_output_chars": 0,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid1}",
+              "written_at": "{writtenAt}"
+            },
+            {
+              "type": "system",
+              "subtype": "status",
+              "status": null,
+              "compact_result": "success",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid2}",
+              "written_at": "{writtenAt}"
+            },
+            {
+              "type": "system",
+              "subtype": "compact_boundary",
+              "uuid": "{uuid3}",
+              "compact_metadata": {
+                "trigger": "auto",
+                "pre_tokens": 15017,
+                "post_tokens": 17634,
+                "cumulative_dropped_tokens": 0,
+                "duration_ms": "{durationMs}",
+                "preserved_segment": {
+                  "head_uuid": "{uuid4}",
+                  "anchor_uuid": "{uuid5}",
+                  "tail_uuid": "{uuid6}"
+                },
+                "preserved_messages": {
+                  "anchor_uuid": "{uuid5}",
+                  "uuids": [
+                    "{uuid4}",
+                    "{uuid6}"
+                  ],
+                  "all_uuids": [
+                    "{uuid4}",
+                    "{uuid6}"
+                  ]
+                }
+              },
+              "logical_parent_uuid": "{uuid6}",
+              "session_id": "{sessionId}",
+              "written_at": "{writtenAt}"
+            },
+            {
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "{985 characters, starting \"This session is being continued from a p\"}"
+                  }
+                ]
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid5}",
+              "timestamp": "{timestamp}",
+              "isSynthetic": true
+            },
+            {
+              "type": "assistant",
+              "keys": [
+                "type",
+                "message",
+                "parent_tool_use_id",
+                "session_id",
+                "uuid",
+                "timestamp",
+                "request_id"
+              ],
+              "message": {
+                "id": "msg_after",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "After."
+                  }
+                ]
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid7}"
+            },
+            {
+              "type": "result",
+              "subtype": "success",
+              "keys": [
+                "duration_api_ms",
+                "stop_reason",
+                "session_id",
+                "total_cost_usd",
+                "usage",
+                "modelUsage",
+                "permission_denials",
+                "terminal_reason",
+                "fast_mode_state",
+                "fast_mode_disabled_reason",
+                "subagent_stats",
+                "safety_stops",
+                "is_error",
+                "num_turns",
+                "subtype",
+                "api_error_status",
+                "result",
+                "ttft_ms",
+                "type",
+                "duration_ms",
+                "uuid",
+                "ttft_stream_ms",
+                "time_to_request_ms",
+                "first_content_frame_ms",
+                "queued_turn_count",
+                "result_index",
+                "model_usage_since_last_result",
+                "written_at"
+              ],
+              "is_error": false,
+              "num_turns": 2,
+              "result": "After.",
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "session_id": "{sessionId}"
+            }
+          ],
+          "identifiers": {
+            "summaryFollowsBoundary": true,
+            "summaryUuidIsAnchor": true,
+            "summaryUuidDiffersFromBoundary": true,
+            "allStreamUuidsDistinct": true,
+            "sessionIdSame": true,
+            "logicalParentIsLastToolResult": null,
+            "summaryTimestampBeforeBoundaryWrittenAt": true,
+            "summaryUuidInJournal": true
+          },
+          "summary": {
+            "characters": 1117,
+            "marker": "F01-19 SUMMARY MARKER",
+            "markerOccurrences": 1,
+            "markerLine": 6,
+            "lines": 12,
+            "namesTranscriptPath": "{transcriptPath}",
+            "toolsUsedBeforeSummary": [
+              ""
+            ],
+            "carriedAsFirstBlockOfRequests": [
+              4
+            ],
+            "journalEntry": {
+              "type": "user",
+              "keys": [
+                "parentUuid",
+                "isSidechain",
+                "promptId",
+                "type",
+                "message",
+                "isVisibleInTranscriptOnly",
+                "isCompactSummary",
+                "uuid",
+                "timestamp",
+                "turnPosition",
+                "turnPromptId",
+                "turnOrigin",
+                "summarizedTurnPromptUuids",
+                "userType",
+                "entrypoint",
+                "cwd",
+                "sessionId",
+                "version",
+                "gitBranch",
+                "slug"
+              ],
+              "messageKeys": [
+                "role",
+                "content"
+              ],
+              "contentIs": "string",
+              "contentEqualsStdoutText": true,
+              "timestampEqualsStdout": true,
+              "isCompactSummary": true,
+              "isVisibleInTranscriptOnly": true
+            }
+          }
+        }
+      ],
+      "snapshot": {
+        "stdoutRecordsNamed": [],
+        "journalEntriesNamed": []
+      }
+    },
+    "plan": {
+      "source": "f01-19/plan/run-1",
+      "env": {
+        "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "150000",
+        "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "1"
+      },
+      "providerQueue": [
+        "tool_use toolu_plan Write {\"file_path\": \"__PLANPATH2__\", \"content\": \"# Plan\\n\\nF01-19 PLAN MARKER: read large.txt, then small.txt.\\n\"}",
+        "text Reply one.",
+        "text Reply two.",
+        "tool_use toolu_read Read {\"file_path\": \"{ws}\\\\large.txt\"}",
+        "text <summary>F01-19 SUMMARY MARKER</summary>",
+        "tool_use toolu_again Read {\"file_path\": \"{ws}\\\\small.txt\"}",
+        "text Done."
+      ],
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "One.",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--permission-mode",
+            "plan"
+          ],
+          "stdinUtf8": "",
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "providerRequests": 2,
+          "stdoutKinds": [
+            "system/init",
+            "system/status:compacting",
+            "system/status:failed",
+            "assistant",
+            "user",
+            "assistant",
+            "result/success"
+          ],
+          "userRecords": 1
+        },
+        {
+          "argv": [
+            "-p",
+            "Two.",
+            "--continue",
+            "--output-format",
+            "stream-json",
+            "--verbose"
+          ],
+          "stdinUtf8": "",
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "providerRequests": 1,
+          "stdoutKinds": [
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "userRecords": 0
+        },
+        {
+          "argv": [
+            "-p",
+            "Read large.txt.",
+            "--continue",
+            "--output-format",
+            "stream-json",
+            "--verbose"
+          ],
+          "stdinUtf8": "",
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "providerRequests": 4,
+          "stdoutKinds": [
+            "system/init",
+            "assistant",
+            "user",
+            "system/status:compacting",
+            "system/status:success",
+            "system/compact_boundary",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "result/success"
+          ],
+          "userRecords": 3,
+          "stdout": [
+            {
+              "type": "system",
+              "subtype": "init",
+              "keys": [
+                "type",
+                "subtype",
+                "cwd",
+                "session_id",
+                "tools",
+                "mcp_servers",
+                "model",
+                "permissionMode",
+                "slash_commands",
+                "terminal_slash_commands",
+                "apiKeySource",
+                "claude_code_version",
+                "output_style",
+                "agents",
+                "skills",
+                "plugins",
+                "capabilities",
+                "analytics_disabled",
+                "product_feedback_disabled",
+                "served_by_anthropic",
+                "uuid",
+                "sandbox_enabled",
+                "memory_paths",
+                "original_cwd",
+                "additional_directories",
+                "messaging_socket_path",
+                "fast_mode_state",
+                "fast_mode_disabled_reason",
+                "per_turn_effort_active",
+                "ultrathink_available",
+                "ultrathink_typed_raises",
+                "view_mode",
+                "powershell_path",
+                "written_at"
+              ],
+              "session_id": "{sessionId}",
+              "permissionMode": "default"
+            },
+            {
+              "type": "assistant",
+              "keys": [
+                "type",
+                "message",
+                "parent_tool_use_id",
+                "session_id",
+                "uuid",
+                "timestamp",
+                "request_id"
+              ],
+              "message": {
+                "id": "msg_toolu_read",
+                "content": [
+                  {
+                    "type": "tool_use",
+                    "id": "toolu_read",
+                    "name": "Read",
+                    "input": {
+                      "file_path": "{ws}\\large.txt"
+                    }
+                  }
+                ]
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid1}"
+            },
+            {
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": [
+                  {
+                    "tool_use_id": "toolu_read",
+                    "type": "tool_result",
+                    "content": "{11905 characters, starting \"1\\talpha beta gamma alpha beta gamma alph\"}"
+                  }
+                ]
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid2}",
+              "timestamp": "{timestamp}",
+              "tool_use_result": {
+                "type": "text",
+                "file": {
+                  "filePath": "{ws}\\large.txt",
+                  "content": "{11901 characters, starting \"alpha beta gamma alpha beta gamma alpha \"}",
+                  "numLines": 2,
+                  "startLine": 1,
+                  "totalLines": 2
+                }
+              },
+              "tool_result_meta": [
+                {
+                  "id": "toolu_read",
+                  "permission_decision": {
+                    "decision": "accept",
+                    "source": "config",
+                    "reason_type": "mode"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "system",
+              "subtype": "status",
+              "status": "compacting",
+              "compact_output_chars": 0,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid3}",
+              "written_at": "{writtenAt}"
+            },
+            {
+              "type": "system",
+              "subtype": "status",
+              "status": null,
+              "compact_result": "success",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid4}",
+              "written_at": "{writtenAt}"
+            },
+            {
+              "type": "system",
+              "subtype": "compact_boundary",
+              "uuid": "{uuid5}",
+              "compact_metadata": {
+                "trigger": "auto",
+                "pre_tokens": 2993,
+                "post_tokens": 5720,
+                "cumulative_dropped_tokens": 0,
+                "duration_ms": "{durationMs}",
+                "preserved_segment": {
+                  "head_uuid": "{uuid1}",
+                  "anchor_uuid": "{uuid6}",
+                  "tail_uuid": "{uuid2}"
+                },
+                "preserved_messages": {
+                  "anchor_uuid": "{uuid6}",
+                  "uuids": [
+                    "{uuid1}",
+                    "{uuid2}"
+                  ],
+                  "all_uuids": [
+                    "{uuid1}",
+                    "{uuid2}"
+                  ]
+                }
+              },
+              "logical_parent_uuid": "{uuid2}",
+              "session_id": "{sessionId}",
+              "written_at": "{writtenAt}"
+            },
+            {
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "{996 characters, starting \"This session is being continued from a p\"}"
+                  }
+                ]
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid6}",
+              "timestamp": "{timestamp}",
+              "isSynthetic": true
+            },
+            {
+              "type": "assistant",
+              "keys": [
+                "type",
+                "message",
+                "parent_tool_use_id",
+                "session_id",
+                "uuid",
+                "timestamp",
+                "request_id"
+              ],
+              "message": {
+                "id": "msg_toolu_again",
+                "content": [
+                  {
+                    "type": "tool_use",
+                    "id": "toolu_again",
+                    "name": "Read",
+                    "input": {
+                      "file_path": "{ws}\\small.txt"
+                    }
+                  }
+                ]
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid7}"
+            },
+            {
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": [
+                  {
+                    "tool_use_id": "toolu_again",
+                    "type": "tool_result",
+                    "content": "1\tSecond result."
+                  }
+                ]
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid8}",
+              "timestamp": "{timestamp}",
+              "tool_use_result": {
+                "type": "text",
+                "file": {
+                  "filePath": "{ws}\\small.txt",
+                  "content": "Second result.",
+                  "numLines": 1,
+                  "startLine": 1,
+                  "totalLines": 1
+                }
+              },
+              "tool_result_meta": [
+                {
+                  "id": "toolu_again",
+                  "permission_decision": {
+                    "decision": "accept",
+                    "source": "config",
+                    "reason_type": "mode"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "assistant",
+              "keys": [
+                "type",
+                "message",
+                "parent_tool_use_id",
+                "session_id",
+                "uuid",
+                "timestamp",
+                "request_id"
+              ],
+              "message": {
+                "id": "msg_done",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Done."
+                  }
+                ]
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid9}"
+            },
+            {
+              "type": "result",
+              "subtype": "success",
+              "keys": [
+                "duration_api_ms",
+                "stop_reason",
+                "session_id",
+                "total_cost_usd",
+                "usage",
+                "modelUsage",
+                "permission_denials",
+                "terminal_reason",
+                "fast_mode_state",
+                "fast_mode_disabled_reason",
+                "subagent_stats",
+                "safety_stops",
+                "is_error",
+                "num_turns",
+                "subtype",
+                "api_error_status",
+                "result",
+                "ttft_ms",
+                "type",
+                "duration_ms",
+                "uuid",
+                "ttft_stream_ms",
+                "time_to_request_ms",
+                "first_content_frame_ms",
+                "queued_turn_count",
+                "result_index",
+                "model_usage_since_last_result",
+                "written_at"
+              ],
+              "is_error": false,
+              "num_turns": 4,
+              "result": "Done.",
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "session_id": "{sessionId}"
+            }
+          ],
+          "identifiers": {
+            "summaryFollowsBoundary": true,
+            "summaryUuidIsAnchor": true,
+            "summaryUuidDiffersFromBoundary": true,
+            "allStreamUuidsDistinct": true,
+            "sessionIdSame": true,
+            "logicalParentIsLastToolResult": true,
+            "summaryTimestampBeforeBoundaryWrittenAt": true,
+            "summaryUuidInJournal": true
+          },
+          "summary": {
+            "characters": 1126,
+            "marker": "F01-19 SUMMARY MARKER",
+            "markerOccurrences": 1,
+            "markerLine": 6,
+            "lines": 12,
+            "namesTranscriptPath": "{transcriptPath}",
+            "toolsUsedBeforeSummary": [
+              "Read",
+              "Write"
+            ],
+            "carriedAsFirstBlockOfRequests": [
+              6,
+              7
+            ],
+            "journalEntry": {
+              "type": "user",
+              "keys": [
+                "parentUuid",
+                "isSidechain",
+                "promptId",
+                "type",
+                "message",
+                "isVisibleInTranscriptOnly",
+                "isCompactSummary",
+                "uuid",
+                "timestamp",
+                "turnPosition",
+                "turnPromptId",
+                "turnOrigin",
+                "summarizedTurnPromptUuids",
+                "userType",
+                "entrypoint",
+                "cwd",
+                "sessionId",
+                "version",
+                "gitBranch",
+                "slug"
+              ],
+              "messageKeys": [
+                "role",
+                "content"
+              ],
+              "contentIs": "string",
+              "contentEqualsStdoutText": true,
+              "timestampEqualsStdout": true,
+              "isCompactSummary": true,
+              "isVisibleInTranscriptOnly": true
+            }
+          }
+        }
+      ],
+      "snapshot": {
+        "stdoutRecordsNamed": [],
+        "journalEntriesNamed": [
+          "plan_file_reference"
+        ],
+        "planFileReference": {
+          "keys": [
+            "parentUuid",
+            "isSidechain",
+            "attachment",
+            "type",
+            "uuid",
+            "timestamp",
+            "rendered",
+            "renderedRole",
+            "userType",
+            "entrypoint",
+            "cwd",
+            "sessionId",
+            "version",
+            "gitBranch",
+            "slug"
+          ],
+          "attachmentKeys": [
+            "type",
+            "planFilePath",
+            "planContent"
+          ],
+          "planFilePath": "{profileDir}\\plans\\{planSlug}.md",
+          "planContentEqualsPlanFile": true,
+          "position": "after the summary entry",
+          "entriesBetweenSummaryAndIt": 0
+        }
+      }
+    }
+  },
+  "agreement": {
+    "case": "success",
+    "runs": [
+      "run-1",
+      "run-2"
+    ],
+    "sameStdoutKinds": true
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} is {home}\\ws and {profileDir} is {home}\\profile. {projectKey} is the workspace's folder name under projects and {planSlug} the plan file's generated name. {transcriptPath} is {profileDir}\\projects\\{projectKey}\\{sessionId}.jsonl. The captures used backslashes.",
+    "{dummyKey} masks the dummy API key. {mockPort} and {proxyPort} are the mock and dead proxy ports. {gitSh} and {sshStub} are the shell and guard script paths in GIT_SSH_COMMAND.",
+    "{sessionId} is the Session's ID. {uuidN} numbers the other UUIDs of the case's third launch by first appearance, so equal tokens are equal UUIDs within a case. {timestamp} and {writtenAt} mask ISO times, {durationMs} the duration_ms value and {requestId} the request IDs.",
+    "stdout keeps every record of the third launch in captured order, with key order and omissions. User, status and boundary records are whole. init, assistant and result records keep their keys and the listed fields. A string longer than 400 characters is replaced by its length and first 40 characters.",
+    "stdoutKinds lists every record as type/subtype, a status record with :<status or compact_result>. Launches 1 and 2 keep only stdoutKinds.",
+    "summary describes the success and start summary text without the reference's wording: its length, the marker and its line, the tools it names and the requests whose first message carries it as its first text block. Its characters count the decoded text before path substitution and describe this capture only. identifiers holds relationships checked on the raw capture."
+  ],
+  "identity": {
+    "substitutions": {
+      "profileDirectory": ".claude.json and the profile paths follow ADR 0004.",
+      "variables": "CLAUDE_CODE_AUTO_COMPACT_WINDOW and CLAUDE_AUTOCOMPACT_PCT_OVERRIDE follow ADR 0004 and ADR 0046."
+    },
+    "undecided": {
+      "summaryText": "The summary's wording is the Provider prose of ADR 0025 as amended by ADR 0079; Ryuzi sends and writes its own."
+    }
+  },
+  "coverage": "One run of each case, the case success twice with the same stdout kinds. Covered: a successful automatic compaction after a tool result, the same Turn with every summary request refused (8 refusals, compaction failed), the same Turn below the threshold, a successful compaction before a Turn, and a Session with plan text. Not covered: a manual /compact prompt, a compaction under --replay-user-messages, a summary under a sub-agent, an interrupted summary. No file_snapshot record or entry appeared in any case: the plan case saved its plan text as an attachment entry plan_file_reference after the summary entry, with no stream record. Ryuzi lacks that journal entry and F07 owns restoring the plan after compaction. The first launch of every case with the threshold variables wrote a failed compaction status (compact_error too_few_groups) and no summary; ticket 15 owns those statuses."
+}

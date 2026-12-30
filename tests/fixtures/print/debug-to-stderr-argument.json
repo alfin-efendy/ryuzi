@@ -1,0 +1,223 @@
+{
+  "case": "debug-to-stderr-argument",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "ac8ea854-3241-4d13-bb6c-45048e9fc800",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "SHA-256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Inside a command sandbox. Each run has a fresh home, profile, temporary directory and trusted workspace. HOME and USERPROFILE name {home}. TEMP and TMP name {home}\\temp. The working directory is {ws}.",
+    "The initial {profile}\\.claude.json contains only projects with hasTrustDialogAccepted true under the forward-slash spelling of {ws}. User settings in {profile}\\settings.json are {\"disableAutoMode\":\"disable\"}.",
+    "System PATH, color off, telemetry, nonessential traffic and updates disabled. HTTP_PROXY and HTTPS_PROXY point at a dead loopback proxy. NO_PROXY=127.0.0.1,localhost. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND points at a stub.",
+    "Dummy API key and a loopback mock. The default reply for a title request is ok. Stdin is at EOF on each launch.",
+    "Each queued stream starts with 12 input tokens and 1 output token, sends one block in one delta and finishes with 5 output tokens. The mock substitutes the requested model."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse"
+    ],
+    "reply": "DEBUG_DONE",
+    "usage": {
+      "input_tokens": 12,
+      "output_tokens": 5
+    }
+  },
+  "cases": [
+    {
+      "name": "c8-debug",
+      "argv": [
+        "-p",
+        "DEBUG_INPUT",
+        "--debug-to-stderr",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "stdinUtf8": "",
+      "queuedReply": {
+        "file": "queue-1.sse",
+        "id": "msg_c8_1",
+        "stop_reason": "end_turn",
+        "requestSeq": 1
+      },
+      "expect": {
+        "stdoutUtf8": "DEBUG_DONE\n",
+        "exitCode": 0,
+        "providerRequests": 1,
+        "promptBlockUtf8": "DEBUG_INPUT",
+        "proseCharacters": {
+          "systemTextCharacters": [
+            74,
+            62,
+            7111
+          ],
+          "messages[0].content[0].text": 580,
+          "messages[1].content[0].text": 9259
+        },
+        "stderrLineCount": 190,
+        "stderrFraming": "fixtures/print/debug-to-stderr.json cases[0].expect.stderrFraming",
+        "stderrLevels": {
+          "[DEBUG]": 186,
+          "[ERROR]": 2,
+          "[INFO]": 1,
+          "[WARN]": 1
+        },
+        "firstLine": {
+          "line": 1,
+          "afterFirstLineMs": 0,
+          "characters": 67,
+          "prefix60": "{timestamp} [DEBUG] MDM settings load completed"
+        },
+        "settingsWarning": {
+          "line": 110,
+          "afterFirstLineMs": 1242,
+          "characters": 79,
+          "prefix60": "{timestamp} [WARN] auto mode disabled: disableA"
+        },
+        "optionLines": [
+          {
+            "line": 15,
+            "afterFirstLineMs": 1094,
+            "characters": 1046,
+            "prefix60": "{timestamp} [ERROR] CA certs: Dropped the certi"
+          },
+          {
+            "line": 81,
+            "afterFirstLineMs": 1221,
+            "characters": 103,
+            "prefix60": "{timestamp} [DEBUG] Total plugin skills loaded:"
+          },
+          {
+            "line": 116,
+            "afterFirstLineMs": 1259,
+            "characters": 240,
+            "prefix60": "{timestamp} [DEBUG] plugin cc-plugin-agents-md:"
+          },
+          {
+            "line": 117,
+            "afterFirstLineMs": 1260,
+            "characters": 213,
+            "prefix60": "{timestamp} [DEBUG] plugin cc-plugin-privacy: n"
+          }
+        ],
+        "watchLines": [
+          {
+            "line": 150,
+            "afterFirstLineMs": 1360,
+            "characters": 187,
+            "prefix60": "{timestamp} [DEBUG] Watching {run}\\ws for {run}"
+          },
+          {
+            "line": 151,
+            "afterFirstLineMs": 1360,
+            "characters": 154,
+            "prefix60": "{timestamp} [DEBUG] Watching for changes in set"
+          }
+        ],
+        "lockLines": [
+          {
+            "line": 152,
+            "afterFirstLineMs": 1364,
+            "characters": 116,
+            "prefix60": "{timestamp} [DEBUG] Lock acquisition took longe"
+          }
+        ],
+        "watchText": "fixtures/print/debug-to-stderr.json cases[0].expect.stderrLinesNormalized[148] and [149] with {run}\\ws and {run}\\profile",
+        "lockText": "fixtures/print/debug-to-stderr.json cases[0].expect.stderrTimingDependentLines (Lock acquisition)",
+        "watchVerdictLines": 0
+      },
+      "observed": {
+        "stdoutBytes": 11,
+        "stderrBytes": 24397,
+        "seconds": 1.67
+      }
+    },
+    {
+      "name": "c8-control",
+      "argv": [
+        "-p",
+        "DEBUG_INPUT",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "stdinUtf8": "",
+      "queuedReply": {
+        "file": "queue-1.sse",
+        "id": "msg_c8_2",
+        "stop_reason": "end_turn",
+        "requestSeq": 1
+      },
+      "expect": {
+        "stdoutUtf8": "DEBUG_DONE\n",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 1,
+        "promptBlockUtf8": "fixtures/print/prompt-argument-and-text-formats.json $.cases[0].promptBlockUtf8 with this case's argv[1]",
+        "proseCharacters": {
+          "systemTextCharacters": [
+            74,
+            62,
+            7115
+          ],
+          "messages[0].content[0].text": 580,
+          "messages[1].content[0].text": 9261
+        },
+        "stderrLineCount": 0,
+        "watchLines": [],
+        "lockLines": []
+      },
+      "observed": {
+        "stdoutBytes": 11,
+        "stderrBytes": 0,
+        "seconds": 1.67
+      }
+    }
+  ],
+  "expected": {
+    "request": {
+      "model": "claude-opus-5-5",
+      "toolsOffered": "fixtures/authorization/bash-default-deny-print.json expected.toolsOffered",
+      "toolInputs": "fixtures/cli/combined-continue-prompt.json expected.request.propertiesInOrder and fixtures/cli/combined-continue-prompt.json expected.request.findingProperties",
+      "descriptionCharacters": "fixtures/cli/combined-continue-prompt.json expected.request.descriptionCharacters",
+      "promptPlacement": "Request 1, user messages[0].content[1].text"
+    },
+    "entriesAfterExit": {
+      "profile": "fixtures/print/stdin-text.json expected.entriesAfterExit.profile plus settings.json from the seed. Neither run leaves debug/.",
+      "temporary": "fixtures/print/stdin-text.json expected.entriesAfterExit temporary directory and fileWatchProbe.entries in both runs. See fixtures/print/file-watch-probe-timing.json expected.fileWatchProbe.compare.",
+      "workspace": "empty"
+    },
+    "diagnostics": "The option-line filter also matched certificate and plugin diagnostics. No line contains --debug-to-stderr or --sdk-url. Line numbers start at one.",
+    "processes": {
+      "runningAfterExit": 0
+    },
+    "nonLoopback": []
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws directory and {profile} its profile directory. {dummyKey} and {mockPort} stand for the per-run key and loopback port.",
+    "Each case queues provider.reply once with the ID in queuedReply. The file name is relative to the capture. requestSeq counts from one and is null for an unused reply.",
+    "Elapsed seconds and stream byte counts are observations before normalization.",
+    "Message, block and tool indexes start at zero. Prose lengths count Unicode code points before substitutions. systemTextCharacters follows system[].text in order. Tool description lengths follow tools[].description in every request. No case markers occur in those descriptions or the system text.",
+    "{sessionId} is local to one run. Profile path substitutions follow fixtures/print/stdin-text.json normalizations.",
+    "{run} is the per-run home directory in stderr. Prefixes take the first 60 characters with that directory shortened to five characters, then replace the leading UTC timestamp with {timestamp}. Time offsets are milliseconds from stderr line 1. Lengths exclude LF."
+  ],
+  "identity": {
+    "undecided": {
+      "model": "claude-opus-5-5 is the supplied model ID.",
+      "profile": ".claude.json and CLAUDE_CONFIG_DIR are comparator names."
+    },
+    "debug": "The lock line names Claude and the workspace watch names .claude. See fixtures/print/debug-to-stderr.json identity."
+  },
+  "coverage": "2 variants of print-debug-and-sdk-duplicates, one run each inside a command sandbox. No repeat runs to compare. Exact pipe closure times and onboarding status are unverified. Both runs have identical stdout and profile paths. The diagnostic timing and line count are single observations."
+}

@@ -1,0 +1,27 @@
+{
+  "case": "root-version",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "a2d21697-6df4-4918-8d8f-30151ee0dffe",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "fresh profile and workspace; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
+    "no provider keys supplied",
+    "color disabled",
+    "piped stdin, stdout and stderr"
+  ],
+  "argv": ["--version"],
+  "stdinUtf8": "",
+  "expected": {
+    "stdoutUtf8Template": "{packageVersion} (Ryuzi)\n",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "stillEmptyAfterExit": [
+      "workspace", "home (excluding the probe directories inside it)", "configuration", "local app data", "roaming app data",
+      "temporary directory"
+    ]
+  },
+  "normalizations": ["Substitute the Ryuzi package version and display name only; preserve punctuation, spacing and the final LF."],
+  "coverage": "The same bytes, status and directory effects as the --version runs recorded with short-version.json, whose home directory sat beside the workspace."
+}

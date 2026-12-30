@@ -1,0 +1,362 @@
+{
+  "case": "bg-start-1-print",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "7076caf7-8c7c-4ce1-99ef-7b361ea82479",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Case bg-start-1. Two run folders per case; the results are those of the run outside the command sandbox.",
+    "The run outside the command sandbox used the offline harness: fresh home, profile, app data and temporary directories; loopback mock Provider, dead proxy and telemetry off; working directory {ws}.",
+    "Profile .claude.json trusts {ws}. {profile}\\settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}. Workspace starts with .claude\\settings.local.json holding {\"permissions\":{\"allow\":[\"Bash\",\"Monitor\",\"TaskStop\"]}}.",
+    "No hook and no MCP server is configured. The Model is claude-haiku-5-5 (--model claude-haiku-5-5).",
+    "Provider queueEvents describe the queue in fixture notation; the fallback reply is ok. No title request occurred."
+  ],
+  "provider": {
+    "tool": "pymock.py",
+    "targetModel": "claude-haiku-5-5",
+    "reply": "ok",
+    "queue": "One FIFO per run for the target Model. Delays precede the first event.",
+    "queueEvents": [
+      {
+        "queuedToolUse": {
+          "id": "tu_bg_s1_1",
+          "name": "Bash",
+          "input": {
+            "command": "sleep 3; echo BG_END > bg_end.txt",
+            "description": "BG_START",
+            "run_in_background": true
+          }
+        }
+      },
+      { "delayMs": 7000, "text": "Started." },
+      { "text": "Ack 1." },
+      { "text": "Ack 2." }
+    ]
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{temp}",
+    "TMP": "{temp}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "userSettings": { "theme": "auto", "disableAutoMode": "disable" },
+  "userSettingsFile": {
+    "path": "MEASURED/raw/n108/bg-start-1/run-2/profile/settings.json",
+    "bytes": 56,
+    "lineEnds": "CRLF",
+    "finalNewline": false
+  },
+  "seededFiles": {
+    "{ws}\\.claude\\settings.local.json": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash\",\n      \"Monitor\",\n      \"TaskStop\"\n    ]\n  }\n}"
+  },
+  "argv": [
+    "-p",
+    "Run the background command.",
+    "--model",
+    "claude-haiku-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+  ],
+  "stdinUtf8": "",
+  "summary": "A Bash call with run_in_background returns a task ID and output path at once. The command completes with exit code 0, writes bg_end.txt, and its completion arrives in a task notification answered by Ack 1.",
+  "expected": {
+    "providerRequests": 3,
+    "requestOrder": "Requests 1, 2 and 3 receive queue events 1, 2 and 3; event 4 is unused. Request 2 replays the Bash tool_use from queue event 1 and its result; request 3 replays Started. from queue event 2 and the task notification at messages[6] block 0.",
+    "requests": [
+      {
+        "n": 1,
+        "model": "claude-haiku-5-5",
+        "stream": true,
+        "tools": "fixtures/context/tool-search-select-print.json cases[0].observed.launches[0].requests[0].tools",
+        "messages": [
+          {
+            "index": 0,
+            "role": "user",
+            "content": [
+              { "type": "text", "kind": "attributionReminder", "length": 581 },
+              { "type": "text", "text": "Run the background command." }
+            ]
+          },
+          {
+            "index": 1,
+            "role": "system",
+            "content": [
+              {
+                "type": "text",
+                "kind": "environment",
+                "length": 9315,
+                "markers": ["# Environment", "Primary working directory: {ws}", "Platform: win32", "Shell: bash"],
+                "deferredAnnouncement": "fixtures/context/tool-search-select-print.json cases[0].observed.launches[0].requests[0].newMessages[1].content[0].text.keptParagraphs[0]"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "n": 2,
+        "model": "claude-haiku-5-5",
+        "stream": true,
+        "tools": "As in request 1.",
+        "newMessages": [
+          {
+            "index": 1,
+            "role": "system",
+            "content": "string",
+            "sameAs": "request 1 messages[1].content"
+          },
+          {
+            "index": 2,
+            "role": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "tu_bg_s1_1",
+                "name": "Bash",
+                "input": {
+                  "command": "sleep 3; echo BG_END > bg_end.txt",
+                  "description": "BG_START",
+                  "run_in_background": true
+                }
+              }
+            ]
+          },
+          {
+            "index": 3,
+            "role": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "tu_bg_s1_1",
+                "is_error": false,
+                "content": "expected.toolResults[0].content"
+              }
+            ]
+          },
+          {
+            "index": 4,
+            "role": "system",
+            "content": [
+              { "type": "text", "text": "<total_tokens>14999983 tokens left</total_tokens>" }
+            ]
+          }
+        ]
+      },
+      {
+        "n": 3,
+        "model": "claude-haiku-5-5",
+        "stream": true,
+        "tools": "As in request 1.",
+        "newMessages": [
+          {
+            "index": 4,
+            "role": "system",
+            "content": "string",
+            "sameAs": "request 2 messages[4].content"
+          },
+          {
+            "index": 5,
+            "role": "assistant",
+            "content": [
+              { "type": "text", "text": "Started." }
+            ]
+          },
+          {
+            "index": 6,
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "kind": "taskNotification",
+                "length": 916,
+                "notification": "expected.notification"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "toolResults": [
+      {
+        "request": 2,
+        "message": 3,
+        "block": 0,
+        "type": "tool_result",
+        "tool_use_id": "tu_bg_s1_1",
+        "is_error": false,
+        "content": "fixtures/authorization/bash-failures-print.json $.cases[3].expect.secondRequestToolResult.content",
+        "contentLength": 322,
+        "guidanceLength": 52,
+        "guidanceMarkers": ["To check interim output", "use Read on that file path"]
+      }
+    ],
+    "toolUseResult": {
+      "stdout": "",
+      "stderr": "",
+      "interrupted": false,
+      "isImage": false,
+      "noOutputExpected": false,
+      "backgroundTaskId": "{taskId}",
+      "backgroundOutputPath": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output"
+    },
+    "journal": {
+      "line": 25,
+      "tool_use_ids": ["tu_bg_s1_1"],
+      "toolUseResult": "expected.toolUseResult"
+    },
+    "permission": "The Bash tool_result_meta permission_decision is {\"decision\":\"accept\",\"source\":\"user_permanent\",\"reason_type\":\"rule\"}.",
+    "taskIdForm": "^b[a-z0-9]{8}$",
+    "stdoutSequence": [
+      "system/init",
+      "assistant",
+      "system/background_tasks_changed",
+      "system/task_started",
+      "user",
+      "system/task_updated",
+      "system/task_notification",
+      "system/background_tasks_changed",
+      "assistant",
+      "result/success",
+      "system/init",
+      "assistant",
+      "result/success"
+    ],
+    "taskRecords": [
+      {
+        "index": 3,
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": [
+          {
+            "task_id": "{taskId}",
+            "run_id": "{runId}",
+            "task_type": "local_bash",
+            "description": "BG_START",
+            "start_time": "{epochMs}"
+          }
+        ]
+      },
+      {
+        "index": 4,
+        "type": "system",
+        "subtype": "task_started",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "tu_bg_s1_1",
+        "description": "BG_START",
+        "is_backgrounded": true,
+        "task_type": "local_bash"
+      },
+      {
+        "index": 6,
+        "type": "system",
+        "subtype": "task_updated",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "patch": { "status": "completed", "end_time": "{epochMs}" }
+      },
+      {
+        "index": 7,
+        "type": "system",
+        "subtype": "task_notification",
+        "task_id": "{taskId}",
+        "run_id": "{runId}",
+        "tool_use_id": "tu_bg_s1_1",
+        "status": "completed",
+        "output_file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+        "summary": "Background command \"BG_START\" completed (exit code 0)",
+        "duration_ms": 3081
+      },
+      {
+        "index": 8,
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": []
+      }
+    ],
+    "recordVolatileKeys": ["uuid", "session_id", "written_at"],
+    "notification": {
+      "request": 3,
+      "message": 6,
+      "block": 0,
+      "type": "text",
+      "length": 916,
+      "shape": "fixtures/authorization/bash-failures-print.json $.cases[3].expect.thirdRequest",
+      "markers": [
+        "<system-reminder>",
+        "[SYSTEM NOTIFICATION - NOT USER INPUT]",
+        "<task-notification>",
+        "<task-id>{taskId}</task-id>",
+        "<tool-use-id>tu_bg_s1_1</tool-use-id>",
+        "<status>completed</status>",
+        "Background command \"BG_START\" completed (exit code 0)"
+      ],
+      "taskNotification": {
+        "task-id": "{taskId}",
+        "tool-use-id": "tu_bg_s1_1",
+        "output-file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+        "status": "completed",
+        "summary": "Background command \"BG_START\" completed (exit code 0)"
+      }
+    },
+    "resultRecords": [
+      {
+        "resultIndex": 0,
+        "subtype": "success",
+        "is_error": false,
+        "result": "Started.",
+        "num_turns": 2,
+        "stop_reason": "end_turn",
+        "permission_denials": []
+      },
+      {
+        "resultIndex": 1,
+        "subtype": "success",
+        "is_error": false,
+        "result": "Ack 1.",
+        "num_turns": 1,
+        "stop_reason": "end_turn",
+        "permission_denials": [],
+        "origin": { "kind": "task-notification", "producer": "session-task", "runId": "{runId}" }
+      }
+    ],
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "files": {
+      "workspace": "Seeded .claude/settings.local.json and bg_end.txt with content \"BG_END\\n\".",
+      "temporary": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output exists with content \"\\n[exited with code 0]\\n\".",
+      "processesLeft": "none"
+    },
+    "network": "No non-loopback endpoints recorded."
+  },
+  "identity": {
+    "undecided": {
+      "product": "Claude Code in the comparator conditions and Claude Haiku 5.5 in the attribution reminder at messages[0].content[0]; the Model ID claude-haiku-5-5 is recorded as sent.",
+      "paths": "CLAUDE_ and ANTHROPIC_ environment prefixes, .claude.json, profile\\settings.json, workspace .claude\\settings.local.json and temporary claude directory."
+    }
+  },
+  "normalizations": [
+    "{home} is the run root (also HOME and USERPROFILE), {ws} its ws directory, {profile} its profile directory and {temp} its temp directory. {mockPort} and {proxyPort} are loopback ports, {dummyKey} the dummy credential and {sshStub} the Git SSH stub command.",
+    "{taskId} is the 9-character background task identifier matching ^b[a-z0-9]{8}$; {hex16} is the 16-digit lowercase hexadecimal directory under temp\\claude; {sessionId} is the Session UUID; {runId} is the random task run identifier in stream records; {epochMs} is a millisecond timestamp in stream records.",
+    "Message and block numbers start at 0; request numbers start at 1; taskRecords[].index is the 1-based stdout record number. Lengths count Unicode characters before substitutions. Tool results omit cache_control; a result without the member is written \"is_error\": \"no is_error member\". contentLength counts the full captured tool result string; content references the shared text and the guidance suffix is given by guidanceLength and guidanceMarkers."
+  ],
+  "coverage": "Two run folders per case; the results are those of the run outside the command sandbox. One outside run; repeatability of the outside result was not measured. The command exited 0, wrote bg_end.txt and the task output file recorded its exit. Not covered: a failing or killed background command, reading the output file through Read, stopping the task, and title requests."
+}

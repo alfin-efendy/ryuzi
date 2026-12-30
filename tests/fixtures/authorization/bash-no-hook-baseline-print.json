@@ -1,0 +1,519 @@
+{
+  "case": "bash-no-hook-baseline-print",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "fdb7ef2f-64aa-4ebd-9352-5378a751b22b",
+  "platform": "Windows",
+  "host": "none: print mode with stdout and stderr captured separately, conhost.exe in the process log",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "summary": "With no hook configured and no permission rule, default-mode print runs refuse the shell-operator form, the redirection inside the Workspace and mkdir in the Workspace, and run echo $HOME, ls *.txt, false || echo two, echo one 2>&1 and git diff HEAD~2. This is the no-hook baseline for the hook allow reach cases.",
+  "conditions": [
+    "Each case has two run folders; the results are those of the run outside the command sandbox. Each run has its own home, profile, app data, temporary directory and trusted workspace.",
+    "The profile's .claude.json starts with only the workspace entry in projects with hasTrustDialogAccepted true. User settings are in {profileDir}\\settings.json and hold only disableAutoMode disable; no hooks key and no permission rule are present.",
+    "PATH contains System32, Windows, Wbem and WindowsPowerShell. The Provider is on loopback. Both proxies point to a dead loopback port.",
+    "Provider args describe replay of the captured six-event streams in queue order. The original mock command line is absent.",
+    "The top-level argv is the first case's. Each case lists its complete arguments. Every case is launched with -p and output-format json and permission-mode default with model claude-opus-5-5."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse"
+    ],
+    "scripts": "For each case, queue-1's message_start.message.id is the case's tool_use_id prefixed with msg_ (hc-nohook-a: msg_tu_hc_nh_a) and content_block_start.content_block.id is that tool_use_id (tu_hc_nh_a for hc-nohook-a); the single Bash tool_use block has input {\"command\": ...}. queue-2 has the same message id and a text block 'Done.'. Both queued replies are used: request 1 receives queue-1, request 2 receives queue-2."
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "contributions": {
+    "{profileDir}/settings.json": "{\n  \"disableAutoMode\": \"disable\"\n}",
+    "{profileDir}/.claude.json": "{\n  \"projects\": {\n    \"{wsFwd}\": {\n      \"hasTrustDialogAccepted\": true\n    }\n  }\n}",
+    "{outside}/": "an empty folder exists before launch."
+  },
+  "argv": [
+    "-p",
+    "Run it.",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "default",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "hc-nohook-a",
+      "argv": [
+        "-p",
+        "Run it.",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "toolCall": {
+          "tool_use_id": "tu_hc_nh_a",
+          "name": "Bash",
+          "input": {
+            "command": "echo $HOME"
+          }
+        },
+        "secondRequestToolResult": "is_error false with content {homePosix}, the Git Bash home path recorded as {home} in fixtures/authorization/bash-shapes-print.json cases[8].expect.result; here tool_use_id is tu_hc_nh_a.",
+        "textLengths": {
+          "system[2]": 7115,
+          "environment": 9261
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "Done.",
+          "permission_denials": "empty, as in fixtures/authorization/bash-shapes-print.json cases[8].expect.permission_denials"
+        },
+        "filesAfterExit": {},
+        "journal": {
+          "types": ["assistant", "last-prompt", "atis-latch", "api-request-route", "user", "attachment:prompt_snapshot", "api-request", "assistant", "last-prompt", "atis-latch", "api-request-route", "cost-state"],
+          "toolDenialKind": "absent",
+          "permissionDecision": {"decision": "accept", "source": "config", "reasonType": "subcommandResults"}
+        }
+      }
+    },
+    {
+      "name": "hc-nohook-b",
+      "argv": [
+        "-p",
+        "Run it.",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "toolCall": {
+          "tool_use_id": "tu_hc_nh_b",
+          "name": "Bash",
+          "input": {
+            "command": "(echo one)"
+          }
+        },
+        "secondRequestToolResult": {
+          "type": "tool_result",
+          "content": "This command uses shell operators that require approval for safety",
+          "is_error": true,
+          "tool_use_id": "tu_hc_nh_b"
+        },
+        "textLengths": {
+          "system[2]": 7115,
+          "environment": 9261
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "Done.",
+          "permission_denials": [
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "tu_hc_nh_b",
+              "tool_input": {
+                "command": "(echo one)"
+              }
+            }
+          ]
+        },
+        "filesAfterExit": {},
+        "journal": {
+          "types": ["assistant", "user", "attachment:prompt_snapshot", "last-prompt", "atis-latch", "api-request-route", "api-request", "assistant", "cost-state"],
+          "toolDenialKind": "user-rejected",
+          "permissionDecision": {"decision": "reject", "source": "config", "reasonCode": "bashMiss:shell-operators"}
+        }
+      }
+    },
+    {
+      "name": "hc-nohook-c",
+      "argv": [
+        "-p",
+        "Run it.",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "seeded": {
+        "{ws}/notes.txt": "note line\n"
+      },
+      "expect": {
+        "toolCall": {
+          "tool_use_id": "tu_hc_nh_c",
+          "name": "Bash",
+          "input": {
+            "command": "cat notes.txt >> log.txt"
+          }
+        },
+        "secondRequestToolResult": {
+          "type": "tool_result",
+          "content": "Output redirection to '{ws}\\log.txt' needs approval. The path is inside the working directories for this session ('{ws}'), and {productName} asks before a shell command creates, changes or removes files there.",
+          "is_error": true,
+          "tool_use_id": "tu_hc_nh_c"
+        },
+        "textLengths": {
+          "system[2]": 7115,
+          "environment": 9261
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "Done.",
+          "permission_denials": [
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "tu_hc_nh_c",
+              "tool_input": {
+                "command": "cat notes.txt >> log.txt"
+              }
+            }
+          ]
+        },
+        "filesAfterExit": {
+          "{ws}/notes.txt": {
+            "type": "file",
+            "exists": true,
+            "content": "note line\n"
+          },
+          "{ws}/log.txt": {
+            "type": "file",
+            "exists": false
+          }
+        },
+        "journal": {
+          "types": ["assistant", "user", "attachment:prompt_snapshot", "last-prompt", "atis-latch", "api-request-route", "api-request", "assistant", "cost-state"],
+          "toolDenialKind": "user-rejected",
+          "permissionDecision": {"decision": "reject", "source": "config", "reasonCode": "unknown"}
+        }
+      }
+    },
+    {
+      "name": "hc-nohook-d",
+      "argv": [
+        "-p",
+        "Run it.",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "seeded": {
+        "{ws}/a.txt": "a\n",
+        "{ws}/b.txt": "b\n"
+      },
+      "expect": {
+        "toolCall": {
+          "tool_use_id": "tu_hc_nh_d",
+          "name": "Bash",
+          "input": {
+            "command": "ls *.txt"
+          }
+        },
+        "secondRequestToolResult": {
+          "type": "tool_result",
+          "content": "a.txt\nb.txt",
+          "is_error": false,
+          "tool_use_id": "tu_hc_nh_d"
+        },
+        "textLengths": {
+          "system[2]": 7115,
+          "environment": 9261
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "Done.",
+          "permission_denials": []
+        },
+        "filesAfterExit": {
+          "{ws}/a.txt": {
+            "type": "file",
+            "exists": true,
+            "content": "a\n"
+          },
+          "{ws}/b.txt": {
+            "type": "file",
+            "exists": true,
+            "content": "b\n"
+          }
+        },
+        "journal": {
+          "types": ["assistant", "last-prompt", "atis-latch", "api-request-route", "user", "attachment:prompt_snapshot", "api-request", "assistant", "last-prompt", "atis-latch", "api-request-route", "cost-state"],
+          "toolDenialKind": "absent",
+          "permissionDecision": {"decision": "accept", "source": "config", "reasonType": "subcommandResults"}
+        }
+      }
+    },
+    {
+      "name": "hc-nohook-e",
+      "argv": [
+        "-p",
+        "Run it.",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "toolCall": {
+          "tool_use_id": "tu_hc_nh_e",
+          "name": "Bash",
+          "input": {
+            "command": "false || echo two"
+          }
+        },
+        "secondRequestToolResult": {
+          "type": "tool_result",
+          "content": "two",
+          "is_error": false,
+          "tool_use_id": "tu_hc_nh_e"
+        },
+        "textLengths": {
+          "system[2]": 7115,
+          "environment": 9261
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "Done.",
+          "permission_denials": []
+        },
+        "filesAfterExit": {},
+        "journal": {
+          "types": ["assistant", "last-prompt", "atis-latch", "api-request-route", "user", "attachment:prompt_snapshot", "api-request", "assistant", "last-prompt", "atis-latch", "api-request-route", "cost-state"],
+          "toolDenialKind": "absent",
+          "permissionDecision": {"decision": "accept", "source": "config", "reasonType": "subcommandResults"}
+        }
+      }
+    },
+    {
+      "name": "hc-nohook-f",
+      "argv": [
+        "-p",
+        "Run it.",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "toolCall": {
+          "tool_use_id": "tu_hc_nh_f",
+          "name": "Bash",
+          "input": {
+            "command": "mkdir -v sub"
+          }
+        },
+        "secondRequestToolResult": "Content and is_error true match fixtures/authorization/bash-default-deny-print.json expected.secondRequestToolResult and fixtures/authorization/dont-ask-and-bypass-print.json cases[0].expect.secondRequestToolResult with '{ws}\\sub' for '{ws}\\marker' for the mkdir -v sub call; here tool_use_id is tu_hc_nh_f; the content is 308 characters (Unicode scalar values) in the run-2 log before placeholder substitution.",
+        "textLengths": {
+          "system[2]": 7115,
+          "environment": 9261
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "Done.",
+          "permission_denials": [
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "tu_hc_nh_f",
+              "tool_input": {
+                "command": "mkdir -v sub"
+              }
+            }
+          ]
+        },
+        "filesAfterExit": {
+          "{ws}/sub": {
+            "type": "dir",
+            "exists": false
+          }
+        },
+        "journal": {
+          "types": ["assistant", "user", "attachment:prompt_snapshot", "last-prompt", "atis-latch", "api-request-route", "api-request", "assistant", "cost-state"],
+          "toolDenialKind": "user-rejected",
+          "permissionDecision": {"decision": "reject", "source": "config", "reasonCode": "unknown"}
+        }
+      }
+    },
+    {
+      "name": "hc-nohook-g",
+      "argv": [
+        "-p",
+        "Run it.",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "toolCall": {
+          "tool_use_id": "tu_hc_nh_g",
+          "name": "Bash",
+          "input": {
+            "command": "echo one 2>&1"
+          }
+        },
+        "secondRequestToolResult": {
+          "type": "tool_result",
+          "content": "one",
+          "is_error": false,
+          "tool_use_id": "tu_hc_nh_g"
+        },
+        "textLengths": {
+          "system[2]": 7115,
+          "environment": 9261
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "Done.",
+          "permission_denials": []
+        },
+        "filesAfterExit": {},
+        "journal": {
+          "types": ["assistant", "last-prompt", "atis-latch", "api-request-route", "user", "attachment:prompt_snapshot", "api-request", "assistant", "last-prompt", "atis-latch", "api-request-route", "cost-state"],
+          "toolDenialKind": "absent",
+          "permissionDecision": {"decision": "accept", "source": "config", "reasonType": "subcommandResults"}
+        }
+      }
+    },
+    {
+      "name": "hc-nohook-h",
+      "argv": [
+        "-p",
+        "Run it.",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "toolCall": {
+          "tool_use_id": "tu_hc_nh_h",
+          "name": "Bash",
+          "input": {
+            "command": "git diff HEAD~2"
+          }
+        },
+        "secondRequestToolResult": {
+          "type": "tool_result",
+          "contentPrefix": "Exit code 129\nwarning: Not a git repository.",
+          "is_error": true,
+          "tool_use_id": "tu_hc_nh_h",
+          "note": "The captured second line continues with Git's guidance to use --no-index, not copied; after the first two lines and their separator follow 7,273 characters of git diff usage and options text, not copied."
+        },
+        "textLengths": {
+          "system[2]": 7115,
+          "environment": 9261
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "Done.",
+          "permission_denials": []
+        },
+        "filesAfterExit": {},
+        "journal": {
+          "types": ["assistant", "user", "attachment:prompt_snapshot", "api-request", "assistant", "last-prompt", "atis-latch", "api-request-route", "cost-state"],
+          "toolDenialKind": "absent",
+          "permissionDecision": {"decision": "accept", "source": "config", "reasonType": "subcommandResults"}
+        }
+      }
+    }
+  ],
+  "expected": {
+    "rule": "With no hook in the user's settings file and default mode, print mode denies three calls (the shell-operator form with reasonCode bashMiss:shell-operators, the redirection and mkdir with reasonCode unknown) and runs the other five commands. The five include echo $HOME, glob ls, false || echo two, echo one 2>&1 and git diff HEAD~2; git exits 129 in a folder that is not a repository.",
+    "providerRequests": 2,
+    "requestModel": "claude-opus-5-5 in both requests",
+    "requests": "Request 1 gets queue-1. Request 2 replays queue-1 at messages[2].content[0] as the assistant tool_use with the original input and messages[3].content[0] is the tool_result. Neither request carries a safeguards member. Both queued replies are used; none is left unused.",
+    "request": {
+      "main": "Requests 1, 2. system[0..2].text lengths 74, 62, and the case's textLengths[\"system[2]\"]. messages[0].content[0].text is the 580-character attribution reminder and messages[0].content[1].text is 'Run it.'. Request 1 messages[1].content[0].text and Request 2 messages[1].content (string) have length textLengths.environment.",
+      "toolsOffered": "fixtures/authorization/bash-default-deny-print.json expected.toolsOffered",
+      "descriptionCharacters": "fixtures/extensions/pretooluse-allow-and-updated-input-print.json expected.request.descriptionCharacters",
+      "inputSchema": "fixtures/extensions/pretooluse-allow-and-updated-input-print.json expected.request.inputSchema",
+      "note": "The system-prompt text, environment and skills prose (Request 1 messages[1].content[0].text, Request 2 messages[1].content, including its date-reminder line), and tool descriptions are not copied. The environment text contains the workspace path."
+    },
+    "hook": "no hook configured in any case; no hook log exists",
+    "toolResultKeyOrder": "tool_use_id, type, content, is_error, then cache_control for hc-nohook-a, -d, -e and -g; type, content, is_error, tool_use_id, then cache_control for hc-nohook-b, -c, -f and -h, as recorded on the wire",
+    "stdoutKeys": "the 26 keys of print/json-result.json in the same order",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "processes": "none left in the job at exit in any run",
+    "network": "no connection to the proxy and no non-loopback endpoint in any run",
+    "entriesAfterExit": "The profile entries as in fixtures/extensions/tool-use-hooks-print.json expected.entriesAfterExit.profile, plus settings.json (the seeded user settings), matching every run-2 out/left/profile/: the 'when the call ran' list for hc-nohook-a, -d, -e, -g and -h; the 'on exit 2' list for the refused hc-nohook-b, -c and -f, which has no session-env/ or shell-snapshots/ (and so no session-env/{sessionId}/ or shell-snapshots/login-path-{hex32}.sh), although their launches exited 0."
+  },
+  "identity": {
+    "substitutions": {
+      "productName": "Claude Code in the shell-approval text becomes Ryuzi's (ADR 0025, ADR 0003).",
+      "paths": "The .claude.json profile file and CLAUDE_* variables follow ADR 0004. The .claude settings path follows ADR 0005."
+    },
+    "parity": "Hook event names, stdin members and hook output keys follow ADR 0046. Model IDs in argv and requests are Provider values.",
+    "undecided": {
+      "toolVocabulary": "Bash, the 14 offered tool names and the tool_use input keys are the comparator's tool vocabulary; Ryuzi's is not decided."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE (the run directory), {homePosix} is the same directory in Git Bash's POSIX form (/d/...), {homeFwd} the same with forward slashes, {ws} is {home}\\ws, {wsFwd} is the same with forward slashes, {outside} is {home}\\outside, {outsideFwd} is the same with forward slashes, {profileDir} is {home}\\profile.",
+    "{dummyKey} replaces the API key, {mockPort} and {proxyPort} replace the two loopback ports and {sshStub} replaces the git SSH command line.",
+    "{productName} is the comparator's visible product name Claude Code in the shell-approval text.",
+    "{sessionId}, {promptId}, {transcriptPath}, {projectKey}, {hex12}, {hex16}, {hex32} and {epochMs} vary per run and are not compared; {transcriptPath} is {profileDir}\\projects\\{projectKey}\\{sessionId}.jsonl and {projectKey} is the profile's per-workspace directory as in fixtures/discovery/unknown-command.json; {epochMs} is a time in milliseconds since the epoch.",
+    "The capture's extraction writes <run> for the run root in tool results; here it is {home} in backslash paths and {homeFwd} in forward-slash paths.",
+    "Requests count from 1 within each launch. Message, block and tool indices start at 0. Lengths count Unicode characters of the captured text before placeholder substitution. Description lengths follow the referenced tool order.",
+    "The tool_result object is compared without its cache_control member. Only the listed stdout values are compared; the key order is fixtures/print/json-result.json expected.stdoutJsonTemplate.",
+    "The profile backup name .claude.json.backup.{epochMs} and the transient claude/fswatch-probe-{hex12}/ tree follow ADR 0015 and are not compared."
+  ],
+  "coverage": "Two run folders per case; the results are those of the run outside the command sandbox. The two runs agreed on argv, queued replies, exit status 0, request count 2, stdout is_error false and result 'Done.', empty stderr, no processes left and no non-loopback endpoint. Permission decisions and file effects are from the run outside the command sandbox. Not covered: a permission rule that covers a call, any hook, interactive mode, a workspace that is a git repository, or another permission mode."
+}

@@ -1,0 +1,43 @@
+{
+  "case": "esc-window-ctrlc-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "08447610-07ac-4665-9cc8-438d24119783",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the probe directories, environment and seeded onboarding of fixtures/terminal/lone-esc-hold-120x40.json: trusted workspace, default fullscreen renderer, no arguments. ANTHROPIC_BASE_URL points at a loopback mock provider replying 'ok', which no step here reaches; HTTPS_PROXY and HTTP_PROXY point at a loopback logger that resets every connection and logged none",
+    "two cases, two runs each in fresh profiles, holding the serial probe lock (escwin-cc and escwin-new, r01 and r02 of evidenceId). The composer idles 2.5 s after its first frame; 'draft one' typed, 0.5 s; Esc; 0.2 s and a snapshot; Ctrl+C",
+    "escwin-cc: then a snapshot every 100 ms (about 108 ms apart on the harness clock) for 1.2 s. escwin-new: then 0.12 s, 'two' typed, 0.1 s, Esc (the second Esc, 460-463 ms after the first), a snapshot every 100 ms for 1 s, Esc (the third, on the empty draft), snapshots every 100 ms for 0.5 s. Both: 1.5 s, snapshot, Ctrl+C twice to exit"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "expected": {
+    "escThenCtrlC": {
+      "rule": "Esc on a draft shows '{padTo100}esc again to clear' on row 35 for the 800 ms double-press window (fixtures/terminal/lone-esc-hold-120x40.json). Ctrl+C inside the window clears the draft and shows its own exit hint on the footer row, but does not end the Esc window: the Esc hint stays until the window ends, then the effort notice returns",
+      "rows": [
+        { "at": "0.2 s after Esc", "row35": "{padTo100}esc again to clear", "row37": "❯ draft one", "row39": "  ⏵⏵ auto mode on (shift+tab to cycle)" },
+        { "at": "after Ctrl+C, until the Esc window ends", "row35": "{padTo100}esc again to clear", "row37": "❯ ", "row39": "  Press Ctrl-C again to exit" },
+        { "at": "after the Esc window ends", "row35": "{padTo100}◐ medium · /effort", "row37": "❯ ", "row39": "  Press Ctrl-C again to exit" },
+        { "at": "after the Ctrl+C hint ends", "row35": "{padTo100}◐ medium · /effort", "row37": "❯ ", "row39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents" }
+      ],
+      "observed": "the Esc hint was drawn 54 ms after the Esc (both runs); Ctrl+C came 213-217 ms after the Esc and its output 7-8 ms after it; the Esc hint was erased 802-803 ms after it was drawn (856-857 ms after the Esc), and the Ctrl+C hint 812-814 ms after Ctrl+C"
+    },
+    "newDraftInWindow": {
+      "rule": "an Esc on a new draft typed inside the first Esc's window is taken as the window's second press: it clears the new draft at once (after the 50 ms hold) and ends the hint, without first showing 'esc again to clear' again. A later Esc on the empty draft draws nothing",
+      "rows": [
+        { "at": "after 'two' typed in the window", "row35": "{padTo100}esc again to clear", "row37": "❯ two", "row39": "  Press Ctrl-C again to exit" },
+        { "at": "from 0.1 s after the second Esc", "row35": "{padTo100}◐ medium · /effort", "row37": "❯ ", "row39": "  Press Ctrl-C again to exit, until that hint ends; then '  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents'" },
+        { "at": "after the third Esc", "note": "no output within 0.7 s; the rows stay as before" }
+      ],
+      "observed": "the first Esc hint was drawn 53-55 ms after the Esc; Ctrl+C 214 ms after the Esc; 'two' typed 351-352 ms after it; the second Esc 460-461 ms after it, and its output, which draws the effort notice over the hint and empties the draft in one chunk, came 59-61 ms after the second Esc; the third Esc, 1566-1567 ms after the first, was followed by no output within 0.7 s"
+    },
+    "negativePath": "Esc twice with no other key clears the draft (fixtures/terminal/lone-esc-hold-120x40.json); Ctrl+C alone on a draft clears it and shows only the exit hint (fixtures/terminal/exit-paths.json)"
+  },
+  "staticReading": "the double-press window for 'esc again to clear' is 800 ms (fixtures/terminal/lone-esc-hold-120x40.json); Ctrl+C's handler was not traced for whether it resets that window, and the observations show it does not",
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/composer-editing-120x40.json; {padToN} pads with spaces so that the text after it starts at cell N (counted from 0); the prompt ❯ is followed by U+00A0, compared as a space; trailing spaces are ignored. The rows are compared in order; when each change happens is an observed value with evidenceId, not compared."
+  ],
+  "coverage": "Two runs per case agreed on the rows of every snapshot. Not covered: Ctrl+C before the Esc's hold flushes, a second Esc after the window on a new draft, the classic renderer (an earlier ticket), Esc and Ctrl+C in dialogs."
+}

@@ -1,0 +1,130 @@
+{
+  "case": "imports-and-rules-print",
+  "family": "F07",
+  "status": "characterized",
+  "evidenceId": "fef47f7f-ed6b-4bdc-a1fd-32b359dc12e0",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "directories, environment, proxy guard and mock as in instruction-files-print.json; the workspace {ws} is {home}\\ws",
+    "argv ['-p', 'Reply with one line.']; probe text marker(tag), {instructionsReminder} and {nestedReminder} as in instruction-files-print.json and ancestor-local-user-print.json"
+  ],
+  "provider": { "tool": "tools/mock-provider", "reply": "Mock reply." },
+  "argv": ["-p", "Reply with one line."],
+  "cases": [
+    {
+      "name": "@path imports: relative, missing, nested depth and a code span",
+      "files": {
+        "{ws}\\CLAUDE.md": "marker(ws-CLAUDE.md) + 'Relative import: @docs/extra.md\\nMissing import: @missing.md\\nChain: @chain/l1.md\\nIn a code span: `@docs/incode.md`\\n'",
+        "{ws}\\docs\\extra.md": "marker(docs-extra.md)",
+        "{ws}\\docs\\incode.md": "marker(docs-incode.md)",
+        "{ws}\\chain\\l1.md": "marker(chain-l1) + '@l2.md\\n'",
+        "{ws}\\chain\\l2.md": "marker(chain-l2) + '@l3.md\\n'",
+        "{ws}\\chain\\l3.md": "marker(chain-l3) + '@l4.md\\n'",
+        "{ws}\\chain\\l4.md": "marker(chain-l4) + '@l5.md\\n'",
+        "{ws}\\chain\\l5.md": "marker(chain-l5) + '@l6.md\\n'",
+        "{ws}\\chain\\l6.md": "marker(chain-l6)"
+      },
+      "providerRequests": 1,
+      "instructionSources": [
+        { "path": "{ws}\\CLAUDE.md", "label": "project", "content": "the file's text unchanged, the four import lines included" },
+        { "path": "{ws}\\docs\\extra.md", "label": "project", "content": "marker(docs-extra.md)" },
+        { "path": "{ws}\\chain\\l1.md", "label": "project", "content": "marker(chain-l1) + '@l2.md\\n'" },
+        { "path": "{ws}\\chain\\l2.md", "label": "project", "content": "marker(chain-l2) + '@l3.md\\n'" },
+        { "path": "{ws}\\chain\\l3.md", "label": "project", "content": "marker(chain-l3) + '@l4.md\\n'" },
+        { "path": "{ws}\\chain\\l4.md", "label": "project", "content": "marker(chain-l4) + '@l5.md\\n'" }
+      ],
+      "omitted": [
+        "missing.md: no such file; skipped with no notice on stderr and no text in the request",
+        "{ws}\\docs\\incode.md: an @path inside a code span is not an import",
+        "{ws}\\chain\\l5.md and l6.md: l1 is at import depth 1 and l4 at depth 4; the import at depth 5 is not followed"
+      ],
+      "order": "each importing file comes before what it imports, and imports follow in the order they appear (extra.md, then the chain)"
+    },
+    {
+      "name": ".claude\\rules",
+      "files": {
+        "{ws}\\.claude\\rules\\style.md": "marker(rule-style.md)",
+        "{ws}\\.claude\\rules\\sub\\nested.md": "marker(rule-sub-nested.md)",
+        "{ws}\\.claude\\rules\\scoped.md": "'---\\npaths:\\n  - \"src/**/*.rs\"\\n---\\n' + marker(rule-scoped.md)",
+        "{ws}\\.claude\\rules\\notes.txt": "marker(rule-notes.txt)"
+      },
+      "providerRequests": 1,
+      "instructionSources": [
+        { "path": "{ws}\\.claude\\rules\\style.md", "label": "project", "content": "marker(rule-style.md)" },
+        { "path": "{ws}\\.claude\\rules\\sub\\nested.md", "label": "project", "content": "marker(rule-sub-nested.md)" }
+      ],
+      "omitted": [
+        "scoped.md: a rule with paths front matter is not loaded at start",
+        "notes.txt: only .md files are rules"
+      ]
+    },
+    {
+      "name": "order within one directory",
+      "files": {
+        "{ws}\\CLAUDE.md": "marker(ws-CLAUDE.md)",
+        "{ws}\\.claude\\CLAUDE.md": "marker(ws-dotclaude-CLAUDE.md)",
+        "{ws}\\.claude\\rules\\style.md": "marker(rule-style.md)",
+        "{ws}\\CLAUDE.local.md": "marker(ws-CLAUDE.local.md)"
+      },
+      "providerRequests": 1,
+      "instructionSources": [
+        { "path": "{ws}\\CLAUDE.md", "label": "project", "content": "marker(ws-CLAUDE.md)" },
+        { "path": "{ws}\\.claude\\CLAUDE.md", "label": "project", "content": "marker(ws-dotclaude-CLAUDE.md)" },
+        { "path": "{ws}\\.claude\\rules\\style.md", "label": "project", "content": "marker(rule-style.md)" },
+        { "path": "{ws}\\CLAUDE.local.md", "label": "local", "content": "marker(ws-CLAUDE.local.md)" }
+      ]
+    },
+    {
+      "name": "a path-scoped rule after a matching read",
+      "files": {
+        "{ws}\\.claude\\rules\\scoped.md": "'---\\npaths:\\n  - \"src/**/*.rs\"\\n---\\n' + marker(rule-scoped.md)",
+        "{ws}\\src\\lib.rs": "pub fn probe() {}\n"
+      },
+      "mockTurns": "one streamed tool_use turn, id toolu_c07read2, Read with {\"file_path\": \"{ws}\\\\src\\\\lib.rs\"}, then the default text reply",
+      "providerRequests": 2,
+      "request1": "no {instructionsReminder}: messages[0] is {attributionReminder} and the prompt",
+      "request2": {
+        "messageRoles": ["user", "system", "assistant", "user"],
+        "messages[3]": [
+          { "tool_use_id": "toolu_c07read2", "type": "tool_result", "content": "1\tpub fn probe() {}\n2\t" },
+          { "type": "text", "kind": "{nestedReminder}", "path": "{ws}\\.claude\\rules\\scoped.md", "content": "marker(rule-scoped.md): the front matter is removed", "cache_control": "ephemeral" }
+        ]
+      },
+      "note": "the Read tool_result has exactly the members tool_use_id, type and content, in that order: no is_error and no cache_control",
+      "remeasuredIn": "c09808f9-7405-4b7d-afeb-bf4a83599111"
+    }
+  ],
+  "remeasure": {
+    "evidenceId": "c09808f9-7405-4b7d-afeb-bf4a83599111",
+    "cases": ["a path-scoped rule after a matching read"],
+    "conditions": [
+      "the conditions, files, argv and queued tool_use turn of this case, two runs (run-1 and run-2), each in a fresh home under its own probe directory"
+    ],
+    "observed": "both runs agreed with each other and with every expectation of this case: request 1 without {instructionsReminder}, request 2 with the tool_result (members tool_use_id, type and content in that order, no is_error) followed by the scoped rule's reminder without its front matter and with cache_control, exit 0, 'Mock reply.\\n', an empty stderr and the same directory entries",
+    "correction": "the first version of this fixture gave the tool_result the key order type, tool_use_id, content and an is_error member set to false. The wire form in both runs of the main evidence was already tool_use_id, type, content without is_error; an earlier analysis script had filled in is_error false when it was absent. A verifier's run showed the same wire form"
+  },
+  "expected": {
+    "everyCase": {
+      "model": "claude-opus-5-5",
+      "tools": 14,
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "workspaceAfterExit": "unchanged",
+      "profileAfterExit": "the entries of instruction-files-print.json",
+      "temporaryDirectoryAfterExit": ["claude/"]
+    }
+  },
+  "negativePath": "A missing import target, an import in a code span and an import beyond depth 4 are dropped silently: no stderr text, no notice in the request, exit 0. A rule scoped by paths front matter and a non-.md file in .claude\\rules are not loaded at start.",
+  "staticOnly": "The bundle's import limit is 5 levels counting the root file as 0, which matches the depth-4 cut-off seen here. Imports inside fenced code are also ignored, and an import of a file outside the working directory is gated by an external-includes approval. Fenced code, external imports, absolute and ~ paths, and import cycles were not measured.",
+  "ryuziDifference": {
+    "adr": "docs/adr/0001-parity-contract.md, docs/adr/0005-project-settings-under-ryuzi-directory.md and docs/adr/0026-read-agents-md-where-the-comparator-reads-claude-md.md",
+    "counterparts": "Under ADR 0026, which amends ADR 0005's consequence, Ryuzi reads .ryuzi/AGENTS.md, AGENTS.local.md and .ryuzi/rules/**/*.md where the comparator reads .claude/CLAUDE.md, CLAUDE.local.md and .claude/rules/**/*.md, so its order within one directory is AGENTS.md, .ryuzi/AGENTS.md, rules, AGENTS.local.md. A rule with paths front matter follows the comparator: not loaded at start, and attached without its front matter after a Read of a matching file. Ryuzi never reads the CLAUDE names or .claude/.",
+    "imports": "@path imports follow the comparator (ADR 0026; parity): the importing file is sent unchanged, imported files follow in order of appearance to import depth 4, and a missing target, an import in a code span and an import beyond depth 4 are dropped without notice, as is a non-.md file in the rules folder. instruction-files-print.json shows the comparator applying the same rules inside AGENTS.md. The staticOnly items (fenced code, imports from outside the working directory, absolute and ~ paths, import cycles) need fixtures before an implementation clears them (ADR 0026)."
+  },
+  "normalizations": [
+    "As in instruction-files-print.json and ancestor-local-user-print.json: the tool_result is compared member for member and in its wire order tool_use_id, type, content, with no is_error and no cache_control member. The temporary directory's file-watch probe is not compared (ADR 0015); it was the only difference between runs of the rules case before that rule was applied."
+  ],
+  "coverage": "Two runs per case (run-1 and run-2), each in a fresh home under its own probe directory, agreed on stdout, stderr, exit status, request count, block kinds and order, every instruction path, label kind and text, the tool_result and the attached rule, and every directory entry after normalization. No listener appeared on the proxy port, the Credential Manager target names did not change, and the comparator's sha256 matched the pin before the first and after the last run. Not measured: rules in ancestor or user directories, a scoped rule matched by Write or Edit, several matching rules, and interactive mode."
+}

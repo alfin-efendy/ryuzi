@@ -1,0 +1,75 @@
+{
+  "case": "long-output-without-persistence",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "6555a18b-b931-4130-9778-1b6b9168586d",
+  "platform": "Windows",
+  "comparator": "Claude Code 2.1.337 (SHA-256 prefix 22c67de30d21ccd5)",
+  "conditions": ["Fresh workspace, home, profile and temporary directory per case. User setting theme=auto, project instruction discovery, telemetry and updates disabled, refusing proxy with loopback excluded.", "Dummy key and loopback mock Provider, Model claude-opus-5-5. Piped standard streams unless stated otherwise."],
+  "cases": [
+    {
+      "name": "long-keep",
+      "argv": ["-p", "Run it.", "--allowedTools", "Bash"],
+      "stdinUtf8": "",
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 2,
+        "stderrUtf8": "",
+        "stdoutUtf8": "DONE\n",
+        "requestPrompt": "Run it.",
+        "secondRequestToolResult": {
+          "tool_use_id": "toolu_lk_1",
+          "type": "tool_result",
+          "content": "<persisted-output>\nOutput too large (223.5KB). Full output saved to: {profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\{id9}.txt\n\nPreview (first 2KB):\n{previewLines}...\n</persisted-output>",
+          "is_error": false
+        },
+        "additionalProfileFilesAfterExit": ["projects/{projectKey}/{sessionId}.jsonl", "projects/{projectKey}/{sessionId}/tool-results/{id9}.txt (228894 bytes)", "shell-snapshots/login-path-{hex32}.sh"]
+      },
+      "toolUse": {
+        "type": "tool_use",
+        "id": "toolu_lk_1",
+        "name": "Bash",
+        "input": {
+          "command": "seq 1 40000",
+          "description": "Count"
+        }
+      }
+    },
+    {
+      "name": "long-nokeep",
+      "argv": ["-p", "Run it.", "--allowedTools", "Bash", "--no-session-persistence"],
+      "stdinUtf8": "",
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 2,
+        "stderrUtf8": "",
+        "stdoutUtf8": "DONE\n",
+        "requestPrompt": "Run it.",
+        "secondRequestToolResult": {
+          "tool_use_id": "toolu_ln_1",
+          "type": "tool_result",
+          "content": "<persisted-output>\nOutput too large (223.5KB). Full output saved to: {profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\{id9}.txt\n\nPreview (first 2KB):\n{previewLines}...\n</persisted-output>",
+          "is_error": false
+        },
+        "additionalProfileFilesAfterExit": []
+      },
+      "toolUse": {
+        "type": "tool_use",
+        "id": "toolu_ln_1",
+        "name": "Bash",
+        "input": {
+          "command": "seq 1 40000",
+          "description": "Count"
+        }
+      }
+    }
+  ],
+  "provider": {
+    "reply": "One Bash tool_use followed by DONE."
+  },
+  "expected": {
+    "commonProfileFilesAfterExit": [".claude.json", "settings.json", "backups/.claude.json.backup.{ms}", "plugins/store/cc-plugin-agents-md_builtin-{hex12}.json"],
+    "previewLines": "Lines 1 through 527, each ending in LF (2000 bytes)."
+  },
+  "normalizations": ["Run 2 for both cases. The tool result omits cache_control. {profile} is the absolute profile path, {projectKey} the encoded workspace path and {id9} nine lowercase letters or digits.", "{sessionId} denotes the UUID in the output path. It matches the request Session header in long-keep and differs from that header in long-nokeep. {ms} is a timestamp, {hex12} and {hex32} are hexadecimal suffixes."]
+}

@@ -1,0 +1,140 @@
+{
+  "case": "ms-user-print",
+  "family": "F11",
+  "status": "characterized",
+  "evidenceId": "8ada5a74-7a27-4e7b-8550-158b81552732",
+  "platform": "Windows",
+  "host": "none: piped stdout and stderr",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Measurement case ms-print-user. Measured on 2026-12-16 inside a command sandbox with a fresh home, profile, workspace, app data and temporary directories per run. The working directory is {ws}. The mock Provider uses loopback. Both proxies point to the unused loopback port {proxyPort}. Telemetry is off.",
+    "The profile's .claude.json starts with projects[\"{wsForward}\"].hasTrustDialogAccepted true and the seeded server entries; it has no hasCompletedOnboarding, lastOnboardingVersion or customApiKeyResponses.",
+    "The user settings in {profile}\\settings.json hold {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}.",
+    "The probe server copy is {root}\\mcp_probe_shell.py. User entries are seeded in mcpServers in {profile}\\.claude.json, local entries in projects[\"{wsForward}\"].mcpServers in that file, and project entries in mcpServers in {ws}\\.mcp.json.",
+    "The mock's queue file {root}\\out\\queue-1.sse holds one six-event text reply (message id msg_ms_print_user_1, text 'One line.', output_tokens 5); it answered request 1. The mock command line was not logged.",
+    "argv is the print launch with stdin closed; no tool is called."
+  ],
+  "settings": { "theme": "auto", "disableAutoMode": "disable" },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--queue-events", "queue-1.sse"],
+    "argsNote": "Replay arguments for the captured queue. The mock command line was not logged.",
+    "scripts": [
+      { "messageId": "msg_ms_print_user_1", "text": "One line.", "request": 1 }
+    ]
+  },
+  "seeded": {
+    "workspaceKey": "{wsForward}",
+    "user": {
+      "puser": {
+        "type": "stdio",
+        "command": "{python}",
+        "args": ["-I", "{root}\\mcp_probe_shell.py", "{root}\\out\\mcp_user_puser.log", "from-user"],
+        "env": {}
+      }
+    },
+    "local": {},
+    "project": {},
+    "removed": []
+  },
+  "peer": {
+    "tool": "{root}\\mcp_probe_shell.py",
+    "startup": "The started server received server/discover, initialize, notifications/initialized and tools/list, in that order, and answered server/discover with error -32601 'Method not found: server/discover', initialize with protocolVersion 2025-11-25, capabilities {\"tools\":{}} and serverInfo {\"name\":\"from-user\",\"version\":\"1.0.0\"}, and tools/list with one tool echo (description 'Echo the text back.', inputSchema {\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}).",
+    "clientMessages": "Initialize, notifications/initialized and tools/list match fixtures/protocols/mcp-client-lifecycle-print.json peerTranscript.lines[2,4,5]. Print server/discover matches peerTranscript.lines[0] (without the interactive tasks extension)."
+  },
+  "comparatorEnvironment": {
+    "SystemRoot": "{sysroot}",
+    "SystemDrive": "{systemDrive}",
+    "windir": "{windir}",
+    "ComSpec": "{sysroot}\\system32\\cmd.exe",
+    "PATHEXT": ".COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC",
+    "PATH": "{sysroot}\\system32;{sysroot};{sysroot}\\System32\\Wbem;{sysroot}\\System32\\WindowsPowerShell\\v1.0\\",
+    "OS": "Windows_NT",
+    "PROCESSOR_ARCHITECTURE": "AMD64",
+    "NUMBER_OF_PROCESSORS": "16",
+    "USERPROFILE": "{root}",
+    "HOME": "{root}",
+    "HOMEDRIVE": "{homeDrive}",
+    "HOMEPATH": "{homePath}",
+    "APPDATA": "{root}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{root}\\AppData\\Local",
+    "TEMP": "{root}\\temp",
+    "TMP": "{root}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshGuard}",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["-p", "Say one line.", "--output-format", "stream-json", "--verbose", "--model", "claude-opus-5-5"],
+  "stdinUtf8": "",
+  "expected": {
+    "rule": "In print mode the user-scope server declared in the profile's .claude.json is started at launch, listed in system/init as connected with source user, and its echo tool is offered as mcp__puser__echo.",
+    "providerRequests": 1,
+    "mainRequests": {
+      "requests": [1],
+      "toolsOffered": "fixtures/protocols/mcp-client-lifecycle-print.json expected.toolsOffered",
+      "systemCharacters": [74, 62, 7147],
+      "reminder": { "place": "messages[0].content[0]", "characters": 580 },
+      "deferredTools": {
+        "request": 1,
+        "place": "messages[1] (system).content[0].text",
+        "characters": 9294,
+        "markers": ["mcp__puser__echo"]
+      },
+      "toolDescriptions": "fixtures/protocols/mcp-stdio-list-changed-print.json expected.mainRequests.toolDescriptions"
+    },
+    "init": {
+      "mcp_servers": [{ "name": "puser", "status": "connected", "source": "user" }],
+      "mcpTools": ["mcp__puser__echo"]
+    },
+    "servers": [
+      {
+        "name": "puser",
+        "scope": "user",
+        "log": "{root}\\out\\mcp_user_puser.log",
+        "started": true,
+        "marker": "from-user",
+        "firstLogMs": 1690,
+        "firstMethodMs": 1691,
+        "methods": ["server/discover", "initialize", "notifications/initialized", "tools/list"]
+      }
+    ],
+    "result": { "subtype": "success", "is_error": false, "result": "One line.", "num_turns": 1, "permission_denials": [], "terminal_reason": "completed" },
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "profileAfter": "The seeded projects entry keeps hasTrustDialogAccepted true and the user mcpServers puser entry is unchanged.",
+    "workspaceAfterExit": "unchanged (empty)",
+    "leftoverProcesses": [],
+    "nonLoopbackEndpoints": []
+  },
+  "identity": {
+    "settled": {
+      "clientInfo": "fixtures/protocols/mcp-panel-connected-120x40.json identity.settled.clientInfo",
+      "serverDiscover": "fixtures/protocols/mcp-panel-connected-120x40.json identity.settled.serverDiscover",
+      "profile": "fixtures/protocols/mcp-panel-connected-120x40.json identity.settled.profile",
+      "environment": "fixtures/protocols/mcp-panel-connected-120x40.json identity.settled.environment",
+      "userAndLocalScopes": "fixtures/protocols/mcp-cli-add-list-get-remove.json identity.settled.userAndLocalScopes"
+    },
+    "undecided": {
+      "scopeNames": "The source value 'user' is the comparator's scope name in mcp_servers; Ryuzi's scope naming is not decided.",
+      "toolName": "mcp__puser__echo is the comparator's MCP tool naming."
+    }
+  },
+  "normalizations": [
+    "{root} is the run directory, {ws} its ws child and {profile} its profile child, with backslashes. {wsForward} is {root}/ws with forward slashes. {python} is the absolute path of the Python executable.",
+    "{sysroot} and {windir} name the Windows directory on {systemDrive}; {homeDrive} and {homePath} are the drive and remaining path of {root}. {sshGuard} is the command line for the git SSH stub.",
+    "{dummyKey} replaces the API key. {mockPort} and {proxyPort} replace the loopback mock port and the unused dead proxy port.",
+    "Message and block indexes start at 0. systemCharacters lists the lengths of system[i].text in order. Character counts are Unicode code points before path substitutions. Server firstLogMs and firstMethodMs are milliseconds from the launch start to the log's first record and first received method; these times are observations, not compared."
+  ],
+  "coverage": "One run folder (run-1) of ms-print-user. The server log exists with marker from-user and the four startup methods, system/init lists puser connected with source user and mcp__puser__echo, the single Provider request was answered with the queued 'One line.' reply, stdout has system/init, assistant and result/success records, stderr is empty, exit is 0 and no process or non-loopback endpoint remained. Not covered: calling the echo tool, prompting interactively, and other scopes or transports."
+}

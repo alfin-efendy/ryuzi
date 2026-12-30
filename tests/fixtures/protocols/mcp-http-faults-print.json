@@ -1,0 +1,197 @@
+{
+  "case": "mcp-http-faults-print",
+  "family": "F11",
+  "status": "characterized",
+  "evidenceId": "7b851f09-dd3d-4ab2-8d0c-e9dd38541aeb",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "conditions": [
+    "as in mcp-http-client-lifecycle-print: fresh directories under a probe root with no marker files in any ancestor, the environment built from scratch with a dummy key and the loopback mock, telemetry, nonessential traffic and the autoupdater off, NO_PROXY=127.0.0.1,localhost, both proxy variables at the refusing logger on 127.0.0.1:19160, NO_COLOR=1, the git egress guard and a BROWSER stub; a trusted workspace; stdin closed at once",
+    "the peer is tools/mcp-peer in HTTP mode (--listen 127.0.0.1:0) with the case's --fault on its first tools/call, started by the driver before the comparator; the server entry is {\"type\": \"http\", \"url\": \"http://127.0.0.1:{peerPort}/mcp\"} unless the case says otherwise",
+    "the mock answers each of the first one or two requests with a tool_use turn of mcp__peer__echo (input {\"text\": \"hello 1\"}, then {\"text\": \"hello 2\"}, ids toolu_c11_000001 and toolu_c11_000002) and every later request with 'Mock reply.'; argv adds --allowedTools mcp__peer__echo"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"],
+    "argsNote": "one queue file per tool_use turn; the single-call cases have only queue-1.sse"
+  },
+  "argv": ["-p", "Use the peer.", "--mcp-config", "{root}\\mcp\\config.json", "--output-format", "stream-json", "--verbose", "--allowedTools", "mcp__peer__echo"],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "connection refused",
+      "config": { "mcpServers": { "peer": { "type": "http", "url": "http://127.0.0.1:{refusedPort}/mcp" } } },
+      "preconditions": "{refusedPort} is a free loopback port in the ephemeral range, bound and released by the driver before the run; nothing listens on it",
+      "toolUses": 1,
+      "expect": {
+        "init": { "mcp_servers": [{ "name": "peer", "status": "failed", "source": "dynamic" }], "toolsTail": "Write: no MCP tool is listed" },
+        "firstRequest": "the deferred-tool list has no MCP tool; the system-role message after it adds 'The following MCP servers are configured but failed to connect — their tools (typically named mcp__<server>__*) are unavailable for now; calling one of a server's tools by name (mcp__<server>__<tool>), or a ToolSearch query that contains the server's name, connects to it again, with waits between tries, so try that instead of reaching the server another way:\\npeer (ECONNREFUSED): \"ECONNREFUSED: Unable to connect. Is the computer able to access the url?\"' followed by guidance on treating it as a connection failure",
+        "assistantToolUseMeta": [{ "id": "toolu_c11_000001", "display_name": "Echo" }],
+        "call": "the tool_use leads to one more connection attempt, which is refused the same way; then the call fails without reaching any server",
+        "toolResult": { "type": "tool_result", "content": "<tool_use_error>Error: No such tool available: mcp__peer__echo</tool_use_error>", "is_error": true, "tool_use_id": "toolu_c11_000001" },
+        "tool_use_result": "Error: No such tool available: mcp__peer__echo",
+        "tool_result_meta": "absent",
+        "records": ["system/init", "assistant", "user", "assistant", "result/success"],
+        "result": { "subtype": "success", "is_error": false, "result": "Mock reply.", "num_turns": 2, "permission_denials": [] },
+        "mcpLog": "per attempt: Initializing HTTP transport ...; the environment and options lines; Testing basic HTTP connectivity ...; Using loopback address: 127.0.0.1; 'version negotiation probe failed on the http transport; reconnecting pinned legacy'; 'HTTP Connection failed after {n}ms: ECONNREFUSED: Unable to connect. Is the computer able to access the url? (code: ECONNREFUSED, errno: none)'; an error entry with the TypeError and its stack; 'Connection failed after {n}ms, {n}ms of it awake (ECONNREFUSED): ...'; an error entry 'Connection failed (ECONNREFUSED): ...'. Two attempts: one at launch and one for the call",
+        "stderrUtf8": "",
+        "exitCode": 0
+      },
+      "observed": "the second attempt began 388 and 399 ms after the tool_use record's timestamp and failed within 4 ms; the tool_result followed it. Not compared"
+    },
+    {
+      "name": "404 for an expired session",
+      "peerArgs": ["--fault", "1=expire"],
+      "toolUses": 2,
+      "peerAnswer": "the first tools/call ends the session (its GET stream is ended by the server) and gets 404 application/json {\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32001,\"message\":\"Session not found\"}}",
+      "expect": {
+        "peer": [
+          "session mcp-peer-session-1: entry 7's start-up and tools/list, then tools/call id 2 (hello 1), answered 404",
+          "the client then sets up two new sessions at once; their requests interleave across connections differently from run to run",
+          "session mcp-peer-session-2: server/discover, initialize (no session header; answered with mcp-peer-session-2), notifications/initialized, GET /mcp, then tools/call id 1 with progressToken 1 (hello 1 again, the retry) and later tools/call id 2 (hello 2)",
+          "session mcp-peer-session-3: server/discover, initialize, notifications/initialized and nothing more: no GET and no call",
+          "no tools/list in either new session; no DELETE at any point"
+        ],
+        "toolResults": [[{ "type": "text", "text": "echo: hello 1" }], [{ "type": "text", "text": "echo: hello 2" }]],
+        "providerRequests": "three; from the second on, a system-role message follows the first tool_result: 'The following MCP servers are still connecting — their tools (typically named mcp__<server>__*) are not yet available but will appear shortly:\\npeer\\n\\nIf the user's request might be served by one of these servers (even if they didn't name it explicitly), call ToolSearch with a relevant keyword — ToolSearch will wait for connecting servers and search their tools once available. Do not report a capability as unavailable without first searching.'",
+        "records": ["system/init", "assistant", "user", "assistant", "user", "assistant", "result/success"],
+        "result": { "subtype": "success", "is_error": false, "result": "Mock reply.", "num_turns": 3, "permission_denials": [] },
+        "mcpLog": "includes 'Connection error: Error POSTing to endpoint: {\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32001,\"message\":\"Session not found\"}}', 'MCP session expired (server no longer recognizes session ID), triggering reconnection', 'Closing transport (session expired)', 'http transport closed — reconnecting (attempt 1/5)', 'Tool 'echo' failed after 0s: Connection closed', 'MCP session expired during tool call (connection closed), clearing connection cache for re-initialization', 'Retrying tool 'echo' after session recovery', 'Tool 'echo' completed successfully', then for the reconnect that is not used 'Connection error: The operation was aborted.', 'Terminal connection error 1/3', an error entry 'Failed to fetch tools: Not connected' and 'Reconnect attempt 1 did not connect (failed)'",
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "500 on the call (Streamable HTTP)",
+      "peerArgs": ["--fault", "1=status:500"],
+      "toolUses": 2,
+      "peerAnswer": "the first tools/call gets 500 text/plain 'mcp-peer status 500'",
+      "expect": {
+        "toolResults": [
+          { "type": "tool_result", "content": "Error POSTing to endpoint: mcp-peer status 500", "is_error": true, "tool_use_id": "toolu_c11_000001" },
+          [{ "type": "text", "text": "echo: hello 2" }]
+        ],
+        "tool_use_result": "Error: Error POSTing to endpoint: mcp-peer status 500",
+        "peer": "the session is kept: tools/call id 3 (hello 2) follows on the same connection with mcp-peer-session-1, and is answered. No new initialize, no retry of the failed call, no DELETE",
+        "providerRequests": "three, with no added system-role message",
+        "mcpLog": "'HTTP connection dropped after 0s uptime', 'Connection error: Error POSTing to endpoint: mcp-peer status 500', 'Tool 'echo' failed after 0s: Error POSTing to endpoint: mcp-peer status 500', then the second call completes and the close line says '(with errors)'",
+        "result": { "subtype": "success", "is_error": false, "result": "Mock reply.", "num_turns": 3 },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "500 on the call (legacy SSE)",
+      "peerArgs": ["--fault", "1=status:500"],
+      "config": { "mcpServers": { "peer": { "type": "sse", "url": "http://127.0.0.1:{peerPort}/sse" } } },
+      "toolUses": 2,
+      "peerAnswer": "the POST of the first tools/call gets 500 text/plain 'mcp-peer status 500' instead of 202",
+      "expect": {
+        "toolResults": [
+          { "type": "tool_result", "content": "Error POSTing to endpoint (HTTP 500): mcp-peer status 500", "is_error": true, "tool_use_id": "toolu_c11_000001" },
+          [{ "type": "text", "text": "echo: hello 2" }]
+        ],
+        "peer": "the stream is kept: tools/call id 3 is posted to the same endpoint, accepted, and answered on the stream",
+        "mcpLog": "'SSE connection dropped after 0s uptime', 'Connection error: Error POSTing to endpoint (HTTP 500): mcp-peer status 500', the failure line, then '(with errors)' at close",
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "malformed JSON answer",
+      "peerArgs": ["--fault", "1=malformed"],
+      "toolUses": 2,
+      "peerAnswer": "the first tools/call gets 200 application/json whose whole body is the truncated line {\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[",
+      "expect": {
+        "toolResults": [
+          { "type": "tool_result", "content": "The connection to MCP server \"peer\" was closed because a message from the server was too large or could not be parsed, so the result of tool \"echo\" was not read. The tool may have run: check whether it did before running it again. If its result may have been too large, ask for less data when you run it again.", "is_error": true, "tool_use_id": "toolu_c11_000001" },
+          [{ "type": "text", "text": "echo: hello 2" }]
+        ],
+        "peer": "the client closes the transport (the GET stream ends) and connects again at once: server/discover, initialize (answered with mcp-peer-session-2), notifications/initialized and GET /mcp. The failed call is not retried. For the second tool_use it sends tools/call id 1 (hello 2), then tools/list id 2, both in session 2, on one or two new connections: the number depends on timing and is not compared (normalizations). No DELETE",
+        "providerRequests": "three; from the second on, the 'still connecting' system-role message of the expired-session case follows the first tool_result",
+        "mcpLog": "'Closing transport (malformed JSON-RPC message (response truncated))', 'HTTP connection closed after 0s (with errors)', 'http transport closed — reconnecting (attempt 1/5)', 'Tool 'echo' failed after 0s: Connection closed', the second connection's lines, 'Reconnected (attempt 1)'",
+        "records": ["system/init", "assistant", "user", "assistant", "user", "assistant", "result/success"],
+        "stderrUtf8": "",
+        "exitCode": 0
+      },
+      "observed": "tools/call id 1 and tools/list id 2 went on two new connections in 25 of 27 runs: both runs of 7b851f09-dd3d-4ab2-8d0c-e9dd38541aeb, four of the five runs of 3b89fdd1-a2e2-4bc3-a286-1a1a25efde55 and 19 of the 20 runs of 8894b0c5-b6c2-4b40-9d3b-d15112fb5f1b. They went one after the other on one new connection in 3b89fdd1's run e10-malformed-b and 8894b0c5's run 18. In every run tools/call reached the peer first. Not compared"
+    },
+    {
+      "name": "slow server within the timeout",
+      "peerArgs": ["--fault", "1=slow:1500"],
+      "config": { "mcpServers": { "peer": { "type": "http", "url": "http://127.0.0.1:{peerPort}/mcp", "timeout": 5000 } } },
+      "toolUses": 1,
+      "expect": {
+        "toolResult": [{ "type": "text", "text": "echo: hello 1" }],
+        "peer": "entry 7's exchange; the call's answer arrives 1500 ms later on the same connection; no cancellation",
+        "mcpLog": "'Tool 'echo' completed successfully in 1s'",
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "slow server past the timeout",
+      "peerArgs": ["--fault", "1=slow:6000"],
+      "config": { "mcpServers": { "peer": { "type": "http", "url": "http://127.0.0.1:{peerPort}/mcp", "timeout": 3000 } } },
+      "toolUses": 2,
+      "expect": {
+        "toolResults": [
+          { "type": "tool_result", "content": "MCP server \"peer\" tool \"echo\" timed out after 3s", "is_error": true, "tool_use_id": "toolu_c11_000001" },
+          [{ "type": "text", "text": "echo: hello 2" }]
+        ],
+        "peer": "at the timeout the client posts, on a new connection and in the same session, {\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":2,\"reason\":\"SdkError: Request timed out\"}} (202), then tools/call id 3 (hello 2) on that connection. The timed-out call's connection carries no other request, and the comparator exits before the peer's late answer. No reconnect and no DELETE",
+        "mcpLog": "'Tool 'echo' failed after 3s: MCP server \"peer\" tool \"echo\" timed out after 3s', the second call's success, then at exit 'HTTP connection closed after 3s (cleanly)', 'HTTP connection dropped after 3s uptime', 'Connection error: The operation was aborted.' and 'Terminal connection error 1/3'",
+        "stderrUtf8": "",
+        "exitCode": 0
+      },
+      "observed": "notifications/cancelled arrived 3014 and 3016 ms after the call. Not compared"
+    },
+    {
+      "name": "connection dropped during the call",
+      "peerArgs": ["--fault", "1=drop"],
+      "toolUses": 2,
+      "peerAnswer": "the connection carrying the first tools/call is closed without an answer",
+      "expect": {
+        "toolResults": [
+          { "type": "tool_result", "content": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()", "is_error": true, "tool_use_id": "toolu_c11_000001" },
+          [{ "type": "text", "text": "echo: hello 2" }]
+        ],
+        "peer": "the session is kept: tools/call id 3 (hello 2) follows on a new connection with mcp-peer-session-1. No retry of the failed call, no new initialize, no DELETE",
+        "mcpLog": "'HTTP connection dropped after 0s uptime', 'Connection reset - server may have crashed or restarted', 'Terminal connection error 1/3', 'Tool 'echo' failed after 0s: ECONNRESET: ...', the second call's success, '(with errors)' at close",
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "rule": "No MCP HTTP fault changes the run's outcome: each becomes the error tool_result of the call it hit, stderr stays empty and the run exits 0 with a success result. A server that cannot be reached is marked failed and its tools are not offered; a call to one of them tries to connect once more first. A 404 for the session starts a new session and retries the call there, so the call succeeds. A malformed answer closes the transport and reconnects without retrying the call. A 500 or a dropped connection fails only that call, and the session is kept. A call past the server's timeout is cancelled with notifications/cancelled.",
+    "credentialManager": "no target added or removed",
+    "network": "every socket of the comparator went to the peer, the refused port or the mock on loopback; none to the proxy logger",
+    "entriesAfterExit": "as in mcp-http-client-lifecycle-print"
+  },
+  "identity": {
+    "settled": "as in mcp-http-client-lifecycle-print (ADR 0037 and its owner edit)",
+    "undecided": {
+      "userAgent": "as in mcp-http-client-lifecycle-print",
+      "errorTexts": "the tool_result texts of the malformed, timeout and refused cases and the 'still connecting' and 'failed to connect' system-role messages are the comparator's wording; the ECONNRESET text is the runtime's fetch error, passed through. Whether Ryuzi uses the same wording is not decided"
+    }
+  },
+  "normalizations": [
+    "As in mcp-http-client-lifecycle-print: {root}, {peerPort}, {dummyKey}, {mockPort}; usage, cost, timing, uuid and session_id fields are not compared; the peer's connection set-up and teardown records are compared as an unordered set; client ports are not compared. {refusedPort} is the refused port.",
+    "Expired session: each request with its own answer is compared as a multiset without connection and sequence numbers, and the requests of each session in order; the number of connections (three in one run, two in the other) is not compared.",
+    "Malformed answer: after the second session's GET /mcp, a connection the client opens is named {new} in place of its number, the set-up and teardown records of those connections are compared as a set, and each answer is compared right after its own request, since the two requests can be in flight together. The number of those connections (one or two) is not compared; the order of the requests, connections 1 and 2 and every other record are compared as in the other cases.",
+    "The delays of the slow cases are the peer's faults; the times to the cancellation and to the second connection attempt are observations.",
+    "MCP log lines are compared between the runs with digits normalized: equal in order in every case, and equal as a multiset for the expired session."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout records (volatile fields removed), stderr, exit status, every provider request's model, tool names, roles and tool_results, every peer log record (with the expired-session and malformed-answer normalizations above) and every directory entry except the transient file-watch probe. The malformed-answer case was re-measured in 20 more runs (remeasure). Not covered: faults at initialize or tools/list (including the legacy fallback on a rejected initialize), a 404 or 405 on the GET stream, a server that ends the GET stream, repeated faults and the reconnection limit (the log counts attempts out of 5 and terminal errors out of 3), a 401 (entry 12), an event-stream answer that breaks off, a slow server with no timeout set, and a timeout over the legacy transport.",
+  "remeasure": {
+    "evidenceId": "8894b0c5-b6c2-4b40-9d3b-d15112fb5f1b",
+    "cases": ["malformed JSON answer"],
+    "conditions": [
+      "the conditions, peer arguments, server entry, argv and two queued tool_use turns of this case, with the main evidence's driver: 20 runs, each in fresh profile, home, app data, temporary and workspace directories under the probe root; HTTPS_PROXY and HTTP_PROXY at a refusing logger on 127.0.0.1:19161; the git egress guard and the BROWSER stub; tools/mcp-peer and tools/mock-provider built from 6f343b6 (tools/ unchanged since a668551)"
+    ],
+    "observed": "every run matched every expectation of this case with the corrected peer statement: the records, both tool_results, the result, the 'still connecting' message in requests 2 and 3, the peer's requests and sessions, the 45 MCP log lines in the same order, empty stderr and exit 0. The 20 runs agree with each other under the malformed-answer normalization, and with it the peer logs of all 20 runs, of the check's five runs (3b89fdd1-a2e2-4bc3-a286-1a1a25efde55) and of the main evidence's two runs are equal. Run 18 used one new connection for tools/call id 1 and tools/list id 2, and the other 19 runs used two. Nothing reached the proxy logger from the comparator, every socket was loopback, no stub ran, and the Credential Manager kept its 41 target names",
+    "correction": "the version of 6f343b6 said the second tool_use's tools/call id 1 and tools/list id 2 go 'on two new connections', and the malformed-answer case had no normalization of its own, so the connection numbers were compared. The check 3b89fdd1-a2e2-4bc3-a286-1a1a25efde55 found one new connection in its run e10-malformed-b. The number depends on timing, and this fixture now says 'on one or two new connections' and does not compare it"
+  }
+}

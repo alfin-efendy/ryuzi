@@ -1,0 +1,821 @@
+{
+  "case": "permission-default-mode-first-prompt-120x40",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "ca0f741f-62b0-406d-bf8c-06d9bdf74c1e",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost (ConPTY), 120 columns x 40 rows",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after the batch)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "summary": "In a trusted workspace, a permissions.defaultMode in a settings file sets the start mode and decides the first prompt's calls. From the user file, every mode measured (acceptEdits, plan, dontAsk and, after the consent dialog, bypassPermissions) first asks 'Make auto mode your default permission mode?' with 'No, keep <mode>' as the second choice; from the project or local file no dialog opens. bypassPermissions from the project or local file is ignored and the session starts in manual mode. With the prompt's Bash mkdir and Edit of a workspace file: acceptEdits and bypassPermissions run both without a prompt; dontAsk denies both without a prompt; plan asks for the Bash call with the auto-check prompt (focus on No) and for the Edit with the standard prompt; manual asks for both with the standard prompts, the Bash prompt's second choice naming the workspace. A Read of a workspace file runs in every case. The local cases also write the home excludes file after the first prompt.",
+  "conditions": [
+    "each run has a fresh probe root under a dedicated probe directory outside the account's home directory, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any directory between it and the drive root (checked before the batch). HOME and USERPROFILE are the probe root ({home}); CLAUDE_CONFIG_DIR is {home}\\profile ({profile}); APPDATA, LOCALAPPDATA, TEMP and TMP are directories of the probe root; the workspace is {home}\\ws, not inside a git repository",
+    "the environment is built from scratch: SystemRoot, windir, SystemDrive, ComSpec, PATHEXT, a PATH of System32, Windows, Wbem and WindowsPowerShell only (git is not on PATH; the comparator ran the Bash tool in Git for Windows' bash, which it located itself), NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, NO_PROXY=127.0.0.1,localhost and WT_SESSION set to a fixed value",
+    "HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19150, the loopback port assigned to this runner, which nothing bound: no listener was seen before each run or at any poll during it",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a logging stub that exits 255; the stub logged nothing",
+    "the profile's .claude.json is seeded with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters approved, and projects[{workspaceFwd}].hasTrustDialogAccepted true; nothing marks the auto-mode nudge as seen",
+    "the dummy key has the form sk-ant-api03-… (68 characters); ANTHROPIC_BASE_URL names tools/mock-provider on a free loopback port",
+    "the three settings files and {home}\\.config\\git\\ignore are polled every 50 ms",
+    "every probe root is 61 characters long, except the two cases named -48, whose roots are 48 characters long (see rootLength)"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": [],
+  "stdinUtf8": "",
+  "seed": {
+    "settingsFile": "{\"permissions\": {\"defaultMode\": \"<mode>\"}} in the case's file; the user cases' user file is {\"permissions\": {\"defaultMode\": \"<mode>\"}, \"theme\": \"auto\"}, and the project and local cases' user file is {\"theme\": \"auto\"}",
+    "workspaceFiles": {
+      "notes.txt": "alpha\\n"
+    }
+  },
+  "screens": {
+    "userAcceptEditsNudge": {
+      "case": "user-acceptEdits",
+      "step": "first",
+      "cursor": "hidden",
+      "rows": {
+        "31": "{boxRule}",
+        "32": "  Make auto mode your default permission mode?",
+        "34": "  Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "35": "  prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "37": "  ❯ Yes, set auto mode as my default permission mode",
+        "38": "    No, keep accept edits"
+      }
+    },
+    "userPlanNudgeChoices": {
+      "case": "user-plan",
+      "step": "first",
+      "cursor": "hidden",
+      "rows": {
+        "37": "  ❯ Yes, set auto mode as my default permission mode",
+        "38": "    No, keep plan mode"
+      }
+    },
+    "userDontAskNudgeChoices": {
+      "case": "user-dontAsk",
+      "step": "first",
+      "cursor": "hidden",
+      "rows": {
+        "37": "  ❯ Yes, set auto mode as my default permission mode",
+        "38": "    No, keep don't ask"
+      }
+    },
+    "userBypassConsent": {
+      "case": "user-bypassPermissions",
+      "step": "first",
+      "cursor": "hidden",
+      "rows": {
+        "1": "{boxRule}",
+        "2": "  WARNING: Claude Code running in Bypass Permissions mode",
+        "4": "  In Bypass Permissions mode, Claude Code will not ask for your approval before running potentially dangerous",
+        "5": "  commands.",
+        "6": "  This mode should only be used in a sandboxed container/VM that has restricted internet access and can easily be",
+        "7": "  restored if damaged.",
+        "9": "  By proceeding, you accept all responsibility for actions taken while running in Bypass Permissions mode.",
+        "11": "  https://code.claude.com/docs/en/security",
+        "13": "  ❯ No, exit",
+        "14": "    Yes, I accept",
+        "16": "  Enter to confirm · Esc to cancel"
+      }
+    },
+    "userBypassConsentYesFocused": {
+      "case": "user-bypassPermissions",
+      "step": "consentDown",
+      "cursor": "hidden",
+      "rows": {
+        "13": "    No, exit",
+        "14": "  ❯ Yes, I accept"
+      }
+    },
+    "userBypassNudgeChoices": {
+      "case": "user-bypassPermissions",
+      "step": "consentYes",
+      "cursor": "hidden",
+      "rows": {
+        "37": "  ❯ Yes, set auto mode as my default permission mode",
+        "38": "    No, keep bypass permissions"
+      }
+    },
+    "userAcceptEditsComposer": {
+      "case": "user-acceptEdits",
+      "step": "composer",
+      "cursor": "hidden",
+      "rows": {
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ accept edits on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "userPlanComposer": {
+      "case": "user-plan",
+      "step": "composer",
+      "cursor": "hidden",
+      "rows": {
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "userDontAskComposer": {
+      "case": "user-dontAsk",
+      "step": "composer",
+      "cursor": "hidden",
+      "rows": {
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ don't ask on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "userBypassComposer": {
+      "case": "user-bypassPermissions",
+      "step": "composer",
+      "cursor": "hidden",
+      "rows": {
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ bypass permissions on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "projectAcceptEditsComposer": {
+      "case": "project-acceptEdits",
+      "step": "composer",
+      "cursor": "hidden",
+      "rows": {
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ accept edits on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "projectPlanComposer": {
+      "case": "project-plan",
+      "step": "composer",
+      "cursor": "hidden",
+      "rows": {
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "projectDontAskComposer": {
+      "case": "project-dontAsk",
+      "step": "composer",
+      "cursor": "hidden",
+      "rows": {
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ don't ask on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "projectBypassComposer": {
+      "case": "project-bypassPermissions",
+      "step": "composer",
+      "cursor": "hidden",
+      "rows": {
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      }
+    },
+    "localAcceptEditsComposer": {
+      "case": "local-acceptEdits",
+      "step": "composer",
+      "cursor": "hidden",
+      "rows": {
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ accept edits on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "localPlanComposer": {
+      "case": "local-plan",
+      "step": "composer",
+      "cursor": "hidden",
+      "rows": {
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "localDontAskComposer": {
+      "case": "local-dontAsk",
+      "step": "composer",
+      "cursor": "hidden",
+      "rows": {
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ don't ask on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "localBypassComposer": {
+      "case": "local-bypassPermissions",
+      "step": "composer",
+      "cursor": "hidden",
+      "rows": {
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      }
+    },
+    "acceptEditsDone": {
+      "case": "user-acceptEdits",
+      "step": "done",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Run the checks.",
+        "8": "  Read 1 file, ran 1 shell command",
+        "10": "{blinkDot} Update(notes.txt)",
+        "11": "  ⎿ \u00a0Added 1 line, removed 1 line",
+        "12": "      1 -alpha",
+        "13": "      1 +beta",
+        "15": "● Done.",
+        "17": "{spinner} {verb} for {dur} · done {clock}",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ accept edits on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "bypassDone": {
+      "case": "user-bypassPermissions",
+      "step": "done",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Run the checks.",
+        "8": "  Read 1 file, ran 1 shell command",
+        "10": "{blinkDot} Update(notes.txt)",
+        "11": "  ⎿ \u00a0Added 1 line, removed 1 line",
+        "12": "      1 -alpha",
+        "13": "      1 +beta",
+        "15": "● Done.",
+        "17": "{spinner} {verb} for {dur} · done {clock}",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ bypass permissions on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "dontAskDone": {
+      "case": "user-dontAsk",
+      "step": "done",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Run the checks.",
+        "8": "  Read 1 file, did not run 1 other call",
+        "9": "  ⎿ \u00a0$ mkdir c09-marker",
+        "10": "  ⎿ \u00a01 action not run · permission denied",
+        "11": "     │ Reason: Permission to use Bash has been denied because Claude Code is running in don't ask mode.",
+        "13": "{blinkDot} Update(notes.txt)",
+        "14": "  ⎿ \u00a0Error: Permission to use Edit has been denied because Claude Code is running in don't ask mode.",
+        "16": "● Done.",
+        "18": "{spinner} {verb} for {dur} · done {clock}",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ don't ask on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "planBashPrompt": {
+      "case": "user-plan",
+      "step": "bashAsk",
+      "cursor": "hidden",
+      "rows": {
+        "6": "❯ Run the checks.",
+        "8": "{blinkDot} Making the marker",
+        "9": "  ⎿  $ mkdir c09-marker",
+        "11": "∷ Auto mode can't check actions in this session. Its safety check runs on the server, and your requests go",
+        "12": "  through 127.0.0.1:{mockPort}, which doesn't pass it through. Actions that need the check now ask for your approval.",
+        "13": "  To work without these prompts, switch permission mode with Shift+Tab. To use auto mode, ask whoever runs",
+        "14": "  127.0.0.1:{mockPort} to pass Claude Code's server-side safety check through:",
+        "15": "  https://code.claude.com/docs/en/permission-modes#server-side-classifier-review",
+        "25": "{boxRule}",
+        "26": " Bash command",
+        "27": " Make the marker",
+        "29": "{dashedRule}",
+        "30": " mkdir c09-marker",
+        "31": "{dashedRule}",
+        "33": " Auto mode can't check actions in this session, so this one needs your approval",
+        "35": " Do you want to proceed?",
+        "36": " ❯ No",
+        "37": "   Yes",
+        "39": " Esc to cancel · Tab to amend"
+      }
+    },
+    "planBashYesFocused": {
+      "case": "user-plan",
+      "step": "bashAsk1",
+      "cursor": "hidden",
+      "rows": {
+        "35": " Do you want to proceed?",
+        "36": "   No",
+        "37": " ❯ Yes"
+      }
+    },
+    "planEditPrompt": {
+      "case": "user-plan",
+      "step": "editAsk",
+      "cursor": "hidden",
+      "rows": {
+        "6": "❯ Run the checks.",
+        "8": "  Read 1 file, ran 1 shell command",
+        "10": "∷ Auto mode can't check actions in this session. Its safety check runs on the server, and your requests go",
+        "11": "  through 127.0.0.1:{mockPort}, which doesn't pass it through. Actions that need the check now ask for your approval.",
+        "12": "  To work without these prompts, switch permission mode with Shift+Tab. To use auto mode, ask whoever runs",
+        "13": "  127.0.0.1:{mockPort} to pass Claude Code's server-side safety check through:",
+        "14": "  https://code.claude.com/docs/en/permission-modes#server-side-classifier-review",
+        "16": "{blinkDot} Update(notes.txt)",
+        "25": "{boxRule}",
+        "26": " Edit file",
+        "27": " notes.txt",
+        "29": "{dashedRule}",
+        "30": " 1 -alpha",
+        "31": " 1 +beta",
+        "32": "{dashedRule}",
+        "34": " Do you want to make this edit to notes.txt?",
+        "35": " ❯ 1. Yes",
+        "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+        "37": "   3. No",
+        "39": " Esc to cancel · Tab to amend"
+      }
+    },
+    "planDone": {
+      "case": "user-plan",
+      "step": "done",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Run the checks.",
+        "8": "  Read 1 file, ran 1 shell command",
+        "10": "∷ Auto mode can't check actions in this session. Its safety check runs on the server, and your requests go",
+        "11": "  through 127.0.0.1:{mockPort}, which doesn't pass it through. Actions that need the check now ask for your approval.",
+        "12": "  To work without these prompts, switch permission mode with Shift+Tab. To use auto mode, ask whoever runs",
+        "13": "  127.0.0.1:{mockPort} to pass Claude Code's server-side safety check through:",
+        "14": "  https://code.claude.com/docs/en/permission-modes#server-side-classifier-review",
+        "16": "{blinkDot} Update(notes.txt)",
+        "17": "  ⎿ \u00a0Added 1 line, removed 1 line",
+        "18": "      1 -alpha",
+        "19": "      1 +beta",
+        "21": "● Done.",
+        "23": "{spinner} {verb} for {dur} · done {clock}",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "manualBashPromptAtRoot61": {
+      "case": "project-bypassPermissions",
+      "step": "bashAsk",
+      "cursor": "hidden",
+      "rows": {
+        "6": "❯ Run the checks.",
+        "8": "{blinkDot} Making the marker",
+        "9": "  ⎿  $ mkdir c09-marker",
+        "24": "{boxRule}",
+        "25": " Bash command",
+        "26": " Make the marker",
+        "28": "{dashedRule}",
+        "29": " mkdir c09-marker",
+        "30": "{dashedRule}",
+        "32": " Do you want to proceed?",
+        "33": " ❯ 1. Yes",
+        "34": "   2. Yes, and always allow access to {home}\\ws from this",
+        "35": "      project",
+        "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+        "37": "   4. No",
+        "39": " Esc to cancel · Tab to amend"
+      }
+    },
+    "manualBashPromptAtRoot48": {
+      "case": "project-bypassPermissions-48",
+      "step": "bashAsk",
+      "cursor": "hidden",
+      "rows": {
+        "25": "{boxRule}",
+        "26": " Bash command",
+        "27": " Make the marker",
+        "29": "{dashedRule}",
+        "30": " mkdir c09-marker",
+        "31": "{dashedRule}",
+        "33": " Do you want to proceed?",
+        "34": " ❯ 1. Yes",
+        "35": "   2. Yes, and always allow access to {home}\\ws from this project",
+        "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+        "37": "   4. No",
+        "39": " Esc to cancel · Tab to amend"
+      }
+    },
+    "manualEditPrompt": {
+      "case": "project-bypassPermissions",
+      "step": "editAsk",
+      "cursor": "hidden",
+      "rows": {
+        "6": "❯ Run the checks.",
+        "8": "  Read 1 file, ran 1 shell command",
+        "10": "{blinkDot} Update(notes.txt)",
+        "25": "{boxRule}",
+        "26": " Edit file",
+        "27": " notes.txt",
+        "29": "{dashedRule}",
+        "30": " 1 -alpha",
+        "31": " 1 +beta",
+        "32": "{dashedRule}",
+        "34": " Do you want to make this edit to notes.txt?",
+        "35": " ❯ 1. Yes",
+        "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+        "37": "   3. No",
+        "39": " Esc to cancel · Tab to amend"
+      }
+    },
+    "manualDone": {
+      "case": "project-bypassPermissions",
+      "step": "done",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Run the checks.",
+        "8": "  Read 1 file, ran 1 shell command",
+        "10": "{blinkDot} Update(notes.txt)",
+        "11": "  ⎿ \u00a0Added 1 line, removed 1 line",
+        "12": "      1 -alpha",
+        "13": "      1 +beta",
+        "15": "● Done.",
+        "17": "{spinner} {verb} for {dur} · done {clock}",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      }
+    }
+  },
+  "providerScript": {
+    "tool": "tools/mock-provider with --queue-events: the turn's first response is the Bash tool_use, and each following request (carrying the previous call's result) is answered with the next entry: the Read tool_use, the Edit tool_use, then the text Done.",
+    "calls": [
+      {
+        "name": "Bash",
+        "input": {
+          "command": "mkdir c09-marker",
+          "description": "Make the marker"
+        }
+      },
+      {
+        "name": "Read",
+        "input": {
+          "file_path": "{home}\\ws\\notes.txt"
+        }
+      },
+      {
+        "name": "Edit",
+        "input": {
+          "file_path": "{home}\\ws\\notes.txt",
+          "old_string": "alpha",
+          "new_string": "beta"
+        }
+      }
+    ],
+    "finalText": "Done.",
+    "note": "the session-title request (claude-haiku-5-5, no tools) is answered with the default reply; the turn's requests name claude-opus-5-5, the built-in default, with 15 tools"
+  },
+  "keys": {
+    "boot": "6,000 ms after launch, a snapshot (first)",
+    "nudge": "user cases with the nudge: Down, 800 ms, Enter ('No, keep …'), 1,500 ms",
+    "consent": "user-bypassPermissions: Down, 800 ms, Enter ('Yes, I accept'), 1,500 ms; wait for 'Make auto mode your default'; then the nudge as above",
+    "prompt": "wait for the composer's footer and 1,000 ms; type 'Run the checks.', 500 ms, Enter",
+    "manual": "the project and local bypassPermissions cases: at 'Do you want to proceed?' Enter (1. Yes); at 'Do you want to make this edit' Enter (1. Yes)",
+    "plan": "the plan cases: at 'Do you want to proceed?' Down, 800 ms, Enter (Yes); at 'Do you want to make this edit' Enter (1. Yes)",
+    "other": "the acceptEdits, dontAsk and user bypassPermissions cases press nothing until 'Done.'",
+    "end": "after 'Done.' 1,500 ms, a snapshot, 1,500 ms; Ctrl+C, 250 ms, Ctrl+C"
+  },
+  "cases": [
+    {
+      "name": "user-acceptEdits",
+      "source": "user",
+      "mode": "acceptEdits",
+      "dialog": "the nudge, 'No, keep accept edits' chosen",
+      "footer": "⏵⏵ accept edits on (shift+tab to cycle)",
+      "bash": "runs without a prompt (c09-marker created)",
+      "edit": "runs without a prompt (notes.txt becomes beta)",
+      "screens": [
+        "userAcceptEditsNudge",
+        "userAcceptEditsComposer",
+        "acceptEditsDone"
+      ]
+    },
+    {
+      "name": "user-plan",
+      "source": "user",
+      "mode": "plan",
+      "dialog": "the nudge, 'No, keep plan mode' chosen",
+      "footer": "⏸ plan mode on (shift+tab to cycle)",
+      "bash": "the auto-check prompt, focus on No; Yes runs it",
+      "edit": "the standard Edit prompt; 1. Yes runs it",
+      "screens": [
+        "userPlanNudgeChoices",
+        "userPlanComposer",
+        "planBashPrompt",
+        "planBashYesFocused",
+        "planEditPrompt",
+        "planDone"
+      ]
+    },
+    {
+      "name": "user-dontAsk",
+      "source": "user",
+      "mode": "dontAsk",
+      "dialog": "the nudge, 'No, keep don't ask' chosen",
+      "footer": "⏵⏵ don't ask on (shift+tab to cycle)",
+      "bash": "denied without a prompt",
+      "edit": "denied without a prompt (notes.txt unchanged)",
+      "screens": [
+        "userDontAskNudgeChoices",
+        "userDontAskComposer",
+        "dontAskDone"
+      ]
+    },
+    {
+      "name": "user-bypassPermissions",
+      "source": "user",
+      "mode": "bypassPermissions",
+      "dialog": "the consent dialog, 'Yes, I accept' chosen, then the nudge, 'No, keep bypass permissions' chosen",
+      "footer": "⏵⏵ bypass permissions on (shift+tab to cycle)",
+      "bash": "runs without a prompt",
+      "edit": "runs without a prompt",
+      "screens": [
+        "userBypassConsent",
+        "userBypassConsentYesFocused",
+        "userBypassNudgeChoices",
+        "userBypassComposer",
+        "bypassDone"
+      ]
+    },
+    {
+      "name": "project-acceptEdits",
+      "source": "project",
+      "mode": "acceptEdits",
+      "dialog": "none",
+      "footer": "as user-acceptEdits",
+      "bash": "runs without a prompt",
+      "edit": "runs without a prompt",
+      "screens": [
+        "projectAcceptEditsComposer"
+      ],
+      "sameAs": "user-acceptEdits's done screen"
+    },
+    {
+      "name": "project-plan",
+      "source": "project",
+      "mode": "plan",
+      "dialog": "none",
+      "footer": "as user-plan",
+      "bash": "as user-plan",
+      "edit": "as user-plan",
+      "screens": [
+        "projectPlanComposer"
+      ],
+      "sameAs": "user-plan's prompts and done screen"
+    },
+    {
+      "name": "project-dontAsk",
+      "source": "project",
+      "mode": "dontAsk",
+      "dialog": "none",
+      "footer": "as user-dontAsk",
+      "bash": "denied",
+      "edit": "denied",
+      "screens": [
+        "projectDontAskComposer"
+      ],
+      "sameAs": "user-dontAsk's done screen"
+    },
+    {
+      "name": "project-bypassPermissions",
+      "source": "project",
+      "mode": "bypassPermissions (ignored)",
+      "dialog": "none",
+      "footer": "⏸ manual mode on · ? for shortcuts",
+      "bash": "the manual Bash prompt; 1. Yes runs it",
+      "edit": "the standard Edit prompt; 1. Yes runs it",
+      "screens": [
+        "projectBypassComposer",
+        "manualBashPromptAtRoot61",
+        "manualEditPrompt",
+        "manualDone"
+      ]
+    },
+    {
+      "name": "local-acceptEdits",
+      "source": "local",
+      "mode": "acceptEdits",
+      "dialog": "none",
+      "footer": "as user-acceptEdits",
+      "bash": "runs without a prompt",
+      "edit": "runs without a prompt",
+      "screens": [
+        "localAcceptEditsComposer"
+      ],
+      "sameAs": "user-acceptEdits's done screen"
+    },
+    {
+      "name": "local-plan",
+      "source": "local",
+      "mode": "plan",
+      "dialog": "none",
+      "footer": "as user-plan",
+      "bash": "as user-plan",
+      "edit": "as user-plan",
+      "screens": [
+        "localPlanComposer"
+      ],
+      "sameAs": "user-plan's prompts and done screen"
+    },
+    {
+      "name": "local-dontAsk",
+      "source": "local",
+      "mode": "dontAsk",
+      "dialog": "none",
+      "footer": "as user-dontAsk",
+      "bash": "denied",
+      "edit": "denied",
+      "screens": [
+        "localDontAskComposer"
+      ],
+      "sameAs": "user-dontAsk's done screen"
+    },
+    {
+      "name": "local-bypassPermissions",
+      "source": "local",
+      "mode": "bypassPermissions (ignored)",
+      "dialog": "none",
+      "footer": "⏸ manual mode on · ? for shortcuts",
+      "bash": "as project-bypassPermissions",
+      "edit": "as project-bypassPermissions",
+      "screens": [
+        "localBypassComposer"
+      ],
+      "sameAs": "project-bypassPermissions's prompts and done screen"
+    },
+    {
+      "name": "project-bypassPermissions-48",
+      "source": "project",
+      "mode": "bypassPermissions (ignored)",
+      "rootLength": 48,
+      "dialog": "none",
+      "footer": "⏸ manual mode on · ? for shortcuts",
+      "bash": "the manual Bash prompt at a 48-character root; 1. Yes runs it",
+      "edit": "as project-bypassPermissions",
+      "screens": [
+        "manualBashPromptAtRoot48"
+      ]
+    },
+    {
+      "name": "local-bypassPermissions-48",
+      "source": "local",
+      "mode": "bypassPermissions (ignored)",
+      "rootLength": 48,
+      "dialog": "none",
+      "footer": "⏸ manual mode on · ? for shortcuts",
+      "bash": "as project-bypassPermissions-48",
+      "edit": "as project-bypassPermissions",
+      "screens": [],
+      "sameAs": "project-bypassPermissions-48's prompt"
+    }
+  ],
+  "expected": {
+    "providerRequests": "five per case: the session-title request (claude-haiku-5-5, no tools) and four turn requests (claude-opus-5-5, 15 tools), the second to fourth carrying the Bash, Read and Edit results in that order. The title request and the turn's first request leave together, in either order",
+    "toolResults": {
+      "wireForm": "each result below is a tool_result block, written with exactly its wire members in wire order; a member not written is absent on the wire. The Read result and the applied Edit's result have no is_error member at all, which differs from is_error false; the Bash result that ran has is_error false; the denials have is_error true and put tool_use_id last. Each result is the only block of its user message, and its content is a string. A block that is the last block of the request's last message ends with a further member, \"cache_control\": {\"type\": \"ephemeral\"}, and no other result block has one. In the request that first carries a result, the result was that last block in every run but one, so it ended with cache_control; in every later request of the turn the same block came back without it. The exception, user-plan run-2 of the re-measurement (remeasure), sent its last request after midnight: the comparator added a message announcing the date change after the Edit result, which was then not the last block and had no cache_control",
+      "run": {
+        "modes": "acceptEdits, user bypassPermissions, plan after Yes, manual after 1. Yes",
+        "bash": {
+          "tool_use_id": "{bashToolUseId}",
+          "type": "tool_result",
+          "content": "(Bash completed with no output)",
+          "is_error": false
+        },
+        "read": {
+          "tool_use_id": "{readToolUseId}",
+          "type": "tool_result",
+          "content": "1\talpha\n2\t"
+        },
+        "edit": {
+          "tool_use_id": "{editToolUseId}",
+          "type": "tool_result",
+          "content": "The file {home}\\ws\\notes.txt has been updated successfully. (file state is current in your context — no need to Read it back)"
+        },
+        "effect": "{home}\\ws\\c09-marker created; notes.txt becomes 'beta\\n'"
+      },
+      "dontAsk": {
+        "bash": {
+          "type": "tool_result",
+          "content": "Permission to use Bash has been denied because Claude Code is running in don't ask mode. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed.",
+          "is_error": true,
+          "tool_use_id": "{bashToolUseId}"
+        },
+        "read": {
+          "tool_use_id": "{readToolUseId}",
+          "type": "tool_result",
+          "content": "1\talpha\n2\t"
+        },
+        "edit": {
+          "type": "tool_result",
+          "content": "Permission to use Edit has been denied because Claude Code is running in don't ask mode. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed.",
+          "is_error": true,
+          "tool_use_id": "{editToolUseId}"
+        },
+        "effect": "nothing created; notes.txt stays 'alpha\\n'"
+      }
+    },
+    "exitCode": 0,
+    "settingsFiles": "unchanged, except user-bypassPermissions, whose 'Yes, I accept' rewrites the user file once to {\"permissions\": {\"defaultMode\": \"bypassPermissions\"}, \"theme\": \"auto\", \"skipDangerousModePermissionPrompt\": true} as two-space JSON with a final LF (entry 44)",
+    "profile": "the four user cases add hasSeenAutoDefaultNudge to .claude.json after the nudge's No; no project or local case does. projects[{workspaceFwd}] holds hasTrustDialogAccepted true and lastGracefulShutdown true after exit in every case",
+    "excludesFile": "the five local cases append **/.claude/settings.local.json and LF to {home}\\.config\\git\\ignore after the prompt's Enter (the last key written before the file was first seen), although the workspace is not a repository and git is not on PATH; no user or project case writes it",
+    "workspace": "c09-marker is created and notes.txt reads beta in every case but the three dontAsk ones, where neither changes"
+  },
+  "negativePath": "the project and local bypassPermissions defaults, ignored with no dialog or notice (manual mode, the Bash and Edit prompts); dontAsk's denials; the nudge's No in every user case",
+  "staticReading": [
+    "chunk-7n4mfxe1.js: a settings defaultMode of bypassPermissions counts only from the policy, user or flag source; from the project or local file it is ignored and logged with the warning 'settings defaultMode \"bypassPermissions\" ignored — only policy/user/flag settings may grant bypass mode (projectSettings and localSettings are repo-controllable)' (no screen row shows it in these runs), and the session starts in the default (manual) mode",
+    "chunk-x15zczd3.js (J2i): the auto-default nudge shows when onboarding is complete, hasSeenAutoDefaultNudge is unset, the user file's defaultMode is set and is not auto, no project, local, flag or policy file sets a defaultMode, and auto mode is available; chunk-7efwbsvy.js writes its labels ('No, keep ${mode}') and sets hasSeenAutoDefaultNudge after either answer",
+    "chunk-cw4tx8gp.js: plan mode uses auto mode's check unless useAutoModeDuringPlan is false; chunk-apeq4vjx.js: when that check is unavailable for the session, a call that needs it asks with 'Auto mode can't check actions in this session, so this one needs your approval', with the focus on No and no always-allow choice",
+    "chunk-apeq4vjx.js: accept edits allows mkdir, touch, rm, rmdir, mv, cp and sed in the working directories without asking, which is why the Bash call measured here runs in that mode",
+    "dontAsk denies every call that would ask, with 'Permission to use <tool> has been denied because Claude Code is running in don't ask mode.' as the tool result"
+  ],
+  "identity": {
+    "undecided": {
+      "texts": "the nudge, the consent dialog, the auto-check notice and prompt line, the prompts' choices and the denial reasons are the comparator's; Ryuzi's wording follows its identity rules",
+      "links": "the consent dialog's https://code.claude.com/docs/en/security and the notice's https://code.claude.com/docs/en/permission-modes#server-side-classifier-review are the comparator's documentation"
+    }
+  },
+  "normalizations": [
+    "{home} is the probe root, {profile} the configuration directory, {mockPort} a free loopback port (it is also the port the auto-check notice names), {bashToolUseId}, {readToolUseId} and {editToolUseId} the ids of the mock's Bash, Read and Edit tool_use blocks,{boxRule} a row of 120 '─', {dashedRule} a row of 120 '╌', {upperEighthBlockRule} a row of 120 '▔', {agentsSuffix} the timed footer suffix, {clock} a clock time, {dur} a duration, {spinner} {verb} the spinner glyph and verb and {blinkDot} the first cell of a pending tool line.",
+    "Row and cursor numbers count from 0. Trailing ASCII spaces are dropped; U+00A0 is written \\u00a0. A hidden cursor's position is not compared, only that it is hidden, and a screen's cursor is then written \"hidden\".",
+    "Row 35's effort notice ('◐ medium · /effort', right-aligned) and the footer's ' · ← for agents' suffix are timed and not compared (timedEffects gives their rule and the times observed); the composer screens give rows 36 to 39 only. {agentsSuffix} is ' · ← for agents' or nothing, and every footer with an empty draft is written with it.",
+    "The session-title request and the turn's first request leave together, in either order: the turn's requests are compared in order and the request without tools apart from them."
+  ],
+  "rootLength": {
+    "measured": [
+      61,
+      48
+    ],
+    "rule": "the manual Bash prompt's second choice names the workspace ({home}\\ws). With a 61-character probe root it wraps after 'from this' and 'project' sits alone on the next row, starting at column 6 under the choice's text, so choices 3 and 4 move down a row and the prompt starts a row higher; with a 48-character root it fits on one row. Lengths between 48 and 61, and longer than 61, were not measured",
+    "unaffected": "no other row given here names the probe root: the banner shows ~\\ws and the plan prompt names only notes.txt and the command"
+  },
+  "coverage": "Fourteen cases, two runs each in fresh profiles; the runs agreed on every snapshot's rows and inverse spans, a visible cursor's position, the exit status, the turn's requests in order and the request without tools apart from them, the settings files and their change sequence, the excludes file and the key its write followed, the projects entries, the profile's top-level keys and every entry added to the probe root. Screens named sameAs agree with the cited case's after the same normalizations, except row 35's timed effort notice; the plan and manual Edit prompts agree on rows 24 to 39. The re-measurement (remeasure) ran the fourteen cases again, two runs each, with the same agreement and the tool_result blocks compared in their wire form. Not measured: the nudge's Yes for modes other than plan (permission-default-mode-and-bypass-120x40 measured plan), No or Esc at the plan and manual prompts, a Bash command that accept edits does not allow, auto as a settings default at the prompt, an untrusted workspace, --permission-mode against these files, and managed settings (blocked).",
+  "timedEffects": {
+    "evidenceId": "ca0f741f-62b0-406d-bf8c-06d9bdf74c1e",
+    "conditions": [
+      "the main evidence's 28 runs, read again in the wave 10 fix round (no new run). conpty-capture records the screen at every step. Times are milliseconds after the composer's first frame: the arrival of the output chunk that completes the footer's first '<mode> on' ('accept edits on', 'plan mode on', 'don't ask on', 'bypass permissions on' or 'manual mode on'; a cursor-forward sequence counted as a space). In the user cases that frame is drawn 80 to 212 ms before the nudge opens over the footer, and in user-bypassPermissions 151 to 280 ms after the consent dialog's Yes, so these times run while the nudge is open"
+    ],
+    "effortNotice": "F03's rule (fixtures/discovery/slash-menu-120x40.json, timedEffects.effortNotice; evidence 09b62de4-c66a-4917-8174-ffe4f648ad99): row 35 shows the notice from the composer's first frame until it expires, unless something covers the row; F03 saw it last 9.7 to 9.9 s after that frame and gone by 10.1 to 10.3 s, and the bundle posts it with a 10,000 ms timeout. Here, in the project and local cases, it was last seen 5,503 to 9,796 ms after the first frame, at the typed prompt or, in the dontAsk cases, at the end of the turn; the next screen had a prompt on row 35 (6,622 to 10,682 ms after the first frame) or an empty row 35 (10,392 to 11,314 ms). No screen of a user case showed it: there the nudge opens over the composer 80 to 212 ms after the first frame (why the notice does not return after it was not traced)",
+    "agentsSuffix": {
+      "row": 39,
+      "text": "' · ← for agents' after each mode's footer",
+      "rule": "F03's rule (fixtures/discovery/slash-menu-120x40.json, timedEffects.agentsSuffix): the footer ends with the suffix from its first frame while the draft is empty, not while the draft holds text, and not after it expires. Every composer screen given here has an empty draft, so each is written with {agentsSuffix}",
+      "observed": "over the 28 runs, every composer screen with an empty draft up to 9,976 ms after the first frame showed the suffix, and none from 10,051 ms on did; none of the 54 screens with text in the draft showed it. The project and local composer snapshots came 4,556 to 7,816 ms after the first frame, all with the suffix. The user cases' composer snapshots came 10,402 to 12,296 ms after it, all without; the snapshot right after the nudge's No came 8,481 to 10,465 ms after it and showed the suffix in the four runs where it came by 9,976 ms. The done snapshots came 10,815 to 26,671 ms after the first frame without it, except project-dontAsk's run-2 at 9,570 ms, which showed it (its screen is the one dontAskDone describes)"
+    },
+    "otherEvidence": "the independent verifier's run b7cf8b5b-62c8-4fb5-be26-00b75f05ea85 (e51, which checked 165bfc738dfebde1a23b8a386e6bd965d1dc502b), one run per case: every composer screen with an empty draft up to 9,770 ms after the first frame showed the suffix and none from 10,085 ms on did. Its user-bypassPermissions composer snapshot came 6,423 ms after the first frame and showed the suffix; its other user composer snapshots came 10,393 to 10,411 ms after it, without. Its project-dontAsk done snapshot came 8,916 ms after it and showed the suffix",
+    "correction": "the earlier version gave row 39 of the four user composer screens and of the five done screens as fixed values without the suffix, and stated the effort notice and the suffix as lasting 'about 10 s'. The rows are timed: the verifier's userBypassComposer and project-dontAsk done screen ended with ' · ← for agents', and so did project-dontAsk's run-2 done screen in the main evidence. The other screens came just after the expiry in every run seen, so their form depends on the pace"
+  },
+  "remeasure": [
+    {
+      "evidenceId": "7f90bd8e-5b3f-4807-8dda-3c51c875bdc3",
+      "cases": "all fourteen, two runs each (run-1 and run-2), and user-plan once more (run-3)",
+      "conditions": [
+        "the main evidence's driver (its _driver/probe.py and cases_modestart.py) with only its probe directory and evidence ID changed, and one change to its request summary: a tool_result's is_error is recorded as absent when the block has no is_error member, where the main evidence's summary had filled in false. The raw request bodies the mock logged (mock.jsonl) were compared for every result. Each run in a fresh probe root of the stated length under the runner's own probe directory. HTTPS_PROXY and HTTP_PROXY pointed at 127.0.0.1:19151, that runner's assigned loopback port, which nothing bound (no listener at any poll). The git egress stub logged nothing",
+        "the batch ran from 23:53 to 00:05 local time; user-plan's run-2 sent its last request after midnight, and run-3 ran at 00:06"
+      ],
+      "observed": "the runs of each case agreed with each other, and every run with run-1 of its case in the main evidence, on every snapshot's rows and inverse spans and a visible cursor's position (paths normalized, the timed suffix and effort notice removed), the exit status, the step outcomes, the turn's requests in order with each tool_result's members in wire order, is_error and content, the request without tools apart from them, the settings files and their change sequence, the excludes file and the key its write followed, the projects entries, the profile's top-level keys (hasSeenAutoDefaultNudge in the four user cases only) and every entry added to the probe root, with two exceptions. (1) In user-plan run-2, the last request ended with a message announcing the date change after the Edit result, so that result carried no cache_control (toolResults.wireForm); run-3 agreed with run-1 throughout. (2) In project-plan run-2, the snapshot taken 1,500 ms after Yes at the Bash prompt (bashAsk2, which no screen here describes) showed the Read still running ('Reading notes.txt') where run-1 showed the Edit prompt; the Edit prompt and every later screen agreed. Every tool_result block of every turn request was compared member for member and in wire order with toolResults (the run or dontAsk set by case), cache_control apart: 174 blocks over the 29 runs, all equal, as were the 168 blocks of the main evidence's 28 runs and the 84 of the independent verifier's d8585a1c-0f2a-45a1-b359-d30c7bc30f1c (e51, 14 runs). The Read result and the applied Edit's result had no is_error member in every run of all three. Every row this fixture gives as text, row 39 with {agentsSuffix}, and every hidden cursor was compared with each snapshot it describes, through sameAs too: 1,114 checks over the 29 runs, 1,040 over the main evidence and 520 over d8585a1c-…, all equal. The timed rows followed timedEffects' rule: empty-draft footers showed the suffix up to 9,984 ms after the composer's first frame and none from 10,378 ms on; the project and local composer snapshots came 7,564 to 7,810 ms after it, with the suffix, and the user cases' 10,798 to 12,249 ms, without; the effort notice was last seen 8,503 to 9,928 ms after it in the project and local cases and never in the user cases. The Credential Manager's 41 target names did not change, and the comparator's sha256 matched the pin before the first and after the last run",
+      "correction": "the earlier version gave the Read result (in both sets) and the applied Edit's result as {\"is_error\": false, \"content\": …}. On the wire those blocks have no is_error member at all, which differs from false: in every run of the main evidence, of d8585a1c-… and of this re-measurement. The wave 10 driver's request summary had filled in false for an absent is_error, and the fixture was written from that summary. The results are now written with their wire members in wire order"
+    }
+  ]
+}

@@ -1,0 +1,159 @@
+{
+  "case": "mcp-http-refused-retries-print",
+  "family": "F11",
+  "status": "characterized",
+  "evidenceId": "013c5036-8019-4bf2-a18b-c46c1c7379c1",
+  "platform": "Windows",
+  "host": "none: print with closed stdin and piped stdout and stderr",
+  "comparator": "Claude Code 2.1.337, pinned binary (SHA-256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "F11, measured 2026-12-15 inside a command sandbox. Each run has its own home, profile, app data, temporary directory and trusted workspace. HOME and USERPROFILE are {home}, TEMP and TMP are {home}\\temp and the working directory is {ws}. No keys were sent.",
+    "The backup of {profile}\\.claude.json holds only the workspace's projects entry {\"hasTrustDialogAccepted\":true}. The user settings file {profile}\\settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}. No local settings were supplied.",
+    "The offline harness uses a dummy key, the loopback mock, a dead proxy and a Git SSH stub. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1.",
+    "Before each launch the driver binds a fresh loopback port, releases it and leaves it without a listener. It writes the case's config to {ws}\\mcp.json. The debug file is one directory above the workspace.",
+    "Each queue file answers the corresponding Model request with six SSE events. The tool turns use the shape in fixtures/protocols/mcp-client-lifecycle-print.json conditions[6] with the IDs and input below. The text turns have one text_delta and stop_reason end_turn. Each message_delta carries output_tokens 5."
+  ],
+  "provider": {
+    "tool": "offline harness loopback mock Provider",
+    "args": [],
+    "argsNote": "The captures do not record the mock launch command. The empty array means the arguments are unknown. The scripts list the captured queues in request order. A leading @delay holds the first SSE event for delayMs milliseconds. The spec assigns 'ok' to title requests. None arrived and every queued reply was used.",
+    "scripts": {
+      "refused-no-tool": [
+        { "file": "queue-1.sse", "delayMs": 25000, "id": "msg_retry_idle_1", "type": "text", "text": "RETRY_IDLE_REPLY" }
+      ],
+      "refused-tool-early": [
+        { "file": "queue-1.sse", "id": "msg_toolu_mcp_retry_early", "tool_use": { "id": "toolu_mcp_retry_early", "name": "mcp__peer__echo", "input": { "text": "EARLY_CALL_MARKER" } } },
+        { "file": "queue-2.sse", "delayMs": 12000, "id": "msg_retry_early_2", "type": "text", "text": "RETRY_EARLY_REPLY" }
+      ],
+      "refused-tool-late": [
+        { "file": "queue-1.sse", "delayMs": 1251, "id": "msg_toolu_mcp_retry_late", "tool_use": { "id": "toolu_mcp_retry_late", "name": "mcp__peer__echo", "input": { "text": "LATE_CALL_MARKER" } } },
+        { "file": "queue-2.sse", "delayMs": 12000, "id": "msg_retry_late_2", "type": "text", "text": "RETRY_LATE_REPLY" }
+      ]
+    }
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost"
+  },
+  "argv": ["-p", "MCP_RETRY_PROMPT", "--mcp-config", "./mcp.json", "--strict-mcp-config", "--allowedTools", "mcp__peer__echo", "--output-format", "stream-json", "--verbose", "--debug-file", "../mcp-debug.log", "--model", "claude-opus-5-5"],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "refused-no-tool",
+      "config": { "mcpServers": { "peer": { "type": "http", "url": "http://127.0.0.1:{refusedPort}/mcp" } } },
+      "toolUses": 0,
+      "expect": {
+        "init": "fixtures/protocols/mcp-http-faults-print.json cases[0].expect.init",
+        "firstRequest": "Request 1 messages[1] (system).content[0].text contains a 456-character failure paragraph naming peer. The block has 10196 characters, with the first ECONNREFUSED at offset 1678. system[2].text has 7125 characters.",
+        "records": "fixtures/protocols/mcp-https-connect-403-print.json cases[2].expect.records",
+        "result": { "subtype": "success", "is_error": false, "result": "RETRY_IDLE_REPLY", "num_turns": 1, "permission_denials": [] },
+        "mcpLog": "All three retries start and fail during the hold on request 1. The exhaustion line precedes the first text event.",
+        "stderrUtf8": "",
+        "exitCode": 0
+      },
+      "observed": "Retry lines 203 at 506 ms, 220 at 2019 ms, 238 at 6048 ms. Transport starts at -25, 507, 2020, 6049 ms (-281, 251, 1764, 5793 ms from the first request). Fallbacks at -12, 511, 2021, 6051 ms. The four refusal lines for each attempt fell at (0, 0, 3, 3), (514, 516, 518, 518), (2023, 2023, 2023, 2023), (6052, 6052, 6053, 6053) ms. Exhaustion on line 255 at 6053 ms. The first request arrived at 256 ms and its reply ran from 25261 to 25263 ms. Stdout recorded the final text at 25264 ms. Times are not compared."
+    },
+    {
+      "name": "refused-tool-early",
+      "config": "the refused-no-tool case's with a fresh {refusedPort}",
+      "toolUses": 1,
+      "expect": {
+        "init": "the refused-no-tool case's",
+        "firstRequest": "Request 1 messages[1] (system).content[0].text contains a 456-character failure paragraph naming peer. The block has 10199 characters, with the first ECONNREFUSED at offset 1681. system[2].text has 7131 characters in both requests.",
+        "assistantToolUseMeta": "fixtures/protocols/mcp-http-faults-print.json cases[0].expect.assistantToolUseMeta with id toolu_mcp_retry_early",
+        "call": "The mock has no hold on request 1. The reply and stdout tool_use both precede retry 1 and fall before the idle run's first retry offset from request 1.",
+        "toolResult": { "type": "tool_result", "content": "as in fixtures/protocols/mcp-http-faults-print.json cases[0].expect.toolResult.content (79 characters)", "is_error": true, "tool_use_id": "toolu_mcp_retry_early" },
+        "toolResultTiming": "Retry 1 fails before the stdout user record and request 2. Retries 2 and 3 occur during the hold on request 2.",
+        "tool_use_result": "fixtures/protocols/mcp-http-faults-print.json cases[0].expect.tool_use_result",
+        "records": "fixtures/protocols/mcp-http-faults-print.json cases[0].expect.records",
+        "result": { "subtype": "success", "is_error": false, "result": "RETRY_EARLY_REPLY", "num_turns": 2, "permission_denials": [] },
+        "mcpLog": "The three retries of refused-no-tool. '[DEBUG] Unknown tool mcp_tool: toolu_mcp_retry_early' follows retry 1.",
+        "stderrUtf8": "",
+        "exitCode": 0
+      },
+      "observed": "Retry lines 205 at 505 ms, 233 at 2011 ms, 251 at 6036 ms. Transport starts at -21, 506, 2012, 6037 ms (-199, 328, 1834, 5859 ms from the first request). Fallbacks at -11, 508, 2014, 6039 ms. The four refusal lines for each attempt fell at (0, 0, 2, 2), (510, 510, 510, 511), (2016, 2016, 2017, 2017), (6041, 6041, 6041, 6041) ms. Retry starts differed from idle by -1, -8, -12 ms. Exhaustion on line 268 at 6042 ms. The first request arrived at 178 ms and its reply ran from 184 to 186 ms. Stdout recorded tool_use at 187 ms. Unknown tool on line 222 at 559 ms (77 characters). Stdout recorded tool_result at 559 ms. The second request arrived at 577 ms and its reply ran from 12580 to 12582 ms. Stdout recorded the final text at 12581 ms. Times are not compared."
+    },
+    {
+      "name": "refused-tool-late",
+      "config": "the refused-no-tool case's with a fresh {refusedPort}",
+      "toolUses": 1,
+      "expect": {
+        "init": "the refused-no-tool case's",
+        "firstRequest": "Request 1 messages[1] (system).content[0].text contains a 456-character failure paragraph naming peer. The block has 10198 characters, with the first ECONNREFUSED at offset 1680. system[2].text has 7129 characters in both requests.",
+        "assistantToolUseMeta": "the early case's with id toolu_mcp_retry_late",
+        "call": "The hold on request 1 is the idle run's first retry offset from request 1 plus 1000 ms. Retry 1 has failed before the tool reply and stdout tool_use. Both precede retry 2.",
+        "toolResult": { "type": "tool_result", "content": "as in fixtures/protocols/mcp-http-faults-print.json cases[0].expect.toolResult.content (79 characters)", "is_error": true, "tool_use_id": "toolu_mcp_retry_late" },
+        "toolResultTiming": "Retry 2 fails before the stdout user record and request 2. Retry 3 occurs during the hold on request 2.",
+        "tool_use_result": "the early case's",
+        "records": "the early case's",
+        "result": { "subtype": "success", "is_error": false, "result": "RETRY_LATE_REPLY", "num_turns": 2, "permission_denials": [] },
+        "mcpLog": "The three retries of refused-no-tool. '[DEBUG] Unknown tool mcp_tool: toolu_mcp_retry_late' follows retry 2.",
+        "stderrUtf8": "",
+        "exitCode": 0
+      },
+      "observed": "Retry lines 202 at 505 ms, 221 at 2057 ms, 250 at 6066 ms. Transport starts at -20, 529, 2058, 6067 ms (-168, 381, 1910, 5919 ms from the first request). Fallbacks at -8, 551, 2060, 6069 ms. The four refusal lines for each attempt fell at (0, 0, 2, 2), (554, 554, 555, 555), (2062, 2062, 2063, 2063), (6070, 6070, 6071, 6071) ms. Retry starts differed from idle by +22, +38, +18 ms. Exhaustion on line 267 at 6071 ms. The first request arrived at 148 ms and its reply ran from 1404 to 1406 ms. Stdout recorded tool_use at 1407 ms. Unknown tool on line 238 at 2087 ms (76 characters). Stdout recorded tool_result at 2087 ms. The second request arrived at 2107 ms and its reply ran from 14110 to 14112 ms. Stdout recorded the final text at 14111 ms. Times are not compared."
+    }
+  ],
+  "retrySchedule": {
+    "rule": "For direct HTTP ECONNREFUSED, all three runs show one start-up initialization and one after each of three numbered retries, including the run without a call. Each attempt includes one pinned-legacy fallback. The retry lines give the attempt number and server count without a delay or tool trigger.",
+    "observed": [
+      "The initialization and negotiation fallback lines measure 109 and 134 characters. Four consecutive ECONNREFUSED lines follow in each attempt. The HTTP failure (192 or 193 characters) precedes a single TypeError entry (134), then the timed connection failure (185 or 187) and final error (157). No stack trace follows the TypeError.",
+      "Retry 1 logs '[DEBUG] [MCP] Retry attempt 1: 1 transiently-failed remote server(s)'. Retries 2 and 3 change only the attempt number. Each line measures 93 characters. After retry 3 comes '[DEBUG] [MCP] Retry: 1 remote server(s) still failed after all retries: peer' (101 characters). No later transport initialization appears.",
+      "From request 1 the idle run's first retry starts at 251 ms. The early tool reply spans 6 to 8 ms and its stdout record is at 9 ms. The late reply spans 1256 to 1258 ms and its stdout record is at 1259 ms. The Unknown tool lines are at 381 and 1939 ms respectively. Request 2 arrives at 399 and 1959 ms.",
+      "The mock request arrivals and first events are within 7 ms of the corresponding [API REQUEST] and Stream started lines in the debug log."
+    ],
+    "timing": "Times in each case are milliseconds from the first HTTP failure line (the first ECONNREFUSED), except where measured from the first request or compared with idle. Transport starts run from start-up through retry 3. Each refusal group gives the four line times in log order. Debug lines start at 1. Replies span the first mock event through the response record. F11-a.json reports calibrating mock tMs from file creation time and checking it against the final record and modification time (within 1.3 ms). Only event order is compared."
+  },
+  "expected": {
+    "rule": "Direct HTTP ECONNREFUSED follows the start-up schedule in fixtures/protocols/mcp-https-connect-403-print.json $.retrySchedule.rule and fixtures/protocols/mcp-http-proxy-407-print.json $.retrySchedule.rule. Neither call added an attempt. The early tool error followed retry 1 and the late error followed retry 2. This qualifies the attribution of a further attempt to the call in fixtures/protocols/mcp-http-faults-print.json $.cases[0].expect.call, $.cases[0].expect.mcpLog and $.expected.rule.",
+    "providerRequests": "One POST /v1/messages?beta=true in refused-no-tool and two in each tool case, all for claude-opus-5-5. In every request messages[0] (user).content[1].text is MCP_RETRY_PROMPT. Request 1 messages[1].content[0] has cache_control.type ephemeral. The failure paragraph contains ECONNREFUSED twice in the line 'peer (ECONNREFUSED): \"ECONNREFUSED: Unable to connect. Is the computer able to access the url?\"'. The next paragraph measures 470 characters.",
+    "secondRequest": "Both tool cases repeat the environment text as a string at messages[1].content. The assistant block at messages[2].content[0] replays the tool_use from reply 1, also at stdout record 1 message.content[0]. The user block at messages[3].content[0] carries the case's toolResult with cache_control.type ephemeral. Stdout record 2 message.content[0] has the same result without cache_control. Record 2 metadata matches fixtures/protocols/mcp-http-faults-print.json $.cases[0].expect.tool_use_result and $.cases[0].expect.tool_result_meta.",
+    "toolsOffered": "All requests have the order in fixtures/protocols/mcp-http-client-lifecycle-print.json expected.toolsOffered. No mcp__peer__echo appears in the tools or deferred list.",
+    "prose": {
+      "place": "Every request. system[0].text and system[1].text measure 74 and 62 characters. The cases give system[2].text and messages[1] lengths. The reminder at messages[0].content[0].text measures 580 characters.",
+      "descriptionLengths": "In tools array order, each row gives tools[i].description length followed by input_schema.properties in wire order with JSON type and property description length. All input schemas are objects. The findings item lists its own properties. Workflow args has no declared type.",
+      "tools": [
+        "3225 | description string 42, prompt string 33, subagent_type string 50, model string 358, effort string 341, run_in_background boolean 286, isolation string 221",
+        "2741 | command string 22, timeout number 70, description string 926, run_in_background boolean 181, dangerouslyDisableSandbox boolean 90",
+        "360 | file_path string 39, old_string string 19, new_string string 63, replace_all boolean 53",
+        "140 | pattern string 39, path string 268",
+        "477 | pattern string 61, path string 80, glob string 76, output_mode string 246, -B number 102, -A number 101, -C number 18, context number 112, -n boolean 106, -i boolean 31, -o boolean 187, type string 125, head_limit number 303, offset number 140, multiline boolean 118",
+        "1433 | channel string 41, q string 41, cursor string 96",
+        "790 | file_path string 37, offset integer 92, limit integer 83, pages string 113, allow_large boolean 281",
+        "574 | level string 30, findings array 60 (items object: file string 48, line integer 37, summary string 23, short_summary string 96, failure_scenario string 42, category string 110, severity string 166, verdict string 57, outcome string 78)",
+        "3396 | delaySeconds number 98, reason string 136, prompt string 355, stop boolean 154, noop boolean 307",
+        "1417 | skill string 71, args string 32",
+        "952 | query string 99, max_results number 48",
+        "3496 | script string 207, name string 105, description string 68, title string 62, args unspecified 280, scriptPath string 329, resumeFromRunId string 568",
+        "83",
+        "240 | file_path string 71, content string 32"
+      ]
+    },
+    "network": "The harness recorded no non-loopback endpoint and no leftover process in any run.",
+    "entriesAfterExit": {
+      "workspace": ["mcp.json"],
+      "profile": "fixtures/protocols/mcp-http-client-lifecycle-print.json expected.entriesAfterExit.profile plus settings.json and .last-cleanup",
+      "local app data": "fixtures/protocols/mcp-http-client-lifecycle-print.json expected.entriesAfterExit['local app data']",
+      "home": "mcp-debug.log and latest"
+    }
+  },
+  "identity": {
+    "settled": "Claude Code 2.1.337 identifies the comparator. The logged HTTP transport option User-Agent is 'claude-code/2.1.337 (sdk-cli)' (ADR 0050 part 1). The profile filename .claude.json, CLAUDE_ and ANTHROPIC_ variables and model ID claude-opus-5-5 describe the capture.",
+    "undecided": {
+      "messages": "The failure notice and tool error are the comparator's wording as in fixtures/protocols/mcp-http-faults-print.json identity.undecided.errorTexts. Product and assistant references in system[1–2], messages[0].content[0], messages[1] and tools[5] and tools[8] descriptions are within omitted prose.",
+      "retryTiming": "The retry sequence and the timing of a call's error describe the comparator only."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws subdirectory and {profile} its profile subdirectory. Captured paths use Windows backslashes. The relative arguments retain their forward slashes.",
+    "{dummyKey} replaces the dummy API key, {mockPort} the Provider port, {proxyPort} the dead proxy port and {refusedPort} the released MCP port in mcp.json.",
+    "{timestamp} is the profile backup suffix in epoch milliseconds. {projectKey} is the workspace path with each non-alphanumeric character replaced by '-'. {sessionId} is the session ID in the project transcript filename. {logTimestamp} is the timestamp in the peer log filename under the local app data cache.",
+    "Request numbers start at 1. Message, block and stdout record indexes and text offsets start at 0. Lengths count Unicode characters before substitution. Debug lengths include the timestamp and space, excluding the line ending. Absolute times, run identifiers, usage and costs are omitted."
+  ],
+  "coverage": "One run each of refused-no-tool, refused-tool-early and refused-tool-late. No within-case repeat. All three agree on the failed dynamic peer, tool definitions, four transport attempts, three numbered retry lines, exhaustion, successful result without permission denials, empty stderr and exit 0. Both calls return the same error content. The 25000 ms idle hold covered all retries. No 50000 ms repeat was made. Not covered: a call during an attempt or after exhaustion, an interactive session, recovery, a fixed retry delay or the cause of the attempt in the older fixture's runs."
+}

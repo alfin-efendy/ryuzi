@@ -1,0 +1,3348 @@
+{
+  "case": "print-connection-reset-after-response-start",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "a0a55cfb-ac31-4603-93c2-8e09bb532611",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor (checked before each run); the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on (CLAUDE_CODE_DISABLE_CLAUDE_MDS is not set)",
+    "the environment is built from scratch: SystemRoot, SystemDrive, windir, ComSpec, PATHEXT, OS, PROCESSOR_ARCHITECTURE, NUMBER_OF_PROCESSORS, a minimal PATH (system32, Windows, Wbem, WindowsPowerShell), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05w7AA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19150 and NO_COLOR=1; ProgramFiles is not set",
+    "127.0.0.1:19150 is owned by the probe for the whole session; it logs and refuses every connection, and it logged none during any print run",
+    "the comparator runs in its own hidden console with Ctrl+C processing enabled, inside a job object that ends it if the driver stops; stdin is piped, carries 'Say hello.' and LF and is then closed; stdout and stderr are piped separately",
+    "the loopback mock is tools/mock-provider as changed on this branch (main's status, close and reset plans plus the reset:N plan), built outside the repository; it applies its --respond plans, in order, to requests for claude-opus-5-5. No print run requested any other model",
+    "the mock writes the status line and headers of a streamed 200 at once and then releases one SSE event every 250 ms (--tick-ms 250); a reset:N or drop:N plan ends the connection in place of event N, after the earlier events have been written: reset:N with SO_LINGER on and a zero timeout (RST), drop:N with an orderly close (FIN). The mock's log records 'dropped' with the events written for both; it does not tell them apart",
+    "the RST of each reset run is inferred from the mock's code path and its unit test (a client reads the head and message_start, then ConnectionReset), not captured per run; the mock's stderr, where a failed SO_LINGER call would be reported, was empty in every run (mockStderr in each result.json)"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}"
+  },
+  "argv": "see variants",
+  "stdinUtf8": "Say hello.\n",
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "{providerPlan}"
+    ]
+  },
+  "expected": {
+    "resetEqualsClose": "a reset after the response started is handled exactly as an orderly close at the same point: the same retry, wait, request shape, records, usage and exit status",
+    "oneCutThenReply": "at every measured point (after the status line, after message_start, after a text delta) the client retries once after the backoff wait with a byte-identical request, discards the partial reply and prints only the second reply; exit 0",
+    "billing": "once message_start has arrived, its usage is added to the Turn's usage and cost even though the attempt is discarded; a cut before message_start adds nothing",
+    "persistent": "11 streaming attempts (10 retries by the backoff rule), then one non-streaming request to the same destination; when that fails too, 'API Error: Connection dropped (ECONNRESET). Check the gateway set in ANTHROPIC_BASE_URL, then try again.' on stdout and exit 1, with stderr empty",
+    "adr0009Boundary": "for ADR 0009's open boundary (a failure after the response started but before its first content block): the comparator treats a cut after message_start like a cut after a text delta, re-sends the request and bills both message_start usages; it treats a cut after the status line like a failure before the response in its retry and billing (re-sent, no extra usage), but as a stream failure: eleven such cuts lead to the non-streaming request, which a reset before the status line does not get (print/connection-reset-before-response.json ends after 11 attempts)",
+    "staticRule": "chunk-apeq4vjx.js: a streaming failure goes through onStreamFailed, which chooses retry, fallback model or failure; the non-streaming fallback (cli_nonstreaming_fallback_*) is skipped when CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK is set, under a remote session after a watchdog stall, or by two server-side switches. Not measured: CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK"
+  },
+  "variants": [
+    {
+      "variant": "reset-after-status-line-then-reply-text",
+      "argv": [
+        "-p"
+      ],
+      "providerPlan": [
+        "--respond",
+        "reset:0",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "prs0-text-1",
+        "prs0-text-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "Hello world.\n",
+        "retryNotice": "none: with stderr piped no retry line is written",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 2,
+        "responses": [
+          200,
+          200
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            578,
+            632
+          ]
+        },
+        "observedExitMs": [
+          3470,
+          3487
+        ],
+        "cut": "the mock writes 0 event(s) of the default reply 'ok' and then resets the connection (RST) after the status line and headers, before any event; it logs 'dropped' with eventsWritten 0",
+        "retry": "one retry, byte-identical with the same headers, after the backoff rule's first wait (500-625 ms); the partial reply is discarded and only 'Hello world.' is shown",
+        "waitRule": "the backoff rule: 500-625 ms"
+      }
+    },
+    {
+      "variant": "reset-after-status-line-then-reply-sj",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "providerPlan": [
+        "--respond",
+        "reset:0",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "prs0-sj-1",
+        "prs0-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 1,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "id": "msg_mock_000002",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hello world."
+                  }
+                ],
+                "stop_reason": null,
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 1
+                },
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "timestamp": "{isoTime}",
+              "request_id": "req_mock_000002"
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "end_turn",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0.00014800000000000002,
+              "usage": {
+                "input_tokens": 12,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 5,
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 5,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00014800000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "Hello world.",
+              "ttft_ms": "{ms}",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid}",
+              "ttft_stream_ms": "{ms}",
+              "time_to_request_ms": "{ms}",
+              "first_content_frame_ms": "{ms}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 5,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00014800000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 2,
+        "responses": [
+          200,
+          200
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            560,
+            525
+          ]
+        },
+        "observedAnnouncedDelayMs": {
+          "record1": [
+            555,
+            511
+          ]
+        },
+        "observedExitMs": [
+          3121,
+          3263
+        ],
+        "cut": "the mock writes 0 event(s) of the default reply 'ok' and then resets the connection (RST) after the status line and headers, before any event; it logs 'dropped' with eventsWritten 0",
+        "retry": "one retry, byte-identical with the same headers, after the backoff rule's first wait (500-625 ms); the partial reply is discarded and only 'Hello world.' is shown",
+        "waitRule": "the backoff rule: 500-625 ms",
+        "usage": "input 12 and output 5 tokens, as for one reply: no message_start reached the client before the cut"
+      }
+    },
+    {
+      "variant": "close-after-status-line-then-reply-text",
+      "argv": [
+        "-p"
+      ],
+      "providerPlan": [
+        "--respond",
+        "drop:0",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "pfin0-text-1",
+        "pfin0-text-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "Hello world.\n",
+        "retryNotice": "none: with stderr piped no retry line is written",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 2,
+        "responses": [
+          200,
+          200
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            588,
+            513
+          ]
+        },
+        "observedExitMs": [
+          3699,
+          3480
+        ],
+        "cut": "the mock writes 0 event(s) of the default reply 'ok' and then closes it with a FIN after the status line and headers, before any event; it logs 'dropped' with eventsWritten 0",
+        "retry": "one retry, byte-identical with the same headers, after the backoff rule's first wait (500-625 ms); the partial reply is discarded and only 'Hello world.' is shown",
+        "waitRule": "the backoff rule: 500-625 ms"
+      }
+    },
+    {
+      "variant": "close-after-status-line-then-reply-sj",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "providerPlan": [
+        "--respond",
+        "drop:0",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "pfin0-sj-1",
+        "pfin0-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 1,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "id": "msg_mock_000002",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hello world."
+                  }
+                ],
+                "stop_reason": null,
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 1
+                },
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "timestamp": "{isoTime}",
+              "request_id": "req_mock_000002"
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "end_turn",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0.00014800000000000002,
+              "usage": {
+                "input_tokens": 12,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 5,
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 5,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00014800000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "Hello world.",
+              "ttft_ms": "{ms}",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid}",
+              "ttft_stream_ms": "{ms}",
+              "time_to_request_ms": "{ms}",
+              "first_content_frame_ms": "{ms}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 5,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00014800000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 2,
+        "responses": [
+          200,
+          200
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            623,
+            595
+          ]
+        },
+        "observedAnnouncedDelayMs": {
+          "record1": [
+            609,
+            582
+          ]
+        },
+        "observedExitMs": [
+          3299,
+          3317
+        ],
+        "cut": "the mock writes 0 event(s) of the default reply 'ok' and then closes it with a FIN after the status line and headers, before any event; it logs 'dropped' with eventsWritten 0",
+        "retry": "one retry, byte-identical with the same headers, after the backoff rule's first wait (500-625 ms); the partial reply is discarded and only 'Hello world.' is shown",
+        "waitRule": "the backoff rule: 500-625 ms",
+        "usage": "input 12 and output 5 tokens, as for one reply: no message_start reached the client before the cut"
+      }
+    },
+    {
+      "variant": "reset-after-message-start-then-reply-text",
+      "argv": [
+        "-p"
+      ],
+      "providerPlan": [
+        "--respond",
+        "reset:1",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "prs1-text-1",
+        "prs1-text-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "Hello world.\n",
+        "retryNotice": "none: with stderr piped no retry line is written",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 2,
+        "responses": [
+          200,
+          200
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            652,
+            628
+          ]
+        },
+        "observedExitMs": [
+          3604,
+          3775
+        ],
+        "cut": "the mock writes 1 event(s) of the default reply 'ok' and then resets the connection (RST) after message_start, before any content block; it logs 'dropped' with eventsWritten 1",
+        "retry": "one retry, byte-identical with the same headers, after the backoff rule's first wait (500-625 ms); the partial reply is discarded and only 'Hello world.' is shown",
+        "waitRule": "the backoff rule: 500-625 ms"
+      }
+    },
+    {
+      "variant": "reset-after-message-start-then-reply-sj",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "providerPlan": [
+        "--respond",
+        "reset:1",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "prs1-sj-1",
+        "prs1-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 1,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "id": "msg_mock_000002",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hello world."
+                  }
+                ],
+                "stop_reason": null,
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 1
+                },
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "timestamp": "{isoTime}",
+              "request_id": "req_mock_000002"
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "end_turn",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0.00021600000000000002,
+              "usage": {
+                "input_tokens": 24,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 6,
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {
+                "claude-opus-5-5": {
+                  "inputTokens": 24,
+                  "outputTokens": 6,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00021600000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "Hello world.",
+              "ttft_ms": "{ms}",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid}",
+              "ttft_stream_ms": "{ms}",
+              "time_to_request_ms": "{ms}",
+              "first_content_frame_ms": "{ms}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {
+                "claude-opus-5-5": {
+                  "inputTokens": 24,
+                  "outputTokens": 6,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00021600000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 2,
+        "responses": [
+          200,
+          200
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            544,
+            640
+          ]
+        },
+        "observedAnnouncedDelayMs": {
+          "record1": [
+            503,
+            615
+          ]
+        },
+        "observedExitMs": [
+          3438,
+          3543
+        ],
+        "cut": "the mock writes 1 event(s) of the default reply 'ok' and then resets the connection (RST) after message_start, before any content block; it logs 'dropped' with eventsWritten 1",
+        "retry": "one retry, byte-identical with the same headers, after the backoff rule's first wait (500-625 ms); the partial reply is discarded and only 'Hello world.' is shown",
+        "waitRule": "the backoff rule: 500-625 ms",
+        "usage": "input 24 and output 6 tokens: the cut attempt's message_start usage (12 in, 1 out) is added to the reply's (12 in, 5 out)"
+      }
+    },
+    {
+      "variant": "close-after-message-start-then-reply-text",
+      "argv": [
+        "-p"
+      ],
+      "providerPlan": [
+        "--respond",
+        "drop:1",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "pfin1-text-1",
+        "pfin1-text-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "Hello world.\n",
+        "retryNotice": "none: with stderr piped no retry line is written",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 2,
+        "responses": [
+          200,
+          200
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            564,
+            525
+          ]
+        },
+        "observedExitMs": [
+          3713,
+          3642
+        ],
+        "cut": "the mock writes 1 event(s) of the default reply 'ok' and then closes it with a FIN after message_start, before any content block; it logs 'dropped' with eventsWritten 1",
+        "retry": "one retry, byte-identical with the same headers, after the backoff rule's first wait (500-625 ms); the partial reply is discarded and only 'Hello world.' is shown",
+        "waitRule": "the backoff rule: 500-625 ms"
+      }
+    },
+    {
+      "variant": "close-after-message-start-then-reply-sj",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "providerPlan": [
+        "--respond",
+        "drop:1",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "pfin1-sj-1",
+        "pfin1-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 1,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "id": "msg_mock_000002",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hello world."
+                  }
+                ],
+                "stop_reason": null,
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 1
+                },
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "timestamp": "{isoTime}",
+              "request_id": "req_mock_000002"
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "end_turn",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0.00021600000000000002,
+              "usage": {
+                "input_tokens": 24,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 6,
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {
+                "claude-opus-5-5": {
+                  "inputTokens": 24,
+                  "outputTokens": 6,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00021600000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "Hello world.",
+              "ttft_ms": "{ms}",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid}",
+              "ttft_stream_ms": "{ms}",
+              "time_to_request_ms": "{ms}",
+              "first_content_frame_ms": "{ms}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {
+                "claude-opus-5-5": {
+                  "inputTokens": 24,
+                  "outputTokens": 6,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00021600000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 2,
+        "responses": [
+          200,
+          200
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            597,
+            516
+          ]
+        },
+        "observedAnnouncedDelayMs": {
+          "record1": [
+            564,
+            504
+          ]
+        },
+        "observedExitMs": [
+          3567,
+          3672
+        ],
+        "cut": "the mock writes 1 event(s) of the default reply 'ok' and then closes it with a FIN after message_start, before any content block; it logs 'dropped' with eventsWritten 1",
+        "retry": "one retry, byte-identical with the same headers, after the backoff rule's first wait (500-625 ms); the partial reply is discarded and only 'Hello world.' is shown",
+        "waitRule": "the backoff rule: 500-625 ms",
+        "usage": "input 24 and output 6 tokens: the cut attempt's message_start usage (12 in, 1 out) is added to the reply's (12 in, 5 out)"
+      }
+    },
+    {
+      "variant": "reset-after-text-delta-then-reply-text",
+      "argv": [
+        "-p"
+      ],
+      "providerPlan": [
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "prs3-text-1",
+        "prs3-text-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "Hello world.\n",
+        "retryNotice": "none: with stderr piped no retry line is written",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 2,
+        "responses": [
+          200,
+          200
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            536,
+            515
+          ]
+        },
+        "observedExitMs": [
+          4170,
+          4165
+        ],
+        "cut": "the mock writes 3 event(s) of the default reply 'ok' and then resets the connection (RST) after message_start, content_block_start and the first text_delta ('Hello '); it logs 'dropped' with eventsWritten 3",
+        "retry": "one retry, byte-identical with the same headers, after the backoff rule's first wait (500-625 ms); the partial reply is discarded and only 'Hello world.' is shown",
+        "waitRule": "the backoff rule: 500-625 ms"
+      }
+    },
+    {
+      "variant": "reset-after-text-delta-then-reply-sj",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "providerPlan": [
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "prs3-sj-1",
+        "prs3-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 1,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "id": "msg_mock_000002",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hello world."
+                  }
+                ],
+                "stop_reason": null,
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 1
+                },
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "timestamp": "{isoTime}",
+              "request_id": "req_mock_000002"
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "end_turn",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0.00021600000000000002,
+              "usage": {
+                "input_tokens": 24,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 6,
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {
+                "claude-opus-5-5": {
+                  "inputTokens": 24,
+                  "outputTokens": 6,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00021600000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "Hello world.",
+              "ttft_ms": "{ms}",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid}",
+              "ttft_stream_ms": "{ms}",
+              "time_to_request_ms": "{ms}",
+              "first_content_frame_ms": "{ms}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {
+                "claude-opus-5-5": {
+                  "inputTokens": 24,
+                  "outputTokens": 6,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00021600000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 2,
+        "responses": [
+          200,
+          200
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            609,
+            613
+          ]
+        },
+        "observedAnnouncedDelayMs": {
+          "record1": [
+            600,
+            606
+          ]
+        },
+        "observedExitMs": [
+          4263,
+          3993
+        ],
+        "cut": "the mock writes 3 event(s) of the default reply 'ok' and then resets the connection (RST) after message_start, content_block_start and the first text_delta ('Hello '); it logs 'dropped' with eventsWritten 3",
+        "retry": "one retry, byte-identical with the same headers, after the backoff rule's first wait (500-625 ms); the partial reply is discarded and only 'Hello world.' is shown",
+        "waitRule": "the backoff rule: 500-625 ms",
+        "usage": "input 24 and output 6 tokens: the cut attempt's message_start usage (12 in, 1 out) is added to the reply's (12 in, 5 out)"
+      }
+    },
+    {
+      "variant": "close-after-text-delta-then-reply-text",
+      "argv": [
+        "-p"
+      ],
+      "providerPlan": [
+        "--respond",
+        "drop:3",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "pfin3-text-1",
+        "pfin3-text-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "Hello world.\n",
+        "retryNotice": "none: with stderr piped no retry line is written",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 2,
+        "responses": [
+          200,
+          200
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            584,
+            614
+          ]
+        },
+        "observedExitMs": [
+          4163,
+          4087
+        ],
+        "cut": "the mock writes 3 event(s) of the default reply 'ok' and then closes it with a FIN after message_start, content_block_start and the first text_delta ('Hello '); it logs 'dropped' with eventsWritten 3",
+        "retry": "one retry, byte-identical with the same headers, after the backoff rule's first wait (500-625 ms); the partial reply is discarded and only 'Hello world.' is shown",
+        "waitRule": "the backoff rule: 500-625 ms"
+      }
+    },
+    {
+      "variant": "close-after-text-delta-then-reply-sj",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "providerPlan": [
+        "--respond",
+        "drop:3",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "pfin3-sj-1",
+        "pfin3-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 1,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "id": "msg_mock_000002",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hello world."
+                  }
+                ],
+                "stop_reason": null,
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 1
+                },
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "timestamp": "{isoTime}",
+              "request_id": "req_mock_000002"
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "end_turn",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0.00021600000000000002,
+              "usage": {
+                "input_tokens": 24,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 6,
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {
+                "claude-opus-5-5": {
+                  "inputTokens": 24,
+                  "outputTokens": 6,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00021600000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "Hello world.",
+              "ttft_ms": "{ms}",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid}",
+              "ttft_stream_ms": "{ms}",
+              "time_to_request_ms": "{ms}",
+              "first_content_frame_ms": "{ms}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {
+                "claude-opus-5-5": {
+                  "inputTokens": 24,
+                  "outputTokens": 6,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00021600000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 2,
+        "responses": [
+          200,
+          200
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            533,
+            555
+          ]
+        },
+        "observedAnnouncedDelayMs": {
+          "record1": [
+            523,
+            546
+          ]
+        },
+        "observedExitMs": [
+          3991,
+          4014
+        ],
+        "cut": "the mock writes 3 event(s) of the default reply 'ok' and then closes it with a FIN after message_start, content_block_start and the first text_delta ('Hello '); it logs 'dropped' with eventsWritten 3",
+        "retry": "one retry, byte-identical with the same headers, after the backoff rule's first wait (500-625 ms); the partial reply is discarded and only 'Hello world.' is shown",
+        "waitRule": "the backoff rule: 500-625 ms",
+        "usage": "input 24 and output 6 tokens: the cut attempt's message_start usage (12 in, 1 out) is added to the reply's (12 in, 5 out)"
+      }
+    },
+    {
+      "variant": "reset-after-status-line-on-every-attempt-text",
+      "argv": [
+        "-p"
+      ],
+      "providerPlan": [
+        "--respond",
+        "reset:0",
+        "--respond",
+        "reset:0",
+        "--respond",
+        "reset:0",
+        "--respond",
+        "reset:0",
+        "--respond",
+        "reset:0",
+        "--respond",
+        "reset:0",
+        "--respond",
+        "reset:0",
+        "--respond",
+        "reset:0",
+        "--respond",
+        "reset:0",
+        "--respond",
+        "reset:0",
+        "--respond",
+        "reset:0",
+        "--respond",
+        "reset:0",
+        "--respond",
+        "reset:0",
+        "--respond",
+        "reset:0",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "prs0x14-text-1",
+        "prs0x14-text-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "API Error: Connection dropped (ECONNRESET). Check the gateway set in ANTHROPIC_BASE_URL, then try again.\n",
+        "retryNotice": "none: with stderr piped no retry line is written",
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 12,
+        "responses": [
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          0
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            599,
+            611
+          ],
+          "afterAttempt2": [
+            1148,
+            1046
+          ],
+          "afterAttempt3": [
+            2229,
+            2340
+          ],
+          "afterAttempt4": [
+            4888,
+            4163
+          ],
+          "afterAttempt5": [
+            9377,
+            9354
+          ],
+          "afterAttempt6": [
+            17188,
+            17425
+          ],
+          "afterAttempt7": [
+            39250,
+            36281
+          ],
+          "afterAttempt8": [
+            39899,
+            32796
+          ],
+          "afterAttempt9": [
+            36004,
+            36620
+          ],
+          "afterAttempt10": [
+            34088,
+            32120
+          ],
+          "afterAttempt11": [
+            6,
+            5
+          ]
+        },
+        "observedExitMs": [
+          188271,
+          176357
+        ],
+        "cut": "every streaming attempt is reset after the status line and headers, before any event",
+        "retries": "10 retries with the backoff rule, byte-identical with the same headers (11 streaming attempts)",
+        "nonStreamingFallback": "after the 11th reset the client sends one more request to the same destination at once (observedGapsMs.afterAttempt11), with stream false, max_tokens 64000 instead of 128000, X-Stainless-Timeout 300 instead of 600, otherwise the same body and headers. The mock's plan for it is the next reset:N, which a non-streaming request gets as a reset before the status line; it is not retried",
+        "waitRule": "min(500 ms x 2^(n-1), 32000 ms) plus 0-25 %, as for 529 and 500 (print/retry-before-stream.json): 500-625, 1000-1250, 2000-2500, 4000-5000, 8000-10000, 16000-20000 ms, then 32000-40000 ms for retries 7-10"
+      }
+    },
+    {
+      "variant": "reset-after-status-line-on-every-attempt-sj",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "providerPlan": [
+        "--respond",
+        "reset:0",
+        "--respond",
+        "reset:0",
+        "--respond",
+        "reset:0",
+        "--respond",
+        "reset:0",
+        "--respond",
+        "reset:0",
+        "--respond",
+        "reset:0",
+        "--respond",
+        "reset:0",
+        "--respond",
+        "reset:0",
+        "--respond",
+        "reset:0",
+        "--respond",
+        "reset:0",
+        "--respond",
+        "reset:0",
+        "--respond",
+        "reset:0",
+        "--respond",
+        "reset:0",
+        "--respond",
+        "reset:0",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "prs0x14-sj-1",
+        "prs0x14-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 1,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 2,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 3,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 4,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 5,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 6,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 7,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 8,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 9,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 10,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "assistant (synthetic)",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "diagnostics": null,
+                "id": "{uuid}",
+                "container": null,
+                "model": "<synthetic>",
+                "role": "assistant",
+                "stop_details": null,
+                "stop_reason": "stop_sequence",
+                "stop_sequence": "",
+                "type": "message",
+                "usage": {
+                  "output_tokens_details": null,
+                  "input_tokens": 0,
+                  "output_tokens": 0,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": null,
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": null,
+                  "iterations": null,
+                  "speed": null,
+                  "fallback_credit": null
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "API Error: Connection dropped (ECONNRESET). Check the gateway set in ANTHROPIC_BASE_URL, then try again."
+                  }
+                ],
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "timestamp": "{isoTime}",
+              "error": "server_error",
+              "is_api_error_message": true,
+              "api_error": "connection_failed"
+            }
+          },
+          {
+            "record": "result/success with is_error true",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "stop_sequence",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0,
+              "usage": {
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "input_tokens": 0,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 0,
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {},
+              "permission_denials": [],
+              "terminal_reason": "api_error",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": true,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "api_error": "connection_failed",
+              "result": "API Error: Connection dropped (ECONNRESET). Check the gateway set in ANTHROPIC_BASE_URL, then try again.",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {},
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 12,
+        "responses": [
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          0
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            613,
+            527
+          ],
+          "afterAttempt2": [
+            1110,
+            1134
+          ],
+          "afterAttempt3": [
+            2032,
+            2235
+          ],
+          "afterAttempt4": [
+            4450,
+            4156
+          ],
+          "afterAttempt5": [
+            9609,
+            8334
+          ],
+          "afterAttempt6": [
+            19983,
+            16294
+          ],
+          "afterAttempt7": [
+            38736,
+            39637
+          ],
+          "afterAttempt8": [
+            36320,
+            39969
+          ],
+          "afterAttempt9": [
+            39952,
+            35102
+          ],
+          "afterAttempt10": [
+            36028,
+            33175
+          ],
+          "afterAttempt11": [
+            12,
+            5
+          ]
+        },
+        "observedAnnouncedDelayMs": {
+          "record1": [
+            600,
+            514
+          ],
+          "record2": [
+            1105,
+            1123
+          ],
+          "record3": [
+            2025,
+            2230
+          ],
+          "record4": [
+            4436,
+            4152
+          ],
+          "record5": [
+            9601,
+            8329
+          ],
+          "record6": [
+            19970,
+            16288
+          ],
+          "record7": [
+            38726,
+            39633
+          ],
+          "record8": [
+            36316,
+            39963
+          ],
+          "record9": [
+            39946,
+            35097
+          ],
+          "record10": [
+            36022,
+            33170
+          ]
+        },
+        "observedExitMs": [
+          192267,
+          183930
+        ],
+        "cut": "every streaming attempt is reset after the status line and headers, before any event",
+        "retries": "10 retries with the backoff rule, byte-identical with the same headers (11 streaming attempts)",
+        "nonStreamingFallback": "after the 11th reset the client sends one more request to the same destination at once (observedGapsMs.afterAttempt11), with stream false, max_tokens 64000 instead of 128000, X-Stainless-Timeout 300 instead of 600, otherwise the same body and headers. The mock's plan for it is the next reset:N, which a non-streaming request gets as a reset before the status line; it is not retried",
+        "waitRule": "min(500 ms x 2^(n-1), 32000 ms) plus 0-25 %, as for 529 and 500 (print/retry-before-stream.json): 500-625, 1000-1250, 2000-2500, 4000-5000, 8000-10000, 16000-20000 ms, then 32000-40000 ms for retries 7-10",
+        "usage": "no usage: the synthetic error result reports 0 tokens and cost 0"
+      }
+    },
+    {
+      "variant": "reset-after-message-start-on-every-attempt-text",
+      "argv": [
+        "-p"
+      ],
+      "providerPlan": [
+        "--respond",
+        "reset:1",
+        "--respond",
+        "reset:1",
+        "--respond",
+        "reset:1",
+        "--respond",
+        "reset:1",
+        "--respond",
+        "reset:1",
+        "--respond",
+        "reset:1",
+        "--respond",
+        "reset:1",
+        "--respond",
+        "reset:1",
+        "--respond",
+        "reset:1",
+        "--respond",
+        "reset:1",
+        "--respond",
+        "reset:1",
+        "--respond",
+        "reset:1",
+        "--respond",
+        "reset:1",
+        "--respond",
+        "reset:1",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "prs1x14-text-1",
+        "prs1x14-text-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "API Error: Connection dropped (ECONNRESET). Check the gateway set in ANTHROPIC_BASE_URL, then try again.\n",
+        "retryNotice": "none: with stderr piped no retry line is written",
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 12,
+        "responses": [
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          0
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            606,
+            611
+          ],
+          "afterAttempt2": [
+            1086,
+            1155
+          ],
+          "afterAttempt3": [
+            2033,
+            2484
+          ],
+          "afterAttempt4": [
+            4758,
+            4127
+          ],
+          "afterAttempt5": [
+            8849,
+            9026
+          ],
+          "afterAttempt6": [
+            18224,
+            18440
+          ],
+          "afterAttempt7": [
+            39862,
+            35532
+          ],
+          "afterAttempt8": [
+            33160,
+            37985
+          ],
+          "afterAttempt9": [
+            34909,
+            32669
+          ],
+          "afterAttempt10": [
+            33530,
+            33715
+          ],
+          "afterAttempt11": [
+            7,
+            5
+          ]
+        },
+        "observedExitMs": [
+          183373,
+          182041
+        ],
+        "cut": "every streaming attempt is reset after message_start, before any content block",
+        "retries": "10 retries with the backoff rule, byte-identical with the same headers (11 streaming attempts)",
+        "nonStreamingFallback": "after the 11th reset the client sends one more request to the same destination at once (observedGapsMs.afterAttempt11), with stream false, max_tokens 64000 instead of 128000, X-Stainless-Timeout 300 instead of 600, otherwise the same body and headers. The mock's plan for it is the next reset:N, which a non-streaming request gets as a reset before the status line; it is not retried",
+        "waitRule": "min(500 ms x 2^(n-1), 32000 ms) plus 0-25 %, as for 529 and 500 (print/retry-before-stream.json): 500-625, 1000-1250, 2000-2500, 4000-5000, 8000-10000, 16000-20000 ms, then 32000-40000 ms for retries 7-10"
+      }
+    },
+    {
+      "variant": "reset-after-message-start-on-every-attempt-sj",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "providerPlan": [
+        "--respond",
+        "reset:1",
+        "--respond",
+        "reset:1",
+        "--respond",
+        "reset:1",
+        "--respond",
+        "reset:1",
+        "--respond",
+        "reset:1",
+        "--respond",
+        "reset:1",
+        "--respond",
+        "reset:1",
+        "--respond",
+        "reset:1",
+        "--respond",
+        "reset:1",
+        "--respond",
+        "reset:1",
+        "--respond",
+        "reset:1",
+        "--respond",
+        "reset:1",
+        "--respond",
+        "reset:1",
+        "--respond",
+        "reset:1",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "prs1x14-sj-1",
+        "prs1x14-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 1,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 2,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 3,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 4,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 5,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 6,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 7,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 8,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 9,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 10,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "assistant (synthetic)",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "diagnostics": null,
+                "id": "{uuid}",
+                "container": null,
+                "model": "<synthetic>",
+                "role": "assistant",
+                "stop_details": null,
+                "stop_reason": "stop_sequence",
+                "stop_sequence": "",
+                "type": "message",
+                "usage": {
+                  "output_tokens_details": null,
+                  "input_tokens": 0,
+                  "output_tokens": 0,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": null,
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": null,
+                  "iterations": null,
+                  "speed": null,
+                  "fallback_credit": null
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "API Error: Connection dropped (ECONNRESET). Check the gateway set in ANTHROPIC_BASE_URL, then try again."
+                  }
+                ],
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "timestamp": "{isoTime}",
+              "error": "server_error",
+              "is_api_error_message": true,
+              "api_error": "connection_failed"
+            }
+          },
+          {
+            "record": "result/success with is_error true",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "stop_sequence",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0.0007480000000000002,
+              "usage": {
+                "input_tokens": 132,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 11,
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {
+                "claude-opus-5-5": {
+                  "inputTokens": 132,
+                  "outputTokens": 11,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.0007480000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "permission_denials": [],
+              "terminal_reason": "api_error",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": true,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "api_error": "connection_failed",
+              "result": "API Error: Connection dropped (ECONNRESET). Check the gateway set in ANTHROPIC_BASE_URL, then try again.",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {
+                "claude-opus-5-5": {
+                  "inputTokens": 132,
+                  "outputTokens": 11,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.0007480000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 12,
+        "responses": [
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          0
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            613,
+            578
+          ],
+          "afterAttempt2": [
+            1188,
+            1036
+          ],
+          "afterAttempt3": [
+            2176,
+            2496
+          ],
+          "afterAttempt4": [
+            4817,
+            4379
+          ],
+          "afterAttempt5": [
+            8579,
+            9252
+          ],
+          "afterAttempt6": [
+            18012,
+            18117
+          ],
+          "afterAttempt7": [
+            34644,
+            32017
+          ],
+          "afterAttempt8": [
+            35157,
+            37774
+          ],
+          "afterAttempt9": [
+            32238,
+            38947
+          ],
+          "afterAttempt10": [
+            36574,
+            32278
+          ],
+          "afterAttempt11": [
+            5,
+            9
+          ]
+        },
+        "observedAnnouncedDelayMs": {
+          "record1": [
+            553,
+            549
+          ],
+          "record2": [
+            1181,
+            1030
+          ],
+          "record3": [
+            2166,
+            2489
+          ],
+          "record4": [
+            4810,
+            4372
+          ],
+          "record5": [
+            8574,
+            9244
+          ],
+          "record6": [
+            18007,
+            18109
+          ],
+          "record7": [
+            34639,
+            32010
+          ],
+          "record8": [
+            35150,
+            37766
+          ],
+          "record9": [
+            32233,
+            38940
+          ],
+          "record10": [
+            36567,
+            32269
+          ]
+        },
+        "observedExitMs": [
+          180283,
+          183207
+        ],
+        "cut": "every streaming attempt is reset after message_start, before any content block",
+        "retries": "10 retries with the backoff rule, byte-identical with the same headers (11 streaming attempts)",
+        "nonStreamingFallback": "after the 11th reset the client sends one more request to the same destination at once (observedGapsMs.afterAttempt11), with stream false, max_tokens 64000 instead of 128000, X-Stainless-Timeout 300 instead of 600, otherwise the same body and headers. The mock's plan for it is the next reset:N, which a non-streaming request gets as a reset before the status line; it is not retried",
+        "waitRule": "min(500 ms x 2^(n-1), 32000 ms) plus 0-25 %, as for 529 and 500 (print/retry-before-stream.json): 500-625, 1000-1250, 2000-2500, 4000-5000, 8000-10000, 16000-20000 ms, then 32000-40000 ms for retries 7-10",
+        "usage": "the synthetic error result reports input 132 and output 11 tokens (11 message_start usages of 12 in and 1 out) and total_cost_usd 0.000748"
+      }
+    },
+    {
+      "variant": "reset-after-text-delta-on-every-attempt-text",
+      "argv": [
+        "-p"
+      ],
+      "providerPlan": [
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "prs3x14-text-1",
+        "prs3x14-text-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "API Error: Connection dropped (ECONNRESET). Check the gateway set in ANTHROPIC_BASE_URL, then try again.\n",
+        "retryNotice": "none: with stderr piped no retry line is written",
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 12,
+        "responses": [
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          0
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            612,
+            616
+          ],
+          "afterAttempt2": [
+            1119,
+            1244
+          ],
+          "afterAttempt3": [
+            2402,
+            2025
+          ],
+          "afterAttempt4": [
+            4684,
+            4661
+          ],
+          "afterAttempt5": [
+            9864,
+            8359
+          ],
+          "afterAttempt6": [
+            18789,
+            16091
+          ],
+          "afterAttempt7": [
+            37151,
+            32882
+          ],
+          "afterAttempt8": [
+            32016,
+            34230
+          ],
+          "afterAttempt9": [
+            37898,
+            39884
+          ],
+          "afterAttempt10": [
+            34768,
+            39674
+          ],
+          "afterAttempt11": [
+            5,
+            12
+          ]
+        },
+        "observedExitMs": [
+          191064,
+          191452
+        ],
+        "cut": "every streaming attempt is reset after message_start, content_block_start and the first text_delta ('Hello ')",
+        "retries": "10 retries with the backoff rule, byte-identical with the same headers (11 streaming attempts)",
+        "nonStreamingFallback": "after the 11th reset the client sends one more request to the same destination at once (observedGapsMs.afterAttempt11), with stream false, max_tokens 64000 instead of 128000, X-Stainless-Timeout 300 instead of 600, otherwise the same body and headers. The mock's plan for it is the next reset:N, which a non-streaming request gets as a reset before the status line; it is not retried",
+        "waitRule": "min(500 ms x 2^(n-1), 32000 ms) plus 0-25 %, as for 529 and 500 (print/retry-before-stream.json): 500-625, 1000-1250, 2000-2500, 4000-5000, 8000-10000, 16000-20000 ms, then 32000-40000 ms for retries 7-10"
+      }
+    },
+    {
+      "variant": "reset-after-text-delta-on-every-attempt-sj",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "providerPlan": [
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "runs": [
+        "prs3x14-sj-1",
+        "prs3x14-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 1,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 2,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 3,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 4,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 5,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 6,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 7,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 8,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 9,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 10,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": null,
+              "error": "unknown",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "assistant (synthetic)",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "diagnostics": null,
+                "id": "{uuid}",
+                "container": null,
+                "model": "<synthetic>",
+                "role": "assistant",
+                "stop_details": null,
+                "stop_reason": "stop_sequence",
+                "stop_sequence": "",
+                "type": "message",
+                "usage": {
+                  "output_tokens_details": null,
+                  "input_tokens": 0,
+                  "output_tokens": 0,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": null,
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": null,
+                  "iterations": null,
+                  "speed": null,
+                  "fallback_credit": null
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "API Error: Connection dropped (ECONNRESET). Check the gateway set in ANTHROPIC_BASE_URL, then try again."
+                  }
+                ],
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "timestamp": "{isoTime}",
+              "error": "server_error",
+              "is_api_error_message": true,
+              "api_error": "connection_failed"
+            }
+          },
+          {
+            "record": "result/success with is_error true",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "stop_sequence",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0.0007480000000000002,
+              "usage": {
+                "input_tokens": 132,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 11,
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {
+                "claude-opus-5-5": {
+                  "inputTokens": 132,
+                  "outputTokens": 11,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.0007480000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "permission_denials": [],
+              "terminal_reason": "api_error",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": true,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "api_error": "connection_failed",
+              "result": "API Error: Connection dropped (ECONNRESET). Check the gateway set in ANTHROPIC_BASE_URL, then try again.",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {
+                "claude-opus-5-5": {
+                  "inputTokens": 132,
+                  "outputTokens": 11,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.0007480000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 12,
+        "responses": [
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          0
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            602,
+            604
+          ],
+          "afterAttempt2": [
+            1237,
+            1235
+          ],
+          "afterAttempt3": [
+            2461,
+            2087
+          ],
+          "afterAttempt4": [
+            4247,
+            4561
+          ],
+          "afterAttempt5": [
+            8149,
+            9304
+          ],
+          "afterAttempt6": [
+            19709,
+            17963
+          ],
+          "afterAttempt7": [
+            32921,
+            39876
+          ],
+          "afterAttempt8": [
+            39992,
+            34995
+          ],
+          "afterAttempt9": [
+            35476,
+            36947
+          ],
+          "afterAttempt10": [
+            34861,
+            33603
+          ],
+          "afterAttempt11": [
+            6,
+            5
+          ]
+        },
+        "observedAnnouncedDelayMs": {
+          "record1": [
+            592,
+            596
+          ],
+          "record2": [
+            1232,
+            1228
+          ],
+          "record3": [
+            2453,
+            2080
+          ],
+          "record4": [
+            4240,
+            4554
+          ],
+          "record5": [
+            8143,
+            9294
+          ],
+          "record6": [
+            19703,
+            17958
+          ],
+          "record7": [
+            32916,
+            39869
+          ],
+          "record8": [
+            39986,
+            34990
+          ],
+          "record9": [
+            35469,
+            36941
+          ],
+          "record10": [
+            34855,
+            33597
+          ]
+        },
+        "observedExitMs": [
+          191493,
+          193030
+        ],
+        "cut": "every streaming attempt is reset after message_start, content_block_start and the first text_delta ('Hello ')",
+        "retries": "10 retries with the backoff rule, byte-identical with the same headers (11 streaming attempts)",
+        "nonStreamingFallback": "after the 11th reset the client sends one more request to the same destination at once (observedGapsMs.afterAttempt11), with stream false, max_tokens 64000 instead of 128000, X-Stainless-Timeout 300 instead of 600, otherwise the same body and headers. The mock's plan for it is the next reset:N, which a non-streaming request gets as a reset before the status line; it is not retried",
+        "waitRule": "min(500 ms x 2^(n-1), 32000 ms) plus 0-25 %, as for 529 and 500 (print/retry-before-stream.json): 500-625, 1000-1250, 2000-2500, 4000-5000, 8000-10000, 16000-20000 ms, then 32000-40000 ms for retries 7-10",
+        "usage": "the synthetic error result reports input 132 and output 11 tokens (11 message_start usages of 12 in and 1 out) and total_cost_usd 0.000748"
+      }
+    }
+  ],
+  "files": {
+    "profile": [
+      ".claude.json",
+      "backups/",
+      "backups/.claude.json.backup.{epochMs}",
+      "plugins/",
+      "plugins/store/",
+      "plugins/store/cc-plugin-agents-md_builtin-{hash}.json",
+      "projects/",
+      "projects/{projectKey}/",
+      "projects/{projectKey}/memory/",
+      "projects/{projectKey}/{sessionId}.jsonl",
+      "sessions/"
+    ],
+    "profile, only in some runs (timing-dependent, not compared)": [
+      ".last-cleanup"
+    ],
+    "temporary directory": [
+      "claude/"
+    ],
+    "workspace": "no entries",
+    "app data (Roaming and Local)": "no entries",
+    "home": "no entries outside the probe directories",
+    "credentialManager": "no target added or removed"
+  },
+  "identity": {
+    "undecided": {
+      "errorText": "the connection message is the comparator's wording and names ANTHROPIC_BASE_URL"
+    }
+  },
+  "normalizations": [
+    "{sessionId}, {uuid}, {isoTime}, \"{ms}\", {projectKey}, {epochMs}, {hash} and {packageVersion} are as in print/retry-before-stream.json. {mockPort} is the mock's loopback port, chosen per run. {hex12} is 12 lowercase hex digits.",
+    "msg_mock_{seq} and req_mock_{seq} are the mock's own ids; {seq} counts the mock's requests from 1, zero-padded to six digits.",
+    "retry_delay_ms and the request gaps are jittered; compare them against the delay rule, not as exact values. A gap is measured on the mock's clock from the end of one response to the next request, so it adds the client's scheduling time to the wait.",
+    "Every observed* value is per run, in the order of the variant's runs; observed values are not compared.",
+    "observedAnnouncedDelayMs lists each api_retry record's retry_delay_ms in order."
+  ],
+  "coverage": "Each variant ran twice in separate fresh profiles and the runs agreed on stdout or record order and content, stderr, exit status, request count, responses, events written before each cut and request identity; reset and close agreed with each other in everything but the observed timings. A successful non-streaming fallback is print/connection-reset-non-streaming-fallback.json and the interactive form terminal/connection-reset-120x40.json. Not covered: a cut after a thinking or tool-use block, after content_block_stop or after message_delta, CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK, DNS and TLS failures."
+}

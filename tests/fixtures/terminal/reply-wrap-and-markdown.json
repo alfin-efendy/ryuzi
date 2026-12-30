@@ -1,0 +1,1057 @@
+{
+  "case": "reply-wrap-and-markdown",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "c163aac2-2a56-458d-a677-1011dc014155",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself. Rows are the harness's screen model of conhost's output",
+  "comparator": {
+    "product": "Claude Code",
+    "version": "2.1.337",
+    "sha256": "22c67de30d21ccd540329b9c81d045f023338be79ebfbce700be8656bae44a9a"
+  },
+  "summary": "A reply's word wrap and rendered markdown at 120x40 and 80x24, for an earlier ticket's queues (694b6f36, 0a59ade9, 99f99725). A word longer than the row stayed after 'ab ' (moving it would take three rows instead of two) and moved to the next row after 'w'×(w−5) (both take three rows); a wide character that does not fit starts the next row. Spaces inside a line are kept. After a row that words fill exactly, the next row takes one cell less (w−1), though it starts at the usual column: a w-cell line, 'z'×(w−5) and ' dddd' take three rows, two row-wide words have a blank row between them, a word wider than the row after a full row is cut at w−1, and two spaces after a full row leave one at the next row's start. The prompt's echo wraps the same way in a column three cells narrower than the screen. Leading spaces, tabs, inline markers, lists, headings, fences and block quotes are drawn as the variants' notes say; a ZWJ sequence's joiner and second emoji never reach conhost's output.",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under the node's probe root on a drive other than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor (checked before each run and each batch); the workspace, home, profile and temp directories are siblings in the run's directory; instruction-file discovery is left on",
+    "the environment is built from scratch: SystemRoot, windir, SystemDrive, ComSpec, PATHEXT, OS, PROCESSOR_ARCHITECTURE and NUMBER_OF_PROCESSORS passed through, a minimal PATH (System32, Windows, Wbem, WindowsPowerShell; no git), HOME and USERPROFILE at the run's home, APPDATA and LOCALAPPDATA under it, TEMP and TMP at the run's temp directory, CLAUDE_CONFIG_DIR at the run's profile, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05wXAA in ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19100 (the node's assigned port), WT_SESSION and NO_COLOR=1; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_MODEL, ANTHROPIC_SMALL_FAST_MODEL, ANTHROPIC_DEFAULT_HAIKU_MODEL and ProgramFiles are not set",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND at a probe stub that logs its arguments and exits 255; the stub logged nothing",
+    "127.0.0.1:19100 is held by the probe's logger for each batch; it resets every connection. Each launch made one connection to it, a CONNECT to downloads.claude.ai:443 (in some launches the logger read no bytes before its 0.5 s read timeout), and none other; no request reached any other address than the mock",
+    "the profile is seeded before the launch instead of an onboarding launch: .claude.json with hasCompletedOnboarding and hasSeenAutoDefaultNotice true, lastOnboardingVersion 2.1.337, the key's last 20 characters approved in customApiKeyResponses and the workspace trusted (hasTrustDialogAccepted), and settings.json {\"theme\": \"auto\"}",
+    "conpty-capture at 120x40 or 80x24 (the variant's size), 2000 lines of scrollback, no answers to terminal queries, the default renderer (alternate screen) and no arguments",
+    "steps: wait for the composer's '❯'; 2.5 s; snapshot 'idle'; type 'Show the reply.' (one key press per character); 300 ms; Enter; 3.5 s; snapshot 'reply'; 1.5 s; snapshot 'reply2'; PageUp, 0.6 s, snapshot; Ctrl+End, 0.6 s, snapshot; Ctrl+C, 300 ms, Ctrl+C; wait for the exit; the echo variants type the variant's promptUtf8 instead of 'Show the reply.'",
+    "the loopback mock is tools/mock-provider from this branch at 5a306b7 (main's plus the status plan's error_code pair, which these runs do not use), built outside the repository, started per run as `--reply ok --target-model claude-opus-5-5 --respond reply:{replyUtf8}`: the main request (claude-opus-5-5) gets the variant's replyUtf8 as one text block in the mock's default stream (message_start, content_block_start, one text_delta per piece, each piece a run of non-whitespace with the whitespace after it, content_block_stop, message_delta end_turn, message_stop), with no tick between events; the session-title request (claude-haiku-5-5) gets 'ok'",
+    "w is the reply's row width: 118 cells at 120x40, 78 at 80x24. full(w) is 'x'×(w/2−1), a space and 'y'×(w−w/2): exactly w cells"
+  ],
+  "argv": [],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--respond",
+      "reply:{replyUtf8}"
+    ]
+  },
+  "variants": [
+    {
+      "variant": "long-word-120x40",
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "runs": [
+        "p3-long-word-120/r1",
+        "p3-long-word-120/r2"
+      ],
+      "replyUtf8": "ab xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\nwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+      "note": "'ab ' and 'x'×(w+12), then 'w'×(w−5), a space and 'y'×(w+12). The x-word stays on the row of 'ab' and is cut at the row's end (w−3, then 15): moving it would take three rows instead of two. The y-word moves to the next rows (w, then 12): staying would also take three rows.",
+      "rows": {
+        "6": "❯ Show the reply.",
+        "7": "",
+        "8": "● ab xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "9": "  xxxxxxxxxxxxxxx",
+        "10": "",
+        "11": "  wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
+        "12": "  yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+        "13": "  yyyyyyyyyyyy",
+        "14": "",
+        "15": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        10,
+        14
+      ],
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "long-word-80x24",
+      "size": {
+        "columns": 80,
+        "rows": 24
+      },
+      "runs": [
+        "p3-long-word-80/r1",
+        "p3-long-word-80/r2"
+      ],
+      "replyUtf8": "ab xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\nwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+      "note": "'ab ' and 'x'×(w+12), then 'w'×(w−5), a space and 'y'×(w+12). The x-word stays on the row of 'ab' and is cut at the row's end (w−3, then 15): moving it would take three rows instead of two. The y-word moves to the next rows (w, then 12): staying would also take three rows.",
+      "rows": {
+        "6": "❯ Show the reply.",
+        "7": "",
+        "8": "● ab xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "9": "  xxxxxxxxxxxxxxx",
+        "10": "",
+        "11": "  wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
+        "12": "  yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+        "13": "  yyyyyyyyyyyy",
+        "14": "",
+        "15": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        10,
+        14
+      ],
+      "drawnCursor": {
+        "row": 21,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "wide-120x40",
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "runs": [
+        "p3-wide-120/r1",
+        "p3-wide-120/r2"
+      ],
+      "replyUtf8": "ws 漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢",
+      "note": "'ws ' and U+6F22 ×((w+22)/2) (70 at 120x40, 50 at 80x24): (w−4)/2 wide characters fill the first row after 'ws ' (57 or 37) and the rest (13) start the next; a wide character that would cross the row's end goes to the next row.",
+      "rows": {
+        "6": "❯ Show the reply.",
+        "7": "",
+        "8": "● ws 漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢",
+        "9": "  漢漢漢漢漢漢漢漢漢漢漢漢漢",
+        "10": "",
+        "11": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        10
+      ],
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "wide-80x24",
+      "size": {
+        "columns": 80,
+        "rows": 24
+      },
+      "runs": [
+        "p3-wide-80/r1",
+        "p3-wide-80/r2"
+      ],
+      "replyUtf8": "ws 漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢",
+      "note": "'ws ' and U+6F22 ×((w+22)/2) (70 at 120x40, 50 at 80x24): (w−4)/2 wide characters fill the first row after 'ws ' (57 or 37) and the rest (13) start the next; a wide character that would cross the row's end goes to the next row.",
+      "rows": {
+        "6": "❯ Show the reply.",
+        "7": "",
+        "8": "● ws 漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢",
+        "9": "  漢漢漢漢漢漢漢漢漢漢漢漢漢",
+        "10": "",
+        "11": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        10
+      ],
+      "drawnCursor": {
+        "row": 21,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "spaces-120x40",
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "runs": [
+        "p3-spaces-120/r1",
+        "p3-spaces-120/r2"
+      ],
+      "replyUtf8": "one  two   three\n\nfour    five\n\nzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz tail",
+      "note": "Runs of two, three and four spaces inside a line are drawn as they are. After 'z'×w, which fills the row, the space is not drawn and 'tail' starts the next row at the indent.",
+      "rows": {
+        "6": "❯ Show the reply.",
+        "7": "",
+        "8": "● one  two   three",
+        "9": "",
+        "10": "  four    five",
+        "11": "",
+        "12": "  zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+        "13": "  tail",
+        "14": "",
+        "15": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        9,
+        11,
+        14
+      ],
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "spaces-80x24",
+      "size": {
+        "columns": 80,
+        "rows": 24
+      },
+      "runs": [
+        "p3-spaces-80/r1",
+        "p3-spaces-80/r2"
+      ],
+      "replyUtf8": "one  two   three\n\nfour    five\n\nzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz tail",
+      "note": "Runs of two, three and four spaces inside a line are drawn as they are. After 'z'×w, which fills the row, the space is not drawn and 'tail' starts the next row at the indent.",
+      "rows": {
+        "6": "❯ Show the reply.",
+        "7": "",
+        "8": "● one  two   three",
+        "9": "",
+        "10": "  four    five",
+        "11": "",
+        "12": "  zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+        "13": "  tail",
+        "14": "",
+        "15": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        9,
+        11,
+        14
+      ],
+      "drawnCursor": {
+        "row": 21,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "zwj-end-120x40",
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "runs": [
+        "p3-zwj-end-120/r1",
+        "p3-zwj-end-120/r2"
+      ],
+      "replyUtf8": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx👩\u200d💻 tail\n\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx👩\u200d💻 tail\n\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx👩\u200d💻 tail",
+      "note": "U+1F469 U+200D U+1F4BB (a two-cell sequence) joined to 'x'×(w−2), 'x'×(w−3) or 'x'×(w−1) as one word, then ' tail'. With w−2 x's the word fills the row exactly and the sequence's two cells, the row's last, hold '…' and a blank. With w−3 x's U+1F469 is drawn in the two cells before the row's last. With w−1 x's the word is one cell wider than the row: the x's fill w−1 cells and U+1F469 starts the next row, followed by ' tail'. In every position conhost's output carries neither U+200D nor U+1F4BB, and 'tail' starts a row of its own after the first two.",
+      "rows": {
+        "6": "❯ Show the reply.",
+        "7": "",
+        "8": "● xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…",
+        "9": "  tail",
+        "10": "",
+        "11": "  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx👩",
+        "12": "  tail",
+        "13": "",
+        "14": "  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "15": "  👩 tail",
+        "16": "",
+        "17": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        10,
+        13,
+        16
+      ],
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "zwj-end-80x24",
+      "size": {
+        "columns": 80,
+        "rows": 24
+      },
+      "runs": [
+        "p3-zwj-end-80/r1",
+        "p3-zwj-end-80/r2"
+      ],
+      "replyUtf8": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx👩\u200d💻 tail\n\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx👩\u200d💻 tail\n\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx👩\u200d💻 tail",
+      "note": "U+1F469 U+200D U+1F4BB (a two-cell sequence) joined to 'x'×(w−2), 'x'×(w−3) or 'x'×(w−1) as one word, then ' tail'. With w−2 x's the word fills the row exactly and the sequence's two cells, the row's last, hold '…' and a blank. With w−3 x's U+1F469 is drawn in the two cells before the row's last. With w−1 x's the word is one cell wider than the row: the x's fill w−1 cells and U+1F469 starts the next row, followed by ' tail'. In every position conhost's output carries neither U+200D nor U+1F4BB, and 'tail' starts a row of its own after the first two.",
+      "rows": {
+        "6": "❯ Show the reply.",
+        "7": "",
+        "8": "● xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…",
+        "9": "  tail",
+        "10": "",
+        "11": "  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx👩",
+        "12": "  tail",
+        "13": "",
+        "14": "  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "15": "  👩 tail",
+        "16": "",
+        "17": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        10,
+        13,
+        16
+      ],
+      "drawnCursor": {
+        "row": 21,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "fullrow-120x40",
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "runs": [
+        "p3-fullrow-120/r1",
+        "p3-fullrow-120/r2"
+      ],
+      "replyUtf8": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz dddd\n\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz dddd",
+      "note": "full(w), a space, 'z'×(w−5) and ' dddd': the row after the exactly full row takes w−1 cells, so 'dddd' goes to a third row. With 'y'×(w/2−1) (a first row of w−1 cells) the second row takes all w cells and holds 'z'×(w−5) and ' dddd'.",
+      "rows": {
+        "6": "❯ Show the reply.",
+        "7": "",
+        "8": "● xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+        "9": "  zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+        "10": "  dddd",
+        "11": "",
+        "12": "  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+        "13": "  zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz dddd",
+        "14": "",
+        "15": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        11,
+        14
+      ],
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "fullrow-80x24",
+      "size": {
+        "columns": 80,
+        "rows": 24
+      },
+      "runs": [
+        "p3-fullrow-80/r1",
+        "p3-fullrow-80/r2"
+      ],
+      "replyUtf8": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz dddd\n\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz dddd",
+      "note": "full(w), a space, 'z'×(w−5) and ' dddd': the row after the exactly full row takes w−1 cells, so 'dddd' goes to a third row. With 'y'×(w/2−1) (a first row of w−1 cells) the second row takes all w cells and holds 'z'×(w−5) and ' dddd'.",
+      "rows": {
+        "6": "❯ Show the reply.",
+        "7": "",
+        "8": "● xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+        "9": "  zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+        "10": "  dddd",
+        "11": "",
+        "12": "  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+        "13": "  zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz dddd",
+        "14": "",
+        "15": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        11,
+        14
+      ],
+      "drawnCursor": {
+        "row": 21,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "two-wide-120x40",
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "runs": [
+        "p3-two-wide-120/r1",
+        "p3-two-wide-120/r2"
+      ],
+      "replyUtf8": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "note": "'a'×w, a space and 'b'×w: each fills a row and a blank row lies between them. full(w), a space and 'c'×(w+12): the c-word is cut at w−1 cells, then 13.",
+      "rows": {
+        "6": "❯ Show the reply.",
+        "7": "",
+        "8": "● aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "9": "",
+        "10": "  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "11": "",
+        "12": "  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+        "13": "  ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "14": "  ccccccccccccc",
+        "15": "",
+        "16": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        9,
+        11,
+        15
+      ],
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "two-wide-80x24",
+      "size": {
+        "columns": 80,
+        "rows": 24
+      },
+      "runs": [
+        "p3-two-wide-80/r1",
+        "p3-two-wide-80/r2"
+      ],
+      "replyUtf8": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "note": "'a'×w, a space and 'b'×w: each fills a row and a blank row lies between them. full(w), a space and 'c'×(w+12): the c-word is cut at w−1 cells, then 13.",
+      "rows": {
+        "6": "❯ Show the reply.",
+        "7": "",
+        "8": "● aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "9": "",
+        "10": "  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "11": "",
+        "12": "  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+        "13": "  ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "14": "  ccccccccccccc",
+        "15": "",
+        "16": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        9,
+        11,
+        15
+      ],
+      "drawnCursor": {
+        "row": 21,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "after-full-120x40",
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "runs": [
+        "p3-after-full-120/r1",
+        "p3-after-full-120/r2"
+      ],
+      "replyUtf8": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy  next\n\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq rr s",
+      "note": "full(w) and two spaces before 'next': one space is drawn at the next row's start. full(w), a space, 'q'×(w−3), ' rr' and ' s': the row after the full row holds 'q'×(w−3) and no more (' rr' would make w cells), and 'rr s' starts the third row.",
+      "rows": {
+        "6": "❯ Show the reply.",
+        "7": "",
+        "8": "● xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+        "9": "   next",
+        "10": "",
+        "11": "  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+        "12": "  qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+        "13": "  rr s",
+        "14": "",
+        "15": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        10,
+        14
+      ],
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "after-full-80x24",
+      "size": {
+        "columns": 80,
+        "rows": 24
+      },
+      "runs": [
+        "p3-after-full-80/r1",
+        "p3-after-full-80/r2"
+      ],
+      "replyUtf8": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy  next\n\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq rr s",
+      "note": "full(w) and two spaces before 'next': one space is drawn at the next row's start. full(w), a space, 'q'×(w−3), ' rr' and ' s': the row after the full row holds 'q'×(w−3) and no more (' rr' would make w cells), and 'rr s' starts the third row.",
+      "rows": {
+        "6": "❯ Show the reply.",
+        "7": "",
+        "8": "● xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+        "9": "   next",
+        "10": "",
+        "11": "  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+        "12": "  qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+        "13": "  rr s",
+        "14": "",
+        "15": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        10,
+        14
+      ],
+      "drawnCursor": {
+        "row": 21,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "leading-120x40",
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "runs": [
+        "p3-leading-120/r1",
+        "p3-leading-120/r2"
+      ],
+      "replyUtf8": "    four leading spaces\n\n  two leading\n\n\tleading tab\n\na\tb\tc\n\ncol1\tcol2\tcol3",
+      "note": "'    four leading spaces', '  two leading', a tab and 'leading tab', 'a', tab, 'b', tab, 'c', and 'col1', tab, 'col2', tab, 'col3', each its own paragraph. Four leading spaces and a leading tab are not drawn, and the next paragraph follows on the next row with no blank row; two leading spaces are drawn. A tab inside a line moves to the next multiple of 8 cells from the text's first column ('a' and 7 blanks, 'col1' and 4 blanks).",
+      "rows": {
+        "6": "❯ Show the reply.",
+        "7": "",
+        "8": "● four leading spaces",
+        "9": "    two leading",
+        "10": "",
+        "11": "  leading tab",
+        "12": "  a       b       c",
+        "13": "",
+        "14": "  col1    col2    col3",
+        "15": "",
+        "16": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        10,
+        13,
+        15
+      ],
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "leading-80x24",
+      "size": {
+        "columns": 80,
+        "rows": 24
+      },
+      "runs": [
+        "p3-leading-80/r1",
+        "p3-leading-80/r2"
+      ],
+      "replyUtf8": "    four leading spaces\n\n  two leading\n\n\tleading tab\n\na\tb\tc\n\ncol1\tcol2\tcol3",
+      "note": "'    four leading spaces', '  two leading', a tab and 'leading tab', 'a', tab, 'b', tab, 'c', and 'col1', tab, 'col2', tab, 'col3', each its own paragraph. Four leading spaces and a leading tab are not drawn, and the next paragraph follows on the next row with no blank row; two leading spaces are drawn. A tab inside a line moves to the next multiple of 8 cells from the text's first column ('a' and 7 blanks, 'col1' and 4 blanks).",
+      "rows": {
+        "6": "❯ Show the reply.",
+        "7": "",
+        "8": "● four leading spaces",
+        "9": "    two leading",
+        "10": "",
+        "11": "  leading tab",
+        "12": "  a       b       c",
+        "13": "",
+        "14": "  col1    col2    col3",
+        "15": "",
+        "16": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        10,
+        13,
+        15
+      ],
+      "drawnCursor": {
+        "row": 21,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "md-inline-120x40",
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "runs": [
+        "p3-md-inline-120/r1",
+        "p3-md-inline-120/r2"
+      ],
+      "replyUtf8": "Some *emphasis*, **strong**, _under_, ***both*** and `inline code` here.\n\nA [link](http://127.0.0.1/x) and ~~struck~~ text.",
+      "note": "Emphasis, strong, underscore and triple markers and the backticks are removed and their text drawn plain (NO_COLOR); '~~struck~~' stays as typed; the link is drawn as its text 'link' inside an OSC 8 hyperlink to the URL.",
+      "rows": {
+        "6": "❯ Show the reply.",
+        "7": "",
+        "8": "● Some emphasis, strong, under, both and inline code here.",
+        "9": "",
+        "10": "  A link and ~~struck~~ text.",
+        "11": "",
+        "12": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        9,
+        11
+      ],
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "md-inline-80x24",
+      "size": {
+        "columns": 80,
+        "rows": 24
+      },
+      "runs": [
+        "p3-md-inline-80/r1",
+        "p3-md-inline-80/r2"
+      ],
+      "replyUtf8": "Some *emphasis*, **strong**, _under_, ***both*** and `inline code` here.\n\nA [link](http://127.0.0.1/x) and ~~struck~~ text.",
+      "note": "Emphasis, strong, underscore and triple markers and the backticks are removed and their text drawn plain (NO_COLOR); '~~struck~~' stays as typed; the link is drawn as its text 'link' inside an OSC 8 hyperlink to the URL.",
+      "rows": {
+        "6": "❯ Show the reply.",
+        "7": "",
+        "8": "● Some emphasis, strong, under, both and inline code here.",
+        "9": "",
+        "10": "  A link and ~~struck~~ text.",
+        "11": "",
+        "12": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        9,
+        11
+      ],
+      "drawnCursor": {
+        "row": 21,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "md-lists-120x40",
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "runs": [
+        "p3-md-lists-120/r1",
+        "p3-md-lists-120/r2"
+      ],
+      "replyUtf8": "- one\n- two\n  - nested a\n  - nested b\n    - deeper\n- three\n\n1. first\n2. second\n   1. sub\n3. third",
+      "note": "'-' bullets as typed at the indent, each nesting level two columns further in; the ordered list as typed, and its nested ordered item numbered 'a.' at three columns further in. A blank row between the two lists, none between items.",
+      "rows": {
+        "6": "❯ Show the reply.",
+        "7": "",
+        "8": "● - one",
+        "9": "  - two",
+        "10": "    - nested a",
+        "11": "    - nested b",
+        "12": "      - deeper",
+        "13": "  - three",
+        "14": "",
+        "15": "  1. first",
+        "16": "  2. second",
+        "17": "     a. sub",
+        "18": "  3. third",
+        "19": "",
+        "20": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        14,
+        19
+      ],
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "md-lists-80x24",
+      "size": {
+        "columns": 80,
+        "rows": 24
+      },
+      "runs": [
+        "p3-md-lists-80/r1",
+        "p3-md-lists-80/r2"
+      ],
+      "replyUtf8": "- one\n- two\n  - nested a\n  - nested b\n    - deeper\n- three\n\n1. first\n2. second\n   1. sub\n3. third",
+      "note": "'-' bullets as typed at the indent, each nesting level two columns further in; the ordered list as typed, and its nested ordered item numbered 'a.' at three columns further in. A blank row between the two lists, none between items.",
+      "rows": {
+        "4": "❯ Show the reply.",
+        "5": "",
+        "6": "● - one",
+        "7": "  - two",
+        "8": "    - nested a",
+        "9": "    - nested b",
+        "10": "      - deeper",
+        "11": "  - three",
+        "12": "",
+        "13": "  1. first",
+        "14": "  2. second",
+        "15": "     a. sub",
+        "16": "  3. third",
+        "17": "",
+        "18": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        5,
+        12,
+        17
+      ],
+      "drawnCursor": {
+        "row": 21,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "md-head-120x40",
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "runs": [
+        "p3-md-head-120/r1",
+        "p3-md-head-120/r2"
+      ],
+      "replyUtf8": "# Heading one\n\n## Heading two\n\n### Heading three\n\nbody text",
+      "note": "ATX headings of levels 1-3 are drawn as their text without '#', each followed by a blank row.",
+      "rows": {
+        "6": "❯ Show the reply.",
+        "7": "",
+        "8": "● Heading one",
+        "9": "",
+        "10": "  Heading two",
+        "11": "",
+        "12": "  Heading three",
+        "13": "",
+        "14": "  body text",
+        "15": "",
+        "16": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        9,
+        11,
+        13,
+        15
+      ],
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "md-head-80x24",
+      "size": {
+        "columns": 80,
+        "rows": 24
+      },
+      "runs": [
+        "p3-md-head-80/r1",
+        "p3-md-head-80/r2"
+      ],
+      "replyUtf8": "# Heading one\n\n## Heading two\n\n### Heading three\n\nbody text",
+      "note": "ATX headings of levels 1-3 are drawn as their text without '#', each followed by a blank row.",
+      "rows": {
+        "6": "❯ Show the reply.",
+        "7": "",
+        "8": "● Heading one",
+        "9": "",
+        "10": "  Heading two",
+        "11": "",
+        "12": "  Heading three",
+        "13": "",
+        "14": "  body text",
+        "15": "",
+        "16": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        9,
+        11,
+        13,
+        15
+      ],
+      "drawnCursor": {
+        "row": 21,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "md-fence-120x40",
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "runs": [
+        "p3-md-fence-120/r1",
+        "p3-md-fence-120/r2"
+      ],
+      "replyUtf8": "```python\ndef f(x):\n    return x  # tail\n```\n\n> a block quote\n> second line\n\n> quote with **bold**",
+      "note": "The fenced block is drawn at the reply's indent without its fence lines or language name, its indentation kept; then a blank row. A block quote's lines are drawn with '▎ ' before each; '**bold**' inside a quote is drawn plain.",
+      "rows": {
+        "6": "❯ Show the reply.",
+        "7": "",
+        "8": "● def f(x):",
+        "9": "      return x  # tail",
+        "10": "",
+        "11": "  ▎ a block quote",
+        "12": "  ▎ second line",
+        "13": "",
+        "14": "  ▎ quote with bold",
+        "15": "",
+        "16": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        10,
+        13,
+        15
+      ],
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "md-fence-80x24",
+      "size": {
+        "columns": 80,
+        "rows": 24
+      },
+      "runs": [
+        "p3-md-fence-80/r1",
+        "p3-md-fence-80/r2"
+      ],
+      "replyUtf8": "```python\ndef f(x):\n    return x  # tail\n```\n\n> a block quote\n> second line\n\n> quote with **bold**",
+      "note": "The fenced block is drawn at the reply's indent without its fence lines or language name, its indentation kept; then a blank row. A block quote's lines are drawn with '▎ ' before each; '**bold**' inside a quote is drawn plain.",
+      "rows": {
+        "6": "❯ Show the reply.",
+        "7": "",
+        "8": "● def f(x):",
+        "9": "      return x  # tail",
+        "10": "",
+        "11": "  ▎ a block quote",
+        "12": "  ▎ second line",
+        "13": "",
+        "14": "  ▎ quote with bold",
+        "15": "",
+        "16": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        7,
+        10,
+        13,
+        15
+      ],
+      "drawnCursor": {
+        "row": 21,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "echo-120x40",
+      "size": {
+        "columns": 120,
+        "rows": 40
+      },
+      "runs": [
+        "p3-echo-120/r1",
+        "p3-echo-120/r2"
+      ],
+      "replyUtf8": "ok",
+      "promptUtf8": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz dddd",
+      "note": "The submitted prompt's echo wraps in a column three cells narrower than the screen (117 at 120x40, 77 at 80x24): full(117) or full(77) fills the echo's first row, the next row takes one cell less, so 'z'×(c−5) and ' dddd' put 'dddd' on a third row, at the echo's two-column indent.",
+      "rows": {
+        "6": "❯ xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+        "7": "  zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+        "8": "  dddd",
+        "9": "",
+        "10": "● ok",
+        "11": "",
+        "12": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        9,
+        11
+      ],
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "variant": "echo-80x24",
+      "size": {
+        "columns": 80,
+        "rows": 24
+      },
+      "runs": [
+        "p3-echo-80/r1",
+        "p3-echo-80/r2"
+      ],
+      "replyUtf8": "ok",
+      "promptUtf8": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz dddd",
+      "note": "The submitted prompt's echo wraps in a column three cells narrower than the screen (117 at 120x40, 77 at 80x24): full(117) or full(77) fills the echo's first row, the next row takes one cell less, so 'z'×(c−5) and ' dddd' put 'dddd' on a third row, at the echo's two-column indent.",
+      "rows": {
+        "6": "❯ xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+        "7": "  zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+        "8": "  dddd",
+        "9": "",
+        "10": "● ok",
+        "11": "",
+        "12": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "blankRows": [
+        9,
+        11
+      ],
+      "drawnCursor": {
+        "row": 21,
+        "column": 2
+      },
+      "requestModels": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    }
+  ],
+  "expected": {
+    "exitCode": 0,
+    "terminatedByHarness": false,
+    "requests": "two Messages requests per run: the main request (claude-opus-5-5), answered with the reply, and the session-title request (claude-haiku-5-5)",
+    "snapshotsStable": "the 'reply' and 'reply2' snapshots are equal in every run",
+    "negativePath": "a row that is not exactly full leaves the next row its full width: after full(w) with one 'y' less (w−1 cells), 'z'×(w−5) and ' dddd' fit on the second row (fullrow variants)",
+    "static": "The comparator's word wrapper and markdown renderer were not traced; the rows are observations. chunk-3ng23a62.js is the markdown lexer of entries 1-3 (lists, ATX headings, fences and block quotes are blocks; an indented line after a blank line is an indented code block in CommonMark, which would explain the leading-space rows, but this was not traced)"
+  },
+  "normalizations": [
+    "Rows are 0-based screen rows as the harness's screen model reads them, with trailing blank cells removed, so a blank row is \"\" and a space at a row's end is not visible; columns are 0-based cells. 'rows' runs from the prompt's echo row to the completion row and lists every row between them; 'blankRows' lists the blank ones. The reply area is the transcript: '● ' before the reply's first row and two spaces of indent before every other row, so a reply row holds 118 cells of text at 120x40 and 78 at 80x24.",
+    "'✻ {pastVerb} for {seconds}s · done {clock}' is the completion row: a random past-tense verb, the Turn's seconds and the clock time (h:mm AM/PM).",
+    "drawnCursor is the composer's inverse cell (the terminal cursor itself is hidden).",
+    "Each run's 'reply' snapshot (3.5 s after Enter) and 'reply2' snapshot (5 s after Enter) are equal, and r1 and r2 are equal on both after these normalizations; the session-title and main requests arrive in either order, so requestModels is sorted."
+  ],
+  "coverage": "conhost, the default renderer and NO_COLOR=1, at 120x40 and 80x24; the reply in one text block of the mock's default stream. Not covered: the prose of 0a59ade9's zwj-words-120-m (its text is not in that evidence's cited cases here), a chain of rows that are full in turn (whether the row after a w−1-cell row that is filled exactly is shorter again), color, the classic renderer, tables, task lists, images, HTML and replies streamed in several pieces. What the comparator writes for a ZWJ sequence is not seen: conpty-capture records conhost's output"
+}

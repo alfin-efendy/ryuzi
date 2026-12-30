@@ -1,0 +1,545 @@
+{
+  "case": "rate-limit-429-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "ac5ac1f4-8c3f-48d1-8348-ae25c4bef035",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor (checked before each run); the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on (CLAUDE_CODE_DISABLE_CLAUDE_MDS is not set)",
+    "the environment is built from scratch: SystemRoot, SystemDrive, windir, ComSpec, PATHEXT, OS, PROCESSOR_ARCHITECTURE, NUMBER_OF_PROCESSORS, a minimal PATH (system32, Windows, Wbem, WindowsPowerShell), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05w4AA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19140, NO_COLOR=1, WT_SESSION and NODE_EXTRA_CA_CERTS (the probe CA); ProgramFiles is not set",
+    "127.0.0.1:19140 is owned by the probe for the whole session. During each first launch it terminates CONNECT to api.anthropic.com:443 and platform.claude.com:443 with the probe CA and answers the two reachability GETs; it refuses every other request (each first launch also tried CONNECT downloads.claude.ai:443). During the measured relaunch it logs and refuses everything; it saw no connection in any measured relaunch",
+    "a first launch in the same run, with the same environment and mock, completes the theme, custom-key approval, security notes and workspace trust, then exits with Ctrl+C twice; the mock received nothing during it. Only the relaunch (no arguments) is described here; all first launches of the session ran one after another before any relaunch, and relaunches ran up to five at a time, so each relaunch started 93-132 s after its own first launch had exited",
+    "the loopback mock is tools/mock-provider as changed on this branch, built outside the repository; it answers requests for other models (the session-title request to claude-haiku-5-5) at once with a streamed 'ok'; plans given with --respond apply, in order, to requests for claude-opus-5-5 only",
+    "the session-title request is a helper request. ANTHROPIC_SMALL_FAST_MODEL, if set, names the helper model; otherwise ANTHROPIC_DEFAULT_HAIKU_MODEL, if set, names it whatever the key form or base URL. With neither set and a base URL other than Anthropic's, the comparator sends helper requests to claude-haiku-5-5 only while ANTHROPIC_AUTH_TOKEN is unset and the key (not a /login managed key) starts with 'sk-ant-' and has 'api' as its 8th-10th characters; otherwise they go to the main model and take its --respond plans in turn (static reading, chunk-48dbct1s.js and chunk-gx03qqms.js; the other key form and ANTHROPIC_DEFAULT_HAIKU_MODEL were measured in evidence d37f9dc5-67fe-4f41-acc0-255615705ad2). Every run here logged exactly one claude-haiku-5-5 request, the session-naming request, sent with the first main request",
+    "conpty-capture (built outside the repository from main's tools/conpty-capture at 03a8f84) at 120x40 on the inbox pseudo console; keys are win32-input-mode records; terminal queries are left unanswered",
+    "the prompt is typed 2440-2486 ms after the composer's first frame (the first output chunk that draws the composer prompt ❯) and Enter is written 415-419 ms after that; each variant gives the per-run times",
+    "429 responses as in print/rate-limit-429.json: at once, before any streaming, with the mock's rate_limit_error body and no anthropic-ratelimit-* or x-should-retry header",
+    "after Enter the harness takes a snapshot about every 108 ms (40 snapshots without retry-after, 70 with it, 130 with four 429s), waits 1.5 s, takes another, then presses Ctrl+C twice 481-490 ms apart"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "{providerPlan}"
+    ]
+  },
+  "variants": [
+    {
+      "variant": "no-retry-after",
+      "runs": [
+        "tty-429-none-1",
+        "tty-429-none-2"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "steps": [
+        {
+          "input": {
+            "text": "Say hello.",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "6": "❯ Say hello.",
+            "34": "✻ API error · retrying in 1s · attempt 1/10",
+            "35": "{effortNotice}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt{agentsSuffix}"
+          },
+          "title": "{titleSpinner} {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "note": "as in terminal/retry-before-stream-120x40.json for a 529: the spinner row drawn at submit is overwritten by the retry row; the glyph is a fixed ✻ while the title spinner turns; the composer keeps focus with an empty draft"
+        },
+        {
+          "after": "the second 429",
+          "rows": {
+            "34": "✻ API error · retrying in {n}s · attempt 2/10"
+          },
+          "countdown": "'retrying in 2s' right after the 429 when more than 1 s of the wait remains at the first redraw, then 'retrying in 1s', then 'retrying…'; the snapshots of both runs caught 2s, 1s",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "the third request is sent",
+          "rows": {
+            "34": "{spinner} {verb}…"
+          },
+          "note": "not caught by a snapshot here (the reply streams at once); see terminal/retry-before-stream-120x40.json"
+        },
+        {
+          "after": "the successful request's stream ends (the mock streams 'Hello world.' at once)",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● Hello world.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "34": "",
+            "35": "{effortNotice}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle){agentsSuffix}"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0,
+          "buffer": "main",
+          "mainScreen": {
+            "1": "Resume this session with:",
+            "2": "{command} --resume {sessionId}"
+          },
+          "note": "the first Ctrl+C shows '  Press Ctrl-C again to exit' on row 39; the second exits"
+        }
+      ],
+      "expected": {
+        "providerRequests": "one session-title request (claude-haiku-5-5, answered at once) and 3 claude-opus-5-5 requests to the same destination; the main requests' bodies and header sets are byte-identical, X-Stainless-Retry-Count 0 included",
+        "retryWaits": {
+          "rule": "the wait before retry n is min(500 ms x 2^(n-1), 32000 ms) plus 0-25 %, as for 529 and 500 (print/retry-before-stream.json): retry 1 500-625 ms, retry 2 1000-1250 ms",
+          "observedGapsMs": {
+            "afterAttempt1": [
+              576,
+              639
+            ],
+            "afterAttempt2": [
+              1215,
+              1136
+            ]
+          }
+        },
+        "timing": {
+          "note": "observed, not compared; ms on the capture clock, from the composer's first frame unless the name says otherwise; effortNoticeGoneBy is the first snapshot without the notice, null when the run's snapshots ended while it still showed",
+          "typedFromFirstFrame": [
+            2466,
+            2486
+          ],
+          "enterFromFirstFrame": [
+            2884,
+            2905
+          ],
+          "spinnerRowFromEnter": [
+            121,
+            160
+          ],
+          "firstRetryRowFromEnter": [
+            180,
+            208
+          ],
+          "effortNoticeLastSeen": [
+            9706,
+            9695
+          ],
+          "effortNoticeGoneBy": [
+            null,
+            null
+          ],
+          "firstRetryRowAfterFirstFailure": [
+            41,
+            80
+          ],
+          "replyFromEnter": [
+            1971,
+            1939
+          ],
+          "mainRequestsFromEnter": [
+            [
+              138,
+              715,
+              1931
+            ],
+            [
+              127,
+              767,
+              1904
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "variant": "retry-after-2",
+      "runs": [
+        "tty-429-ra2-1",
+        "tty-429-ra2-2"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:429;retry-after=2",
+        "--respond",
+        "status:429;retry-after=2",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "steps": [
+        {
+          "input": {
+            "text": "Say hello.",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "6": "❯ Say hello.",
+            "34": "✻ API error · retrying in {n}s · attempt 1/10",
+            "35": "{effortNotice}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt{agentsSuffix}"
+          },
+          "title": "{titleSpinner} {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "countdown": "the wait is 2.0-2.5 s, so n starts at 3 (or 2 when less than 2 s remain at the first redraw) and counts down to 1; the snapshots caught 3s, 2s, 1s in one run and 2s, 1s in the other"
+        },
+        {
+          "after": "the second 429",
+          "rows": {
+            "34": "✻ API error · retrying in {n}s · attempt 2/10"
+          },
+          "countdown": "as for attempt 1; the snapshots of both runs caught 3s, 2s, 1s, retrying…",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "the successful request's stream ends (the mock streams 'Hello world.' at once)",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● Hello world.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "34": "",
+            "35": "{effortNotice}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle){agentsSuffix}"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0,
+          "buffer": "main",
+          "mainScreen": {
+            "1": "Resume this session with:",
+            "2": "{command} --resume {sessionId}"
+          },
+          "note": "the first Ctrl+C shows '  Press Ctrl-C again to exit' on row 39; the second exits"
+        }
+      ],
+      "expected": {
+        "providerRequests": "one session-title request (claude-haiku-5-5, answered at once) and 3 claude-opus-5-5 requests to the same destination; the main requests' bodies and header sets are byte-identical, X-Stainless-Retry-Count 0 included",
+        "retryWaits": {
+          "rule": "retry-after: 2 makes each wait max(2000 ms x (1 + 0-25 %), the computed backoff) = 2000-2500 ms at retries 1 and 2, where the backoff alone would be 500-625 and 1000-1250 ms",
+          "observedGapsMs": {
+            "afterAttempt1": [
+              2246,
+              2076
+            ],
+            "afterAttempt2": [
+              2406,
+              2365
+            ]
+          }
+        },
+        "timing": {
+          "note": "observed, not compared; ms on the capture clock, from the composer's first frame unless the name says otherwise; effortNoticeGoneBy is the first snapshot without the notice, null when the run's snapshots ended while it still showed",
+          "typedFromFirstFrame": [
+            2458,
+            2481
+          ],
+          "enterFromFirstFrame": [
+            2876,
+            2899
+          ],
+          "spinnerRowFromEnter": [
+            118,
+            140
+          ],
+          "firstRetryRowFromEnter": [
+            165,
+            180
+          ],
+          "effortNoticeLastSeen": [
+            9950,
+            9965
+          ],
+          "effortNoticeGoneBy": [
+            10052,
+            10060
+          ],
+          "firstRetryRowAfterFirstFailure": [
+            30,
+            64
+          ],
+          "replyFromEnter": [
+            4819,
+            4603
+          ],
+          "mainRequestsFromEnter": [
+            [
+              134,
+              2381,
+              4788
+            ],
+            [
+              115,
+              2192,
+              4558
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "variant": "four-429s",
+      "runs": [
+        "tty-429x4-1",
+        "tty-429x4-2"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "status:429",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "steps": [
+        {
+          "input": {
+            "text": "Say hello.",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "6": "❯ Say hello.",
+            "34": "✻ API error · retrying in 1s · attempt 1/10",
+            "35": "{effortNotice}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt{agentsSuffix}"
+          },
+          "title": "{titleSpinner} {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "after": "the second 429",
+          "rows": {
+            "34": "✻ API error · retrying in {n}s · attempt 2/10"
+          },
+          "countdown": "the snapshots of both runs caught 2s, 1s"
+        },
+        {
+          "after": "the third 429",
+          "rows": {
+            "34": "✻ 429 mock-provider: rate limited · retrying in {n}s · attempt 3/10"
+          },
+          "note": "from attempt 3 the label is the formatted provider error, '{status} {message}'; the wait is 2.0-2.5 s, so n starts at 3 or 2",
+          "countdown": "the snapshots of both runs caught 3s, 2s, 1s"
+        },
+        {
+          "after": "the fourth 429",
+          "rows": {
+            "34": "✻ 429 mock-provider: rate limited · retrying in {n}s · attempt 4/10"
+          },
+          "note": "the wait is 4.0-5.0 s, so n starts at 5 (or 4 when no more than 4 s remain at the first redraw)",
+          "countdown": "the snapshots caught 4s, 3s, 2s, 1s, retrying… in one run and 5s, 4s, 3s, 2s, 1s in the other"
+        },
+        {
+          "after": "the successful request's stream ends (the mock streams 'Hello world.' at once)",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● Hello world.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "34": "",
+            "35": "{effortNotice}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle){agentsSuffix}"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0,
+          "buffer": "main",
+          "mainScreen": {
+            "1": "Resume this session with:",
+            "2": "{command} --resume {sessionId}"
+          },
+          "note": "the first Ctrl+C shows '  Press Ctrl-C again to exit' on row 39; the second exits"
+        }
+      ],
+      "expected": {
+        "providerRequests": "one session-title request (claude-haiku-5-5, answered at once) and 5 claude-opus-5-5 requests to the same destination; the main requests' bodies and header sets are byte-identical, X-Stainless-Retry-Count 0 included",
+        "retryWaits": {
+          "rule": "the wait before retry n is min(500 ms x 2^(n-1), 32000 ms) plus 0-25 %, as for 529 and 500 (print/retry-before-stream.json): 500-625, 1000-1250, 2000-2500 and 4000-5000 ms",
+          "observedGapsMs": {
+            "afterAttempt1": [
+              519,
+              557
+            ],
+            "afterAttempt2": [
+              1045,
+              1224
+            ],
+            "afterAttempt3": [
+              2342,
+              2220
+            ],
+            "afterAttempt4": [
+              4040,
+              4865
+            ]
+          }
+        },
+        "timing": {
+          "note": "observed, not compared; ms on the capture clock, from the composer's first frame unless the name says otherwise; effortNoticeGoneBy is the first snapshot without the notice, null when the run's snapshots ended while it still showed",
+          "typedFromFirstFrame": [
+            2475,
+            2440
+          ],
+          "enterFromFirstFrame": [
+            2893,
+            2855
+          ],
+          "spinnerRowFromEnter": [
+            145,
+            159
+          ],
+          "firstRetryRowFromEnter": [
+            210,
+            196
+          ],
+          "effortNoticeLastSeen": [
+            9962,
+            9927
+          ],
+          "effortNoticeGoneBy": [
+            10070,
+            10031
+          ],
+          "firstRetryRowAfterFirstFailure": [
+            28,
+            24
+          ],
+          "replyFromEnter": [
+            8165,
+            9071
+          ],
+          "mainRequestsFromEnter": [
+            [
+              181,
+              701,
+              1747,
+              4089,
+              8129
+            ],
+            [
+              172,
+              729,
+              1953,
+              4174,
+              9040
+            ]
+          ]
+        }
+      }
+    }
+  ],
+  "expected": {
+    "retryRowFormat": "'✻ {label} · retrying in {ceilSeconds}s · attempt {attempt}/{maxRetries}', maxRetries 10, as for 529 (terminal/retry-before-stream-120x40.json). The label is 'API error' for attempts 1 and 2 and the formatted provider error ('429 mock-provider: rate limited') from attempt 3. Static reading (chunk-d6s07s7y.js): the formatted error is shown from attempt 1 when the error carries anthropic-ratelimit-unified-* headers ('{limit type} reached'), a network-down code or a TLS error",
+    "retryAfter": "retry-after lengthens each wait and the countdown starts from the longer wait; the row has no other mark of the header",
+    "files": {
+      "workspace": "no entries",
+      "home": "no entries outside the probe directories",
+      "appData": "no entries",
+      "temp": "claude/ from the first launch; the relaunch adds nothing",
+      "profile": "the relaunch adds history.jsonl, projects/, projects/{projectKey}/, the session file projects/{projectKey}/{sessionId}.jsonl and the empty directory projects/{projectKey}/memory/, and rewrites .claude.json",
+      "profileBackups": "a .claude.json write adds backups/.claude.json.backup.{epochMs} when the newest backup there is at least 60 s old, and keeps the five newest (static reading, chunk-48dbct1s.js); whether a relaunch adds any, and how many, depends on when it starts and how long it runs, so backups are not compared; the relaunches here began 93-132 s after the first launch and added one backup each (per run, in the order of the variants' runs: 1, 1, 1, 1, 1, 1); in evidence a6fcd687-904a-4ecf-bfe5-a2bdb8fff739 the relaunches began 0.3 s after the first launch and added none",
+      "credentialManager": "no target added or removed"
+    }
+  },
+  "identity": {
+    "undecided": {
+      "retryRow": "the row's wording is the comparator's; retries before response content are parity under ADR 0009 (D7); the row is fixed with the entry that implements it"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in terminal/stream-two-chunks-120x40.json: {spinner} is one animation frame of · ✢ ✳ ✶ ✻ ✽ *; {titleSpinner} is ◐ or ◑; {verb} is a random present-participle verb and {pastVerb} a random past-tense verb; {seconds} is elapsed whole seconds; {clock} is local time as h:mm AM/PM; {sessionId} is the session UUID; {productName} is the comparator's name in the title. {logo}, {version}, {activeModelLabel}, {billingLabel}, {workspace} ('~\\workspace' here), {command}, {ruleFullWidth} and {padTo118} are as in terminal/first-run-120x40.json.",
+    "Rows not listed are blank or unchanged from the previous step. Trailing spaces are ignored. The composer prompt is ❯ followed by U+00A0.",
+    "Timed rows: row 35 shows the effort notice '{padTo118}◐ medium · /effort' from the composer's first frame until about 10 s later, and the footer ends with ' · ← for agents' only while the draft is empty and only until about 10 s after that frame. This is the rule F03 recorded for the composer (evidence 09b62de4-c66a-4917-8174-ffe4f648ad99). Neither row is tied to the Turn's events. {effortNotice} matches the notice or a blank row 35 and {agentsSuffix} matches the suffix or nothing; they are written in every step where either state can occur under the stated conditions, and a step that gives row 35 as '' or the footer without {agentsSuffix} always comes more than 10 s after the composer's first frame.",
+    "A drawn cursor is an inverse one-cell span (NO_COLOR leaves no other style). The terminal cursor stays hidden in the alternate buffer.",
+    "Frames are compared after the screen settled; byte sequences, repaint order and timing within a step are not compared unless a step gives a time. Times marked 'observed' are per run, on the capture clock, from the composer's first frame unless another anchor is named; mock times are aligned to it by the sync tick posted at the start of the relaunch.",
+    "{n} is the countdown value described in the step: the remaining wait rounded up to whole seconds, redrawn on each second boundary; at 0 the row reads 'retrying…' until the next state is drawn.",
+    "{projectKey} is the workspace path with every character other than letters and digits replaced by '-', as in print/stdin-text.json; {sessionId} is the session UUID and {epochMs} a time in ms since the Unix epoch."
+  ],
+  "coverage": "Each variant ran twice in separate fresh profiles (runs listed per variant); the runs agreed on every listed row, title, drawn cursor, exit status, request sequence and profile effect other than backups. This re-measures evidence a6fcd687-904a-4ecf-bfe5-a2bdb8fff739 under the same conditions and agrees with it on every listed row and request; that evidence also shows projects/{projectKey}/memory/ added by each relaunch. Not covered: anthropic-ratelimit-* headers, a persistent 429 to the end, a retry-after above 60 s, typing or Esc during a wait, the classic renderer and Windows Terminal itself."
+}

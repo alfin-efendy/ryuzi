@@ -1,0 +1,97 @@
+{
+  "case": "env-model-120x40",
+  "family": "F04",
+  "status": "characterized",
+  "evidenceId": "df24dfe1-abb2-43dd-90ec-a7bc750fc4a0",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "directories, environment, seeded profile, proxy guard at 127.0.0.1:19130 and endpoint sampling as in model-picker-cold-cache-120x40.json; no --model",
+    "the steps are those of launch-model-flag-120x40.json: composer, Ctrl+O, Ctrl+O, /status, Esc, /model, Esc, one prompt, Ctrl+C twice",
+    "each case is one interactive launch in its own fresh profile; the settings files are written before launch in the seeded profile's format (two-space indentation, CRLF)"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "ANTHROPIC_MODEL wins over a user or project settings model, and the screen then names no origin: no startup notice, no 'Using …' line, and /status shows only the effective ID and the setting sources. Every view and the request are the same as with --model and the same ID; only the resume hint after exit differs. Without the variable, a project settings model gets the origin notice.",
+  "cases": [
+    {
+      "name": "alone",
+      "comparatorEnvironment": { "ANTHROPIC_MODEL": "claude-sonnet-4-6" },
+      "userSettings": { "theme": "auto" },
+      "projectSettings": null,
+      "observed": "identical to case 'full ID' of launch-model-flag-120x40.json in every compared step except the resume hint after exit: header 'Sonnet 4.6 · {billingLabel}', no '1 more notice hidden' row, no 'Using …' line under Ctrl+O, /status 'Model: claude-sonnet-4-6' and 'Setting sources: User settings', picker entry '  ❯ 6. Sonnet 4.6 ✔           Newer version available · select Sonnet for Sonnet 5.5' with '  ● High effort (default) ←/→ to adjust', Esc '  ⎿  Kept model as Sonnet 4.6'",
+      "turnRequest": { "model": "claude-sonnet-4-6", "outputConfig": { "effort": "high" }, "maxTokens": 32000, "tools": 15 }
+    },
+    {
+      "name": "against user settings",
+      "comparatorEnvironment": { "ANTHROPIC_MODEL": "claude-sonnet-4-6" },
+      "userSettings": { "theme": "auto", "model": "claude-opus-4-6" },
+      "projectSettings": null,
+      "observed": "identical to case 'alone': the user settings model is not shown anywhere, and 'Setting sources' is still 'User settings'",
+      "turnRequest": { "model": "claude-sonnet-4-6", "outputConfig": { "effort": "high" }, "maxTokens": 32000, "tools": 15 }
+    },
+    {
+      "name": "against project settings",
+      "comparatorEnvironment": { "ANTHROPIC_MODEL": "claude-sonnet-4-6" },
+      "userSettings": { "theme": "auto" },
+      "projectSettings": { "model": "claude-opus-4-6" },
+      "observed": "identical to case 'alone' except /status row 17: '  Setting sources:            User settings, Shared project settings'. No '1 more notice hidden' row and no 'Using …' line, although the project file sets a model",
+      "turnRequest": { "model": "claude-sonnet-4-6", "outputConfig": { "effort": "high" }, "maxTokens": 32000, "tools": 15 }
+    },
+    {
+      "name": "control: project settings without the variable",
+      "comparatorEnvironment": null,
+      "userSettings": { "theme": "auto" },
+      "projectSettings": { "model": "claude-opus-4-6" },
+      "composer": {
+        "rows": {
+          "2": "{logo} Opus 4.6 · {billingLabel}",
+          "9": "  1 more notice hidden (ctrl+o to expand)",
+          "35": "{padTo118}● high · /effort"
+        }
+      },
+      "detailedTranscript": { "rows": { "10": "  Using Opus 4.6 (from .claude\\settings.json) · /model" } },
+      "status": {
+        "rows": {
+          "16": "  Model:                      claude-opus-4-6",
+          "17": "  Setting sources:            User settings, Shared project settings"
+        }
+      },
+      "picker": { "rows": { "35": "  ❯ 6. Opus 4.6 ✔             Newer version available · select Opus for Opus 5.5", "37": "  ● High effort (default) ←/→ to adjust" } },
+      "pickerClosed": { "rows": { "11": "❯ /model", "12": "  ⎿  Kept model as Opus 4.6" }, "note": "one row lower than in the variable cases, because row 9 holds the hidden-notice line" },
+      "turnRequest": { "model": "claude-opus-4-6", "outputConfig": { "effort": "high" }, "maxTokens": 64000, "tools": 15 },
+      "note": "the same origin notice as case 'project wins' of fixtures/terminal/model-origin-display.json; it is the reference that the three variable cases suppress"
+    }
+  ],
+  "expected": {
+    "exitCode": 0,
+    "afterExit": "'Resume this session with:' and '{command} --resume {sessionId}' in every case: unlike a --model launch, the hint does not repeat the model",
+    "helperRequest": "claude-haiku-5-5, effort 'medium', before each turn in every case",
+    "settings": "no settings file is written in any case: user and project settings keep their bytes",
+    "displayedOrigin": "none for ANTHROPIC_MODEL in all three cases; '(from .claude\\settings.json)' only in the control",
+    "proxyRequests": 0,
+    "nonLoopbackConnections": 0,
+    "credentialStore": "no Windows Credential Manager entry whose target starts with this profile's service name",
+    "workspace": "unchanged apart from the seeded .claude\\settings.json"
+  },
+  "negativePath": "The control: without ANTHROPIC_MODEL the project settings model applies and its origin is named. Esc in the picker keeps the model in every case and writes nothing.",
+  "staticOnly": "The bundle resolves the model from the session or --model, then ANTHROPIC_MODEL, then settings; it shows the origin notice only for project or managed settings and none when --model or ANTHROPIC_MODEL is set. ANTHROPIC_MODEL with an alias, an unknown ID or together with --model, and against local or managed settings, were not measured interactively (print-mode precedence is in fixtures/settings/model-precedence-print.json).",
+  "multiProvider": "The variable name is the comparator's (ADR 0004 for Ryuzi's namespace). ADR 0001 sends the chosen ID unchanged; the per-model parameters and labels come from the comparator's catalog. That the environment silently overrides a settings model without naming its origin is the reference behavior recorded here; F09 asks that a user can tell which setting applied.",
+  "identity": {
+    "undecided": {
+      "variable": "ANTHROPIC_MODEL (provider-owned, unchanged under ADR 0004)",
+      "projectSettingsPath": ".claude\\settings.json is the comparator's project file (ADR 0005 for Ryuzi's)",
+      "catalog": "labels, entries and the 'Newer version available' hint as in launch-model-flag-120x40.json"
+    }
+  },
+  "keyForm": {
+    "dummyKey": "sk-ant-api03-{hex80}-{tag}: 'api' at characters 7-9 in every run",
+    "haikuOccurrences": "expected.helperRequest, the claude-haiku-5-5 session-naming request before each turn, is a helper request and depends on the key form (session-naming-key-form-120x40.json); the '5. Haiku' picker rows are catalog entries and do not. The selected models (claude-sonnet-4-6, claude-opus-4-6) do not depend on it"
+  },
+  "normalizations": [
+    "Placeholders and row conventions as in launch-model-flag-120x40.json.",
+    "Row 35, the footer suffix ' · ← for agents' and .claude.json backups and boot write follow timedEffects in fixtures/discovery/slash-menu-120x40.json."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles (8 runs) agreed on every captured screen, cursor visibility, exit status, file change (apart from the timed boot write and its lock and temporary files), settings content and request after the timed normalizations. All six variable runs were also compared step by step with run-2 of case 'full ID' of launch-model-flag-120x40.json. Apart from the probe path in the /status cwd row, the only differences are the 'Setting sources' row in case 'against project settings' and the resume hint after exit, which has '--model claude-sonnet-4-6' only in the --model launch."
+}

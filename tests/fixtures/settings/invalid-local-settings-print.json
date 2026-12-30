@@ -1,0 +1,74 @@
+{
+  "case": "invalid-local-settings-print",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "f5c6c4b0-33a8-44b2-bdb0-d0cf6a74ec57",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "same environment, proxy and probe-root conditions as invalid-project-settings-print.json",
+    "user settings hold a valid {\"model\": \"claude-sonnet-4-6\"}; there is no project settings file; only the local settings file is invalid",
+    "the workspace is not inside a git repository, and git is not on PATH",
+    "trusted cases: the profile's .claude.json holds only projects[{workspaceFwd}].hasTrustDialogAccepted true. Untrusted case: the profile has no .claude.json before the run"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": { "tool": "tools/mock-provider", "reply": "Mock reply." },
+  "argv": ["-p", "Reply with one line."],
+  "stdinUtf8": "",
+  "stderrTemplate": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  {problemLine}\nFix each problem listed, then start {productName} again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+  "cases": [
+    {
+      "name": "syntax error, trusted workspace",
+      "trusted": true,
+      "localSettingsBytes": "{\"model\": \"claude-opus-4-6\",\n",
+      "problemLine": "{workspace}\\.claude\\settings.local.json: Invalid or malformed JSON"
+    },
+    {
+      "name": "wrong type for model beside a valid env entry, trusted workspace",
+      "trusted": true,
+      "localSettings": { "model": 42, "env": { "ANTHROPIC_CUSTOM_HEADERS": "X-C09-Bad: from-invalid-file" } },
+      "problemLine": "{workspace}\\.claude\\settings.local.json (model): Expected string, but received number",
+      "requestHeaderAbsent": "X-C09-Bad"
+    },
+    {
+      "name": "syntax error, untrusted workspace",
+      "trusted": false,
+      "localSettingsBytes": "{\"model\": \"claude-opus-4-6\",\n",
+      "problemLine": "{workspace}\\.claude\\settings.local.json: Invalid or malformed JSON"
+    }
+  ],
+  "expected": {
+    "stdoutUtf8": "Mock reply.\n",
+    "stderrUtf8": "stderrTemplate with the case's problemLine; it does not depend on trust",
+    "exitCode": 0,
+    "providerRequests": 1,
+    "requestModel": "claude-sonnet-4-6 in every case: the user file still applies, and nothing from the invalid local file does",
+    "invalidFile": "left unchanged byte for byte; it is not rewritten or backed up",
+    "workspaceAfterExit": "only .claude/settings.local.json",
+    "profileAfterExit": "the entries listed in fixtures/print/json-result.json plus settings.json; in the trusted cases .claude.json is the seeded file, rewritten",
+    "temporaryDirectoryAfterExit": ["claude/", "claude/fswatch-probe-{hex}/", "claude/fswatch-probe-{hex}/probe"],
+    "homeAfterExit": "unchanged in all three cases: no .config/git/ignore is written, trusted or not"
+  },
+  "homeDirectoryWrite": {
+    "observed": "the home-directory write does not appear with an invalid local file. With a valid local file in a trusted workspace, print mode appends the line **/.claude/settings.local.json to {home}\\.config\\git\\ignore, creating .config\\git\\ if needed (settings-merge-print.json and permission-local-rules-print.json, every trusted run with a local file). With a valid local file in an untrusted workspace nothing is written there (permission-local-rules-print.json)",
+    "staticReading": "background housekeeping writes the rule only when the workspace is trusted, the local settings source loaded, and the local file is not tracked in a git index; without git on PATH the global excludes file defaults to {home}\\.config\\git\\ignore (or XDG_CONFIG_HOME\\git\\ignore)",
+    "decision": "parity with identity substitution under ADR 0004 (docs/adr/0004-own-profile-and-environment-namespace.md): Ryuzi makes the same append with the rule **/.ryuzi/settings.local.json, and its local file is .ryuzi/settings.local.json (ADR 0005)"
+  },
+  "negativePath": "The run is not stopped: print mode reports the skipped local file on stderr and proceeds without it. The other sources still load.",
+  "identity": {
+    "undecided": {
+      "localSettingsPath": "the comparator reads {workspace}\\.claude\\settings.local.json; Ryuzi reads {workspace}\\.ryuzi\\settings.local.json (ADR 0005, docs/adr/0005-project-settings-under-ryuzi-directory.md)",
+      "applyFlagSettings": "as in invalid-user-settings-print.json",
+      "models": "the IDs are probe inputs from the comparator's catalog"
+    }
+  },
+  "normalizations": [
+    "{workspace} is the absolute workspace path with backslashes and {workspaceFwd} the same path with forward slashes; {home} is the home directory; {productName} is Ryuzi's product name.",
+    "claude/fswatch-probe-{hex}/ is the comparator's file-watch probe, left because the process exits before the probe settles. Compare the temporary directory without it."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles (runs 1 and 2), and an earlier run of each case under the same driver (run 0), agreed on stdout, stderr, exit status, the request's model and headers, and every directory entry, the home directory included. A wave 4 re-run (evidence dbd9db8a-0d92-44d5-94c9-3cd09ef1383a) ran every case twice more, each run in a fresh profile under a new probe directory, piped with stdin at end of file, against the loopback mock, with HTTPS_PROXY and HTTP_PROXY at 127.0.0.1:19110, a loopback port assigned to that runner that nothing bound (no listener before or during any run), and a dummy key of the form sk-ant-api03-… (68 characters). Both runs agreed with each other and with run 1 of the earlier evidence on stdout, stderr, exit status, every request's model, tool count, custom headers, credential header names, last tool result and final message roles, every directory entry added, the home directory included, and the settings files left unchanged byte for byte. Not measured: a local file tracked by git, an invalid local file beside an invalid project file, and the interactive dialog for an invalid local file."
+}

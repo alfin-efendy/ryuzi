@@ -1,0 +1,138 @@
+{
+  "case": "print-model-option-forms",
+  "family": "F04",
+  "status": "characterized",
+  "evidenceId": "b80e05ae-ee27-40dd-96fa-862592ef0a77",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "fresh profile, workspace, home, app data and temporary directories per run under a probe root on another drive than the account's home; the home directory is the workspace's parent. No directory from the probe root up to the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git",
+    "the conditions of fixtures/selection/print-model-full-id.json: environment built from scratch (minimal PATH, NO_COLOR=1, telemetry, nonessential traffic and the autoupdater off, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1), a dummy key, the provider base URL at the loopback recording mock (tools/mock-provider) answering every Messages request with the streamed reply 'Mock reply.' whatever the model, no settings file, no ANTHROPIC_MODEL, an untrusted workspace",
+    "HTTPS_PROXY and HTTP_PROXY at a refusing logger on the node's assigned loopback port; NO_PROXY=127.0.0.1,localhost. The logger recorded no connection in any run",
+    "piped stdin, stdout and stderr; stdin is written as each case states, then closed",
+    "the process shares the harness's console and starts suspended inside a job object, so every process that joins its job is counted"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "reply": "Mock reply.",
+    "usage": { "input_tokens": 12, "output_tokens": 5 }
+  },
+  "cases": [
+    {
+      "name": "-p --model with no value, stdin at EOF",
+      "argv": ["-p", "--model"],
+      "stdinUtf8": "",
+      "expected": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "error: option '--model <model>' argument missing\n",
+        "exitCode": 1,
+        "requests": [],
+        "entries": "none in the workspace, home, profile, local app data, roaming app data or temporary directory"
+      },
+      "note": "the parser error of fixtures/cli/missing-model-value.json; -p before the option changes nothing"
+    },
+    {
+      "name": "-p --model with no value, the prompt on stdin",
+      "argv": ["-p", "--model"],
+      "stdinUtf8": "Reply with one line.\n",
+      "expected": "the bytes, status and empty directories of the case above",
+      "note": "the parser fails before stdin is read; this is an earlier ticket's differential case m05-model-missing"
+    },
+    {
+      "name": "--model before -p, the prompt on stdin",
+      "argv": ["--model", "claude-sonnet-4-6", "-p"],
+      "stdinUtf8": "Reply with one line.\n",
+      "expected": {
+        "stdoutUtf8": "Mock reply.\n",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "requests": [
+          {
+            "role": "main turn",
+            "model": "claude-sonnet-4-6",
+            "stream": true,
+            "tools": 14,
+            "max_tokens": 32000,
+            "thinking": { "type": "adaptive", "display": "omitted" },
+            "output_config": { "effort": "high" },
+            "anthropic-beta": "claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24",
+            "lastUserText": "Reply with one line.\n"
+          }
+        ],
+        "entries": "commonExpected.entriesAfterExit"
+      },
+      "note": "the option's position does not matter: the request is the full-ID case of print-model-full-id.json, with the stdin text (LF kept) as the last user text block"
+    },
+    {
+      "name": "-p with a prompt argument, --model and --output-format json",
+      "argv": ["-p", "Reply with one line.", "--model", "claude-sonnet-4-6", "--output-format", "json"],
+      "stdinUtf8": "",
+      "expected": {
+        "stdoutFraming": "one JSON object on one line, then LF",
+        "stdoutJsonTemplate": "fixtures/print/json-result.json expected.stdoutJsonTemplate with the same keys in the same order, except total_cost_usd 0.00011100000000000001 and modelUsage, whose only key is claude-sonnet-4-6: {\"inputTokens\":12,\"outputTokens\":5,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0,\"webSearchRequests\":0,\"costUSD\":0.00011100000000000001,\"contextWindow\":200000,\"maxOutputTokens\":32000,\"thinkingTokens\":0,\"cacheCreationEphemeral5mInputTokens\":0,\"cacheCreationEphemeral1hInputTokens\":0,\"canonicalModel\":\"claude-sonnet-4-6\",\"provider\":\"firstParty\",\"costBasis\":\"list\"}",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "requests": [
+          {
+            "role": "main turn",
+            "model": "claude-sonnet-4-6",
+            "max_tokens": 32000,
+            "output_config": { "effort": "high" },
+            "other fields": "as in the case above",
+            "lastUserText": "Reply with one line."
+          }
+        ],
+        "entries": "commonExpected.entriesAfterExit"
+      },
+      "note": "the result's cost, context window and output limit follow the chosen model; the 1684- and 1685-byte outputs differ only in the timing fields, session_id and uuid"
+    },
+    {
+      "name": "a provider-qualified ID, the prompt on stdin",
+      "argv": ["-p", "--model", "anthropic::claude-sonnet-4-6"],
+      "stdinUtf8": "Reply with one line.\n",
+      "expected": {
+        "stdoutUtf8": "Mock reply.\n",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "requests": [
+          {
+            "role": "main turn",
+            "model": "anthropic::claude-sonnet-4-6",
+            "max_tokens": 32000,
+            "output_config": { "effort": "high" },
+            "other fields": "as for --model before -p",
+            "lastUserText": "Reply with one line.\n"
+          }
+        ],
+        "entries": "commonExpected.entriesAfterExit"
+      },
+      "note": "as with a prompt argument (print-model-full-id.json), the whole string is sent as the model, with the parameters of claude-sonnet-4-6 and no warning"
+    }
+  ],
+  "commonExpected": {
+    "providerRequests": "exactly 1 for each answered case, none for the parser error",
+    "proxyRequests": 0,
+    "processes": { "created": 1, "runningAfterExit": 0 },
+    "credentialStore": "no Windows Credential Manager target added or removed",
+    "entriesAfterExit": "the entries of print-model-full-id.json commonExpected.entriesAfterExit: the profile's .claude.json, one backup, the built-in plugin's store file, projects/{projectKey}/ with the session file and memory/, and sessions/; claude/ in the temporary directory. Every run also left the file-watch probe, which is not compared",
+    "settingsWritten": "none: --model applies to this invocation only"
+  },
+  "multiProvider": "As in print-model-full-id.json: Ryuzi routes 'provider::model' to the named Provider and sends only the model part, and takes max_tokens, effort and the beta list from the Provider catalog or configuration (ADR 0001), so the comparator's request parameters are recorded, not prescribed.",
+  "identity": {
+    "undecided": {
+      "modelIds": "claude-sonnet-4-6 is a probe input from the comparator's catalog",
+      "betaList": "anthropic-beta values are the comparator's protocol choices for its own provider"
+    }
+  },
+  "normalizations": [
+    "{dummyKey}, {mockPort}, {projectKey}, session IDs, UUIDs and the timing fields of the JSON result are per run.",
+    "Only the request fields listed are compared; the system prompt, tool definitions and reminders are bundled assets.",
+    "The file-watch probe under claude/ is transient (ADR 0015)."
+  ],
+  "coverage": "Five argument lists, twice each in fresh profiles; the runs agreed on stdout (after the normalizations), stderr, exit status, every request's model, stream flag, tool names, max_tokens, thinking, output_config, anthropic-beta and last user text, the directory listings, the session file's record types, the proxy log and the credential check. These are the cases an earlier ticket's differential 8072996c-b690-481a-8cd6-658132f34b57 cites (m03 to m06); its comparator side had the same status and stderr, and the same stdout for the text cases (the JSON case was not compared field by field). Not covered: --model repeated, --model= with a value, and --model after the prompt argument with stdin text as well."
+}

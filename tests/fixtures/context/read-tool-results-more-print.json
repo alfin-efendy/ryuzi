@@ -1,0 +1,213 @@
+{
+  "case": "read-tool-results-more-print",
+  "family": "F07",
+  "status": "characterized",
+  "evidenceId": "b4cdc8fb-d0e4-494d-9de7-6fbfcf59a54e",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "directories, environment, proxy guard and mock as in read-tool-results-print.json: a fresh per-run home {home}, the workspace {ws} = {home}\\ws with no instruction file as the working directory, stdin at end of file, no .claude.json seeded, git not on PATH",
+    "the mock answers the first request with one streamed tool_use turn (id toolu_c07read1, name Read, the case's input as one input_json_delta chunk) and every later Messages request with 'Mock reply.'; it answers POST /v1/messages/count_tokens with {\"input_tokens\":12}",
+    "{ws} in a tool input is the absolute workspace path with backslashes; every probe file is written by the driver and is probe-owned"
+  ],
+  "provider": { "tool": "tools/mock-provider", "reply": "Mock reply.", "queuedTurns": 1, "countTokensReply": { "input_tokens": 12 } },
+  "argv": ["-p", "Reply with one line.", "--output-format", "json", "--allowedTools", "Read"],
+  "requestLayout": {
+    "providerRequests": 2,
+    "request2.messageRoles": ["user", "system", "assistant", "user"],
+    "request2.messages[3]": "the tool_result alone, with cache_control ephemeral, unless the case says otherwise",
+    "successMembers": ["tool_use_id", "type", "content", "cache_control"],
+    "errorMembers": ["type", "content", "is_error", "tool_use_id", "cache_control"],
+    "stdout": "one json result record: type result, subtype success, is_error false, result 'Mock reply.', num_turns 2, permission_denials [] (fields as in print/json-result.json)"
+  },
+  "cases": [
+    {
+      "name": "rx1: offset past the end",
+      "files": { "{ws}\\ten.txt": "ten lines 'line NN of the offset probe file\\n', NN = 01 to 10" },
+      "input": { "file_path": "{ws}\\ten.txt", "offset": 20 },
+      "toolResult": { "content": "<system-reminder>Warning: the file exists but is shorter than the provided offset (20). The file has 11 lines.</system-reminder>" },
+      "note": "not an error (no is_error member); the count includes the empty line after the final LF"
+    },
+    {
+      "name": "rx2: CRLF line ends",
+      "files": { "{ws}\\crlf.txt": "a\r\nb\r\n" },
+      "input": { "file_path": "{ws}\\crlf.txt" },
+      "toolResult": { "content": "1\ta\n2\tb\n3\t" },
+      "note": "CR is removed; the result uses LF and ends with the empty numbered line"
+    },
+    {
+      "name": "rx3: a relative file_path",
+      "files": { "{ws}\\ten.txt": "as rx1" },
+      "input": { "file_path": "ten.txt", "limit": 2 },
+      "toolResult": { "content": "1\tline 01 of the offset probe file\n2\tline 02 of the offset probe file" },
+      "note": "resolved from the working directory; the tool_use input in request 2 keeps 'ten.txt' as sent"
+    },
+    {
+      "name": "rx4: no --allowedTools rule",
+      "argv": ["-p", "Reply with one line.", "--output-format", "json"],
+      "files": { "{ws}\\ten.txt": "as rx1" },
+      "input": { "file_path": "{ws}\\ten.txt", "limit": 1 },
+      "toolResult": { "content": "1\tline 01 of the offset probe file" },
+      "note": "a Read inside the workspace runs without a rule; permission_denials stays []"
+    },
+    {
+      "name": "file over the size limit",
+      "files": { "{ws}\\big.txt": "3798 lines 'big line NNNNN ' + 63 × 'x' + LF (300042 bytes)" },
+      "input": { "file_path": "{ws}\\big.txt" },
+      "toolResult": { "is_error": true, "content": "File content (293KB) exceeds maximum allowed size (256KB). Use offset and limit parameters to read specific portions of the file, or search for specific content instead of reading the whole file. To read it anyway, up to what still fits in your context, call Read again with allow_large: true — only if you genuinely need all of it or the user asked for the whole file." }
+    },
+    {
+      "name": "file over the size limit with allow_large",
+      "files": { "{ws}\\big.txt": "as above" },
+      "input": { "file_path": "{ws}\\big.txt", "allow_large": true },
+      "providerRequests": 3,
+      "countTokensRequest": "as in the many-tokens case below, but its content is the numbered result (the 317930 characters below), not the file's text",
+      "toolResult": { "content": "the whole file numbered: '1\\tbig line 00001 …' to '3798\\tbig line 03798 …' and a last '3799\\t' (317930 characters)" },
+      "note": "allow_large lifts the size limit; this file's local estimate passes the token check's threshold, so it still asks count_tokens (answered 12 here). allow_large alone does not send the request: see the 2500-line case"
+    },
+    {
+      "name": "file over the 2000 lines the tool description names",
+      "files": { "{ws}\\rows.txt": "2500 lines 'row NNNN\\n' (22500 bytes)" },
+      "input": { "file_path": "{ws}\\rows.txt" },
+      "toolResult": { "content": "all 2500 lines numbered and a last '2501\\t' (33898 characters)" },
+      "note": "the description the comparator sends with the tool names a default of 2000 lines (bundled prose, not recorded here), but the measured result is not cut at 2000 lines; the same with allow_large true, which sends no count_tokens request for this file (two Messages requests only)"
+    },
+    {
+      "name": "file with many tokens under the size limit",
+      "files": { "{ws}\\wordy.txt": "9000 lines 'wA qB zC kD\\n' (170966 bytes)" },
+      "input": { "file_path": "{ws}\\wordy.txt" },
+      "providerRequests": 3,
+      "countTokensRequest": {
+        "target": "/v1/messages/count_tokens?beta=true",
+        "anthropic-beta": "claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,token-counting-2024-11-01",
+        "body": { "model": "claude-opus-5-5", "messages": [ { "role": "user", "content": "{the file's text, unchanged}" } ], "tools": [] },
+        "order": "between the first and the second Messages request"
+      },
+      "toolResult": { "content": "all 9000 lines numbered and a last '9001\\t' (214864 characters)" },
+      "note": "with the mock's count of 12 the file is under the token limit; with allow_large true the same result, and the count_tokens content is then the numbered result (214864 characters) instead of the file's text"
+    },
+    {
+      "name": "PDF without pages",
+      "files": { "{ws}\\probe.pdf": "a probe-owned one-page 40x30 PDF of 2204 bytes" },
+      "input": { "file_path": "{ws}\\probe.pdf" },
+      "toolResult": { "content": [ { "type": "text", "text": "PDF file read: {ws}\\probe.pdf (2.2KB)" }, { "type": "document", "source": { "type": "base64", "media_type": "application/pdf", "data": "{base64 of the file's bytes, unchanged}" } } ] },
+      "note": "the source members are in the order type, media_type, data (an image's are type, data, media_type)"
+    },
+    {
+      "name": "PDF with pages, pdftoppm absent",
+      "files": { "{ws}\\probe.pdf": "as above" },
+      "input": { "file_path": "{ws}\\probe.pdf", "pages": "1" },
+      "toolResult": { "is_error": true, "content": "pdftoppm is not installed. Install poppler-utils (e.g. `brew install poppler` or `apt-get install poppler-utils`) to enable PDF page rendering." },
+      "note": "PATH holds no pdftoppm"
+    },
+    {
+      "name": "notebook",
+      "files": { "{ws}\\probe.ipynb": "nbformat 4 JSON: a markdown cell ['# C07 probe notebook\\n', 'A markdown cell.'] and a code cell ['print(\\'c07 probe\\')'] with one stream output 'c07 probe\\n'" },
+      "input": { "file_path": "{ws}\\probe.ipynb" },
+      "toolResult": { "content": [ { "text": "<cell id=\"cell-0\"><cell_type>markdown</cell_type># C07 probe notebook\nA markdown cell.</cell id=\"cell-0\">\n<cell id=\"cell-1\">print('c07 probe')</cell id=\"cell-1\">\n\nc07 probe\n", "type": "text" } ] },
+      "note": "a list of one text block whose members are text, then type (the reverse of the PDF case's text block); cells without an id get cell-N; a code cell has no cell_type tag; the output follows after a blank line"
+    },
+    {
+      "name": "JPEG",
+      "files": { "{ws}\\probe.jpg": "a probe-owned 16x12 JPEG of 822 bytes" },
+      "input": { "file_path": "{ws}\\probe.jpg" },
+      "toolResult": { "content": [ { "type": "image", "source": { "type": "base64", "data": "{base64 of the file's bytes, unchanged}", "media_type": "image/jpeg" } } ] }
+    },
+    {
+      "name": "GIF",
+      "files": { "{ws}\\probe.gif": "a probe-owned 8x6 GIF of 177 bytes" },
+      "input": { "file_path": "{ws}\\probe.gif" },
+      "toolResult": { "content": [ { "type": "image", "source": { "type": "base64", "data": "{base64 of the file's bytes, unchanged}", "media_type": "image/gif" } } ] }
+    },
+    {
+      "name": "WebP",
+      "files": { "{ws}\\probe.webp": "a probe-owned 16x12 lossless WebP of 106 bytes" },
+      "input": { "file_path": "{ws}\\probe.webp" },
+      "toolResult": { "content": [ { "type": "image", "source": { "type": "base64", "data": "{base64 of the file's bytes, unchanged}", "media_type": "image/webp" } } ] }
+    },
+    {
+      "name": "PNG larger than 2000 pixels",
+      "files": { "{ws}\\large.png": "a probe-owned 2600x2000 RGB PNG of 21419 bytes (blocks of 100x100 pixels)" },
+      "input": { "file_path": "{ws}\\large.png" },
+      "request2.messages[3]": [
+        { "tool_use_id": "toolu_c07read1", "type": "tool_result", "content": [ { "type": "image", "source": { "type": "base64", "data": "{base64 of a re-encoded 1999x1538 PNG of 33240 bytes}", "media_type": "image/png" } } ] },
+        { "type": "text", "text": "[Image: original 2600x2000, displayed at 2000x1538. Multiply coordinates by 1.30 to map to original image.]", "cache_control": { "type": "ephemeral" } }
+      ],
+      "stdout.num_turns": 3,
+      "note": "the image is scaled down and re-encoded; the sent image is 1999 pixels wide although the note says 2000; the note is a text block after the tool_result and takes the marker, so the tool_result has no cache_control; the json result counts 3 turns for 2 Messages requests"
+    },
+    {
+      "name": "negative: a non-image binary file",
+      "files": { "{ws}\\probe.bin": "2048 probe-owned bytes ((i × 131 + 7) mod 256)" },
+      "input": { "file_path": "{ws}\\probe.bin" },
+      "toolResult": { "is_error": true, "content": "<tool_use_error>This tool cannot read binary files. The file appears to be a binary .bin file. Use a skill for this file type if one is available, or a shell command or script that can read the format.</tool_use_error>" }
+    },
+    {
+      "name": "negative: a missing file beside one with another extension",
+      "files": { "{ws}\\notes.txt": "present notes\n" },
+      "input": { "file_path": "{ws}\\notes.md" },
+      "toolResult": { "is_error": true, "content": "File does not exist. Note: your current working directory is {ws}. Did you mean notes.txt?" },
+      "note": "the suggestion is the file name only"
+    },
+    {
+      "name": "negative: a missing file whose name exists in the working directory",
+      "files": { "{ws}\\present.txt": "present\n" },
+      "input": { "file_path": "{home}\\present.txt" },
+      "toolResult": { "is_error": true, "content": "File does not exist. Note: your current working directory is {ws}. Did you mean {ws}\\present.txt?" },
+      "note": "the suggestion is the full path under the working directory"
+    },
+    {
+      "name": "a second Read of an unchanged file",
+      "files": { "{ws}\\ten.txt": "as rx1" },
+      "input": { "file_path": "{ws}\\ten.txt" },
+      "secondTurn": { "id": "toolu_c07read2", "name": "Read", "input": { "file_path": "{ws}\\ten.txt" } },
+      "providerRequests": 3,
+      "toolResults": "both '1\\tline 01 of the offset probe file\\n…\\n10\\tline 10 of the offset probe file\\n11\\t'; request 3's roles are user, system, assistant, user, assistant, user and only its last tool_result carries cache_control",
+      "stdout.num_turns": 3,
+      "note": "the second read returns the full content again, with no unchanged-file stub"
+    }
+  ],
+  "staticReading": {
+    "source": "chunk-apeq4vjx.js (the Read tool) and chunk-cj26mt2v.js (the token error)",
+    "notes": [
+      "the token check counts locally first and asks count_tokens only when the estimate is over a quarter of the token limit; a count over the limit gives the error 'File content (N tokens) exceeds maximum allowed tokens (M). Use offset and limit parameters to read specific portions of the file, or search for specific content instead of reading the whole file.' (not reached here: the mock's count is fixed at 12)",
+      "a notebook over the size limit gives 'Notebook content (X) exceeds maximum allowed size (Y). …'",
+      "the image limits are 2000 x 2000 pixels and 5242880 base64 bytes"
+    ]
+  },
+  "expected": {
+    "everyCase": {
+      "model": "claude-opus-5-5",
+      "tools": 14,
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "workspaceAfterExit": "unchanged",
+      "profileAfterExit": "the entries of instruction-files-print.json"
+    }
+  },
+  "negativePath": "A binary non-image file, a missing file (with a suggestion), a file over the size limit and pages without pdftoppm give an error tool_result (is_error true) with the texts above; the turn goes on and the run exits 0.",
+  "ryuziDifference": {
+    "adr": "docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md",
+    "decided": [
+      "The tool name Read, its inputs and these tool_result texts are the tool interface, kept by Ryuzi (ADR 0025, parity). The texts name no product.",
+      "The count_tokens request is a wire record of the Anthropic Messages route, compared exactly as sent."
+    ],
+    "open": [
+      "What Ryuzi's Provider routes other than Anthropic Messages do in place of the count_tokens request: not decided by any ADR on this base."
+    ]
+  },
+  "normalizations": [
+    "{home}, {ws} and {profile} as in instruction-files-print.json; the tool_result is compared member for member and in wire order; image and document data are compared as base64; the PDF's creation and modification dates are the probe generator's, not the comparator's.",
+    "stdout timings, session and message IDs and usage as in print/json-result.json; the transient fswatch probe in the temporary directory (ADR 0015) is not compared."
+  ],
+  "coverage": "Two runs per case (run-1 and run-2), each in a fresh home under its own probe directory, agreed on stdout, stderr, exit status, the request count, every Messages request body and the count_tokens request (body and headers but Host, Content-Length, the key and the session ID) after the normalizations, and on the files each run added. No listener appeared on the proxy port, the Credential Manager target names did not change (41 before and after), and the comparator's sha256 matched the pin before the first and after the last run. Not measured: the token-limit error (the mock's count is fixed), a notebook over the size limit, a PDF over 10 pages or with pdftoppm present, an image over the base64 limit, a PNG with an alpha channel, a file changed between two reads, a file read after an Edit, and interactive rows.",
+  "remeasure": {
+    "evidenceId": "6cba633c-25d0-4098-b620-23becd1306b2",
+    "cases": ["notebook"],
+    "conditions": [
+      "the conditions, argv, mock turn and notebook file of this fixture, two runs (r-notebook/run-1 and run-2), each in a fresh home under its own probe directory; HTTPS_PROXY and HTTP_PROXY named the fix round's assigned loopback port (19131), where nothing listened before or during either run"
+    ],
+    "observed": "both runs agreed with each other and with the main evidence's two runs: two Messages requests, and in the second one's tool_result, read from the bytes sent, the members tool_use_id, type, content and cache_control, and in content one block whose members are text, then type, with the text this case gives; exit 0, empty stderr. The Credential Manager target names did not change (41 before and after), and the comparator's sha256 matched the pin before the first and after the last run",
+    "correction": "the earlier version wrote the notebook's text block as type, then text, although the case is compared member for member and in wire order; the wire order is text, then type in every run of the main evidence, of the re-measurement and of an independent verifier's run (0580f676-8466-4489-8817-a414ecb1a8aa, which checked commit 65d3e9a). It also quoted a sentence of the Read tool's bundled description, which ADR 0025 does not copy; the 2500-line case now names the 2000-line default without quoting it"
+  }
+}

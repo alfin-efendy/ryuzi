@@ -1,0 +1,21 @@
+{
+  "case": "version-extra-operand",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "6449bdbe-b08c-43c2-b4a1-b2e8c65f4cf2",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": ["fresh profile and workspace", "no provider keys supplied", "color disabled", "piped stdin, stdout and stderr"],
+  "argv": ["--version", "extra"],
+  "stdinUtf8": "",
+  "expected": {
+    "stdoutUtf8Template": "{packageVersion} (Ryuzi)\n",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "stillEmptyAfterExit": ["workspace", "home", "configuration", "local app data", "roaming app data", "temporary directory"]
+  },
+  "normalizations": [
+    "Substitute the Ryuzi package version and display name only; preserve punctuation, spacing and the final LF."
+  ],
+  "coverage": "A trailing operand does not turn the version query into an error or a prompt: version on stdout, exit 0, no TUI."
+}

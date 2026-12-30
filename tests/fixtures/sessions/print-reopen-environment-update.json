@@ -1,0 +1,201 @@
+{
+  "case": "print-reopen-environment-update",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "9a4f33d4-538e-474c-8334-c8cfdc966d32",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every batch)",
+  "conditions": [
+    "the conditions of print-create.json: a fresh profile, home, app data and temporary directory per run under a probe root on another drive than the account's home; the workspaces are children of that home; no ancestor holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; CLAUDE_CODE_DISABLE_CLAUDE_MDS=1; stdin empty and piped, stdout and stderr piped, a hidden console",
+    "each step starts its own loopback mock (tools/mock-provider --reply '<that step's reply>'), 12 input and 5 output tokens; steps of one run share the profile and run one after another",
+    "HTTPS_PROXY and HTTP_PROXY point at the node's assigned loopback port, where a refusing logger listened and logged no connection; NO_PROXY=127.0.0.1,localhost; DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_COLOR=1",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND at a stub that logs its arguments and exits 255; the stub logged nothing in any run",
+    "case envmove: workspaces ws-a and ws-b, empty and not git repositories; PATH is the minimal system PATH without git",
+    "case envfields: workspaces ws-a (empty, not a repository), ws-x (empty) and ws-g, a git repository made by the driver before step 1 (git init -b main, one commit of readme.txt with fixed author, committer and dates); PATH is the minimal system PATH plus Git for Windows' cmd folder. Before step 5 the driver runs git checkout -b feature in ws-g while no comparator runs",
+    "no Credential Manager target was added or removed in any batch that ran its end checks (see coverage)"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["--resume", "{S1}", "-p", "Second prompt.", "--output-format", "json"],
+  "stdinUtf8": "",
+  "updateMessage": {
+    "role": "system",
+    "form": "a one-block array when it is the request's last message: {\"role\": \"system\", \"content\": [{\"type\": \"text\", \"text\": \"{updateText}\", \"cache_control\": {\"type\": \"ephemeral\"}}]}, with the block keys in that order and no other member (the first environment message carries output_config, the update does not)",
+    "formInLaterRequests": "a plain string with no cache marker: {\"role\": \"system\", \"content\": \"{updateText}\"}",
+    "place": "after the user message of the prompt that the reopening run sent, as the request's last message. The cache marker sits on the update's block; that prompt's user message is a plain string with no marker",
+    "placeInLaterRequests": "kept where it was first sent: after that turn's user message and before that turn's assistant reply. It is not repeated, moved or dropped. The cache marker moves to the new last message, which is the new user message, sent as a one-block array [{\"type\": \"text\", \"text\": \"<prompt>\", \"cache_control\": {\"type\": \"ephemeral\"}}]",
+    "firstEnvironmentMessage": "the Session's first environment message (role system, '# Environment' block naming ws-a as the primary working directory) is sent unchanged in every reopened request, as a plain string, with its output_config member",
+    "texts": {
+      "workingDirectory": "# Environment update\n - Primary working directory: {newWorkspace} (was {recordedWorkspace})",
+      "additionalDirectoryAdded": "# Environment update\n - Additional working directories added:\n  - {directory}",
+      "additionalDirectoryRemoved": "# Environment update\n - Additional working directories removed:\n  - {directory}",
+      "workingDirectoryAndGitRepository": "# Environment update\n - Primary working directory: {gitWorkspace} (was {recordedWorkspace})\n - Is a git repository: true (was false)",
+      "branchChangeOnly": "no update message: a resume in the same repository after a branch switch sends none and stores no environment record"
+    },
+    "wasValue": "{recordedWorkspace} is the working directory of the Session's latest environment record, not the one it was created in: a reopen back in ws-a after a reopen from ws-b says '(was {ws-b})'"
+  },
+  "cases": {
+    "envmove": {
+      "steps": [
+        {
+          "n": 1,
+          "workingDirectory": "ws-a",
+          "argv": ["-p", "First prompt.", "--output-format", "json"],
+          "expected": "print-create.json: session S1, 24 records; its environment attachment's snapshot names ws-a. Request: [user: reminder, 'First prompt.'], [system: the environment block as a one-block array with the cache marker]"
+        },
+        {
+          "n": 2,
+          "workingDirectory": "ws-b",
+          "argv": ["--resume", "{S1}", "-p", "Second prompt.", "--output-format", "json"],
+          "expected": {
+            "exitCode": 0,
+            "stderrUtf8": "",
+            "sessionId": "S1",
+            "requestMessages": [
+              "user: [reminder block, 'First prompt.']",
+              "system: the first environment block naming ws-a (string)",
+              "assistant: ['Reply one.']",
+              "user: 'Second prompt.' (string)",
+              "system: [text '# Environment update\\n - Primary working directory: {ws-b} (was {ws-a})', cache_control ephemeral]"
+            ],
+            "sessionFile": "projects/{keyA}/S1.jsonl gains 12 records: queue-operation enqueue and dequeue, api-request-route, user 'Second prompt.' (cwd ws-b), attachment {type: 'environment', snapshot: {workingDirectory: ws-b, isWorktree: false, isGitRepo: false, additionalWorkingDirectories: [], platform: 'win32', shell: 'bash', osVersion: '{osVersion}'}, changes: [{field: 'workingDirectory', from: ws-a}]}, api-request-blob, api-request, assistant, last-prompt, mode, api-request-route, cost-state. No session file is written under ws-b's key; projects/{keyB}/memory/ is added"
+          }
+        },
+        {
+          "n": 3,
+          "workingDirectory": "ws-b",
+          "argv": ["--resume", "{S1}", "-p", "Third prompt.", "--output-format", "json"],
+          "expected": {
+            "exitCode": 0,
+            "sessionId": "S1",
+            "requestMessages": [
+              "user: [reminder block, 'First prompt.']",
+              "system: the first environment block naming ws-a (string)",
+              "assistant: ['Reply one.']",
+              "user: 'Second prompt.' (string)",
+              "system: '# Environment update\\n - Primary working directory: {ws-b} (was {ws-a})' (string, no cache marker)",
+              "assistant: ['Reply two.']",
+              "user: [text 'Third prompt.', cache_control ephemeral]"
+            ],
+            "note": "the directory has not changed since the last environment record, so no new update is sent or stored",
+            "sessionFile": "9 records appended, no environment attachment"
+          }
+        },
+        {
+          "n": 4,
+          "workingDirectory": "ws-b",
+          "argv": ["-c", "-p", "Fourth prompt.", "--output-format", "json"],
+          "expected": {
+            "exitCode": 0,
+            "sessionId": "S2, a fresh UUID: -c looks only in ws-b's project, where S1 has no file, and silently starts a new session",
+            "requestMessages": "[user: reminder, 'Fourth prompt.'], [system: an environment block naming ws-b, one-block array with the cache marker]: no history and no update",
+            "sessionFile": "projects/{keyB}/S2.jsonl with the records of print-create.json (24, or 27 in one of four runs: a last-prompt, atis-latch and api-request-route written before the assistant as well as after it; that run's step took 974 ms against 491 to 2934 ms in the others). S1.jsonl unchanged"
+          }
+        },
+        {
+          "n": 5,
+          "workingDirectory": "ws-a",
+          "argv": ["--resume", "{S1}", "-p", "Fifth prompt.", "--output-format", "json"],
+          "expected": {
+            "exitCode": 0,
+            "sessionId": "S1",
+            "requestMessages": [
+              "user: [reminder block, 'First prompt.']",
+              "system: the first environment block naming ws-a (string)",
+              "assistant: ['Reply one.']",
+              "user: 'Second prompt.' (string)",
+              "system: '# Environment update\\n - Primary working directory: {ws-b} (was {ws-a})' (string)",
+              "assistant: ['Reply two.']",
+              "user: 'Third prompt.' (string)",
+              "assistant: ['Reply three.']",
+              "user: 'Fifth prompt.' (string)",
+              "system: [text '# Environment update\\n - Primary working directory: {ws-a} (was {ws-b})', cache_control ephemeral]"
+            ],
+            "note": "back in the directory the Session was made in, the comparator announces the change from the latest recorded directory; the earlier update stays in place",
+            "sessionFile": "11 records appended (step 2's set without the mode record), the environment attachment with snapshot ws-a and changes [{field: 'workingDirectory', from: ws-b}]"
+          }
+        },
+        {
+          "n": 6,
+          "workingDirectory": "ws-a",
+          "argv": ["-c", "-p", "Sixth prompt.", "--output-format", "json"],
+          "expected": {
+            "exitCode": 0,
+            "sessionId": "S1: -c continues the session of ws-a's project",
+            "requestMessages": "step 5's messages with the second update as a plain string, then [assistant: 'Reply five.'], [user: [text 'Sixth prompt.', cache_control ephemeral]]; no new update",
+            "sessionFile": "9 records appended, no environment attachment; 65 records in all"
+          }
+        }
+      ]
+    },
+    "envfields": {
+      "steps": [
+        {
+          "n": 1,
+          "workingDirectory": "ws-a",
+          "argv": ["-p", "First prompt.", "--output-format", "json"],
+          "expected": "as envmove step 1, with git on PATH; the environment block says 'Is a git repository: false'"
+        },
+        {
+          "n": 2,
+          "workingDirectory": "ws-a",
+          "argv": ["--resume", "{S1}", "--add-dir", "{ws-x}", "-p", "Second prompt.", "--output-format", "json"],
+          "expected": {
+            "exitCode": 0,
+            "lastMessage": "system: [text '# Environment update\\n - Additional working directories added:\\n  - {ws-x}', cache_control ephemeral]",
+            "sessionFile": "12 records appended with the environment attachment {snapshot: {..., additionalWorkingDirectories: [ws-x], ...}, changes: [{field: 'additionalWorkingDirectories', added: [ws-x], removed: []}]}"
+          }
+        },
+        {
+          "n": 3,
+          "workingDirectory": "ws-a",
+          "argv": ["--resume", "{S1}", "-p", "Third prompt.", "--output-format", "json"],
+          "expected": {
+            "exitCode": 0,
+            "lastMessage": "system: [text '# Environment update\\n - Additional working directories removed:\\n  - {ws-x}', cache_control ephemeral]",
+            "keptMessages": "step 2's update stays after 'Second prompt.' as a plain string",
+            "sessionFile": "11 records appended; changes [{field: 'additionalWorkingDirectories', added: [], removed: [ws-x]}]"
+          }
+        },
+        {
+          "n": 4,
+          "workingDirectory": "ws-g",
+          "argv": ["--resume", "{S1}", "-p", "Fourth prompt.", "--output-format", "json"],
+          "expected": {
+            "exitCode": 0,
+            "lastMessage": "system: [text '# Environment update\\n - Primary working directory: {ws-g} (was {ws-a})\\n - Is a git repository: true (was false)', cache_control ephemeral]",
+            "keptMessages": "both earlier updates stay in place as plain strings",
+            "note": "no version-control or branch line and no session-context (git status) message is added: the snapshot has no vcs field in this profile",
+            "sessionFile": "11 records appended; snapshot {workingDirectory: ws-g, isWorktree: false, isGitRepo: true, additionalWorkingDirectories: [], ...}, changes [{field: 'workingDirectory', from: ws-a}, {field: 'isGitRepo'}]"
+          }
+        },
+        {
+          "n": 5,
+          "workingDirectory": "ws-g",
+          "argv": ["--resume", "{S1}", "-p", "Fifth prompt.", "--output-format", "json"],
+          "precondition": "the driver switched ws-g to a new branch, feature, between steps 4 and 5",
+          "expected": {
+            "exitCode": 0,
+            "lastMessage": "user: [text 'Fifth prompt.', cache_control ephemeral]: no update for the branch switch",
+            "keptMessages": "all three earlier updates stay in place as plain strings",
+            "sessionFile": "9 records appended, no environment attachment"
+          }
+        }
+      ]
+    }
+  },
+  "static": "chunk-apeq4vjx.js: the update header is '# Environment update' ($gr). Each turn compares the latest environment record with the present environment (workingDirectory, isWorktree, isGitRepo, vcs and vcsBranch, additionalWorkingDirectories, scratchpadDirectory, githubCli, zshNote, agentProxy, runnerNotes) and stores an environment attachment with the changes; a different platform, shell or OS version resends the whole '# Environment' block instead. The renderer writes ' - Primary working directory: {new} (was {old})', ' - Is a git repository: {now} (was {before})', 'Version control system: {vcs} (branch: {branch})', ' - Additional working directories added:' and ' - Additional working directories removed:' with '  - {dir}' rows, and other lines for the remaining fields. Only the working directory, the git repository and the additional directories were observed here; the version-control line needs a version-control detector that this profile does not have, so a branch switch changed nothing.",
+  "decisions": "ADR 0048 (docs/adr/0048-announce-a-changed-working-directory-with-the-comparators-update.md, D47) makes this update parity for a Session reopened in another directory: Ryuzi sends the Session's first environment message unchanged and appends this update in this place, with this cache marker, and journals it. This fixture is the contract it waited for: the text, its place and marker, its persistence through later requests and reopens, and the additional-directory and git-repository lines",
+  "normalizations": [
+    "Substitute {S1}, {S2}, {profile}, {keyA}, {keyB}, {mockPort}, the dummy key and the run's workspace paths ({ws-a}, {ws-b}, {ws-g}, {ws-x}: absolute Windows paths with backslashes, as the comparator writes them; {ws-x} is the --add-dir value as given). {osVersion} is the host's version string.",
+    "Compare the update messages byte for byte after those substitutions, and every request's message roles, content forms (string or block array), block types and cache_control positions. The bundled prose of the first environment block, the reminder and the system field are not compared.",
+    "Compare the session file by record type, order and the environment attachments' snapshot and changes; uuids, timestamps and request IDs are run-specific. S2's extra early last-prompt, atis-latch and api-request-route (step 4, one run of four) are a write-timing variation and are not compared.",
+    "Timings are not compared: steps exited 481 to 2934 ms after launch (envmove) and 494 to 2583 ms (envfields), over runs 1 to 4 of evidenceId."
+  ],
+  "coverage": "Four runs of each case (envmove and envfields, run-1 to run-4 of evidenceId), each in a separate fresh probe root, agreed on every step's exit code, stderr, session IDs, request message roles, forms, cache markers and update texts after normalization, and on the environment attachments; apart from step 4's record count in one run, explained above. Runs 3 and 4 of both cases, and envfields run-2, ran with every end-of-batch check (pin, Credential Manager names, refusing logger, scan); for envmove runs 1 and 2 and envfields run-1 the driver stopped at a clean-up error before those checks (_batch-envmove_envfields-1.json), and their captures agree with the later runs. Not covered: an interactive reopen from another directory, a worktree, a version-control detector (the vcs line and a branch change), the scratchpad, gh, zsh, agent-proxy and runner-note lines, a platform or shell change (the whole block resent), and stream-json output."
+}

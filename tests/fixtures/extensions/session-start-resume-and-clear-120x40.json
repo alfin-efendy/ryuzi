@@ -1,0 +1,287 @@
+{
+  "case": "session-start-resume-and-clear-120x40",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "343eb7fd-8e57-4a7f-b7a3-59b6de3ee10d",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Each run has its own home, profile, app data, temporary directory and trusted workspace. Run 1 was inside a command sandbox. Run 2 was outside it with the same offline harness.",
+    "The profile’s .claude.json starts with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the final 20 characters of the dummy key in customApiKeyResponses.approved and the workspace entry in projects with hasTrustDialogAccepted true. User settings are in {profileDir}\\settings.json.",
+    "PATH contains System32, Windows, Wbem and WindowsPowerShell. The Provider is on loopback. Both proxies point to a dead loopback port.",
+    "Both launches use the same home and profile and share one reply queue. Each waits 1500 ms after finding the composer. The snapshot after submitting /clear follows 3000 ms of idle time.",
+    "Keys use win32-input-mode. Each launch ends with two Ctrl+C presses. Title requests get ok and leave the queue untouched.",
+    "Provider args describe replay of the captured six-event streams in queue order. The original mock command line is absent.",
+    "The top-level argv gives the shared prefix. Each launch lists its complete arguments."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "WT_SESSION": "{wtSession}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse"
+    ],
+    "scripts": "queue-1 (msg_h2_rs_1) text 'LAUNCH1_DONE'. queue-2 (msg_h2_rs_2) text 'LAUNCH2_DONE'. queue-3 (msg_h2_rs_3) text 'LAUNCH3_DONE'"
+  },
+  "argv": [
+    "--permission-mode",
+    "default",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "contributions": {
+    "{home}/hook.py": "The hook script of fixtures/extensions/pretooluse-allow-and-updated-input-print.json contributions[\"{home}/hook.py\"]. The stdout mode prints START_FIVE for every source and exits 0.",
+    "userSettings": "{\n  \"disableAutoMode\": \"disable\",\n  \"theme\": \"auto\",\n  \"hooks\": {\n    \"SessionStart\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} SessionStart stdout START_FIVE\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+  },
+  "launches": [
+    {
+      "name": "h2-resume-start, fresh",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5",
+        "--session-id",
+        "{sessionId}"
+      ],
+      "steps": [
+        {
+          "input": [],
+          "rows": "Rows 1–3 and 35–38 as in fixtures/extensions/user-and-flag-hooks-untrusted-120x40-and-print.json interactive.snapshots.afterYes.rows with the effort notice visible. Row 39 as in fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json cases[0].observed.launches[0].steps[0].rows[39]. All other rows blank.",
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ]
+        },
+        {
+          "input": {
+            "text": "First prompt.",
+            "then": [
+              "Enter"
+            ],
+            "waitFor": "LAUNCH1_DONE"
+          },
+          "rows": {
+            "6": "❯ First prompt.",
+            "8": "● LAUNCH1_DONE"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "note": "The first prompt gets queue-1."
+        }
+      ],
+      "hookRuns": [
+        {
+          "event": "SessionStart",
+          "stdinJson": "SessionStart as in fixtures/extensions/user-and-flag-hooks-untrusted-120x40-and-print.json interactive.expected.yes.hookStdin with session_id {sessionId}.",
+          "exitCode": 0
+        }
+      ],
+      "providerRequests": 2,
+      "requests": "Request 1 is for the title. Request 2 gets queue-1.",
+      "exit": "Ctrl+C, Ctrl+C, exit status 0"
+    },
+    {
+      "name": "h2-resume-start, resume then clear",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5",
+        "--resume",
+        "{sessionId}"
+      ],
+      "steps": [
+        {
+          "input": [],
+          "rows": {
+            "6": "❯ First prompt.",
+            "8": "● LAUNCH1_DONE"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "note": "The first turn is visible on resume."
+        },
+        {
+          "input": {
+            "text": "Second prompt.",
+            "then": [
+              "Enter"
+            ],
+            "waitFor": "LAUNCH2_DONE"
+          },
+          "rows": {
+            "12": "❯ Second prompt.",
+            "14": "● LAUNCH2_DONE"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "note": "Request 3 replays LAUNCH1_DONE at messages[2].content[0].text. No SessionStart:resume line appears."
+        },
+        {
+          "input": {
+            "text": "/clear",
+            "then": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "6": "❯ /clear"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "note": "The prior turns disappear. SessionStart runs again with source clear and a new Session ID."
+        },
+        {
+          "input": {
+            "text": "Third prompt.",
+            "then": [
+              "Enter"
+            ],
+            "waitFor": "LAUNCH3_DONE"
+          },
+          "rows": {
+            "8": "❯ Third prompt.",
+            "10": "● LAUNCH3_DONE"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "note": "Request 5 messages[1].content[0].text begins with the clear line."
+        }
+      ],
+      "hookRuns": [
+        {
+          "event": "SessionStart",
+          "stdinJson": {
+            "session_id": "{sessionId}",
+            "transcript_path": "{transcriptPath}",
+            "cwd": "{ws}",
+            "hook_event_name": "SessionStart",
+            "source": "resume",
+            "seconds_since_last_response": 6,
+            "context_tokens": 17,
+            "prompt_cache_likely_expired": false,
+            "estimated_cache_write_usd": 0.0001
+          },
+          "exitCode": 0
+        },
+        {
+          "event": "SessionStart",
+          "stdinJson": {
+            "session_id": "{newSessionId}",
+            "transcript_path": "{newTranscriptPath}",
+            "cwd": "{ws}",
+            "hook_event_name": "SessionStart",
+            "source": "clear"
+          },
+          "exitCode": 0
+        }
+      ],
+      "providerRequests": 3,
+      "requests": "Request 3 gets queue-2. Request 4 is the title for Third prompt. Request 5 gets queue-3. Its first user message follows fixtures/sessions/clear-and-export-120x40.json launches[0].steps[5].requests[1] with Third prompt. The local-command caveat in messages[0].content[1].text has 218 characters.",
+      "exit": "Ctrl+C, Ctrl+C, exit status 0"
+    }
+  ],
+  "expected": {
+    "request": {
+      "title": "Requests 1, 4 as in fixtures/context/compact-120x40.json steps[0].requests[0] with the submitted prompt. system[0..2].text lengths 70, 57, 3059. messages[0].content[0].text lengths in request order 214, 214.",
+      "main": "Requests 2, 3, 5. system[0..2].text lengths 70, 57, 7382. messages[0].content[0].text is the 580-character attribution reminder. Request 2 messages[1].content[0].text 10412, Request 3 messages[1].content (string) 10412, Request 5 messages[1].content[0].text 10410.",
+      "toolsOffered": "fixtures/extensions/pretooluse-ask-with-allow-rule-120x40.json expected.request (toolsOffered, descriptionCharacters and inputSchema) for each main request.",
+      "startup": "Request 2 uses the placement in fixtures/extensions/user-and-flag-hooks-untrusted-120x40-and-print.json interactive.expected.yes.requests for 'SessionStart:startup hook success: START_FIVE'.",
+      "clear": "SessionStart:clear hook success: START_FIVE",
+      "hookContext": "Request 3 retains the startup line at the start of messages[1].content, now a string. Request 5 starts with the clear line instead. START_FIVE occurs once per main request."
+    },
+    "entriesAfterExit": {
+      "profile": [
+        "projects/{projectKey}/{sessionId}.jsonl",
+        "projects/{projectKey}/{newSessionId}.jsonl"
+      ],
+      "home": [
+        "hook-log.jsonl with startup, resume and clear in order"
+      ],
+      "note": "Only entries relevant to the hooks are listed."
+    }
+  },
+  "identity": {
+    "substitutions": {
+      "productName": "Claude Code in the comparator version and the header, as in fixtures/extensions/user-and-flag-hooks-untrusted-120x40-and-print.json interactive.snapshots.afterYes.rows[1].",
+      "paths": "The .claude.json profile file and CLAUDE_* variables follow ADR 0004."
+    },
+    "parity": "Hook event names, stdin members and hook output keys follow ADR 0046. Model IDs in argv and requests are Provider values."
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE, {homeFwd} the same with forward slashes, {ws} is {home}\\ws and {profileDir} is {home}\\profile. {python} is the absolute executable path with forward slashes.",
+    "{dummyKey} replaces the API key, {mockPort} and {proxyPort} replace the two loopback ports and {sshStub} replaces the git SSH stub command. {wtSession} replaces WT_SESSION.",
+    "Requests count from 1 across launches. Message, block and tool indices start at 0. Lengths count Unicode characters before path substitution. Description lengths follow the referenced tool order. Input schema entries give property path, JSON type and description length where present.",
+    "Rows and columns count from 0. Trailing ASCII spaces are ignored and U+00A0 is kept. Only listed or referenced rows are compared. inverse gives [row, from, to] spans. Esc denotes the Escape key. The header and footer references use the visible effort notice and agents suffix only where indicated.",
+    "{effortNotice} is the visible row 35 notice (100 spaces followed by '◐ medium · /effort'). {boxRule} is 120 '─' characters.",
+    "{sessionId} replaces the fixed Session ID shared by startup and resume. {projectKey} is the workspace directory name under {profileDir}\\projects and {transcriptPath} is {profileDir}\\projects\\{projectKey}\\{sessionId}.jsonl.",
+    "{newSessionId} is the distinct ID after /clear. {newTranscriptPath} uses that ID in place of {sessionId}. The resume timing, token count, cache estimate and cost are observed values only."
+  ],
+  "coverage": "Two runs of h2-resume-start. Run 1 inside a command sandbox and run 2 outside it agreed on argv, queued replies, the input steps, exit status 0 and no processes left. Both runs had the same request count per launch. Hook and shell observations are from run 2 alone. These runs do not establish whether a distinct output per source produces a SessionStart:resume line anywhere."
+}

@@ -1,0 +1,634 @@
+{
+  "case": "outside-write-grants-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "abd9cf84-5d33-4946-b1c3-9432bdaf59f4",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "size": {"columns": 120, "rows": 40},
+  "argv": ["--permission-mode", "default", "--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "conditions": [
+    "Fresh home, profile, app data and temporary directories per run. Trusted workspace, dummy key, loopback mock, dead HTTP and HTTPS proxy, telemetry off, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, file-only Git protocol and an SSH stub. All runs were inside a command sandbox.",
+    "Onboarding completed, WT_SESSION set and automatic marketplace installation disabled. Wait for the composer before typing. Exit with Ctrl+C twice.",
+    "The profile settings.json contains {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}.",
+    "Create an empty {home}\\outside beside the workspace. Submit WRITE_GRANT_FOLLOW after the first reply. Send Enter after both follow-up snapshots even if the composer is back. No permission rules.",
+    "The mock arguments reproduce the recorded queue. The mock command line was not captured. Title requests get ok without consuming a script, as in settings/webfetch-read-ask-prompt-120x40.json titleRequest.rule."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse",
+      "--queue-events",
+      "queue-4.sse",
+      "--queue-events",
+      "queue-5.sse"
+    ]
+  },
+  "cases": [
+    {
+      "name": "owg-default-yes",
+      "homeLength": 65,
+      "argv": ["--permission-mode", "default", "--model", "claude-opus-5-5"],
+      "provider": {
+        "scripts": [
+          {
+            "tool": "Write",
+            "id": "toolu_owg_default_c1_1",
+            "input": {"file_path": "{home}\\outside\\new.txt", "content": "OUTSIDE_CREATED\n"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {"text": "WRITE_GRANT_DONE", "request": 3, "replayedIn": {"request": 5, "message": 4}},
+          {
+            "tool": "Write",
+            "id": "toolu_owg_default_c1_3",
+            "input": {"file_path": "{home}\\outside\\after.txt", "content": "AFTER_GRANT\n"},
+            "request": 5,
+            "replayedIn": {"request": 6, "message": 6}
+          },
+          {
+            "tool": "Write",
+            "id": "toolu_owg_default_c1_4",
+            "input": {"file_path": "{ws}\\inside.txt", "content": "INSIDE_GRANT\n"},
+            "request": 6,
+            "replayedIn": {"request": 7, "message": 8}
+          },
+          {"text": "WRITE_GRANT_END", "request": 7}
+        ]
+      },
+      "steps": [
+        {
+          "label": "WRITE_GRANT_ASK",
+          "input": {"text": "WRITE_GRANT", "keys": ["Enter"]},
+          "rows": {
+            "6": "❯ WRITE_GRANT",
+            "8": "● Write(~\\outside\\new.txt)",
+            "24": "{ruleFullWidth}",
+            "25": " Create file",
+            "26": " ..\\outside\\new.txt",
+            "28": "{dashedRuleFullWidth}",
+            "29": "  1 OUTSIDE_CREATED",
+            "30": "{dashedRuleFullWidth}",
+            "32": " Do you want to create new.txt?",
+            "33": " ❯ 1. Yes",
+            "36": "      (shift+tab)"
+          },
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": null,
+          "note": "Choice 2 from authorization/edit-write-remaining-120x40.json steps[3].rows[35–36] starts on row 34 here. Row 35 uses {home}\\outside and wraps before (shift+tab), which appears on row 36. Rows 37 and 39 are unchanged from that step."
+        },
+        {
+          "label": "WRITE_GRANT_ANSWER",
+          "input": {"keys": ["Enter"]},
+          "rows": {
+            "9": "  ⎿  Wrote 1 line to ~\\outside\\new.txt",
+            "10": "      1 OUTSIDE_CREATED",
+            "12": "● WRITE_GRANT_DONE",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2}
+        },
+        {
+          "label": "OUTSIDE_AGAIN",
+          "input": {"text": "WRITE_GRANT_FOLLOW", "keys": ["Enter"]},
+          "rows": {
+            "16": "❯ WRITE_GRANT_FOLLOW",
+            "18": "● Write(~\\outside\\after.txt)",
+            "24": "{ruleFullWidth}",
+            "25": " Create file",
+            "26": " ..\\outside\\after.txt",
+            "28": "{dashedRuleFullWidth}",
+            "29": "  1 AFTER_GRANT",
+            "30": "{dashedRuleFullWidth}",
+            "32": " Do you want to create after.txt?",
+            "33": " ❯ 1. Yes",
+            "36": "      (shift+tab)"
+          },
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": null,
+          "note": "Rows 34–37 and 39 match cases[0].steps[0]. Enter approves this Write."
+        },
+        {
+          "label": "INSIDE_AGAIN",
+          "input": {"keys": ["Enter"]},
+          "rows": {
+            "19": "  ⎿  Wrote 1 line to ~\\outside\\after.txt",
+            "20": "      1 AFTER_GRANT",
+            "22": "● Write(inside.txt)",
+            "28": " inside.txt",
+            "31": "  1 INSIDE_GRANT",
+            "34": " Do you want to create inside.txt?"
+          },
+          "cursor": {"row": 22, "col": 19, "visible": false},
+          "drawnCursor": null,
+          "note": "Rows 26, 27, 30, 32, 35, 36, 37, 39 as in authorization/plan-mode-questions-120x40.json questions.start-write. Enter approves this Write."
+        },
+        {
+          "label": "WRITE_GRANT_END_SNAP",
+          "input": {"keys": ["Enter"]},
+          "rows": {
+            "23": "  ⎿  Wrote 1 line to inside.txt",
+            "24": "      1 INSIDE_GRANT",
+            "26": "● WRITE_GRANT_END",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "expect": {
+        "requests": 7,
+        "titleRequests": [{"request": 1, "characters": 212, "markers": ["WRITE_GRANT"]}, {"request": 4, "characters": 219, "markers": ["WRITE_GRANT_FOLLOW"]}],
+        "prose": {"system": [70, 57, 7384], "environment": 10366},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_owg_default_c1_1",
+            "type": "tool_result",
+            "content": "{created}",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 177,
+            "fileStateNote": true,
+            "noteCharacters": 65
+          },
+          {
+            "request": 6,
+            "message": 7,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_owg_default_c1_3",
+            "type": "tool_result",
+            "content": "{created}",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 179,
+            "fileStateNote": true,
+            "noteCharacters": 65
+          },
+          {
+            "request": 7,
+            "message": 9,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_owg_default_c1_4",
+            "type": "tool_result",
+            "content": "{created}",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 175,
+            "fileStateNote": true,
+            "noteCharacters": 65
+          }
+        ],
+        "followingBlocks": [
+          {
+            "request": 5,
+            "message": 5,
+            "role": "user",
+            "block": 0,
+            "type": "text",
+            "text": "WRITE_GRANT_FOLLOW",
+            "cache_control": {"type": "ephemeral"}
+          }
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "default"},
+          {"line": 6, "type": "user", "permissionMode": "default"},
+          {"line": 23, "type": "permission-mode", "permissionMode": "default"},
+          {
+            "line": 27,
+            "type": "user",
+            "tool_use_id": "toolu_owg_default_c1_1",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "once", "reasonCode": "workingDir"}
+          },
+          {"line": 34, "type": "permission-mode", "permissionMode": "default"},
+          {"line": 37, "type": "user", "permissionMode": "default"},
+          {
+            "line": 42,
+            "type": "user",
+            "tool_use_id": "toolu_owg_default_c1_3",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "once", "reasonCode": "workingDir"}
+          },
+          {
+            "line": 46,
+            "type": "user",
+            "tool_use_id": "toolu_owg_default_c1_4",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "once", "reasonCode": "unknown"}
+          }
+        ],
+        "environmentUpdate": false,
+        "settingsChanges": [],
+        "filesAfterExit": {"inside.txt": "INSIDE_GRANT\n", "{home}\\outside\\after.txt": "AFTER_GRANT\n", "{home}\\outside\\new.txt": "OUTSIDE_CREATED\n"},
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "owg-default-c2",
+      "homeLength": 64,
+      "argv": ["--permission-mode", "default", "--model", "claude-opus-5-5"],
+      "provider": {
+        "scripts": [
+          {
+            "tool": "Write",
+            "id": "toolu_owg_default_c2_1",
+            "input": {"file_path": "{home}\\outside\\new.txt", "content": "OUTSIDE_CREATED\n"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {"text": "WRITE_GRANT_DONE", "request": 3, "replayedIn": {"request": 5, "message": 5}},
+          {
+            "tool": "Write",
+            "id": "toolu_owg_default_c2_3",
+            "input": {"file_path": "{home}\\outside\\after.txt", "content": "AFTER_GRANT\n"},
+            "request": 5,
+            "replayedIn": {"request": 6, "message": 7}
+          },
+          {
+            "tool": "Write",
+            "id": "toolu_owg_default_c2_4",
+            "input": {"file_path": "{ws}\\inside.txt", "content": "INSIDE_GRANT\n"},
+            "request": 6,
+            "replayedIn": {"request": 7, "message": 9}
+          },
+          {"text": "WRITE_GRANT_END", "request": 7}
+        ]
+      },
+      "steps": [
+        {
+          "label": "WRITE_GRANT_ASK",
+          "input": {"text": "WRITE_GRANT", "keys": ["Enter"]},
+          "note": "Same rows and cursors as cases[0].steps[0]."
+        },
+        {
+          "label": "ans1-d1",
+          "input": {"keys": ["Down"]},
+          "rows": {
+            "33": "   1. Yes",
+            "39": " Esc to cancel"
+          },
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": null,
+          "note": "Row 34 matches choice 2 in cases[0].steps[0] with the focus marker ❯ in column 1."
+        },
+        {
+          "label": "WRITE_GRANT_ANSWER",
+          "input": {"keys": ["Enter"]},
+          "rows": {
+            "9": "  ⎿  Wrote 1 line to ~\\outside\\new.txt",
+            "10": "      1 OUTSIDE_CREATED",
+            "12": "● WRITE_GRANT_DONE",
+            "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+          },
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2}
+        },
+        {
+          "label": "OUTSIDE_AGAIN",
+          "input": {"text": "WRITE_GRANT_FOLLOW", "keys": ["Enter"]},
+          "rows": {
+            "16": "❯ WRITE_GRANT_FOLLOW",
+            "18": "● Write(~\\outside\\after.txt)",
+            "19": "  ⎿  Wrote 1 line to ~\\outside\\after.txt",
+            "20": "      1 AFTER_GRANT",
+            "22": "● Write(inside.txt)",
+            "23": "  ⎿  Wrote 1 line to inside.txt",
+            "24": "      1 INSIDE_GRANT",
+            "26": "● WRITE_GRANT_END"
+          },
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2},
+          "note": "No question. Both follow-up Writes have finished."
+        },
+        {
+          "label": "INSIDE_AGAIN",
+          "input": {"keys": ["Enter"]},
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2},
+          "note": "No question. Both follow-up Writes have finished."
+        },
+        {
+          "label": "WRITE_GRANT_END_SNAP",
+          "input": {"keys": ["Enter"]},
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2},
+          "note": "No change to the recorded rows."
+        }
+      ],
+      "expect": {
+        "requests": 7,
+        "titleRequests": [{"request": 1, "characters": 212, "markers": ["WRITE_GRANT"]}, {"request": 4, "characters": 219, "markers": ["WRITE_GRANT_FOLLOW"]}],
+        "prose": {"system": [70, 57, 7382], "environment": 10365},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_owg_default_c2_1",
+            "type": "tool_result",
+            "content": "{created}",
+            "characters": 176,
+            "fileStateNote": true,
+            "noteCharacters": 65
+          },
+          {
+            "request": 6,
+            "message": 8,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_owg_default_c2_3",
+            "type": "tool_result",
+            "content": "{created}",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 178,
+            "fileStateNote": true,
+            "noteCharacters": 65
+          },
+          {
+            "request": 7,
+            "message": 10,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_owg_default_c2_4",
+            "type": "tool_result",
+            "content": "{created}",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 174,
+            "fileStateNote": true,
+            "noteCharacters": 65
+          }
+        ],
+        "followingBlocks": [
+          {
+            "request": 3,
+            "message": 4,
+            "role": "system",
+            "block": 0,
+            "type": "text",
+            "characters": 138,
+            "cache_control": {"type": "ephemeral"},
+            "additionalWorkingDirectories": ["{home}\\outside"],
+            "note": "authorization/grant-update-request-120x40.json expected.requestAfterChoice2.messagesAppended[2].content[0].text with {home}\\outside in place of {ws}.",
+            "replayedAsString": [5, 6, 7]
+          },
+          {
+            "request": 5,
+            "message": 6,
+            "role": "user",
+            "block": 0,
+            "type": "text",
+            "text": "WRITE_GRANT_FOLLOW",
+            "cache_control": {"type": "ephemeral"}
+          }
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "default"},
+          {"line": 5, "type": "user", "permissionMode": "default"},
+          {"line": 23, "type": "permission-mode", "permissionMode": "default"},
+          {
+            "line": 27,
+            "type": "user",
+            "tool_use_id": "toolu_owg_default_c2_1",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "session", "reasonCode": "workingDir"}
+          },
+          {
+            "line": 29,
+            "type": "attachment",
+            "attachment": {
+              "type": "environment",
+              "snapshot": {"additionalWorkingDirectories": ["{home}\\outside"]},
+              "changes": [{"field": "additionalWorkingDirectories", "added": ["{home}\\outside"], "removed": []}]
+            }
+          },
+          {"line": 34, "type": "permission-mode", "permissionMode": "acceptEdits"},
+          {"line": 39, "type": "user", "permissionMode": "acceptEdits"},
+          {
+            "line": 44,
+            "type": "user",
+            "tool_use_id": "toolu_owg_default_c2_3",
+            "permissionDecision": {"decision": "accept", "source": "config", "reasonType": "mode"}
+          },
+          {
+            "line": 48,
+            "type": "user",
+            "tool_use_id": "toolu_owg_default_c2_4",
+            "permissionDecision": {"decision": "accept", "source": "config", "reasonType": "mode"}
+          }
+        ],
+        "environmentUpdate": true,
+        "settingsChanges": [],
+        "filesAfterExit": {"inside.txt": "INSIDE_GRANT\n", "{home}\\outside\\after.txt": "AFTER_GRANT\n", "{home}\\outside\\new.txt": "OUTSIDE_CREATED\n"},
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "owg-acceptEdits-folder",
+      "homeLength": 72,
+      "argv": ["--permission-mode", "acceptEdits", "--model", "claude-opus-5-5"],
+      "provider": {
+        "scripts": [
+          {
+            "tool": "Write",
+            "id": "toolu_owg_acceptEdits_c2_1",
+            "input": {"file_path": "{home}\\outside\\new.txt", "content": "OUTSIDE_CREATED\n"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {"text": "WRITE_GRANT_DONE", "request": 3, "replayedIn": {"request": 5, "message": 5}},
+          {
+            "tool": "Write",
+            "id": "toolu_owg_acceptEdits_c2_3",
+            "input": {"file_path": "{home}\\outside\\after.txt", "content": "AFTER_GRANT\n"},
+            "request": 5,
+            "replayedIn": {"request": 6, "message": 7}
+          },
+          {
+            "tool": "Write",
+            "id": "toolu_owg_acceptEdits_c2_4",
+            "input": {"file_path": "{ws}\\inside.txt", "content": "INSIDE_GRANT\n"},
+            "request": 6,
+            "replayedIn": {"request": 7, "message": 9}
+          },
+          {"text": "WRITE_GRANT_END", "request": 7}
+        ]
+      },
+      "steps": [
+        {
+          "label": "WRITE_GRANT_ASK",
+          "input": {"text": "WRITE_GRANT", "keys": ["Enter"]},
+          "rows": {
+            "6": "❯ WRITE_GRANT",
+            "8": "● Write(~\\outside\\new.txt)",
+            "30": "  1 OUTSIDE_CREATED",
+            "35": "   2. Yes, and always allow access to {home}\\outside",
+            "36": "      for this session (shift+tab)"
+          },
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": null,
+          "note": "Rows 25, 26, 27, 29, 31, 33, 34, 37, 39 as in authorization/edit-write-remaining-120x40.json steps[3].rows."
+        },
+        {
+          "label": "ans1-d1",
+          "input": {"keys": ["Down"]},
+          "rows": {"34": "   1. Yes", "35": " ❯ 2. Yes, and always allow access to {home}\\outside", "39": " Esc to cancel"},
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": null
+        },
+        {"label": "WRITE_GRANT_ANSWER", "input": {"keys": ["Enter"]}, "note": "Same rows and cursors as cases[1].steps[2]."},
+        {
+          "label": "OUTSIDE_AGAIN",
+          "input": {"text": "WRITE_GRANT_FOLLOW", "keys": ["Enter"]},
+          "note": "Same rows and cursors as cases[1].steps[3]."
+        },
+        {"label": "INSIDE_AGAIN", "input": {"keys": ["Enter"]}, "note": "Same rows and cursors as cases[1].steps[4]."},
+        {"label": "WRITE_GRANT_END_SNAP", "input": {"keys": ["Enter"]}, "note": "Same rows and cursors as cases[1].steps[5]."}
+      ],
+      "expect": {
+        "requests": 7,
+        "titleRequests": [{"request": 1, "characters": 212, "markers": ["WRITE_GRANT"]}, {"request": 4, "characters": 219, "markers": ["WRITE_GRANT_FOLLOW"]}],
+        "prose": {"system": [70, 57, 7398], "environment": 10373},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_owg_acceptEdits_c2_1",
+            "type": "tool_result",
+            "content": "{created}",
+            "characters": 184,
+            "fileStateNote": true,
+            "noteCharacters": 65
+          },
+          {
+            "request": 6,
+            "message": 8,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_owg_acceptEdits_c2_3",
+            "type": "tool_result",
+            "content": "{created}",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 186,
+            "fileStateNote": true,
+            "noteCharacters": 65
+          },
+          {
+            "request": 7,
+            "message": 10,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_owg_acceptEdits_c2_4",
+            "type": "tool_result",
+            "content": "{created}",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 182,
+            "fileStateNote": true,
+            "noteCharacters": 65
+          }
+        ],
+        "followingBlocks": [
+          {
+            "request": 3,
+            "message": 4,
+            "role": "system",
+            "block": 0,
+            "type": "text",
+            "characters": 146,
+            "cache_control": {"type": "ephemeral"},
+            "additionalWorkingDirectories": ["{home}\\outside"],
+            "note": "authorization/grant-update-request-120x40.json expected.requestAfterChoice2.messagesAppended[2].content[0].text with {home}\\outside in place of {ws}.",
+            "replayedAsString": [5, 6, 7]
+          },
+          {
+            "request": 5,
+            "message": 6,
+            "role": "user",
+            "block": 0,
+            "type": "text",
+            "text": "WRITE_GRANT_FOLLOW",
+            "cache_control": {"type": "ephemeral"}
+          }
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "acceptEdits"},
+          {"line": 5, "type": "user", "permissionMode": "acceptEdits"},
+          {"line": 23, "type": "permission-mode", "permissionMode": "acceptEdits"},
+          {
+            "line": 27,
+            "type": "user",
+            "tool_use_id": "toolu_owg_acceptEdits_c2_1",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "session", "reasonCode": "workingDir"}
+          },
+          {
+            "line": 29,
+            "type": "attachment",
+            "attachment": {
+              "type": "environment",
+              "snapshot": {"additionalWorkingDirectories": ["{home}\\outside"]},
+              "changes": [{"field": "additionalWorkingDirectories", "added": ["{home}\\outside"], "removed": []}]
+            }
+          },
+          {"line": 36, "type": "permission-mode", "permissionMode": "acceptEdits"},
+          {"line": 39, "type": "user", "permissionMode": "acceptEdits"},
+          {
+            "line": 44,
+            "type": "user",
+            "tool_use_id": "toolu_owg_acceptEdits_c2_3",
+            "permissionDecision": {"decision": "accept", "source": "config", "reasonType": "mode"}
+          },
+          {
+            "line": 48,
+            "type": "user",
+            "tool_use_id": "toolu_owg_acceptEdits_c2_4",
+            "permissionDecision": {"decision": "accept", "source": "config", "reasonType": "mode"}
+          }
+        ],
+        "environmentUpdate": true,
+        "settingsChanges": [],
+        "filesAfterExit": {"inside.txt": "INSIDE_GRANT\n", "{home}\\outside\\after.txt": "AFTER_GRANT\n", "{home}\\outside\\new.txt": "OUTSIDE_CREATED\n"},
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "rule": "Plain Yes leaves both later Writes pending in turn. Either folder choice adds the directory for the session. Both later Writes then run without a question and WRITE_GRANT_END is already visible at OUTSIDE_AGAIN.",
+    "toolsOffered": "authorization/plan-mode-questions-120x40.json provider.tools",
+    "title": "✳ Claude Code",
+    "settings": "The profile settings.json keeps its seeded keys and values. No project or local settings file appears. The initial environment attachment has only type and snapshot. Only a folder grant adds an environment attachment with changes.",
+    "files": "new.txt and after.txt in {home}\\outside have 16 and 12 bytes. The workspace file inside.txt has 13 bytes.",
+    "texts": {"created": "authorization/plan-mode-questions-120x40.json toolResults.toolu_plan_w1 with the queued file_path"}
+  },
+  "identity": {
+    "substitutions": [],
+    "undecided": {"title": "Claude Code in the window title."},
+    "decided": {"update": "authorization/grant-update-request-120x40.json identity.decided.update"},
+    "prose": {
+      "main": "For each main request, prose.system counts characters of system[].text in order. messages[0].content[0].text is a 580-character attribution reminder. prose.environment counts messages[1].content[0].text on the first main request and messages[1].content as a string thereafter. No case markers in these texts or tool descriptions.",
+      "toolDescriptionCharacters": [3047, 2083, 2669, 360, 140, 477, 1433, 790, 574, 3396, 1417, 952, 3496, 83, 240],
+      "title": "titleRequests gives lengths and markers of messages[0].content[0].text. Title requests offer no tools. Their system blocks hold no case markers.",
+      "titleSystemCharacters": [70, 57, 3059]
+    }
+  },
+  "normalizations": [
+    "{home} is the absolute run directory (HOME and USERPROFILE). {ws} is {home}\\ws. Files without a directory are in {ws}. File strings give the exact UTF-8 contents.",
+    "Selected settled rows and cursors are zero-based. Nonbreaking spaces are spaces. The inverse cell is drawnCursor. Omit unchanged rows, the header and timed completion lines. Full-width rules and the agents suffix follow authorization/bash-prompt-amend-120x40.json normalizations. Rewrap folder labels for the actual path length.",
+    "Count requests from 1, including titles. Each script names the request it answers. The next main request replays that reply, if there is a next request. Message, block and transcript line indices start at 0. toolResults and followingBlocks give the first appearance. Omitted is_error and cache_control members are absent on that block.",
+    "Lengths count Unicode code points before path replacement. Braced result and text references use expected.texts. Fixture paths are relative to fixtures/. Tool description lengths follow the order of expected.toolsOffered.",
+    "Each case uses the shared settings and provider arguments unless it gives its own. A repeated step reference copies the row changes and cursors only."
+  ],
+  "coverage": "One run each of owg-default-yes and owg-acceptEdits-folder. Two runs of owg-default-c2 inside a command sandbox. Both wrote new.txt. Only run-2 reached the session grant and follow-ups. In run-1 the first wait missed the question. Down and Enter preceded it, WRITE_GRANT_ANSWER still showed it, and the decision was once. Only three requests arrived (first Write, title, result), with the last three replies unused. The cause of the delay and grant persistence after exit were not established."
+}

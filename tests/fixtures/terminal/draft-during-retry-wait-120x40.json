@@ -1,0 +1,404 @@
+{
+  "case": "draft-during-retry-wait-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "36de7fbc-56ff-44aa-9bb8-747f13438027",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor (checked before each run); the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on (CLAUDE_CODE_DISABLE_CLAUDE_MDS is not set)",
+    "the environment is built from scratch: SystemRoot, SystemDrive, windir, ComSpec, PATHEXT, OS, PROCESSOR_ARCHITECTURE, NUMBER_OF_PROCESSORS, a minimal PATH (system32, Windows, Wbem, WindowsPowerShell), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05w5AA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19120, NO_COLOR=1, WT_SESSION and NODE_EXTRA_CA_CERTS (the probe CA); ProgramFiles is not set",
+    "127.0.0.1:19120 is owned by the probe for the whole session. During each first launch it terminates CONNECT to api.anthropic.com:443 and platform.claude.com:443 with the probe CA and answers the two reachability GETs; it refuses every other request (each first launch also tried CONNECT downloads.claude.ai:443). During the measured relaunch it logs and refuses everything; it saw no connection in any measured relaunch",
+    "a first launch in the same run, with the same environment and mock, completes the theme, custom-key approval, security notes and workspace trust, then exits with Ctrl+C twice; the mock received nothing during it. Only the relaunch (no arguments) is described here. All first launches of the session ran one after another before any relaunch, and relaunches ran up to five at a time, so each relaunch started 51-91 s after its own first launch had exited",
+    "the loopback mock is tools/mock-provider as changed on this branch, built outside the repository; it answers requests for other models (the session-title request to claude-haiku-5-5) at once with a streamed 'ok'; plans given with --respond apply, in order, to requests for claude-opus-5-5 only",
+    "the session-title request is a helper request; with this key form and none of ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL set, it goes to claude-haiku-5-5 (rule in terminal/rate-limit-429-120x40.json). Every run here logged one claude-haiku-5-5 request per submitted prompt, sent with that prompt's first main request",
+    "conpty-capture (built outside the repository from main's tools/conpty-capture at 60fc892) at 120x40 on the inbox pseudo console; keys are win32-input-mode records; terminal queries are left unanswered",
+    "the prompt is typed 13.42-13.49 s after the composer's first frame (the first output chunk that draws the composer prompt ❯), after the effort notice and the footer's ' · ← for agents' suffix have expired; a snapshot at 13.01-13.08 s showed both gone in every run. Enter is written 420-430 ms after the prompt",
+    "the first four claude-opus-5-5 requests get HTTP 500 at once ({\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"Internal server error\"}}, no retry-after or x-should-retry header); the fifth streams 'Hello world.' at once and a sixth would stream 'Second answer.'",
+    "'Draft text' is typed 21-45 ms after the fourth 500, as soon as the harness sees 'attempt 4/10', so it lands in the fourth wait (4000-5000 ms by the rule); in the draft-then-Enter variant Enter follows 317-320 ms later",
+    "after the draft (or its Enter) the harness sleeps 100 ms before each of 60 (70) snapshots, sleeps 2 s (3 s) and takes one more, then presses Ctrl+C: three times, 77-79 ms apart, with the draft in the composer; twice, 481-482 ms apart, after the queued prompt has run"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "{providerPlan}"
+    ]
+  },
+  "variants": [
+    {
+      "variant": "draft-only",
+      "runs": [
+        "tty-draft-wait-1",
+        "tty-draft-wait-2"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:500",
+        "--respond",
+        "status:500",
+        "--respond",
+        "status:500",
+        "--respond",
+        "status:500",
+        "--respond",
+        "reply:Hello world.",
+        "--respond",
+        "reply:Second answer."
+      ],
+      "steps": [
+        {
+          "input": {
+            "text": "Say hello.",
+            "keys": [
+              "Enter"
+            ]
+          }
+        },
+        {
+          "after": "the fourth 500 (the harness waits for 'attempt 4/10')",
+          "rows": {
+            "6": "❯ Say hello.",
+            "34": "✻ 500 Internal server error · retrying in {n}s · attempt 4/10",
+            "35": "",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "title": "{titleSpinner} {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "note": "the first three attempts show the retry rows of terminal/retry-before-stream-120x40.json ('API error' for attempts 1-2, the formatted error from attempt 3); the fourth wait is 4000-5000 ms, so n counts down from 5 or 4"
+        },
+        {
+          "input": {
+            "text": "Draft text"
+          },
+          "rows": {
+            "34": "✻ 500 Internal server error · retrying in {n}s · attempt 4/10",
+            "37": "❯ Draft text",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 12
+          },
+          "note": "the draft goes to the composer and the countdown goes on; with a draft in the composer the footer leaves out ' · esc to interrupt', as in terminal/esc-with-draft-120x40.json"
+        },
+        {
+          "after": "the fifth request's stream ends",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● Hello world.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "34": "",
+            "35": "",
+            "36": "{ruleFullWidth}",
+            "37": "❯ Draft text",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 12
+          },
+          "note": "the draft stays in the composer, neither sent nor cleared; no further request is sent"
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "rows": {
+            "37": "❯ ",
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "note": "with a draft, the first Ctrl+C clears it and shows the exit hint at once"
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0,
+          "buffer": "main",
+          "mainScreen": {
+            "1": "Resume this session with:",
+            "2": "{command} --resume {sessionId}"
+          },
+          "note": "the second Ctrl+C exits: the main buffer was already drawn when the harness's third Ctrl+C was written 77-79 ms later, and the exit status stayed 0"
+        }
+      ],
+      "expected": {
+        "providerRequests": "one session-title request and 5 claude-opus-5-5 requests, byte-identical in body and headers; typing does not change the schedule",
+        "timing": {
+          "typedFromFirstFrame": [
+            13477,
+            13442
+          ],
+          "enterFromFirstFrame": [
+            13899,
+            13872
+          ],
+          "mainRequestsFromEnter": [
+            [
+              131,
+              668,
+              1799,
+              4276,
+              9270
+            ],
+            [
+              114,
+              644,
+              1806,
+              3978,
+              8040
+            ]
+          ],
+          "draftTypedAfterFourth500": [
+            35,
+            21
+          ],
+          "fifthRequestAfterFourth500": [
+            4994,
+            4062
+          ],
+          "replyFromEnter": [
+            9429,
+            8107
+          ]
+        }
+      }
+    },
+    {
+      "variant": "draft-then-enter",
+      "runs": [
+        "tty-draft-enter-1",
+        "tty-draft-enter-2"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:500",
+        "--respond",
+        "status:500",
+        "--respond",
+        "status:500",
+        "--respond",
+        "status:500",
+        "--respond",
+        "reply:Hello world.",
+        "--respond",
+        "reply:Second answer."
+      ],
+      "steps": [
+        {
+          "input": {
+            "text": "Say hello.",
+            "keys": [
+              "Enter"
+            ]
+          }
+        },
+        {
+          "after": "the fourth 500 (the harness waits for 'attempt 4/10')",
+          "rows": {
+            "6": "❯ Say hello.",
+            "34": "✻ 500 Internal server error · retrying in {n}s · attempt 4/10",
+            "35": "",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "title": "{titleSpinner} {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "note": "the first three attempts show the retry rows of terminal/retry-before-stream-120x40.json ('API error' for attempts 1-2, the formatted error from attempt 3); the fourth wait is 4000-5000 ms, so n counts down from 5 or 4"
+        },
+        {
+          "input": {
+            "text": "Draft text"
+          },
+          "rows": {
+            "34": "✻ 500 Internal server error · retrying in {n}s · attempt 4/10",
+            "37": "❯ Draft text",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 12
+          },
+          "note": "the draft goes to the composer and the countdown goes on; with a draft in the composer the footer leaves out ' · esc to interrupt', as in terminal/esc-with-draft-120x40.json"
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "❯ Draft text",
+            "9": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "34": "✻ 500 Internal server error · retrying in {n}s · attempt 4/10",
+            "37": "❯ Press up to edit queued messages",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "title": "{titleSpinner} {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "provider": "no request: Enter queues the draft and the retry keeps its schedule",
+          "note": "the queued prompt is shown under the running prompt; the composer is empty and shows the placeholder; the footer shows ' · esc to interrupt' again"
+        },
+        {
+          "after": "the fifth request's stream ends",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● Hello world.",
+            "9": "",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Draft text",
+            "14": "● Second answer.",
+            "16": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "34": "",
+            "35": "",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "note": "the queued prompt is sent as its own Turn as soon as the first one completes; the mock streams 'Second answer.' at once, so no snapshot caught the second Turn running. One run's snapshot caught this screen with the title spinner still turning"
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0,
+          "buffer": "main",
+          "mainScreen": {
+            "1": "Resume this session with:",
+            "2": "{command} --resume {sessionId}"
+          },
+          "note": "the first Ctrl+C shows '  Press Ctrl-C again to exit' on row 39; the second exits"
+        }
+      ],
+      "expected": {
+        "providerRequests": "first prompt: one session-title request and 5 claude-opus-5-5 requests, byte-identical. Queued prompt: one more session-title request and one main request whose history is 'Say hello.', the assistant's 'Hello world.' and the user's 'Draft text', with no interruption marker",
+        "timing": {
+          "typedFromFirstFrame": [
+            13492,
+            13482
+          ],
+          "enterFromFirstFrame": [
+            13915,
+            13905
+          ],
+          "mainRequestsFromEnter": [
+            [
+              121,
+              683,
+              1885,
+              4288,
+              9262,
+              9335
+            ],
+            [
+              106,
+              701,
+              1954,
+              4047,
+              8598,
+              8653
+            ]
+          ],
+          "draftTypedAfterFourth500": [
+            39,
+            45
+          ],
+          "fifthRequestAfterFourth500": [
+            4974,
+            4550
+          ],
+          "replyFromEnter": [
+            9383,
+            8718
+          ],
+          "draftEnterAfterTyped": [
+            317,
+            320
+          ],
+          "queuedRequestAfterReplyRequest": [
+            72,
+            54
+          ]
+        }
+      }
+    }
+  ],
+  "expected": {
+    "rule": "typing during a retry wait edits the composer without touching the Turn; Enter queues the draft, which runs as the next Turn once the current one ends. Static (chunk-7efwbsvy.js): the placeholder is 'Press up to edit queued messages' while queued messages exist",
+    "files": {
+      "profile": [
+        ".claude.json",
+        "backups/",
+        "backups/.claude.json.backup.{epochMs}",
+        "history.jsonl",
+        "projects/",
+        "projects/{projectKey}/",
+        "projects/{projectKey}/memory/",
+        "projects/{projectKey}/{sessionId}.jsonl",
+        "sessions/",
+        "settings.json"
+      ],
+      "temporary directory": [
+        "claude/"
+      ],
+      "backups": "a write adds backups/.claude.json.backup.{epochMs} when the newest backup is at least 60 s old and keeps five (rule in terminal/rate-limit-429-120x40.json); not compared",
+      "workspace": "no entries",
+      "home": "no entries outside the probe directories",
+      "credentialManager": "no target added or removed"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in terminal/stream-two-chunks-120x40.json: {spinner} is one animation frame of · ✢ ✳ ✶ ✻ ✽ *; {titleSpinner} is ◐ or ◑; {verb} is a random present-participle verb and {pastVerb} a random past-tense verb; {seconds} is elapsed whole seconds; {clock} is local time as h:mm AM/PM; {sessionId} is the session UUID; {productName} is the comparator's name in the title. {command} and {ruleFullWidth} are as in terminal/first-run-120x40.json.",
+    "Rows not listed are blank or unchanged from the previous step. Trailing spaces are ignored. The composer prompt is ❯ followed by U+00A0. In rows that start with '  ⎿', the space after ⎿ is U+00A0; it is compared as a space.",
+    "Every step comes more than 10 s after the composer's first frame, so row 35 (the effort notice) is blank and the footer has no ' · ← for agents' suffix in every step (the timed-row rule of terminal/rate-limit-429-120x40.json).",
+    "A drawn cursor is an inverse one-cell span (NO_COLOR leaves no other style). The terminal cursor stays hidden in the alternate buffer.",
+    "Frames are compared after the screen settled; byte sequences, repaint order and timing within a step are not compared. Times marked 'observed' are per run, in the order of the variant's runs, on the capture clock, from the composer's first frame unless another anchor is named; mock times are aligned to it by the sync tick posted at the start of the relaunch. They are not compared.",
+    "{n} is the countdown value: the remaining wait rounded up to whole seconds, redrawn on each second boundary; at 0 the row reads 'retrying…' (without any reset time) until the next state is drawn. Snapshots 90-250 ms apart catch that state in some runs only; it is not compared."
+  ],
+  "coverage": "Each variant ran twice in separate fresh profiles; the runs agreed on every listed row, title, drawn cursor, request sequence and exit status (they differ only in which transient states the snapshots caught). Not covered: Esc or Up with a queued prompt, ctrl+x ctrl+s, a draft typed during an earlier wait, a queued prompt when the Turn fails, and the classic renderer."
+}

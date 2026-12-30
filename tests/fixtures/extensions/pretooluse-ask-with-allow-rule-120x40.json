@@ -1,0 +1,201 @@
+{
+  "case": "pretooluse-ask-with-allow-rule-120x40",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "343eb7fd-8e57-4a7f-b7a3-59b6de3ee10d",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Each run has its own home, profile, app data, temporary directory and trusted workspace. Run 1 was inside a command sandbox. Run 2 was outside it with the same offline harness.",
+    "The profile’s .claude.json starts with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the final 20 characters of the dummy key in customApiKeyResponses.approved and the workspace entry in projects with hasTrustDialogAccepted true. User settings are in {profileDir}\\settings.json.",
+    "PATH contains System32, Windows, Wbem and WindowsPowerShell. The Provider is on loopback. Both proxies point to a dead loopback port.",
+    "The dialog snapshot follows a wait for the reason, question or reply and 1500 ms of idle time. Esc is followed by 2000 ms before the next snapshot.",
+    "Keys use win32-input-mode. Each launch ends with two Ctrl+C presses. Title requests get ok and leave the queue untouched.",
+    "Provider args describe replay of the captured six-event streams in queue order. The original mock command line is absent."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "WT_SESSION": "{wtSession}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse"
+    ],
+    "scripts": "queue-1 (msg_toolu_h2_ask_1) Bash tool_use toolu_h2_ask_1 {\"command\": \"mkdir probe-dir-2\", \"description\": \"Create probe-dir-2\"}. queue-2 (msg_h2_ask_2) text 'ASK_DONE'"
+  },
+  "argv": [
+    "--permission-mode",
+    "default",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "contributions": {
+    "{home}/hook.py": "The hook script of fixtures/extensions/pretooluse-allow-and-updated-input-print.json contributions[\"{home}/hook.py\"]. The configured json-* mode prints the listed hookSpecificOutput inside one JSON object and exits 0.",
+    "userSettings": "{\n  \"disableAutoMode\": \"disable\",\n  \"theme\": \"auto\",\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} PreToolUse json-ask ASK_REASON_ONE\"\n          }\n        ],\n        \"matcher\": \"Bash\"\n      }\n    ]\n  }\n}",
+    "workspace": {
+      ".claude/settings.local.json": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(mkdir *)\"\n    ]\n  }\n}"
+    }
+  },
+  "launches": [
+    {
+      "name": "h2-ask",
+      "steps": [
+        {
+          "input": [],
+          "rows": "Rows 1–3 and 35–38 as in fixtures/extensions/user-and-flag-hooks-untrusted-120x40-and-print.json interactive.snapshots.afterYes.rows with the effort notice visible. Row 39 as in fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json cases[0].observed.launches[0].steps[0].rows[39]. All other rows blank.",
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ]
+        },
+        {
+          "input": {
+            "text": "Run the mkdir command.",
+            "then": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "6": "❯ Run the mkdir command.",
+            "8": "  Creating probe-dir-2",
+            "9": "  ⎿  $ mkdir probe-dir-2",
+            "25": " Create probe-dir-2",
+            "28": " mkdir probe-dir-2",
+            "31": " │ Hook PreToolUse:Bash requires confirmation for this command:",
+            "32": " │ ASK_REASON_ONE [settings]",
+            "33": " settings.json to update hooks",
+            "rowRange": [
+              6,
+              39
+            ]
+          },
+          "cursorVisible": false,
+          "inverse": [],
+          "rowsFrom": "fixtures/settings/permission-ask-rules-prompt-120x40.json promptRows.autoMode rows 25, 26, 29, 31 at 23, 24, 27, 29 and rows 36, 37, 38, 40 at 35, 36, 37, 39 respectively. Other unlisted rows in range are blank.",
+          "note": "Despite the local allow rule, the hook opens a question. Only Yes and No appear, with Yes focused. No persistent approval choice."
+        },
+        {
+          "input": {
+            "keys": [
+              "Esc"
+            ]
+          },
+          "rows": {
+            "9": "  ⎿  $ mkdir probe-dir-2"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "rowsFrom": "Rows 8, 10 and 36–39 as in fixtures/settings/permission-ask-rules-modes-120x40-and-print.json screens.cliAllowEsc.rows.",
+          "note": "No call and no further request. The 15000 ms wait for ASK_DONE does not match. The ask-end snapshot still shows the interruption."
+        }
+      ],
+      "hookRuns": [
+        {
+          "event": "PreToolUse",
+          "stdinJson": "fixtures/extensions/tool-use-hooks-print.json expected.hookRuns[0].stdinJson with tool_input and tool_use_id from queue-1",
+          "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "ask",
+            "permissionDecisionReason": "ASK_REASON_ONE"
+          },
+          "exitCode": 0
+        }
+      ],
+      "providerRequests": 2,
+      "requests": "Request 1 is for the title. Request 2 gets queue-1. Queue-2 (ASK_DONE) is unused. No request carries a tool result.",
+      "exit": "Ctrl+C, Ctrl+C, exit status 0"
+    }
+  ],
+  "expected": {
+    "request": {
+      "title": "Request 1 as in fixtures/context/compact-120x40.json steps[0].requests[0] with the submitted prompt. system[0..2].text lengths 70, 57, 3059. messages[0].content[0].text lengths in request order 223.",
+      "main": "Request 2. system[0..2].text lengths 70, 57, 7364. messages[0].content[0].text is the 580-character attribution reminder. Request 2 messages[1].content[0].text 10356.",
+      "toolsOffered": "fixtures/authorization/plan-mode-questions-120x40.json provider.tools",
+      "descriptionCharacters": [
+        3047,
+        2083,
+        2669,
+        360,
+        140,
+        477,
+        1433,
+        790,
+        574,
+        3396,
+        1417,
+        952,
+        3496,
+        83,
+        240
+      ],
+      "inputSchema": {
+        "base": "fixtures/extensions/pretooluse-allow-and-updated-input-print.json expected.request.inputSchema except for the entries below",
+        "Agent": "description string 42, prompt string 33, subagent_type string 50, model string 358, effort string 341, isolation string 221",
+        "AskUserQuestion": "questions array 41, questions[].question string 247, questions[].header string 104, questions[].options array 228, questions[].options[].label string 130, questions[].options[].description string 131, questions[].options[].preview string 207, questions[].multiSelect boolean 122, answers object 50, annotations object 108, annotations.*.preview string 74, annotations.*.notes string 50, metadata object 77, metadata.source string 122",
+        "Bash": "command string 22, timeout number 70, description string 926, run_in_background boolean 50, dangerouslyDisableSandbox boolean 90"
+      }
+    },
+    "transcript": "After the call, two user entries. First a tool_result with is_error true, tool_use_id toolu_h2_ask_1 and content as in fixtures/authorization/grep-glob-default-mode-120x40.json expected.rejection. Then the text of expected.marker there without the final LF. Neither entry reaches the Provider. The rejection fields follow fixtures/authorization/plan-dialog-no-auto-outcomes-120x40.json expected.transcript.rejectedEmpty for toolUseResult, toolDenialKind and toolDenialBeforeRun.",
+    "workspaceGains": "nothing",
+    "transcriptKeys": [
+      "parentUuid, isSidechain, promptId, type, message, uuid, timestamp, toolUseResult, toolDenialKind, toolDenialBeforeRun, sourceToolAssistantUUID, session_id, userType, entrypoint, cwd, sessionId, version, gitBranch",
+      "parentUuid, isSidechain, promptId, type, message, rowSource, uuid, timestamp, session_id, userType, entrypoint, cwd, sessionId, version, gitBranch"
+    ]
+  },
+  "identity": {
+    "substitutions": {
+      "productName": "Claude Code in the comparator version and the header, as in fixtures/extensions/user-and-flag-hooks-untrusted-120x40-and-print.json interactive.snapshots.afterYes.rows[1].",
+      "paths": "The .claude.json profile file and CLAUDE_* variables follow ADR 0004. The .claude settings path follows ADR 0005.",
+      "interruption": "Claude in the interruption after Esc names the assistant. See fixtures/settings/permission-ask-rules-modes-120x40-and-print.json screens.cliAllowEsc.rows[10]."
+    },
+    "parity": "Hook event names, stdin members and hook output keys follow ADR 0046. Model IDs in argv and requests are Provider values."
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE, {homeFwd} the same with forward slashes, {ws} is {home}\\ws and {profileDir} is {home}\\profile. {python} is the absolute executable path with forward slashes.",
+    "{dummyKey} replaces the API key, {mockPort} and {proxyPort} replace the two loopback ports and {sshStub} replaces the git SSH stub command. {wtSession} replaces WT_SESSION.",
+    "Requests count from 1 across launches. Message, block and tool indices start at 0. Lengths count Unicode characters before path substitution. Description lengths follow the referenced tool order. Input schema entries give property path, JSON type and description length where present.",
+    "Rows and columns count from 0. Trailing ASCII spaces are ignored and U+00A0 is kept. Only listed or referenced rows are compared. inverse gives [row, from, to] spans. Esc denotes the Escape key. The header and footer references use the visible effort notice and agents suffix only where indicated.",
+    "{effortNotice} is the visible row 35 notice (100 spaces followed by '◐ medium · /effort'). {boxRule} is 120 '─' characters.",
+    "{ruleFullWidth} is 120 '─' characters and {dashedRuleFullWidth} is 120 '╌' characters.",
+    "Referenced hook stdin uses the session, prompt, transcript and workspace substitutions of the cited fixture."
+  ],
+  "coverage": "Two runs of h2-ask agreed on argv, queue files, input steps, exit status 0 and no processes left. Hook, dialog and shell observations are from run 2 alone, outside the command sandbox; it stopped at request 2 and left ASK_DONE unused. Run 1’s requests after the Bash call are not used. These runs do not cover the outcome of choosing 2 or No, or a hook’s deny answer against an allow rule."
+}

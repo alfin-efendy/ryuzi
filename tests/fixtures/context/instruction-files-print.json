@@ -1,0 +1,137 @@
+{
+  "case": "instruction-files-print",
+  "family": "F07",
+  "status": "characterized",
+  "evidenceId": "92eb33a5-f854-4a0f-bd16-fde1c0cbf277",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "each run has a fresh per-run home {home}; HOME and USERPROFILE are {home}, CLAUDE_CONFIG_DIR is {profile} = {home}\\profile, APPDATA is {home}\\roaming, LOCALAPPDATA is {home}\\local, TEMP and TMP are {home}\\temp",
+    "the probe base holding every {home} lies outside the account's home directory, and no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git exists between it and the drive root (checked before each batch)",
+    "the workspace {ws} is {home}\\ws, so the home directory is its parent, unless a case gives {home}\\proj\\ws; the working directory is {ws}",
+    "no .claude.json is seeded: an untrusted workspace in print mode",
+    "a scrubbed environment: no inherited ANTHROPIC_*, CLAUDE_*, CLAUDECODE*, OPENAI_*, AWS_* or GOOGLE_* variable; PATH is the Windows system directories only, so git is not on PATH",
+    "stdin at end of file"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}: sk-ant-api03- followed by 55 random characters (68 in all)",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}, a loopback port nothing listened on before or during any run",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_COLOR": "1"
+  },
+  "provider": { "tool": "tools/mock-provider", "reply": "Mock reply." },
+  "argv": ["-p", "Reply with one line."],
+  "probeText": {
+    "marker(tag)": "C07 probe marker {tag}: this line is probe-owned instruction text.\n",
+    "note": "every instruction file holds probe text only; a case's files map gives each file's content as marker(tag), optionally followed by literal lines"
+  },
+  "requestLayout": {
+    "messages[0]": "a user message whose text blocks are, in order: {instructionsReminder} when at least one instruction source loads; {attributionReminder}; the prompt text as typed. Entry 4 adds {gitContextReminder} as the first block in a repository (environment-git-add-dir-print.json)",
+    "messages[1]": "a system-role message holding the bundled environment text with cache_control; these fixtures record only its lines ' - Primary working directory: {ws}' and ' - Is a git repository: true|false', and, with --add-dir, ' - Additional working directories:' followed by '  - {dir}'",
+    "{instructionsReminder}": "one text block: '<system-reminder>' and a LF, a bundled preamble line, a blank line, then each source in load order as 'Contents of {absolute path} ({sourceLabel}):', a blank line and the file's text; sources are separated by a blank line and the block ends with '</system-reminder>'. Every probe file ends with one LF, which is kept",
+    "{sourceLabel}": "a bundled parenthesized label of kind project, local or user; recorded here by kind only",
+    "{attributionReminder}": "a bundled system-reminder about commit and pull-request attribution; not recorded",
+    "sourceOrder": "load order is the order of the 'Contents of' entries"
+  },
+  "cases": [
+    {
+      "name": "CLAUDE.md alone",
+      "files": { "{ws}\\CLAUDE.md": "marker(ws-CLAUDE.md)" },
+      "instructionSources": [ { "path": "{ws}\\CLAUDE.md", "label": "project", "content": "marker(ws-CLAUDE.md)" } ]
+    },
+    {
+      "name": "AGENTS.md alone",
+      "files": { "{ws}\\AGENTS.md": "marker(ws-AGENTS.md)" },
+      "instructionSources": [ { "path": "{ws}\\AGENTS.md", "label": "project", "content": "marker(ws-AGENTS.md)" } ],
+      "note": "same block, label and placement as CLAUDE.md alone"
+    },
+    {
+      "name": "both",
+      "files": { "{ws}\\CLAUDE.md": "marker(ws-CLAUDE.md)", "{ws}\\AGENTS.md": "marker(ws-AGENTS.md)" },
+      "instructionSources": [ { "path": "{ws}\\CLAUDE.md", "label": "project", "content": "marker(ws-CLAUDE.md)" } ],
+      "omitted": ["{ws}\\AGENTS.md: not sent anywhere in the request"]
+    },
+    {
+      "name": "AGENTS.md in the parent and in the workspace",
+      "workspace": "{home}\\proj\\ws",
+      "files": { "{home}\\proj\\AGENTS.md": "marker(parent-AGENTS.md)", "{ws}\\AGENTS.md": "marker(ws-AGENTS.md)" },
+      "instructionSources": [
+        { "path": "{home}\\proj\\AGENTS.md", "label": "project", "content": "marker(parent-AGENTS.md)" },
+        { "path": "{ws}\\AGENTS.md", "label": "project", "content": "marker(ws-AGENTS.md)" }
+      ]
+    },
+    {
+      "name": "AGENTS.md in the parent, CLAUDE.md in the workspace",
+      "workspace": "{home}\\proj\\ws",
+      "files": { "{home}\\proj\\AGENTS.md": "marker(parent-AGENTS.md)", "{ws}\\CLAUDE.md": "marker(ws-CLAUDE.md)" },
+      "instructionSources": [ { "path": "{ws}\\CLAUDE.md", "label": "project", "content": "marker(ws-CLAUDE.md)" } ],
+      "omitted": ["{home}\\proj\\AGENTS.md: a CLAUDE.md anywhere on the walk turns the AGENTS.md fallback off for every directory, not only for its own"]
+    },
+    {
+      "name": ".claude\\AGENTS.md alone",
+      "files": { "{ws}\\.claude\\AGENTS.md": "marker(ws-dotclaude-AGENTS.md)" },
+      "instructionSources": [ { "path": "{ws}\\.claude\\AGENTS.md", "label": "project", "content": "marker(ws-dotclaude-AGENTS.md)" } ]
+    },
+    {
+      "name": "an @path import inside AGENTS.md",
+      "files": { "{ws}\\AGENTS.md": "marker(ws-AGENTS.md) + 'Relative import: @docs/extra.md\\n'", "{ws}\\docs\\extra.md": "marker(docs-extra.md)" },
+      "instructionSources": [
+        { "path": "{ws}\\AGENTS.md", "label": "project", "content": "marker(ws-AGENTS.md) + 'Relative import: @docs/extra.md\\n' (the import line is sent unchanged)" },
+        { "path": "{ws}\\docs\\extra.md", "label": "project", "content": "marker(docs-extra.md)" }
+      ],
+      "note": "imports in AGENTS.md follow the CLAUDE.md import rules of imports-and-rules-print.json"
+    },
+    {
+      "name": "negative: AGENTS.md alone with CLAUDE_CODE_DISABLE_CLAUDE_MDS=1",
+      "env": { "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1" },
+      "files": { "{ws}\\AGENTS.md": "marker(ws-AGENTS.md)" },
+      "instructionSources": [],
+      "note": "no {instructionsReminder} block: messages[0] holds only {attributionReminder} and the prompt. The variable that names CLAUDE.md also suppresses AGENTS.md"
+    }
+  ],
+  "expected": {
+    "everyCase": {
+      "providerRequests": 1,
+      "requestPath": "/v1/messages?beta=true",
+      "model": "claude-opus-5-5",
+      "tools": 14,
+      "messageRoles": ["user", "system"],
+      "environmentLines": ["Primary working directory: {ws}", "Is a git repository: false"],
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "instructionTextElsewhere": "no probe marker appears in the system field or in the system-role message; the system field names CLAUDE.md in its bundled text in every case, including AGENTS.md-only and disabled cases (bundled text, not recorded)",
+      "workspaceAfterExit": "unchanged; no file is written next to the instruction files",
+      "profileAfterExit": [".claude.json", "backups/", "backups/.claude.json.backup.{epochMs}", "plugins/", "plugins/store/", "plugins/store/cc-plugin-agents-md_builtin-{hex12}.json", "projects/", "projects/{projectKey}/", "projects/{projectKey}/memory/", "projects/{projectKey}/{sessionId}.jsonl", "sessions/"],
+      "temporaryDirectoryAfterExit": ["claude/"],
+      "homeAfterExit": "no entry outside profile/ and temp/; roaming/ and local/ stay empty"
+    },
+    "agentsPluginStore": "plugins/store/cc-plugin-agents-md_builtin-{hex12}.json is written in every case, with no AGENTS.md present and with CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 too; {hex12} was the same 12 hex digits in every run"
+  },
+  "negativePath": "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 removes the whole {instructionsReminder} block, AGENTS.md included. With CLAUDE.md present, AGENTS.md is not sent (cases 'both' and 'AGENTS.md in the parent, CLAUDE.md in the workspace').",
+  "staticOnly": "The AGENTS.md support is a built-in plugin (agents-md) whose default mode reads AGENTS.md or .claude/AGENTS.md only when no CLAUDE.md, .claude/CLAUDE.md or CLAUDE.local.md exists on the walk, and drops a file whose trimmed text equals one already loaded. A settings option selects claude-md, claude-md-or-agents-md (default), claude-md-and-agents-md or managed-only; a legacy option maps none, claude, agents-fallback and both. The setting values, the deduplication and a feature flag that can turn the plugin off were not measured.",
+  "ryuziDifference": {
+    "adr": "docs/adr/0001-parity-contract.md, docs/adr/0004-own-profile-and-environment-namespace.md, docs/adr/0005-project-settings-under-ryuzi-directory.md, docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md and docs/adr/0026-read-agents-md-where-the-comparator-reads-claude-md.md",
+    "instructionFileName": "AGENTS.md is Ryuzi's only instruction file name (ADR 0001). Under ADR 0026 Ryuzi reads AGENTS.md, .ryuzi/AGENTS.md and AGENTS.local.md where the comparator reads CLAUDE.md, .claude/CLAUDE.md and CLAUDE.local.md, and it never reads a CLAUDE name or .claude/ (ADR 0005). So for the same workspace the comparator's source is CLAUDE.md where both exist, and Ryuzi's is AGENTS.md: the placement, path form and probe text are the comparison, the file name is the identity difference. In 'both', the comparator sends CLAUDE.md and drops AGENTS.md; Ryuzi sends AGENTS.md.",
+    "fallback": "The comparator reads AGENTS.md only as a fallback when no CLAUDE name exists on the walk. That fallback has no separate Ryuzi counterpart, because AGENTS.md is already Ryuzi's primary name (ADR 0026). Ryuzi's counterpart of a case is its layout with each comparator name replaced: 'AGENTS.md alone' and 'AGENTS.md in the parent and in the workspace' give the results recorded here; in 'AGENTS.md in the parent, CLAUDE.md in the workspace' Ryuzi ignores the CLAUDE.md and sends the parent's AGENTS.md, as the comparator sends an ancestor's CLAUDE.md (ancestor-local-user-print.json); and the counterpart of '.claude\\AGENTS.md alone' is .ryuzi\\AGENTS.md alone, the place of .claude\\CLAUDE.md.",
+    "decided": [
+      "The walk: Ryuzi reads AGENTS.md at every level where the comparator reads CLAUDE.md, with the same order, label kinds and placement (ADR 0026; parity with the file name substituted).",
+      "The alternate location: .ryuzi/AGENTS.md, where the comparator reads .claude/CLAUDE.md (ADR 0026, amending ADR 0005's consequence).",
+      "@path imports inside AGENTS.md are expanded with the comparator's syntax, depth limit and silent drops (ADR 0026; parity), as imports-and-rules-print.json records them.",
+      "The disable variable: RYUZI_DISABLE_AGENTS_MDS is the counterpart of CLAUDE_CODE_DISABLE_CLAUDE_MDS (ADR 0026, extending ADR 0004's mapping); with it set, Ryuzi sends no instructions block, as in the negative case.",
+      "The instructions block: its placement, the source order and the labels follow the comparator (ADR 0026); this fixture records the labels by kind only. The block's preamble is bundled prose sent to the Provider, which Ryuzi writes itself (ADR 0025)."
+    ]
+  },
+  "normalizations": [
+    "{home}, {ws}, {profile}, {projectKey} (the workspace path with every non-alphanumeric character replaced by '-'), {sessionId} (a UUID), {epochMs} and {hex12} vary per run.",
+    "The temporary directory's file-watch probe (claude/fswatch-probe-{hex}/ and its probe file) is a transient file and not compared (ADR 0015).",
+    "Bundled reminder wording, the system field, tool definitions and the environment text other than the recorded lines are not recorded or compared."
+  ],
+  "coverage": "Two runs per case (run-1 and run-2), each in a fresh home under its own probe directory, agreed on stdout, stderr, exit status, the request count, model, tool count, every user block's kind and order, every instruction source's path, label kind and text, the environment lines, and every directory entry added after normalization. Every run left no listener on the proxy port and the same Windows Credential Manager target names before and after; the comparator's sha256 matched the pin before the first and after the last run. Not measured: identical content in CLAUDE.md and AGENTS.md (deduplication), the instructionFiles settings, AGENTS.md in a child folder, an untrusted versus trusted difference (only untrusted print runs) and interactive mode for these layouts (memory-and-context-120x40.json covers AGENTS.md alone interactively)."
+}

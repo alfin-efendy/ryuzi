@@ -1,0 +1,772 @@
+{
+  "case": "skill-tool-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "3c6dd954-327b-4588-8ebd-11083827d89b",
+  "platform": "Windows",
+  "host": "none: print mode in a job with conhost.exe, stdout and stderr captured separately",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "For sk-allowed-tools, run-1 inside a command sandbox could not start the shell, so the observations come from run-2 outside it. The other cases ran inside a command sandbox. The offline harness gives each run its own home, trusted workspace, profile, application data and temporary directory. The Windows PATH contains System32, Windows, Wbem and WindowsPowerShell. GIT_SSH_COMMAND points to a probe stub.",
+    "The mock Provider and the dead HTTP and HTTPS proxy are on loopback. Telemetry, nonessential traffic, automatic updates and CLAUDE.md discovery are disabled.",
+    "The profile's .claude.json contains only projects[{wsFwd}].hasTrustDialogAccepted true. No permission rules, project settings or --permission-mode. The profile's settings.json contains {\"disableAutoMode\": \"disable\"}.",
+    "Prompts come from argv. No stdin payload is specified. The loopback mock serves the queued tool uses in order, followed by the text reply 'Done.'"
+  ],
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitSh}' '{sshStub}'",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "contributions": {
+    ".claude/skills/probe-skill/SKILL.md": "---\nname: probe-skill\ndescription: PROBE_SKILL_DESC\n---\nPROBE_SKILL_BODY first line\nArguments: $ARGUMENTS\n"
+  },
+  "argv": [
+    "-p",
+    "Check available skills.",
+    "--output-format",
+    "json",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "sk-offer",
+      "argv": [
+        "-p",
+        "Check available skills.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "providerRequests": 1,
+        "prose": {
+          "system": [
+            74,
+            62,
+            7115
+          ],
+          "environmentCharacters": 9293,
+          "withWorkspacePlaceholder": 9234,
+          "markers": [
+            "probe-skill",
+            "PROBE_SKILL_DESC"
+          ]
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 1,
+          "result": "Done.",
+          "stop_reason": "end_turn",
+          "terminal_reason": "completed",
+          "permission_denials": []
+        }
+      }
+    },
+    {
+      "name": "sk-call",
+      "argv": [
+        "-p",
+        "Run the skill.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "queuedToolUse": "Skill",
+      "expect": {
+        "providerRequests": 2,
+        "prose": {
+          "system": [
+            74,
+            62,
+            7113
+          ],
+          "environmentCharacters": 9292,
+          "withWorkspacePlaceholder": 9234,
+          "markers": [
+            "probe-skill",
+            "PROBE_SKILL_DESC"
+          ]
+        },
+        "secondRequestNewMessages": [
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_sk_call_1",
+                "name": "Skill",
+                "input": {
+                  "skill": "probe-skill"
+                }
+              }
+            ]
+          },
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_sk_call_1",
+                "content": "Launching skill: probe-skill"
+              },
+              {
+                "type": "text",
+                "text": "Base directory for this skill: {ws}\\.claude\\skills\\probe-skill\n\nPROBE_SKILL_BODY first line\nArguments: \n"
+              }
+            ]
+          }
+        ],
+        "journalUserRecords": [
+          {
+            "keys": "parentUuid, isSidechain, promptId, type, message, uuid, timestamp, toolUseResult, sourceToolAssistantUUID, toolResultScreened, permissionDecision, userType, entrypoint, cwd, sessionId, version, gitBranch",
+            "toolUseResult": {
+              "success": true,
+              "commandName": "probe-skill"
+            },
+            "permissionDecision": {
+              "decision": "accept",
+              "source": "config"
+            }
+          }
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 3,
+          "result": "Done.",
+          "stop_reason": "end_turn",
+          "terminal_reason": "completed",
+          "permission_denials": []
+        }
+      }
+    },
+    {
+      "name": "sk-call-args",
+      "argv": [
+        "-p",
+        "Run the skill with args.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "queuedToolUse": "Skill",
+      "expect": {
+        "providerRequests": 2,
+        "prose": {
+          "system": [
+            74,
+            62,
+            7123
+          ],
+          "environmentCharacters": 9297,
+          "withWorkspacePlaceholder": 9234,
+          "markers": [
+            "probe-skill",
+            "PROBE_SKILL_DESC"
+          ]
+        },
+        "secondRequestNewMessages": [
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_sk_args_1",
+                "name": "Skill",
+                "input": {
+                  "skill": "probe-skill",
+                  "args": "one two"
+                }
+              }
+            ]
+          },
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_sk_args_1",
+                "content": "Launching skill: probe-skill"
+              },
+              {
+                "type": "text",
+                "text": "Base directory for this skill: {ws}\\.claude\\skills\\probe-skill\n\nPROBE_SKILL_BODY first line\nArguments: one two\n"
+              }
+            ]
+          }
+        ],
+        "journalUserRecords": [
+          {
+            "keys": "parentUuid, isSidechain, promptId, type, message, uuid, timestamp, toolUseResult, sourceToolAssistantUUID, toolResultScreened, permissionDecision, userType, entrypoint, cwd, sessionId, version, gitBranch",
+            "toolUseResult": {
+              "success": true,
+              "commandName": "probe-skill"
+            },
+            "permissionDecision": {
+              "decision": "accept",
+              "source": "config"
+            }
+          }
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 3,
+          "result": "Done.",
+          "stop_reason": "end_turn",
+          "terminal_reason": "completed",
+          "permission_denials": []
+        }
+      }
+    },
+    {
+      "name": "sk-unknown",
+      "argv": [
+        "-p",
+        "Run unknown skill.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "queuedToolUse": "Skill",
+      "expect": {
+        "providerRequests": 2,
+        "prose": {
+          "system": [
+            74,
+            62,
+            7119
+          ],
+          "environmentCharacters": 9295,
+          "withWorkspacePlaceholder": 9234,
+          "markers": [
+            "probe-skill",
+            "PROBE_SKILL_DESC"
+          ]
+        },
+        "secondRequestNewMessages": [
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_sk_unk_1",
+                "name": "Skill",
+                "input": {
+                  "skill": "no-such-skill"
+                }
+              }
+            ]
+          },
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "<tool_use_error>Unknown skill: no-such-skill</tool_use_error>",
+                "is_error": true,
+                "tool_use_id": "toolu_sk_unk_1"
+              }
+            ]
+          }
+        ],
+        "journalUserRecords": [
+          {
+            "keys": "parentUuid, isSidechain, promptId, type, message, uuid, timestamp, toolUseResult, sourceToolAssistantUUID, userType, entrypoint, cwd, sessionId, version, gitBranch"
+          }
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "Done.",
+          "stop_reason": "end_turn",
+          "terminal_reason": "completed",
+          "permission_denials": []
+        }
+      }
+    },
+    {
+      "name": "sk-disabled",
+      "contributions": {
+        ".claude/skills/probe-skill/SKILL.md": "---\nname: probe-skill\ndescription: PROBE_SKILL_DESC\ndisable-model-invocation: true\n---\nPROBE_SKILL_BODY first line\nArguments: $ARGUMENTS\n"
+      },
+      "argv": [
+        "-p",
+        "Run disabled skill.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "queuedToolUse": "Skill",
+      "expect": {
+        "providerRequests": 2,
+        "prose": {
+          "system": [
+            74,
+            62,
+            7121
+          ],
+          "environmentCharacters": 9264,
+          "withWorkspacePlaceholder": 9202,
+          "markers": [],
+          "guidance": "In request 2 at messages[3].content[0].content, 187 characters of guidance mentioning /probe-skill follow the error and a space, before the closing tag."
+        },
+        "firstRequest": "Skill is still offered.",
+        "secondRequestNewMessages": [
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_sk_dis_1",
+                "name": "Skill",
+                "input": {
+                  "skill": "probe-skill"
+                }
+              }
+            ]
+          },
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": {
+                  "startsWith": "<tool_use_error>Skill probe-skill cannot be used with Skill tool due to disable-model-invocation.",
+                  "chars": 302,
+                  "rest": "Two sentences of guidance to the Model follow, then the closing </tool_use_error>. They are given by length only."
+                },
+                "is_error": true,
+                "tool_use_id": "toolu_sk_dis_1"
+              }
+            ]
+          }
+        ],
+        "journalUserRecords": [
+          {
+            "keys": "parentUuid, isSidechain, promptId, type, message, uuid, timestamp, toolUseResult, toolResultTypedCommand, sourceToolAssistantUUID, userType, entrypoint, cwd, sessionId, version, gitBranch",
+            "toolResultTypedCommand": "probe-skill"
+          }
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "Done.",
+          "stop_reason": "end_turn",
+          "terminal_reason": "completed",
+          "permission_denials": []
+        }
+      }
+    },
+    {
+      "name": "sk-allowed-tools",
+      "contributions": {
+        ".claude/skills/probe-skill/SKILL.md": "---\nname: probe-skill\ndescription: PROBE_SKILL_DESC\nallowed-tools: Bash(echo *)\n---\nPROBE_SKILL_BODY first line\nArguments: $ARGUMENTS\n"
+      },
+      "argv": [
+        "-p",
+        "Run skill then echo.",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "queuedToolUse": "Skill, Bash",
+      "expect": {
+        "providerRequests": 3,
+        "prose": {
+          "system": [
+            74,
+            62,
+            7131
+          ],
+          "environmentCharacters": 9301,
+          "withWorkspacePlaceholder": 9234,
+          "markers": [
+            "probe-skill",
+            "PROBE_SKILL_DESC"
+          ],
+          "guidance": "In request 2 at messages[3].content[0].content, the denial is followed by a space and 111 characters of guidance naming Skill(probe-skill) and .claude/settings.local.json."
+        },
+        "secondRequestNewMessages": [
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_sk_allow_1",
+                "name": "Skill",
+                "input": {
+                  "skill": "probe-skill"
+                }
+              }
+            ]
+          },
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "Execute skill: probe-skill.",
+                "is_error": true,
+                "tool_use_id": "toolu_sk_allow_1"
+              }
+            ]
+          }
+        ],
+        "thirdRequestNewMessages": [
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_sk_allow_2",
+                "name": "Bash",
+                "input": {
+                  "command": "echo skill-one",
+                  "description": "Echo skill-one"
+                }
+              }
+            ]
+          },
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "skill-one",
+                "is_error": false,
+                "tool_use_id": "toolu_sk_allow_2"
+              }
+            ]
+          }
+        ],
+        "journalUserRecords": [
+          {
+            "keys": "parentUuid, isSidechain, promptId, type, message, uuid, timestamp, toolUseResult, toolDenialKind, sourceToolAssistantUUID, permissionDecision, userType, entrypoint, cwd, sessionId, version, gitBranch",
+            "toolDenialKind": "user-rejected",
+            "permissionDecision": {
+              "decision": "reject",
+              "source": "config",
+              "reasonCode": "unknown"
+            }
+          },
+          {
+            "keys": "parentUuid, isSidechain, promptId, type, message, uuid, timestamp, toolUseResult, sandboxed, sourceToolAssistantUUID, toolResultScreened, permissionDecision, userType, entrypoint, cwd, sessionId, version, gitBranch",
+            "toolUseResult": {
+              "stdout": "skill-one",
+              "stderr": "",
+              "interrupted": false,
+              "isImage": false,
+              "noOutputExpected": false
+            },
+            "toolResultScreened": false,
+            "permissionDecision": {
+              "decision": "accept",
+              "source": "config",
+              "reasonType": "subcommandResults"
+            },
+            "sandboxed": false
+          }
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 3,
+          "result": "Done.",
+          "stop_reason": "end_turn",
+          "terminal_reason": "completed",
+          "permission_denials": [
+            {
+              "tool_name": "Skill",
+              "tool_use_id": "toolu_sk_allow_1",
+              "tool_input": {
+                "skill": "probe-skill"
+              }
+            }
+          ]
+        },
+        "entriesAfterExit": {
+          "additionalProfileEntries": [
+            "session-env/",
+            "session-env/{sessionId}/",
+            "shell-snapshots/",
+            "shell-snapshots/login-path-{hex32}.sh"
+          ],
+          "temporary directory": [
+            "claude/",
+            "claude/{hex16}/",
+            "claude/{hex16}/{sessionId}/",
+            "claude/{hex16}/{sessionId}/started/",
+            "claude/{hex16}/{sessionId}/tasks/"
+          ]
+        }
+      }
+    }
+  ],
+  "expected": {
+    "summary": "The Model can load probe-skill in print mode without a rule. Without args, $ARGUMENTS expands to the empty string, leaving the space before the newline. With args it expands to one two. The hidden and unknown skills return errors. In sk-allowed-tools, the skill load is denied. The shell call is accepted separately and returns \"skill-one\".",
+    "requestModel": "claude-opus-5-5",
+    "toolsOffered": [
+      "Agent",
+      "Bash",
+      "Edit",
+      "Glob",
+      "Grep",
+      "ListAgents",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Skill",
+      "ToolSearch",
+      "Workflow",
+      "DeferredToolPlaceholder",
+      "Write"
+    ],
+    "toolsOfferedNote": "For every main request, toolsOffered gives tools[].name in order. Each entry under descriptionLengths gives the length of that tool's description and each input_schema.properties key with its JSON type and, in parentheses, the length of its description where present. Dotted paths follow nested properties. Tool descriptions and property descriptions carry no PROBE_SKILL markers.",
+    "definitions": [
+      {
+        "name": "Skill",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "skill": {
+              "type": "string"
+            },
+            "args": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "skill"
+          ],
+          "additionalProperties": false
+        }
+      }
+    ],
+    "descriptionLengths": {
+      "Agent": {
+        "descriptionCharacters": 3225,
+        "properties": {
+          "description": "string (42)",
+          "prompt": "string (33)",
+          "subagent_type": "string (50)",
+          "model": "string (358)",
+          "effort": "string (341)",
+          "run_in_background": "boolean (286)",
+          "isolation": "string (221)"
+        }
+      },
+      "Bash": {
+        "descriptionCharacters": 2741,
+        "properties": {
+          "command": "string (22)",
+          "timeout": "number (70)",
+          "description": "string (926)",
+          "run_in_background": "boolean (181)",
+          "dangerouslyDisableSandbox": "boolean (90)"
+        }
+      },
+      "Edit": {
+        "descriptionCharacters": 360,
+        "properties": {
+          "file_path": "string (39)",
+          "old_string": "string (19)",
+          "new_string": "string (63)",
+          "replace_all": "boolean (53)"
+        }
+      },
+      "Glob": {
+        "descriptionCharacters": 140,
+        "properties": {
+          "pattern": "string (39)",
+          "path": "string (268)"
+        }
+      },
+      "Grep": {
+        "descriptionCharacters": 477,
+        "properties": {
+          "pattern": "string (61)",
+          "path": "string (80)",
+          "glob": "string (76)",
+          "output_mode": "string (246)",
+          "-B": "number (102)",
+          "-A": "number (101)",
+          "-C": "number (18)",
+          "context": "number (112)",
+          "-n": "boolean (106)",
+          "-i": "boolean (31)",
+          "-o": "boolean (187)",
+          "type": "string (125)",
+          "head_limit": "number (303)",
+          "offset": "number (140)",
+          "multiline": "boolean (118)"
+        }
+      },
+      "ListAgents": {
+        "descriptionCharacters": 1433,
+        "properties": {
+          "channel": "string (41)",
+          "q": "string (41)",
+          "cursor": "string (96)"
+        }
+      },
+      "Read": {
+        "descriptionCharacters": 790,
+        "properties": {
+          "file_path": "string (37)",
+          "offset": "integer (92)",
+          "limit": "integer (83)",
+          "pages": "string (113)",
+          "allow_large": "boolean (281)"
+        }
+      },
+      "ReportFindings": {
+        "descriptionCharacters": 574,
+        "properties": {
+          "level": "string (30)",
+          "findings": "array (60)",
+          "findings.items.file": "string (48)",
+          "findings.items.line": "integer (37)",
+          "findings.items.summary": "string (23)",
+          "findings.items.short_summary": "string (96)",
+          "findings.items.failure_scenario": "string (42)",
+          "findings.items.category": "string (110)",
+          "findings.items.severity": "string (166)",
+          "findings.items.verdict": "string (57)",
+          "findings.items.outcome": "string (78)"
+        }
+      },
+      "ScheduleWakeup": {
+        "descriptionCharacters": 3396,
+        "properties": {
+          "delaySeconds": "number (98)",
+          "reason": "string (136)",
+          "prompt": "string (355)",
+          "stop": "boolean (154)",
+          "noop": "boolean (307)"
+        }
+      },
+      "Skill": {
+        "descriptionCharacters": 1417,
+        "properties": {
+          "skill": "string (71)",
+          "args": "string (32)"
+        }
+      },
+      "ToolSearch": {
+        "descriptionCharacters": 952,
+        "properties": {
+          "query": "string (99)",
+          "max_results": "number (48)"
+        }
+      },
+      "Workflow": {
+        "descriptionCharacters": 3496,
+        "properties": {
+          "script": "string (207)",
+          "name": "string (105)",
+          "description": "string (68)",
+          "title": "string (62)",
+          "args": "unconstrained (280)",
+          "scriptPath": "string (329)",
+          "resumeFromRunId": "string (568)"
+        }
+      },
+      "DeferredToolPlaceholder": {
+        "descriptionCharacters": 83,
+        "properties": {}
+      },
+      "Write": {
+        "descriptionCharacters": 240,
+        "properties": {
+          "file_path": "string (71)",
+          "content": "string (32)"
+        }
+      }
+    },
+    "request": "In every main request, system gives the lengths of system[0..2].text in order. The user text at messages[0].content[0] is the attribution reminder (580 characters). The environment is the system text at messages[1].content[0] in request 1 and the same string at messages[1].content thereafter. The listing at messages[1].content[0].text in request 1 follows fixtures/extensions/skill-front-matter-print.json $.cases[0].expect.request. Each case's prose.markers identifies the skill markers in that listing. Neither the reminder nor the three system blocks contains either PROBE_SKILL marker. The second text of messages[0] is argv[1]. PROBE_SKILL_BODY is absent throughout request 1 in every case. Each successive request adds one assistant tool_use and one user message at indices 2 and 3, then 4 and 5 for Bash. Successful skill loads omit is_error. The successful shell result includes is_error set to false.",
+    "journal": "The transcript user records containing tool results appear in call order. On a successful load a separate user record holds the body. Its keys are parentUuid, isSidechain, promptId, type, message, isMeta, turnCompanion, uuid, timestamp, sourceToolUseID, userType, entrypoint, cwd, sessionId, version, gitBranch. The Bash record's sandboxed field belongs to the comparator.",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "entriesAfterExit": {
+      "workspace": "the contributed SKILL.md unchanged, no other files",
+      "profile": [
+        ".claude.json",
+        "backups/",
+        "backups/.claude.json.backup.{epochMs}",
+        "plugins/",
+        "plugins/store/",
+        "plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json",
+        "projects/",
+        "projects/{projectKey}/",
+        "projects/{projectKey}/{sessionId}.jsonl",
+        "projects/{projectKey}/memory/",
+        "sessions/",
+        "settings.json"
+      ],
+      "temporary directory": [
+        "claude/",
+        "claude/fswatch-probe-{hex12}/",
+        "claude/fswatch-probe-{hex12}/probe"
+      ]
+    },
+    "network": "no non-loopback endpoint observed",
+    "processes": "none left"
+  },
+  "identity": {
+    "substitutions": {
+      "projectSkillsPath": ".claude/skills/ as in fixtures/extensions/skill-front-matter-print.json (ADR 0005)"
+    },
+    "undecided": {
+      "profile": "The .claude.json name, claude/ temporary directory, CLAUDE.md and CLAUDE_ environment variables are recorded as measured.",
+      "models": "claude-opus-5-5 is the captured Model ID.",
+      "permissionText": "The Skill denial names .claude/settings.local.json.",
+      "pluginStore": "The cc-plugin-agents-md_builtin file belongs to the comparator.",
+      "commandEnvelope": "The base-directory line and the skill path are the comparator's."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory. {ws} is {home}\\ws and {wsFwd} uses forward slashes. {profileDir} is {home}\\profile. {gitSh} and {sshStub} stand for the Git shell and the harness SSH stub.",
+    "{dummyKey} replaces the API key, {mockPort} the mock port and {proxyPort} the unused proxy port.",
+    "{projectKey} is the profile directory name derived from the workspace path. {sessionId} replaces the session UUID and {epochMs} the backup timestamp. The backup is transient (ADR 0015).",
+    "Requests are numbered from 1. Message, block and tool indices start at 0. Lengths count Unicode characters before path substitution unless marked otherwise. Cache controls are omitted. The original tool_use IDs come from the scripted replies.",
+    "Each case with its own contributions replaces the base SKILL.md. The entriesAfterExit temporary directory for sk-allowed-tools replaces the common one. {hex12} is the transient fswatch probe suffix, {hex16} the temporary directory name under claude/.",
+    "For shell-snapshots/login-path-{hex32}.sh, see fixtures/settings/permission-allow-vs-deny-print.json $.normalizations[2].",
+    "Only the listed stdoutJson fields are compared. Usage, cost, timing and generated IDs are omitted."
+  ],
+  "coverage": "One run each of sk-offer, sk-call, sk-call-args, sk-unknown and sk-disabled. Of the two runs of sk-allowed-tools, run-1 inside a command sandbox could not start the shell, so the case records run-2 outside it. Both runs denied the skill load and accepted the shell call separately. The skill never loaded, so this case does not establish whether allowed-tools grants permission for a command that would otherwise need approval. Print mode does not establish whether an interactive permission question appears. Skills in the user's folder or a plugin and supporting files are also outside this coverage."
+}

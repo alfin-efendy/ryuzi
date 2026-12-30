@@ -1,0 +1,4327 @@
+{
+  "case": "print-failures-json-and-stream-json",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "51c71dfe-daf7-47d6-bb02-83575a9cad7d",
+  "remeasurement": {
+    "evidenceId": "bf92ba65-e557-4248-bdfe-83acbb59df0b",
+    "why": "the independent verifier of f5a65f6 (evidence a14e06a8-dc28-4a5f-b0ab-9174a98643ac) found only claude/ in the temporary directory of its 4 extra concurrent runs of stream-json-400-every-attempt and stream-json-400-then-success (b1x/), which exited 1382-1498 ms after start; its b1/ runs of both (exits 705-737 ms) kept claude/fswatch-probe-{hex12}/ and its probe file. The earlier version of this fixture listed both entries as always present for that files group",
+    "conditions": "the conditions above, with the author's driver and fixture writers changed only in the proxy port (127.0.0.1:19101, the re-measuring node's assigned port, refusing every connection), the probe root and the run names (fix-<case>-<n>), and the mock built again, outside the repository, from this branch's tools/mock-provider; each variant ran once alone (pass A, run 1) and twice more with up to eight runs at a time (pass B, runs 2 and 3), each run in fresh directories",
+    "runs": {
+      "stream-json-400-every-attempt": [
+        "fix-fsj-400-every-1",
+        "fix-fsj-400-every-2",
+        "fix-fsj-400-every-3"
+      ],
+      "stream-json-400-then-success": [
+        "fix-fsj-400-once-1",
+        "fix-fsj-400-once-2",
+        "fix-fsj-400-once-3"
+      ]
+    },
+    "observedExitMs": {
+      "stream-json-400-every-attempt": [
+        625,
+        659,
+        671
+      ],
+      "stream-json-400-then-success": [
+        528,
+        659,
+        658
+      ]
+    },
+    "result": "every run matched every compared value of its variant (stdout records, stderr, exit status, request count, the anthropic-beta header and body changes of every attempt (requestWire) and the session file) when this fixture was regenerated with its own writer from the re-measured runs (0 differences; the variants that were not re-measured came from evidenceId and also gave 0), and the compared profile and temporary-directory entries. All 6 runs left claude/fswatch-probe-{hex12}/ and its probe file in the temporary directory (exits 528-671 ms)",
+    "concurrent": {
+      "evidenceId": "9f033c52-8cc7-475a-8b00-23f95bb96706",
+      "conditions": "the re-measurement's conditions, with one more run of each variant (run 4) and up to sixteen runs at a time, while the re-measuring node held the machine-wide serial lock",
+      "runs": {
+        "stream-json-400-every-attempt": [
+          "fix-fsj-400-every-4"
+        ],
+        "stream-json-400-then-success": [
+          "fix-fsj-400-once-4"
+        ]
+      },
+      "observedExitMs": {
+        "stream-json-400-every-attempt": [
+          624
+        ],
+        "stream-json-400-then-success": [
+          600
+        ]
+      },
+      "observedFileWatchProbeLeft": {
+        "stream-json-400-every-attempt": [
+          true
+        ],
+        "stream-json-400-then-success": [
+          true
+        ]
+      },
+      "result": "every run matched every compared value of its variant when this fixture was regenerated with its own writer from runs 1-4 (0 differences), and the compared profile and temporary-directory entries. The file-watch probe's directory was left in 2 of 2 runs (exits 600-624 ms)"
+    },
+    "control": {
+      "evidenceId": "9f033c52-8cc7-475a-8b00-23f95bb96706",
+      "variant": "stream-json-400-then-success",
+      "conditions": "the re-measurement's conditions, one run at a time, with the mock releasing every stream on 300 ms ticks (--tick-ms 300); nothing else differs",
+      "runs": [
+        "fix-ctl-fsj-400-once-1",
+        "fix-ctl-fsj-400-once-2"
+      ],
+      "observedExitMs": [
+        2645,
+        2636
+      ],
+      "result": "both runs matched run 1 of stream-json-400-then-success in the re-measurement (fix-fsj-400-once-1) in every compared value under this fixture's normalizations (exit status, stderr, stdout or records, requests and their histories, the session file), and left only claude/ in the temporary directory"
+    }
+  },
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under the probe root of its own, on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor (checked before each run); the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on (CLAUDE_CODE_DISABLE_CLAUDE_MDS is not set)",
+    "the environment is built from scratch: SystemRoot, SystemDrive, windir, ComSpec, PATHEXT, OS, PROCESSOR_ARCHITECTURE, NUMBER_OF_PROCESSORS, a minimal PATH (system32, Windows, Wbem, WindowsPowerShell; no git), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05w8AA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_MODEL, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19100 (the node's assigned port) and NO_COLOR=1; ProgramFiles is not set",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND at a probe stub that logs its arguments and exits 255 are set in every run; the stub logged nothing",
+    "127.0.0.1:19100 is owned by the probe for the whole session; it logs and refuses every connection, and it logged none during any print run",
+    "the comparator runs in its own hidden console with Ctrl+C processing enabled, inside a job object that ends it if the driver stops; stdin is piped, carries 'Say hello.' and LF and is then closed; stdout and stderr are piped separately",
+    "the loopback mock is tools/mock-provider as on this branch (main's plans plus --no-request-id and --header), built outside the repository; it applies its --respond plans and --queue-events scripts, in order, to requests for claude-opus-5-5 only. Its default stream is message_start, content_block_start, one text_delta per word of the --reply text, content_block_stop, message_delta (end_turn, output 5) and message_stop, with ids msg_mock_{seq} and request-id req_mock_{seq}",
+    "the variant's --respond plans answer the targeted requests in order; 'status:N' answers with that status and the mock's JSON error body (400 invalid_request_error 'mock-provider: invalid request', 401 authentication_error 'invalid x-api-key'); the cut variants write one event every 250 ms"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}"
+  },
+  "argv": "see variants",
+  "stdinUtf8": "Say hello.\n",
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": "the variant's providerArgs",
+    "scriptPlaceholder": "{script:NAME} is the path of a file holding the script NAME from this fixture's scripts; {{model}} inside a script is replaced by the requested model"
+  },
+  "expected": {
+    "jsonEveryStreamCut": "--output-format json, every streaming attempt cut after message_start, content_block_start and one delta (RST or FIN alike): 11 streaming attempts (the first and 10 retries, with the backoff of print/retry-before-stream.json), then one non-streaming attempt (stream false) that is also cut, then the turn ends (the mock cuts that attempt before any status line). stdout is one JSON result with is_error true, subtype success, terminal_reason api_error, api_error 'connection_failed', api_error_status null, stop_reason stop_sequence, num_turns 1 and result 'API Error: Connection dropped (ECONNRESET). Check the gateway set in ANTHROPIC_BASE_URL, then try again.' for both a reset and a dropped connection; usage and cost count every cut attempt's message_start (input 132 = 11 x 12) while modelUsage's outputTokens (22) is twice usage.output_tokens (11). stderr is empty and the exit status is 1.",
+    "streamJson401": "A 401 (authentication_error) on every attempt: one system/api_retry record per retry (attempt 1-10, max_retries 10, error_status 401, error 'authentication_failed'), then a synthetic assistant record (model <synthetic>, text 'Invalid API key · Fix external API key', error 'authentication_failed', is_api_error_message true, api_error_status 401, api_error_type authentication_error) and a result with is_error true, subtype success, the same text as result, terminal_reason api_error and stop_reason stop_sequence; stderr empty; exit 1. 11 requests in all; the session file holds one system/api_error record per failed attempt (retryAttempt 1-10, then none for the last). A single 401 followed by a success: one api_retry record, then the normal assistant record and result; exit 0.",
+    "streamJson400": "A 400 (invalid_request_error) is not retried with backoff and writes no api_retry record: the comparator resends at once while dropping beta features one step at a time (see requestWire): without thinking-token-count, then also without thinking-display-updates (and without thinking.display), then with advanced-tool-use dropped instead (all deferred tools declared in full, 23 tools, and the environment text gains a ToolSearch notice), then the same two thinking steps again. After the sixth 400 it writes the synthetic assistant record 'API Error: 400 mock-provider: invalid request' and a result with is_error true, api_error_status 400; stderr empty; exit 1. A single 400 followed by a success: the second request (without thinking-token-count) succeeds, no api_retry record, exit 0.",
+    "stderrUtf8": ""
+  },
+  "variants": [
+    {
+      "variant": "json-every-stream-reset",
+      "argv": [
+        "-p",
+        "--output-format",
+        "json"
+      ],
+      "runs": [
+        "fj-reset-every-1",
+        "fj-reset-every-2"
+      ],
+      "expected": {
+        "stdoutFraming": "one compact JSON object, then LF",
+        "result": {
+          "duration_api_ms": "{ms}",
+          "stop_reason": "stop_sequence",
+          "session_id": "{sessionId}",
+          "total_cost_usd": 0.0009679999999999998,
+          "usage": {
+            "input_tokens": 132,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "output_tokens": 11,
+            "output_tokens_details": {
+              "thinking_tokens": 0
+            },
+            "server_tool_use": {
+              "web_search_requests": 0,
+              "web_fetch_requests": 0
+            },
+            "service_tier": "standard",
+            "cache_creation": {
+              "ephemeral_1h_input_tokens": 0,
+              "ephemeral_5m_input_tokens": 0
+            },
+            "inference_geo": "",
+            "iterations": [],
+            "speed": "standard",
+            "fallback_credit": null
+          },
+          "modelUsage": {
+            "claude-opus-5-5": {
+              "inputTokens": 132,
+              "outputTokens": 22,
+              "cacheReadInputTokens": 0,
+              "cacheCreationInputTokens": 0,
+              "webSearchRequests": 0,
+              "costUSD": 0.0009679999999999998,
+              "contextWindow": 1000000,
+              "maxOutputTokens": 128000,
+              "thinkingTokens": 0,
+              "cacheCreationEphemeral5mInputTokens": 0,
+              "cacheCreationEphemeral1hInputTokens": 0,
+              "canonicalModel": "claude-opus-5-5",
+              "provider": "firstParty",
+              "costBasis": "list"
+            }
+          },
+          "permission_denials": [],
+          "terminal_reason": "api_error",
+          "fast_mode_state": "off",
+          "fast_mode_disabled_reason": "sdk_opt_in_required",
+          "subagent_stats": {
+            "spawned": 0,
+            "requested": {
+              "background": 0,
+              "foreground": 0,
+              "unset": 0
+            },
+            "started_in_background": 0,
+            "max_depth": 0,
+            "spawned_by_subagents": 0,
+            "completed": 0,
+            "failed": 0,
+            "killed": {
+              "parent": 0,
+              "user": 0,
+              "system": 0
+            },
+            "refused": {
+              "depth_limit": 0,
+              "concurrency_limit": 0,
+              "budget": 0
+            },
+            "by_type": {}
+          },
+          "safety_stops": 0,
+          "is_error": true,
+          "num_turns": 1,
+          "subtype": "success",
+          "api_error_status": null,
+          "api_error": "connection_failed",
+          "result": "API Error: Connection dropped (ECONNRESET). Check the gateway set in ANTHROPIC_BASE_URL, then try again.",
+          "type": "result",
+          "duration_ms": "{ms}",
+          "uuid": "{uuid1}",
+          "queued_turn_count": 0,
+          "result_index": 0
+        },
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "requests": [
+          {
+            "seq": 1,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": false
+            }
+          },
+          {
+            "seq": 2,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": false
+            }
+          },
+          {
+            "seq": 3,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": false
+            }
+          },
+          {
+            "seq": 4,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": false
+            }
+          },
+          {
+            "seq": 5,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": false
+            }
+          },
+          {
+            "seq": 6,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": false
+            }
+          },
+          {
+            "seq": 7,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": false
+            }
+          },
+          {
+            "seq": 8,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": false
+            }
+          },
+          {
+            "seq": 9,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": false
+            }
+          },
+          {
+            "seq": 10,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": false
+            }
+          },
+          {
+            "seq": 11,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": false
+            }
+          },
+          {
+            "seq": 12,
+            "stream": false,
+            "maxTokens": 64000,
+            "response": {
+              "status": 0,
+              "eventsWritten": 0,
+              "completed": false
+            }
+          }
+        ],
+        "sessionFile": {
+          "recordTypes": [
+            "queue-operation:enqueue",
+            "queue-operation:dequeue",
+            "user",
+            "attachment:environment",
+            "attachment:model",
+            "attachment:deferred_tools_delta",
+            "attachment:agent_listing_delta",
+            "attachment:skill_listing",
+            "attachment:session_context",
+            "attachment:date",
+            "attachment:remote_session_change",
+            "attachment:prompt_snapshot",
+            "api-request-shape",
+            "api-request-blob",
+            "api-request-blob",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "api-request",
+            "assistant"
+          ],
+          "metadataTypes": [
+            "api-request-route",
+            "atis-latch",
+            "cost-state",
+            "last-prompt"
+          ],
+          "conversation": [
+            {
+              "parentUuid": null,
+              "promptId": "{uuid2}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Say hello.\n"
+              },
+              "uuid": "{uuid3}",
+              "turnPromptId": "{uuid2}"
+            },
+            {
+              "parentUuid": "{uuid4}",
+              "type": "system",
+              "subtype": "api_error",
+              "level": "error",
+              "error": {
+                "message": "Connection error.",
+                "formatted": "Connection dropped (ECONNRESET)",
+                "connection": {
+                  "code": "ECONNRESET",
+                  "message": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()",
+                  "isSSLError": false
+                },
+                "isNetworkDown": false,
+                "rateLimits": null,
+                "noResponse": null
+              },
+              "retryInMs": "{ms}",
+              "retryAttempt": 1,
+              "maxRetries": 10,
+              "source": "connection_retry",
+              "uuid": "{uuid5}"
+            },
+            {
+              "parentUuid": "{uuid5}",
+              "type": "system",
+              "subtype": "api_error",
+              "level": "error",
+              "error": {
+                "message": "Connection error.",
+                "formatted": "Connection dropped (ECONNRESET)",
+                "connection": {
+                  "code": "ECONNRESET",
+                  "message": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()",
+                  "isSSLError": false
+                },
+                "isNetworkDown": false,
+                "rateLimits": null,
+                "noResponse": null
+              },
+              "retryInMs": "{ms}",
+              "retryAttempt": 2,
+              "maxRetries": 10,
+              "source": "connection_retry",
+              "uuid": "{uuid6}"
+            },
+            {
+              "parentUuid": "{uuid6}",
+              "type": "system",
+              "subtype": "api_error",
+              "level": "error",
+              "error": {
+                "message": "Connection error.",
+                "formatted": "Connection dropped (ECONNRESET)",
+                "connection": {
+                  "code": "ECONNRESET",
+                  "message": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()",
+                  "isSSLError": false
+                },
+                "isNetworkDown": false,
+                "rateLimits": null,
+                "noResponse": null
+              },
+              "retryInMs": "{ms}",
+              "retryAttempt": 3,
+              "maxRetries": 10,
+              "source": "connection_retry",
+              "uuid": "{uuid7}"
+            },
+            {
+              "parentUuid": "{uuid7}",
+              "type": "system",
+              "subtype": "api_error",
+              "level": "error",
+              "error": {
+                "message": "Connection error.",
+                "formatted": "Connection dropped (ECONNRESET)",
+                "connection": {
+                  "code": "ECONNRESET",
+                  "message": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()",
+                  "isSSLError": false
+                },
+                "isNetworkDown": false,
+                "rateLimits": null,
+                "noResponse": null
+              },
+              "retryInMs": "{ms}",
+              "retryAttempt": 4,
+              "maxRetries": 10,
+              "source": "connection_retry",
+              "uuid": "{uuid8}"
+            },
+            {
+              "parentUuid": "{uuid8}",
+              "type": "system",
+              "subtype": "api_error",
+              "level": "error",
+              "error": {
+                "message": "Connection error.",
+                "formatted": "Connection dropped (ECONNRESET)",
+                "connection": {
+                  "code": "ECONNRESET",
+                  "message": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()",
+                  "isSSLError": false
+                },
+                "isNetworkDown": false,
+                "rateLimits": null,
+                "noResponse": null
+              },
+              "retryInMs": "{ms}",
+              "retryAttempt": 5,
+              "maxRetries": 10,
+              "source": "connection_retry",
+              "uuid": "{uuid9}"
+            },
+            {
+              "parentUuid": "{uuid9}",
+              "type": "system",
+              "subtype": "api_error",
+              "level": "error",
+              "error": {
+                "message": "Connection error.",
+                "formatted": "Connection dropped (ECONNRESET)",
+                "connection": {
+                  "code": "ECONNRESET",
+                  "message": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()",
+                  "isSSLError": false
+                },
+                "isNetworkDown": false,
+                "rateLimits": null,
+                "noResponse": null
+              },
+              "retryInMs": "{ms}",
+              "retryAttempt": 6,
+              "maxRetries": 10,
+              "source": "connection_retry",
+              "uuid": "{uuid10}"
+            },
+            {
+              "parentUuid": "{uuid10}",
+              "type": "system",
+              "subtype": "api_error",
+              "level": "error",
+              "error": {
+                "message": "Connection error.",
+                "formatted": "Connection dropped (ECONNRESET)",
+                "connection": {
+                  "code": "ECONNRESET",
+                  "message": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()",
+                  "isSSLError": false
+                },
+                "isNetworkDown": false,
+                "rateLimits": null,
+                "noResponse": null
+              },
+              "retryInMs": "{ms}",
+              "retryAttempt": 7,
+              "maxRetries": 10,
+              "source": "connection_retry",
+              "uuid": "{uuid11}"
+            },
+            {
+              "parentUuid": "{uuid11}",
+              "type": "system",
+              "subtype": "api_error",
+              "level": "error",
+              "error": {
+                "message": "Connection error.",
+                "formatted": "Connection dropped (ECONNRESET)",
+                "connection": {
+                  "code": "ECONNRESET",
+                  "message": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()",
+                  "isSSLError": false
+                },
+                "isNetworkDown": false,
+                "rateLimits": null,
+                "noResponse": null
+              },
+              "retryInMs": "{ms}",
+              "retryAttempt": 8,
+              "maxRetries": 10,
+              "source": "connection_retry",
+              "uuid": "{uuid12}"
+            },
+            {
+              "parentUuid": "{uuid12}",
+              "type": "system",
+              "subtype": "api_error",
+              "level": "error",
+              "error": {
+                "message": "Connection error.",
+                "formatted": "Connection dropped (ECONNRESET)",
+                "connection": {
+                  "code": "ECONNRESET",
+                  "message": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()",
+                  "isSSLError": false
+                },
+                "isNetworkDown": false,
+                "rateLimits": null,
+                "noResponse": null
+              },
+              "retryInMs": "{ms}",
+              "retryAttempt": 9,
+              "maxRetries": 10,
+              "source": "connection_retry",
+              "uuid": "{uuid13}"
+            },
+            {
+              "parentUuid": "{uuid13}",
+              "type": "system",
+              "subtype": "api_error",
+              "level": "error",
+              "error": {
+                "message": "Connection error.",
+                "formatted": "Connection dropped (ECONNRESET)",
+                "connection": {
+                  "code": "ECONNRESET",
+                  "message": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()",
+                  "isSSLError": false
+                },
+                "isNetworkDown": false,
+                "rateLimits": null,
+                "noResponse": null
+              },
+              "retryInMs": "{ms}",
+              "retryAttempt": 10,
+              "maxRetries": 10,
+              "source": "connection_retry",
+              "uuid": "{uuid14}"
+            },
+            {
+              "parentUuid": "{uuid14}",
+              "type": "assistant",
+              "uuid": "{uuid15}",
+              "message": {
+                "diagnostics": null,
+                "id": "{uuid16}",
+                "container": null,
+                "model": "<synthetic>",
+                "role": "assistant",
+                "stop_details": null,
+                "stop_reason": "stop_sequence",
+                "stop_sequence": "",
+                "type": "message",
+                "usage": {
+                  "output_tokens_details": null,
+                  "input_tokens": 0,
+                  "output_tokens": 0,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": null,
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": null,
+                  "iterations": null,
+                  "speed": null,
+                  "fallback_credit": null
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "API Error: Connection dropped (ECONNRESET). Check the gateway set in ANTHROPIC_BASE_URL, then try again."
+                  }
+                ],
+                "context_management": null
+              },
+              "apiError": "connection_failed",
+              "error": "server_error",
+              "isApiErrorMessage": true,
+              "perTurnEffort": "medium",
+              "failedResponseHadNoToolCall": true,
+              "madeBy": "model"
+            }
+          ]
+        },
+        "observedExitMs": [
+          193095,
+          197544
+        ],
+        "observedGapsMs": [
+          [
+            587,
+            1163,
+            2346,
+            4789,
+            8940,
+            18378,
+            32642,
+            39662,
+            33275,
+            39668,
+            6
+          ],
+          [
+            612,
+            1126,
+            2409,
+            4845,
+            8275,
+            17445,
+            38073,
+            39278,
+            36965,
+            36823,
+            6
+          ]
+        ],
+        "requestWire": [
+          {
+            "seq": 1,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "omitted"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 2,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "omitted"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 3,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "omitted"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 4,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "omitted"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 5,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "omitted"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 6,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "omitted"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 7,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "omitted"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 8,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "omitted"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 9,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "omitted"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 10,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "omitted"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 11,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "omitted"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 12,
+            "stream": false,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "omitted"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          }
+        ],
+        "requestHistory": "every attempt sends the first request's user message and the environment message (with only the appended text of requestWire): [{\"role\": \"user\", \"content\": [\"{attributionReminder}\", {\"type\": \"text\", \"text\": \"Say hello.\\n\"}]}, \"{environmentMessage}\"]"
+      },
+      "providerArgs": [
+        "--reply",
+        "Hello world.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--tick-ms",
+        "250",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3",
+        "--respond",
+        "reset:3"
+      ],
+      "stdinUtf8": "Say hello.\n"
+    },
+    {
+      "variant": "json-every-stream-dropped",
+      "argv": [
+        "-p",
+        "--output-format",
+        "json"
+      ],
+      "runs": [
+        "fj-drop-every-1",
+        "fj-drop-every-2"
+      ],
+      "expected": {
+        "stdoutFraming": "one compact JSON object, then LF",
+        "result": {
+          "duration_api_ms": "{ms}",
+          "stop_reason": "stop_sequence",
+          "session_id": "{sessionId}",
+          "total_cost_usd": 0.0009679999999999998,
+          "usage": {
+            "input_tokens": 132,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "output_tokens": 11,
+            "output_tokens_details": {
+              "thinking_tokens": 0
+            },
+            "server_tool_use": {
+              "web_search_requests": 0,
+              "web_fetch_requests": 0
+            },
+            "service_tier": "standard",
+            "cache_creation": {
+              "ephemeral_1h_input_tokens": 0,
+              "ephemeral_5m_input_tokens": 0
+            },
+            "inference_geo": "",
+            "iterations": [],
+            "speed": "standard",
+            "fallback_credit": null
+          },
+          "modelUsage": {
+            "claude-opus-5-5": {
+              "inputTokens": 132,
+              "outputTokens": 22,
+              "cacheReadInputTokens": 0,
+              "cacheCreationInputTokens": 0,
+              "webSearchRequests": 0,
+              "costUSD": 0.0009679999999999998,
+              "contextWindow": 1000000,
+              "maxOutputTokens": 128000,
+              "thinkingTokens": 0,
+              "cacheCreationEphemeral5mInputTokens": 0,
+              "cacheCreationEphemeral1hInputTokens": 0,
+              "canonicalModel": "claude-opus-5-5",
+              "provider": "firstParty",
+              "costBasis": "list"
+            }
+          },
+          "permission_denials": [],
+          "terminal_reason": "api_error",
+          "fast_mode_state": "off",
+          "fast_mode_disabled_reason": "sdk_opt_in_required",
+          "subagent_stats": {
+            "spawned": 0,
+            "requested": {
+              "background": 0,
+              "foreground": 0,
+              "unset": 0
+            },
+            "started_in_background": 0,
+            "max_depth": 0,
+            "spawned_by_subagents": 0,
+            "completed": 0,
+            "failed": 0,
+            "killed": {
+              "parent": 0,
+              "user": 0,
+              "system": 0
+            },
+            "refused": {
+              "depth_limit": 0,
+              "concurrency_limit": 0,
+              "budget": 0
+            },
+            "by_type": {}
+          },
+          "safety_stops": 0,
+          "is_error": true,
+          "num_turns": 1,
+          "subtype": "success",
+          "api_error_status": null,
+          "api_error": "connection_failed",
+          "result": "API Error: Connection dropped (ECONNRESET). Check the gateway set in ANTHROPIC_BASE_URL, then try again.",
+          "type": "result",
+          "duration_ms": "{ms}",
+          "uuid": "{uuid1}",
+          "queued_turn_count": 0,
+          "result_index": 0
+        },
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "requests": [
+          {
+            "seq": 1,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": false
+            }
+          },
+          {
+            "seq": 2,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": false
+            }
+          },
+          {
+            "seq": 3,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": false
+            }
+          },
+          {
+            "seq": 4,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": false
+            }
+          },
+          {
+            "seq": 5,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": false
+            }
+          },
+          {
+            "seq": 6,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": false
+            }
+          },
+          {
+            "seq": 7,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": false
+            }
+          },
+          {
+            "seq": 8,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": false
+            }
+          },
+          {
+            "seq": 9,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": false
+            }
+          },
+          {
+            "seq": 10,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": false
+            }
+          },
+          {
+            "seq": 11,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": false
+            }
+          },
+          {
+            "seq": 12,
+            "stream": false,
+            "maxTokens": 64000,
+            "response": {
+              "status": 0,
+              "eventsWritten": 0,
+              "completed": false
+            }
+          }
+        ],
+        "sessionFile": {
+          "recordTypes": [
+            "queue-operation:enqueue",
+            "queue-operation:dequeue",
+            "user",
+            "attachment:environment",
+            "attachment:model",
+            "attachment:deferred_tools_delta",
+            "attachment:agent_listing_delta",
+            "attachment:skill_listing",
+            "attachment:session_context",
+            "attachment:date",
+            "attachment:remote_session_change",
+            "attachment:prompt_snapshot",
+            "api-request-shape",
+            "api-request-blob",
+            "api-request-blob",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "api-request",
+            "assistant"
+          ],
+          "metadataTypes": [
+            "api-request-route",
+            "atis-latch",
+            "cost-state",
+            "last-prompt"
+          ],
+          "conversation": [
+            {
+              "parentUuid": null,
+              "promptId": "{uuid2}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Say hello.\n"
+              },
+              "uuid": "{uuid3}",
+              "turnPromptId": "{uuid2}"
+            },
+            {
+              "parentUuid": "{uuid4}",
+              "type": "system",
+              "subtype": "api_error",
+              "level": "error",
+              "error": {
+                "message": "Connection error.",
+                "formatted": "Connection dropped (ECONNRESET)",
+                "connection": {
+                  "code": "ECONNRESET",
+                  "message": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()",
+                  "isSSLError": false
+                },
+                "isNetworkDown": false,
+                "rateLimits": null,
+                "noResponse": null
+              },
+              "retryInMs": "{ms}",
+              "retryAttempt": 1,
+              "maxRetries": 10,
+              "source": "connection_retry",
+              "uuid": "{uuid5}"
+            },
+            {
+              "parentUuid": "{uuid5}",
+              "type": "system",
+              "subtype": "api_error",
+              "level": "error",
+              "error": {
+                "message": "Connection error.",
+                "formatted": "Connection dropped (ECONNRESET)",
+                "connection": {
+                  "code": "ECONNRESET",
+                  "message": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()",
+                  "isSSLError": false
+                },
+                "isNetworkDown": false,
+                "rateLimits": null,
+                "noResponse": null
+              },
+              "retryInMs": "{ms}",
+              "retryAttempt": 2,
+              "maxRetries": 10,
+              "source": "connection_retry",
+              "uuid": "{uuid6}"
+            },
+            {
+              "parentUuid": "{uuid6}",
+              "type": "system",
+              "subtype": "api_error",
+              "level": "error",
+              "error": {
+                "message": "Connection error.",
+                "formatted": "Connection dropped (ECONNRESET)",
+                "connection": {
+                  "code": "ECONNRESET",
+                  "message": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()",
+                  "isSSLError": false
+                },
+                "isNetworkDown": false,
+                "rateLimits": null,
+                "noResponse": null
+              },
+              "retryInMs": "{ms}",
+              "retryAttempt": 3,
+              "maxRetries": 10,
+              "source": "connection_retry",
+              "uuid": "{uuid7}"
+            },
+            {
+              "parentUuid": "{uuid7}",
+              "type": "system",
+              "subtype": "api_error",
+              "level": "error",
+              "error": {
+                "message": "Connection error.",
+                "formatted": "Connection dropped (ECONNRESET)",
+                "connection": {
+                  "code": "ECONNRESET",
+                  "message": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()",
+                  "isSSLError": false
+                },
+                "isNetworkDown": false,
+                "rateLimits": null,
+                "noResponse": null
+              },
+              "retryInMs": "{ms}",
+              "retryAttempt": 4,
+              "maxRetries": 10,
+              "source": "connection_retry",
+              "uuid": "{uuid8}"
+            },
+            {
+              "parentUuid": "{uuid8}",
+              "type": "system",
+              "subtype": "api_error",
+              "level": "error",
+              "error": {
+                "message": "Connection error.",
+                "formatted": "Connection dropped (ECONNRESET)",
+                "connection": {
+                  "code": "ECONNRESET",
+                  "message": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()",
+                  "isSSLError": false
+                },
+                "isNetworkDown": false,
+                "rateLimits": null,
+                "noResponse": null
+              },
+              "retryInMs": "{ms}",
+              "retryAttempt": 5,
+              "maxRetries": 10,
+              "source": "connection_retry",
+              "uuid": "{uuid9}"
+            },
+            {
+              "parentUuid": "{uuid9}",
+              "type": "system",
+              "subtype": "api_error",
+              "level": "error",
+              "error": {
+                "message": "Connection error.",
+                "formatted": "Connection dropped (ECONNRESET)",
+                "connection": {
+                  "code": "ECONNRESET",
+                  "message": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()",
+                  "isSSLError": false
+                },
+                "isNetworkDown": false,
+                "rateLimits": null,
+                "noResponse": null
+              },
+              "retryInMs": "{ms}",
+              "retryAttempt": 6,
+              "maxRetries": 10,
+              "source": "connection_retry",
+              "uuid": "{uuid10}"
+            },
+            {
+              "parentUuid": "{uuid10}",
+              "type": "system",
+              "subtype": "api_error",
+              "level": "error",
+              "error": {
+                "message": "Connection error.",
+                "formatted": "Connection dropped (ECONNRESET)",
+                "connection": {
+                  "code": "ECONNRESET",
+                  "message": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()",
+                  "isSSLError": false
+                },
+                "isNetworkDown": false,
+                "rateLimits": null,
+                "noResponse": null
+              },
+              "retryInMs": "{ms}",
+              "retryAttempt": 7,
+              "maxRetries": 10,
+              "source": "connection_retry",
+              "uuid": "{uuid11}"
+            },
+            {
+              "parentUuid": "{uuid11}",
+              "type": "system",
+              "subtype": "api_error",
+              "level": "error",
+              "error": {
+                "message": "Connection error.",
+                "formatted": "Connection dropped (ECONNRESET)",
+                "connection": {
+                  "code": "ECONNRESET",
+                  "message": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()",
+                  "isSSLError": false
+                },
+                "isNetworkDown": false,
+                "rateLimits": null,
+                "noResponse": null
+              },
+              "retryInMs": "{ms}",
+              "retryAttempt": 8,
+              "maxRetries": 10,
+              "source": "connection_retry",
+              "uuid": "{uuid12}"
+            },
+            {
+              "parentUuid": "{uuid12}",
+              "type": "system",
+              "subtype": "api_error",
+              "level": "error",
+              "error": {
+                "message": "Connection error.",
+                "formatted": "Connection dropped (ECONNRESET)",
+                "connection": {
+                  "code": "ECONNRESET",
+                  "message": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()",
+                  "isSSLError": false
+                },
+                "isNetworkDown": false,
+                "rateLimits": null,
+                "noResponse": null
+              },
+              "retryInMs": "{ms}",
+              "retryAttempt": 9,
+              "maxRetries": 10,
+              "source": "connection_retry",
+              "uuid": "{uuid13}"
+            },
+            {
+              "parentUuid": "{uuid13}",
+              "type": "system",
+              "subtype": "api_error",
+              "level": "error",
+              "error": {
+                "message": "Connection error.",
+                "formatted": "Connection dropped (ECONNRESET)",
+                "connection": {
+                  "code": "ECONNRESET",
+                  "message": "ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()",
+                  "isSSLError": false
+                },
+                "isNetworkDown": false,
+                "rateLimits": null,
+                "noResponse": null
+              },
+              "retryInMs": "{ms}",
+              "retryAttempt": 10,
+              "maxRetries": 10,
+              "source": "connection_retry",
+              "uuid": "{uuid14}"
+            },
+            {
+              "parentUuid": "{uuid14}",
+              "type": "assistant",
+              "uuid": "{uuid15}",
+              "message": {
+                "diagnostics": null,
+                "id": "{uuid16}",
+                "container": null,
+                "model": "<synthetic>",
+                "role": "assistant",
+                "stop_details": null,
+                "stop_reason": "stop_sequence",
+                "stop_sequence": "",
+                "type": "message",
+                "usage": {
+                  "output_tokens_details": null,
+                  "input_tokens": 0,
+                  "output_tokens": 0,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": null,
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": null,
+                  "iterations": null,
+                  "speed": null,
+                  "fallback_credit": null
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "API Error: Connection dropped (ECONNRESET). Check the gateway set in ANTHROPIC_BASE_URL, then try again."
+                  }
+                ],
+                "context_management": null
+              },
+              "apiError": "connection_failed",
+              "error": "server_error",
+              "isApiErrorMessage": true,
+              "perTurnEffort": "medium",
+              "failedResponseHadNoToolCall": true,
+              "madeBy": "model"
+            }
+          ]
+        },
+        "observedExitMs": [
+          204471,
+          186866
+        ],
+        "observedGapsMs": [
+          [
+            519,
+            1046,
+            2480,
+            4898,
+            9171,
+            19103,
+            36468,
+            39918,
+            39361,
+            39776,
+            4
+          ],
+          [
+            624,
+            1088,
+            2234,
+            4818,
+            9888,
+            18189,
+            33399,
+            34888,
+            32904,
+            37130,
+            5
+          ]
+        ],
+        "requestWire": [
+          {
+            "seq": 1,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "omitted"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 2,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "omitted"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 3,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "omitted"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 4,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "omitted"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 5,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "omitted"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 6,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "omitted"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 7,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "omitted"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 8,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "omitted"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 9,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "omitted"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 10,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "omitted"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 11,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "omitted"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 12,
+            "stream": false,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "omitted"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          }
+        ],
+        "requestHistory": "every attempt sends the first request's user message and the environment message (with only the appended text of requestWire): [{\"role\": \"user\", \"content\": [\"{attributionReminder}\", {\"type\": \"text\", \"text\": \"Say hello.\\n\"}]}, \"{environmentMessage}\"]"
+      },
+      "providerArgs": [
+        "--reply",
+        "Hello world.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--tick-ms",
+        "250",
+        "--respond",
+        "drop:3",
+        "--respond",
+        "drop:3",
+        "--respond",
+        "drop:3",
+        "--respond",
+        "drop:3",
+        "--respond",
+        "drop:3",
+        "--respond",
+        "drop:3",
+        "--respond",
+        "drop:3",
+        "--respond",
+        "drop:3",
+        "--respond",
+        "drop:3",
+        "--respond",
+        "drop:3",
+        "--respond",
+        "drop:3",
+        "--respond",
+        "drop:3",
+        "--respond",
+        "drop:3",
+        "--respond",
+        "drop:3"
+      ],
+      "stdinUtf8": "Say hello.\n"
+    },
+    {
+      "variant": "stream-json-401-every-attempt",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "runs": [
+        "fsj-401-every-1",
+        "fsj-401-every-2"
+      ],
+      "expected": {
+        "stdoutFraming": "one compact JSON record per line, each terminated by LF",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 1,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 401,
+              "error": "authentication_failed",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid1}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 2,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 401,
+              "error": "authentication_failed",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid2}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 3,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 401,
+              "error": "authentication_failed",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid3}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 4,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 401,
+              "error": "authentication_failed",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid4}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 5,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 401,
+              "error": "authentication_failed",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid5}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 6,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 401,
+              "error": "authentication_failed",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid6}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 7,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 401,
+              "error": "authentication_failed",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid7}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 8,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 401,
+              "error": "authentication_failed",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid8}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 9,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 401,
+              "error": "authentication_failed",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid9}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 10,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 401,
+              "error": "authentication_failed",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid10}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "assistant (synthetic)",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "diagnostics": null,
+                "id": "{uuid11}",
+                "container": null,
+                "model": "<synthetic>",
+                "role": "assistant",
+                "stop_details": null,
+                "stop_reason": "stop_sequence",
+                "stop_sequence": "",
+                "type": "message",
+                "usage": {
+                  "output_tokens_details": null,
+                  "input_tokens": 0,
+                  "output_tokens": 0,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": null,
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": null,
+                  "iterations": null,
+                  "speed": null,
+                  "fallback_credit": null
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Invalid API key · Fix external API key"
+                  }
+                ],
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid12}",
+              "timestamp": "{isoTime}",
+              "error": "authentication_failed",
+              "request_id": "req_mock_000011",
+              "is_api_error_message": true,
+              "api_error_status": 401,
+              "api_error_type": "authentication_error"
+            }
+          },
+          {
+            "record": "result/success with is_error true",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "stop_sequence",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0,
+              "usage": {
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "input_tokens": 0,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 0,
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {},
+              "permission_denials": [],
+              "terminal_reason": "api_error",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": true,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": 401,
+              "api_error_type": "authentication_error",
+              "result": "Invalid API key · Fix external API key",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid13}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {},
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "requests": [
+          {
+            "seq": 1,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 401,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "seq": 2,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 401,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "seq": 3,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 401,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "seq": 4,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 401,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "seq": 5,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 401,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "seq": 6,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 401,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "seq": 7,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 401,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "seq": 8,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 401,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "seq": 9,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 401,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "seq": 10,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 401,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "seq": 11,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 401,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          }
+        ],
+        "sessionFile": {
+          "recordTypes": [
+            "queue-operation:enqueue",
+            "queue-operation:dequeue",
+            "user",
+            "attachment:environment",
+            "attachment:model",
+            "attachment:deferred_tools_delta",
+            "attachment:agent_listing_delta",
+            "attachment:skill_listing",
+            "attachment:session_context",
+            "attachment:date",
+            "attachment:remote_session_change",
+            "attachment:prompt_snapshot",
+            "api-request-shape",
+            "api-request-blob",
+            "api-request-blob",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "assistant"
+          ],
+          "metadataTypes": [
+            "api-request-route",
+            "atis-latch",
+            "cost-state",
+            "last-prompt"
+          ],
+          "conversation": [
+            {
+              "parentUuid": null,
+              "promptId": "{uuid14}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Say hello.\n"
+              },
+              "uuid": "{uuid15}",
+              "turnPromptId": "{uuid14}"
+            },
+            {
+              "parentUuid": "{uuid16}",
+              "type": "system",
+              "subtype": "api_error",
+              "level": "error",
+              "error": {
+                "message": "401 {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid x-api-key\"}}",
+                "status": 401,
+                "requestId": "req_mock_000001",
+                "formatted": "401 invalid x-api-key",
+                "connection": null,
+                "isNetworkDown": false,
+                "rateLimits": null,
+                "noResponse": null
+              },
+              "retryInMs": "{ms}",
+              "retryAttempt": 1,
+              "maxRetries": 10,
+              "source": "request_retry",
+              "uuid": "{uuid17}"
+            },
+            {
+              "parentUuid": "{uuid17}",
+              "type": "system",
+              "subtype": "api_error",
+              "level": "error",
+              "error": {
+                "message": "401 {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid x-api-key\"}}",
+                "status": 401,
+                "requestId": "req_mock_000002",
+                "formatted": "401 invalid x-api-key",
+                "connection": null,
+                "isNetworkDown": false,
+                "rateLimits": null,
+                "noResponse": null
+              },
+              "retryInMs": "{ms}",
+              "retryAttempt": 2,
+              "maxRetries": 10,
+              "source": "request_retry",
+              "uuid": "{uuid18}"
+            },
+            {
+              "parentUuid": "{uuid18}",
+              "type": "system",
+              "subtype": "api_error",
+              "level": "error",
+              "error": {
+                "message": "401 {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid x-api-key\"}}",
+                "status": 401,
+                "requestId": "req_mock_000003",
+                "formatted": "401 invalid x-api-key",
+                "connection": null,
+                "isNetworkDown": false,
+                "rateLimits": null,
+                "noResponse": null
+              },
+              "retryInMs": "{ms}",
+              "retryAttempt": 3,
+              "maxRetries": 10,
+              "source": "request_retry",
+              "uuid": "{uuid19}"
+            },
+            {
+              "parentUuid": "{uuid19}",
+              "type": "system",
+              "subtype": "api_error",
+              "level": "error",
+              "error": {
+                "message": "401 {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid x-api-key\"}}",
+                "status": 401,
+                "requestId": "req_mock_000004",
+                "formatted": "401 invalid x-api-key",
+                "connection": null,
+                "isNetworkDown": false,
+                "rateLimits": null,
+                "noResponse": null
+              },
+              "retryInMs": "{ms}",
+              "retryAttempt": 4,
+              "maxRetries": 10,
+              "source": "request_retry",
+              "uuid": "{uuid20}"
+            },
+            {
+              "parentUuid": "{uuid20}",
+              "type": "system",
+              "subtype": "api_error",
+              "level": "error",
+              "error": {
+                "message": "401 {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid x-api-key\"}}",
+                "status": 401,
+                "requestId": "req_mock_000005",
+                "formatted": "401 invalid x-api-key",
+                "connection": null,
+                "isNetworkDown": false,
+                "rateLimits": null,
+                "noResponse": null
+              },
+              "retryInMs": "{ms}",
+              "retryAttempt": 5,
+              "maxRetries": 10,
+              "source": "request_retry",
+              "uuid": "{uuid21}"
+            },
+            {
+              "parentUuid": "{uuid21}",
+              "type": "system",
+              "subtype": "api_error",
+              "level": "error",
+              "error": {
+                "message": "401 {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid x-api-key\"}}",
+                "status": 401,
+                "requestId": "req_mock_000006",
+                "formatted": "401 invalid x-api-key",
+                "connection": null,
+                "isNetworkDown": false,
+                "rateLimits": null,
+                "noResponse": null
+              },
+              "retryInMs": "{ms}",
+              "retryAttempt": 6,
+              "maxRetries": 10,
+              "source": "request_retry",
+              "uuid": "{uuid22}"
+            },
+            {
+              "parentUuid": "{uuid22}",
+              "type": "system",
+              "subtype": "api_error",
+              "level": "error",
+              "error": {
+                "message": "401 {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid x-api-key\"}}",
+                "status": 401,
+                "requestId": "req_mock_000007",
+                "formatted": "401 invalid x-api-key",
+                "connection": null,
+                "isNetworkDown": false,
+                "rateLimits": null,
+                "noResponse": null
+              },
+              "retryInMs": "{ms}",
+              "retryAttempt": 7,
+              "maxRetries": 10,
+              "source": "request_retry",
+              "uuid": "{uuid23}"
+            },
+            {
+              "parentUuid": "{uuid23}",
+              "type": "system",
+              "subtype": "api_error",
+              "level": "error",
+              "error": {
+                "message": "401 {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid x-api-key\"}}",
+                "status": 401,
+                "requestId": "req_mock_000008",
+                "formatted": "401 invalid x-api-key",
+                "connection": null,
+                "isNetworkDown": false,
+                "rateLimits": null,
+                "noResponse": null
+              },
+              "retryInMs": "{ms}",
+              "retryAttempt": 8,
+              "maxRetries": 10,
+              "source": "request_retry",
+              "uuid": "{uuid24}"
+            },
+            {
+              "parentUuid": "{uuid24}",
+              "type": "system",
+              "subtype": "api_error",
+              "level": "error",
+              "error": {
+                "message": "401 {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid x-api-key\"}}",
+                "status": 401,
+                "requestId": "req_mock_000009",
+                "formatted": "401 invalid x-api-key",
+                "connection": null,
+                "isNetworkDown": false,
+                "rateLimits": null,
+                "noResponse": null
+              },
+              "retryInMs": "{ms}",
+              "retryAttempt": 9,
+              "maxRetries": 10,
+              "source": "request_retry",
+              "uuid": "{uuid25}"
+            },
+            {
+              "parentUuid": "{uuid25}",
+              "type": "system",
+              "subtype": "api_error",
+              "level": "error",
+              "error": {
+                "message": "401 {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid x-api-key\"}}",
+                "status": 401,
+                "requestId": "req_mock_000010",
+                "formatted": "401 invalid x-api-key",
+                "connection": null,
+                "isNetworkDown": false,
+                "rateLimits": null,
+                "noResponse": null
+              },
+              "retryInMs": "{ms}",
+              "retryAttempt": 10,
+              "maxRetries": 10,
+              "source": "request_retry",
+              "uuid": "{uuid26}"
+            },
+            {
+              "parentUuid": "{uuid26}",
+              "type": "assistant",
+              "uuid": "{uuid12}",
+              "message": {
+                "diagnostics": null,
+                "id": "{uuid11}",
+                "container": null,
+                "model": "<synthetic>",
+                "role": "assistant",
+                "stop_details": null,
+                "stop_reason": "stop_sequence",
+                "stop_sequence": "",
+                "type": "message",
+                "usage": {
+                  "output_tokens_details": null,
+                  "input_tokens": 0,
+                  "output_tokens": 0,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": null,
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": null,
+                  "iterations": null,
+                  "speed": null,
+                  "fallback_credit": null
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Invalid API key · Fix external API key"
+                  }
+                ],
+                "context_management": null
+              },
+              "requestId": "req_mock_000011",
+              "error": "authentication_failed",
+              "isApiErrorMessage": true,
+              "apiErrorStatus": 401,
+              "apiErrorType": "authentication_error",
+              "perTurnEffort": "medium",
+              "failedResponseHadNoToolCall": true,
+              "madeBy": "model"
+            }
+          ]
+        },
+        "observedExitMs": [
+          176977,
+          180535
+        ],
+        "observedGapsMs": [
+          [
+            634,
+            1063,
+            2439,
+            4385,
+            9330,
+            19009,
+            33560,
+            32393,
+            36241,
+            37278
+          ],
+          [
+            557,
+            1028,
+            2425,
+            4956,
+            9742,
+            18372,
+            37965,
+            34005,
+            34536,
+            36307
+          ]
+        ],
+        "requestWire": [
+          {
+            "seq": 1,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24",
+              "thinking-display-updates-2026-08-18"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "updates"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 2,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24",
+              "thinking-display-updates-2026-08-18"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "updates"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 3,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24",
+              "thinking-display-updates-2026-08-18"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "updates"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 4,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24",
+              "thinking-display-updates-2026-08-18"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "updates"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 5,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24",
+              "thinking-display-updates-2026-08-18"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "updates"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 6,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24",
+              "thinking-display-updates-2026-08-18"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "updates"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 7,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24",
+              "thinking-display-updates-2026-08-18"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "updates"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 8,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24",
+              "thinking-display-updates-2026-08-18"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "updates"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 9,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24",
+              "thinking-display-updates-2026-08-18"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "updates"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 10,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24",
+              "thinking-display-updates-2026-08-18"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "updates"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 11,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24",
+              "thinking-display-updates-2026-08-18"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "updates"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          }
+        ],
+        "requestHistory": "every attempt sends the first request's user message and the environment message (with only the appended text of requestWire): [{\"role\": \"user\", \"content\": [\"{attributionReminder}\", {\"type\": \"text\", \"text\": \"Say hello.\\n\"}]}, \"{environmentMessage}\"]",
+        "observedRetryDelayMs": [
+          [
+            611,
+            1057,
+            2433,
+            4380,
+            9324,
+            19003,
+            33555,
+            32388,
+            36235,
+            37272
+          ],
+          [
+            529,
+            1023,
+            2420,
+            4952,
+            9736,
+            18366,
+            37959,
+            34000,
+            34529,
+            36301
+          ]
+        ]
+      },
+      "providerArgs": [
+        "--reply",
+        "Hello world.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--respond",
+        "status:401",
+        "--respond",
+        "status:401",
+        "--respond",
+        "status:401",
+        "--respond",
+        "status:401",
+        "--respond",
+        "status:401",
+        "--respond",
+        "status:401",
+        "--respond",
+        "status:401",
+        "--respond",
+        "status:401",
+        "--respond",
+        "status:401",
+        "--respond",
+        "status:401",
+        "--respond",
+        "status:401",
+        "--respond",
+        "status:401",
+        "--respond",
+        "status:401",
+        "--respond",
+        "status:401"
+      ],
+      "stdinUtf8": "Say hello.\n"
+    },
+    {
+      "variant": "stream-json-400-every-attempt",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "runs": [
+        "fsj-400-every-1",
+        "fsj-400-every-2"
+      ],
+      "expected": {
+        "stdoutFraming": "one compact JSON record per line, each terminated by LF",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "assistant (synthetic)",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "diagnostics": null,
+                "id": "{uuid1}",
+                "container": null,
+                "model": "<synthetic>",
+                "role": "assistant",
+                "stop_details": null,
+                "stop_reason": "stop_sequence",
+                "stop_sequence": "",
+                "type": "message",
+                "usage": {
+                  "output_tokens_details": null,
+                  "input_tokens": 0,
+                  "output_tokens": 0,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": null,
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": null,
+                  "iterations": null,
+                  "speed": null,
+                  "fallback_credit": null
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "API Error: 400 mock-provider: invalid request"
+                  }
+                ],
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid2}",
+              "timestamp": "{isoTime}",
+              "error": "unknown",
+              "request_id": "req_mock_000006",
+              "is_api_error_message": true,
+              "api_error_status": 400,
+              "api_error_type": "invalid_request_error"
+            }
+          },
+          {
+            "record": "result/success with is_error true",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "stop_sequence",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0,
+              "usage": {
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "input_tokens": 0,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 0,
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {},
+              "permission_denials": [],
+              "terminal_reason": "api_error",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": true,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": 400,
+              "api_error_type": "invalid_request_error",
+              "result": "API Error: 400 mock-provider: invalid request",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid3}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {},
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "requests": [
+          {
+            "seq": 1,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 400,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "seq": 2,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 400,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "seq": 3,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 400,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "seq": 4,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 400,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "seq": 5,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 400,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "seq": 6,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 400,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          }
+        ],
+        "sessionFile": {
+          "recordTypes": [
+            "queue-operation:enqueue",
+            "queue-operation:dequeue",
+            "user",
+            "attachment:environment",
+            "attachment:model",
+            "attachment:deferred_tools_delta",
+            "attachment:agent_listing_delta",
+            "attachment:skill_listing",
+            "attachment:session_context",
+            "attachment:date",
+            "attachment:remote_session_change",
+            "attachment:prompt_snapshot",
+            "api-request-shape",
+            "api-request-blob",
+            "api-request-blob",
+            "api-request",
+            "api-request",
+            "api-request",
+            "api-request-shape",
+            "api-request-blob",
+            "api-request",
+            "api-request",
+            "api-request",
+            "assistant"
+          ],
+          "metadataTypes": [
+            "api-request-route",
+            "atis-latch",
+            "cost-state",
+            "last-prompt"
+          ],
+          "conversation": [
+            {
+              "parentUuid": null,
+              "promptId": "{uuid4}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Say hello.\n"
+              },
+              "uuid": "{uuid5}",
+              "turnPromptId": "{uuid4}"
+            },
+            {
+              "parentUuid": "{uuid6}",
+              "type": "assistant",
+              "uuid": "{uuid2}",
+              "message": {
+                "diagnostics": null,
+                "id": "{uuid1}",
+                "container": null,
+                "model": "<synthetic>",
+                "role": "assistant",
+                "stop_details": null,
+                "stop_reason": "stop_sequence",
+                "stop_sequence": "",
+                "type": "message",
+                "usage": {
+                  "output_tokens_details": null,
+                  "input_tokens": 0,
+                  "output_tokens": 0,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": null,
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": null,
+                  "iterations": null,
+                  "speed": null,
+                  "fallback_credit": null
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "API Error: 400 mock-provider: invalid request"
+                  }
+                ],
+                "context_management": null
+              },
+              "requestId": "req_mock_000006",
+              "error": "unknown",
+              "isApiErrorMessage": true,
+              "apiErrorStatus": 400,
+              "apiErrorType": "invalid_request_error",
+              "perTurnEffort": "medium",
+              "failedResponseHadNoToolCall": true,
+              "madeBy": "model"
+            }
+          ]
+        },
+        "observedExitMs": [
+          722,
+          648
+        ],
+        "observedGapsMs": [
+          [
+            7,
+            3,
+            16,
+            4,
+            5
+          ],
+          [
+            4,
+            2,
+            10,
+            2,
+            2
+          ]
+        ],
+        "requestWire": [
+          {
+            "seq": 1,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24",
+              "thinking-display-updates-2026-08-18"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "updates"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 2,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24",
+              "thinking-display-updates-2026-08-18"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "updates"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 3,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24"
+            ],
+            "thinking": {
+              "type": "adaptive"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 4,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "effort-2025-11-24",
+              "thinking-display-updates-2026-08-18"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "updates"
+            },
+            "tools": 23,
+            "toolsWithDeferLoading": 0,
+            "environmentTextAppended": "\n\nToolSearch is no longer available. Tools listed earlier as deferred that are still available are declared in full: call them directly.",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 5,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "effort-2025-11-24",
+              "thinking-display-updates-2026-08-18"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "updates"
+            },
+            "tools": 23,
+            "toolsWithDeferLoading": 0,
+            "environmentTextAppended": "\n\nToolSearch is no longer available. Tools listed earlier as deferred that are still available are declared in full: call them directly.",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 6,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "effort-2025-11-24"
+            ],
+            "thinking": {
+              "type": "adaptive"
+            },
+            "tools": 23,
+            "toolsWithDeferLoading": 0,
+            "environmentTextAppended": "\n\nToolSearch is no longer available. Tools listed earlier as deferred that are still available are declared in full: call them directly.",
+            "userMessageSameAsFirst": true
+          }
+        ],
+        "requestHistory": "every attempt sends the first request's user message and the environment message (with only the appended text of requestWire): [{\"role\": \"user\", \"content\": [\"{attributionReminder}\", {\"type\": \"text\", \"text\": \"Say hello.\\n\"}]}, \"{environmentMessage}\"]"
+      },
+      "providerArgs": [
+        "--reply",
+        "Hello world.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400",
+        "--respond",
+        "status:400"
+      ],
+      "stdinUtf8": "Say hello.\n"
+    },
+    {
+      "variant": "stream-json-401-then-success",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "runs": [
+        "fsj-401-once-1",
+        "fsj-401-once-2"
+      ],
+      "expected": {
+        "stdoutFraming": "one compact JSON record per line, each terminated by LF",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 1,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 401,
+              "error": "authentication_failed",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid1}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "id": "msg_mock_000002",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hello world."
+                  }
+                ],
+                "stop_reason": null,
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 1
+                },
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid2}",
+              "timestamp": "{isoTime}",
+              "request_id": "req_mock_000002"
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "end_turn",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0.00014800000000000002,
+              "usage": {
+                "input_tokens": 12,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 5,
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 5,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00014800000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "Hello world.",
+              "ttft_ms": "{ms}",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid3}",
+              "ttft_stream_ms": "{ms}",
+              "time_to_request_ms": "{ms}",
+              "first_content_frame_ms": "{ms}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 5,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00014800000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "requests": [
+          {
+            "seq": 1,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 401,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "seq": 2,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 200,
+              "eventsWritten": 7,
+              "completed": true
+            }
+          }
+        ],
+        "sessionFile": {
+          "recordTypes": [
+            "queue-operation:enqueue",
+            "queue-operation:dequeue",
+            "user",
+            "attachment:environment",
+            "attachment:model",
+            "attachment:deferred_tools_delta",
+            "attachment:agent_listing_delta",
+            "attachment:skill_listing",
+            "attachment:session_context",
+            "attachment:date",
+            "attachment:remote_session_change",
+            "attachment:prompt_snapshot",
+            "api-request-shape",
+            "api-request-blob",
+            "api-request-blob",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "assistant",
+            "attachment:prompt_snapshot"
+          ],
+          "metadataTypes": [
+            "api-request-route",
+            "atis-latch",
+            "cost-state",
+            "last-prompt"
+          ],
+          "conversation": [
+            {
+              "parentUuid": null,
+              "promptId": "{uuid4}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Say hello.\n"
+              },
+              "uuid": "{uuid5}",
+              "turnPromptId": "{uuid4}"
+            },
+            {
+              "parentUuid": "{uuid6}",
+              "type": "system",
+              "subtype": "api_error",
+              "level": "error",
+              "error": {
+                "message": "401 {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid x-api-key\"}}",
+                "status": 401,
+                "requestId": "req_mock_000001",
+                "formatted": "401 invalid x-api-key",
+                "connection": null,
+                "isNetworkDown": false,
+                "rateLimits": null,
+                "noResponse": null
+              },
+              "retryInMs": "{ms}",
+              "retryAttempt": 1,
+              "maxRetries": 10,
+              "source": "request_retry",
+              "uuid": "{uuid7}"
+            },
+            {
+              "parentUuid": "{uuid7}",
+              "message": {
+                "id": "msg_mock_000002",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hello world."
+                  }
+                ],
+                "stop_reason": "end_turn",
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 5,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "stop_details": null
+              },
+              "apiBlockIndex": 0,
+              "requestId": "req_mock_000002",
+              "requestRef": "{uuid8}",
+              "requestedModel": "claude-opus-5-5",
+              "promptCacheRequested": "5m",
+              "type": "assistant",
+              "uuid": "{uuid2}",
+              "effort": "medium",
+              "perTurnEffort": "medium",
+              "madeBy": "model"
+            }
+          ]
+        },
+        "observedExitMs": [
+          1236,
+          1227
+        ],
+        "observedGapsMs": [
+          [
+            637
+          ],
+          [
+            599
+          ]
+        ],
+        "requestWire": [
+          {
+            "seq": 1,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24",
+              "thinking-display-updates-2026-08-18"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "updates"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 2,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24",
+              "thinking-display-updates-2026-08-18"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "updates"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          }
+        ],
+        "requestHistory": "every attempt sends the first request's user message and the environment message (with only the appended text of requestWire): [{\"role\": \"user\", \"content\": [\"{attributionReminder}\", {\"type\": \"text\", \"text\": \"Say hello.\\n\"}]}, \"{environmentMessage}\"]",
+        "observedRetryDelayMs": [
+          [
+            614
+          ],
+          [
+            573
+          ]
+        ]
+      },
+      "providerArgs": [
+        "--reply",
+        "Follow-up reply.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--respond",
+        "status:401",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "stdinUtf8": "Say hello.\n"
+    },
+    {
+      "variant": "stream-json-400-then-success",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "runs": [
+        "fsj-400-once-1",
+        "fsj-400-once-2"
+      ],
+      "expected": {
+        "stdoutFraming": "one compact JSON record per line, each terminated by LF",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "id": "msg_mock_000002",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hello world."
+                  }
+                ],
+                "stop_reason": null,
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 1
+                },
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid1}",
+              "timestamp": "{isoTime}",
+              "request_id": "req_mock_000002"
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "end_turn",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0.00014800000000000002,
+              "usage": {
+                "input_tokens": 12,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 5,
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 5,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00014800000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "Hello world.",
+              "ttft_ms": "{ms}",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid2}",
+              "ttft_stream_ms": "{ms}",
+              "time_to_request_ms": "{ms}",
+              "first_content_frame_ms": "{ms}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 5,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00014800000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "requests": [
+          {
+            "seq": 1,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 400,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "seq": 2,
+            "stream": true,
+            "maxTokens": 128000,
+            "response": {
+              "status": 200,
+              "eventsWritten": 7,
+              "completed": true
+            }
+          }
+        ],
+        "sessionFile": {
+          "recordTypes": [
+            "queue-operation:enqueue",
+            "queue-operation:dequeue",
+            "user",
+            "attachment:environment",
+            "attachment:model",
+            "attachment:deferred_tools_delta",
+            "attachment:agent_listing_delta",
+            "attachment:skill_listing",
+            "attachment:session_context",
+            "attachment:date",
+            "attachment:remote_session_change",
+            "attachment:prompt_snapshot",
+            "api-request-shape",
+            "api-request-blob",
+            "api-request-blob",
+            "api-request",
+            "api-request",
+            "assistant",
+            "attachment:prompt_snapshot"
+          ],
+          "metadataTypes": [
+            "api-request-route",
+            "atis-latch",
+            "cost-state",
+            "last-prompt"
+          ],
+          "conversation": [
+            {
+              "parentUuid": null,
+              "promptId": "{uuid3}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Say hello.\n"
+              },
+              "uuid": "{uuid4}",
+              "turnPromptId": "{uuid3}"
+            },
+            {
+              "parentUuid": "{uuid5}",
+              "message": {
+                "id": "msg_mock_000002",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hello world."
+                  }
+                ],
+                "stop_reason": "end_turn",
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 5,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "stop_details": null
+              },
+              "apiBlockIndex": 0,
+              "requestId": "req_mock_000002",
+              "requestRef": "{uuid6}",
+              "requestedModel": "claude-opus-5-5",
+              "promptCacheRequested": "5m",
+              "type": "assistant",
+              "uuid": "{uuid1}",
+              "effort": "medium",
+              "perTurnEffort": "medium",
+              "madeBy": "model"
+            }
+          ]
+        },
+        "observedExitMs": [
+          668,
+          738
+        ],
+        "observedGapsMs": [
+          [
+            6
+          ],
+          [
+            7
+          ]
+        ],
+        "requestWire": [
+          {
+            "seq": 1,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "thinking-token-count-2026-05-13",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24",
+              "thinking-display-updates-2026-08-18"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "updates"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          },
+          {
+            "seq": 2,
+            "stream": true,
+            "anthropicBeta": [
+              "claude-code-20250219",
+              "interleaved-thinking-2025-05-14",
+              "context-management-2025-06-27",
+              "per-turn-control-2026-07-01",
+              "mid-conversation-tool-changes-2026-07-01",
+              "advanced-tool-use-2025-11-20",
+              "effort-2025-11-24",
+              "thinking-display-updates-2026-08-18"
+            ],
+            "thinking": {
+              "type": "adaptive",
+              "display": "updates"
+            },
+            "tools": 14,
+            "toolsWithDeferLoading": 1,
+            "environmentTextAppended": "",
+            "userMessageSameAsFirst": true
+          }
+        ],
+        "requestHistory": "every attempt sends the first request's user message and the environment message (with only the appended text of requestWire): [{\"role\": \"user\", \"content\": [\"{attributionReminder}\", {\"type\": \"text\", \"text\": \"Say hello.\\n\"}]}, \"{environmentMessage}\"]"
+      },
+      "providerArgs": [
+        "--reply",
+        "Follow-up reply.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--respond",
+        "status:400",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "stdinUtf8": "Say hello.\n"
+    }
+  ],
+  "files": {
+    "per variant": {
+      "json-every-stream-reset, json-every-stream-dropped, stream-json-401-every-attempt": {
+        "app data (Roaming and Local)": "no entries",
+        "credentialManager": "no target added or removed",
+        "home": "no entries outside the probe directories",
+        "profile": [
+          ".claude.json",
+          ".last-cleanup",
+          "backups/",
+          "backups/.claude.json.backup.{epochMs}",
+          "plugins/",
+          "plugins/store/",
+          "plugins/store/cc-plugin-agents-md_builtin-{hash}.json",
+          "projects/",
+          "projects/{projectKey}/",
+          "projects/{projectKey}/memory/",
+          "projects/{projectKey}/{uuid}.jsonl",
+          "sessions/"
+        ],
+        "temporary directory": [
+          "claude/"
+        ],
+        "workspace": "no entries"
+      },
+      "stream-json-400-every-attempt, stream-json-400-then-success": {
+        "app data (Roaming and Local)": "no entries",
+        "credentialManager": "no target added or removed",
+        "home": "no entries outside the probe directories",
+        "profile": [
+          ".claude.json",
+          "backups/",
+          "backups/.claude.json.backup.{epochMs}",
+          "plugins/",
+          "plugins/store/",
+          "plugins/store/cc-plugin-agents-md_builtin-{hash}.json",
+          "projects/",
+          "projects/{projectKey}/",
+          "projects/{projectKey}/memory/",
+          "projects/{projectKey}/{uuid}.jsonl",
+          "sessions/"
+        ],
+        "temporary directory": [
+          "claude/"
+        ],
+        "temporary directory, only in some runs (timing-dependent, not compared)": [
+          "claude/fswatch-probe-{hex12}/",
+          "claude/fswatch-probe-{hex12}/probe"
+        ],
+        "workspace": "no entries"
+      },
+      "stream-json-401-then-success": {
+        "app data (Roaming and Local)": "no entries",
+        "credentialManager": "no target added or removed",
+        "home": "no entries outside the probe directories",
+        "profile": [
+          ".claude.json",
+          "backups/",
+          "backups/.claude.json.backup.{epochMs}",
+          "plugins/",
+          "plugins/store/",
+          "plugins/store/cc-plugin-agents-md_builtin-{hash}.json",
+          "projects/",
+          "projects/{projectKey}/",
+          "projects/{projectKey}/memory/",
+          "projects/{projectKey}/{uuid}.jsonl",
+          "sessions/"
+        ],
+        "temporary directory": [
+          "claude/"
+        ],
+        "workspace": "no entries"
+      }
+    },
+    "note": "claude/fswatch-probe-{hex12}/ is the settings watcher's file-watch probe, which ADR 0015 leaves out of the comparison. Static reading (chunk-yx01g0pp.js, started from chunk-dje6kbv4.js when the settings watcher starts): the probe makes that directory and its probe file, rewrites the file every 100 ms until the watcher reports a change or 1500 ms pass, waits 200 ms, closes the watcher and removes the directory; a process that exits before the removal leaves it behind. Observed: present in every run of evidenceId (exits 648-738 ms) and of runs 1-3 of the re-measurement (exits 528-671 ms); in remeasurement.concurrent left in 2 of 2 runs (exits 600-624 ms); gone in both runs of remeasurement.control (exits 2645 and 2636 ms); absent in the verifier's 4 extra concurrent runs of the two 400 variants (evidence a14e06a8-dc28-4a5f-b0ab-9174a98643ac, b1x/, exits 1382-1498 ms), present in its b1/ runs of both (exits 705-737 ms). The exit time alone does not decide it: across the five fixtures rejected with it, the re-measurement kept it in run fix-u-usage-2, which exited 1432 ms after start, while the verifier's run v-q3 (a14e06a8-dc28-4a5f-b0ab-9174a98643ac, b2/) lost it at 1105 ms."
+  },
+  "normalizations": [
+    "{sessionId} is the run's session id. {uuid1}, {uuid2}, ... stand for the UUIDs of a run, numbered by first appearance across stdout and then the session file, so equal labels are equal values within a run.",
+    "{isoTime} is an ISO-8601 UTC time with milliseconds; \"{ms}\" is a duration in milliseconds; {epochMs} is a Unix time in milliseconds; {hash} is a hex digest that depends on the request.",
+    "{mockPort} is the mock's loopback port, chosen per run. {workspace} and {home} are the run's workspace and home directories; {projectKey} is the profile's project folder name for the workspace.",
+    "{packageVersion} is the comparator's version, 2.1.337.",
+    "msg_mock_{seq} and req_mock_{seq} are the mock's own ids; {seq} counts the mock's requests from 1, zero-padded to six digits.",
+    "In request histories, {attributionReminder} is the first user message's leading system-reminder block (commit and pull-request attribution) and {environmentMessage} is the role-system message that follows the first user message (environment, model, deferred tools, agents and skills); both are the same in every request of a run. Every other block is given exactly.",
+    "Session-file conversation records are given without their envelope fields (userType, entrypoint, cwd, sessionId, version, gitBranch, timestamp, isSidechain, permissionMode, promptSource, sentAtMs, rowSource, turnOrigin, turnPosition, slug), which are as in any print run of the same session. sessionFile.recordTypes leaves out the bookkeeping records listed in sessionFile.metadataTypes (last-prompt, atis-latch, api-request-route, cost-state), whose number and position vary with timing.",
+    "Every observed* value is per run, in the order of the variant's runs; observed values are not compared.",
+    "observedRetryDelayMs lists each run's announced retry_delay_ms values in order; they are jittered and not compared."
+  ],
+  "coverage": "Each variant ran twice in separate fresh profiles; both runs agreed on stdout records (retry_delay_ms and durations normalized), stderr, exit status, request count, the anthropic-beta header and body changes of every attempt, and the session file. Not covered: 400 bodies that name a beta or a parameter, a 401 with a key helper or OAuth, the text output format, and json output after a 400. The re-measurement (remeasurement.evidenceId) ran every variant of the files group 'stream-json-400-every-attempt, stream-json-400-then-success' three more times and matched every compared value; the file-watch probe's directory is timing-dependent and not compared (files.note)."
+}

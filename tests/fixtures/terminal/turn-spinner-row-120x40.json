@@ -1,0 +1,1358 @@
+{
+  "case": "turn-spinner-row-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "f2c7afab-a694-4fb6-952f-d50dde14f0b6",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself. Rows are the harness's screen model of conhost's output",
+  "comparator": {
+    "product": "Claude Code",
+    "version": "2.1.337",
+    "sha256": "22c67de30d21ccd540329b9c81d045f023338be79ebfbce700be8656bae44a9a"
+  },
+  "summary": "The Turn's spinner row while the main stream is held and released one event at a time, interactive at 120x40 (wave 9 finding 7, an earlier ticket's queue: evidence 4732bd02). The reply is drawn only when its content block stops; before that each text delta changes only the spinner row's token count. The spinner row adds the elapsed time once more than 16 s have passed or a text delta has arrived, in whole seconds under a minute and as '{m}m {s}s' from a minute on, the seconds rounded. Its glyph runs · ✢ * ✶ ✻ ✽ and back with a cycle of 2 s, the end glyphs held longest. The tip row ('  ⎿  Tip: Use /btw to ask a side question without interrupting Claude', the spinner one row up) appears only once the Turn is older than 30 s and its rows are redrawn: content_block_stop and the end of the stall row redrew them, a text delta did not. message_stop replaces both with the completion row.",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under the node's probe root on a drive other than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor (checked before each run and each batch); the workspace, home, profile and temp directories are siblings in the run's directory; instruction-file discovery is left on",
+    "the environment is built from scratch: SystemRoot, windir, SystemDrive, ComSpec, PATHEXT, OS, PROCESSOR_ARCHITECTURE and NUMBER_OF_PROCESSORS passed through, a minimal PATH (System32, Windows, Wbem, WindowsPowerShell; no git), HOME and USERPROFILE at the run's home, APPDATA and LOCALAPPDATA under it, TEMP and TMP at the run's temp directory, CLAUDE_CONFIG_DIR at the run's profile, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05wXAA in ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19100 (the node's assigned port), WT_SESSION and NO_COLOR=1; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_MODEL, ANTHROPIC_SMALL_FAST_MODEL, ANTHROPIC_DEFAULT_HAIKU_MODEL and ProgramFiles are not set",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND at a probe stub that logs its arguments and exits 255; the stub logged nothing",
+    "127.0.0.1:19100 is held by the probe's logger for each batch; it resets every connection. Each launch made one connection to it, a CONNECT to downloads.claude.ai:443, and none other; no request reached any other address than the mock",
+    "the profile is seeded before the launch instead of an onboarding launch: .claude.json with hasCompletedOnboarding and hasSeenAutoDefaultNotice true, lastOnboardingVersion 2.1.337, the key's last 20 characters approved in customApiKeyResponses and the workspace trusted (hasTrustDialogAccepted), and settings.json {\"theme\": \"auto\"}",
+    "conpty-capture at 120x40, 2000 lines of scrollback, no answers to terminal queries, the default renderer (alternate screen) and no arguments",
+    "steps: per variant (each variant's steps)",
+    "the loopback mock is tools/mock-provider as on main, built outside the repository, started per run with `--manual-ticks` and `--target-model claude-opus-5-5`: the main request's stream (the variant's replyUtf8 in the mock's default stream: message_start, content_block_start, one text_delta per word with the whitespace after it, content_block_stop, message_delta end_turn, message_stop) writes an event only when the driver posts /__mock/tick; the title request (claude-haiku-5-5) gets 'ok' at once",
+    "the batches ran one launch at a time under the serial lock (held-before-first-event and held-after-first-delta) or two at a time (stream-order)",
+    "times are milliseconds after the harness wrote Enter (the 'submit' step), as the harness recorded them; a snapshot shows the screen model when the step ran"
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "tools/mock-provider"
+  },
+  "variants": [
+    {
+      "variant": "stream-order",
+      "case": "order",
+      "runs": [
+        "order/r1",
+        "order/r2"
+      ],
+      "providerArgs": [
+        "--reply",
+        "ok",
+        "--target-model",
+        "claude-opus-5-5",
+        "--manual-ticks",
+        "--respond",
+        "reply:Hello there, world."
+      ],
+      "replyUtf8": "Hello there, world.",
+      "steps": "wait for the composer's '❯'; 2.5 s; type 'Say hello.'; 300 ms; Enter; 1.5 s; snapshot 'held'; then for each of the eight events (message_start, content_block_start, the three text_delta events 'Hello ', 'there, ' and 'world.', content_block_stop, message_delta, message_stop): POST /__mock/tick?n=1, 1 s, snapshot; 1.5 s; snapshot 'final'; Ctrl+C, 300 ms, Ctrl+C; wait for the exit",
+      "ticksMsAfterEnter": {
+        "r1": {
+          "tick-e0": 1539,
+          "tick-e1": 2565,
+          "tick-e2": 3590,
+          "tick-e3": 4615,
+          "tick-e4": 5629,
+          "tick-e5": 6642,
+          "tick-e6": 7673,
+          "tick-e7": 8690
+        },
+        "r2": {
+          "tick-e0": 1539,
+          "tick-e1": 2561,
+          "tick-e2": 3575,
+          "tick-e3": 4600,
+          "tick-e4": 5614,
+          "tick-e5": 6641,
+          "tick-e6": 7673,
+          "tick-e7": 8690
+        }
+      },
+      "states": [
+        {
+          "rows": {
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "idle",
+              "idle"
+            ],
+            "r2": [
+              "idle",
+              "idle"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              -315,
+              -315
+            ],
+            "r2": [
+              -315,
+              -315
+            ]
+          }
+        },
+        {
+          "rows": {
+            "6": "❯ Say hello.",
+            "34": "{frame} {verb}…",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "held",
+              "e1-block_start"
+            ],
+            "r2": [
+              "held",
+              "e1-block_start"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              1532,
+              3587
+            ],
+            "r2": [
+              1531,
+              3571
+            ]
+          }
+        },
+        {
+          "rows": {
+            "6": "❯ Say hello.",
+            "34": "{frame} {verb}… ({s}s · ↓ 2 tokens)",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "e2-delta1",
+              "e2-delta1"
+            ],
+            "r2": [
+              "e2-delta1",
+              "e2-delta1"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              4612,
+              4612
+            ],
+            "r2": [
+              4596,
+              4596
+            ]
+          }
+        },
+        {
+          "rows": {
+            "6": "❯ Say hello.",
+            "34": "{frame} {verb}… ({s}s · ↓ 3 tokens)",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "e3-delta2",
+              "e3-delta2"
+            ],
+            "r2": [
+              "e3-delta2",
+              "e3-delta2"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              5626,
+              5626
+            ],
+            "r2": [
+              5610,
+              5610
+            ]
+          }
+        },
+        {
+          "rows": {
+            "6": "❯ Say hello.",
+            "34": "{frame} {verb}… ({s}s · ↓ 5 tokens)",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "e4-delta3",
+              "e4-delta3"
+            ],
+            "r2": [
+              "e4-delta3",
+              "e4-delta3"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              6637,
+              6637
+            ],
+            "r2": [
+              6637,
+              6637
+            ]
+          }
+        },
+        {
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● Hello there, world.",
+            "34": "{frame} {verb}… ({s}s · ↓ 5 tokens)",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "e5-block_stop",
+              "e6-message_delta"
+            ],
+            "r2": [
+              "e5-block_stop",
+              "e6-message_delta"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              7668,
+              8686
+            ],
+            "r2": [
+              7667,
+              8687
+            ]
+          }
+        },
+        {
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● Hello there, world.",
+            "10": "✻ {pastVerb} for {duration} · done {clock}",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "e7-message_stop",
+              "final"
+            ],
+            "r2": [
+              "e7-message_stop",
+              "final"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              9716,
+              11224
+            ],
+            "r2": [
+              9716,
+              11239
+            ]
+          }
+        }
+      ],
+      "notes": [
+        "Nothing of the reply is drawn before content_block_stop: message_start and content_block_start change no row but the frame; each text_delta changes only the spinner row's suffix, which appears with the first delta as '({s}s · ↓ N tokens)': N is 2 after 'Hello ' (6 characters), 3 after 'Hello there, ' (13) and 5 after 'Hello there, world.' (19), the received text's length divided by 4 and rounded.",
+        "content_block_stop draws the reply ('● Hello there, world.' on row 8, two rows below the echo); the spinner row stays.",
+        "message_delta changes nothing but the frame and the timer. message_stop replaces the spinner row with the completion row on row 10 (after a blank row 9) and removes ' · esc to interrupt' from the footer."
+      ]
+    },
+    {
+      "variant": "held-before-first-event",
+      "case": "hold",
+      "runs": [
+        "hold/r1",
+        "hold/r2"
+      ],
+      "providerArgs": [
+        "--reply",
+        "ok",
+        "--target-model",
+        "claude-opus-5-5",
+        "--manual-ticks",
+        "--respond",
+        "reply:Hello there."
+      ],
+      "replyUtf8": "Hello there.",
+      "steps": "as stream-order up to Enter; then 88 snapshots 500 ms apart (no event); POST tick n=1 (message_start); 27 snapshots 500 ms apart; 26 snapshots 250 ms apart; POST tick n=2 (content_block_start and 'Hello '); 8 snapshots 500 ms apart; then 'there.', content_block_stop, message_delta and message_stop one tick each, 1 s and a snapshot after each; 1.5 s; snapshot 'final'; Ctrl+C, 300 ms, Ctrl+C; wait for the exit. Each sleep step takes some milliseconds more than asked, so message_start went out 45.7 s and 46.1 s after Enter rather than at 44 s",
+      "ticksMsAfterEnter": {
+        "r1": {
+          "tick-e0": 45658,
+          "tick-e1-e2": 66438,
+          "tick-e3": 70568,
+          "tick-e4": 71594,
+          "tick-e5": 72618,
+          "tick-e6": 73635
+        },
+        "r2": {
+          "tick-e0": 46068,
+          "tick-e1-e2": 66870,
+          "tick-e3": 71017,
+          "tick-e4": 72044,
+          "tick-e5": 73064,
+          "tick-e6": 74090
+        }
+      },
+      "states": [
+        {
+          "rows": {
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "idle",
+              "idle"
+            ],
+            "r2": [
+              "idle",
+              "idle"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              -328,
+              -328
+            ],
+            "r2": [
+              -317,
+              -317
+            ]
+          }
+        },
+        {
+          "rows": {
+            "6": "❯ Say hello.",
+            "34": "{frame} {verb}…",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "a-0",
+              "a-30"
+            ],
+            "r2": [
+              "a-0",
+              "a-29"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              531,
+              16059
+            ],
+            "r2": [
+              522,
+              15648
+            ]
+          }
+        },
+        {
+          "rows": {
+            "6": "❯ Say hello.",
+            "34": "{frame} {verb}… ({s}s)",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "a-31",
+              "a-86"
+            ],
+            "r2": [
+              "a-30",
+              "a-85"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              16583,
+              45132
+            ],
+            "r2": [
+              16172,
+              44961
+            ]
+          }
+        },
+        {
+          "rows": {
+            "6": "❯ Say hello.",
+            "34": "✻ Waiting for API response · will retry in {countdown} · check your network",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "a-87",
+              "a-87"
+            ],
+            "r2": [
+              "a-86",
+              "a-87"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              45652,
+              45652
+            ],
+            "r2": [
+              45519,
+              46037
+            ]
+          }
+        },
+        {
+          "rows": {
+            "6": "❯ Say hello.",
+            "33": "{frame} {verb}… ({s}s)",
+            "34": "  ⎿  Tip: Use /btw to ask a side question without interrupting Claude",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "b-0",
+              "c-1"
+            ],
+            "r2": [
+              "b-0",
+              "b-26"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              46173,
+              60139
+            ],
+            "r2": [
+              46588,
+              60070
+            ]
+          }
+        },
+        {
+          "rows": {
+            "6": "❯ Say hello.",
+            "33": "{frame} {verb}… ({m}m {s}s)",
+            "34": "  ⎿  Tip: Use /btw to ask a side question without interrupting Claude",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "c-2",
+              "c-25"
+            ],
+            "r2": [
+              "c-0",
+              "c-25"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              60411,
+              66435
+            ],
+            "r2": [
+              60328,
+              66865
+            ]
+          }
+        },
+        {
+          "rows": {
+            "6": "❯ Say hello.",
+            "33": "{frame} {verb}… ({m}m {s}s · ↓ 2 tokens)",
+            "34": "  ⎿  Tip: Use /btw to ask a side question without interrupting Claude",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "d-0",
+              "d-7"
+            ],
+            "r2": [
+              "d-0",
+              "d-7"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              66953,
+              70564
+            ],
+            "r2": [
+              67384,
+              71013
+            ]
+          }
+        },
+        {
+          "rows": {
+            "6": "❯ Say hello.",
+            "33": "{frame} {verb}… ({m}m {s}s · ↓ 3 tokens)",
+            "34": "  ⎿  Tip: Use /btw to ask a side question without interrupting Claude",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "e3-delta2",
+              "e3-delta2"
+            ],
+            "r2": [
+              "e3-delta2",
+              "e3-delta2"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              71589,
+              71589
+            ],
+            "r2": [
+              72039,
+              72039
+            ]
+          }
+        },
+        {
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● Hello there.",
+            "33": "{frame} {verb}… ({m}m {s}s · ↓ 3 tokens)",
+            "34": "  ⎿  Tip: Use /btw to ask a side question without interrupting Claude",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "e4-block_stop",
+              "e5-message_delta"
+            ],
+            "r2": [
+              "e4-block_stop",
+              "e5-message_delta"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              72615,
+              73632
+            ],
+            "r2": [
+              73060,
+              74084
+            ]
+          }
+        },
+        {
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● Hello there.",
+            "10": "✻ {pastVerb} for {duration} · done {clock}",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "e6-message_stop",
+              "final"
+            ],
+            "r2": [
+              "e6-message_stop",
+              "final"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              74653,
+              76166
+            ],
+            "r2": [
+              75128,
+              76681
+            ]
+          }
+        }
+      ],
+      "notes": [
+        "The spinner row (row 34) has no suffix until the elapsed time passes 16 s, then '({s}s)'.",
+        "With no event for 45 s the stall row replaces the spinner row (as in stall-row-120x40); message_start ends it.",
+        "The tip row appears with the first redraw after the stall row ends: the spinner row moves up to row 33 and row 34 reads '  ⎿  Tip: Use /btw to ask a side question without interrupting Claude' until message_stop. No tip row appeared between 30 s and the stall row, with no event.",
+        "From a minute on the suffix reads '({m}m {s}s)'; the first text delta adds ' · ↓ 2 tokens'.",
+        "content_block_stop draws '● Hello there.' on row 8 while the spinner and tip rows stay; message_stop removes both and draws the completion row on row 10."
+      ]
+    },
+    {
+      "variant": "held-after-first-delta",
+      "case": "tip",
+      "runs": [
+        "tip/r1",
+        "tip/r2"
+      ],
+      "providerArgs": [
+        "--reply",
+        "ok",
+        "--target-model",
+        "claude-opus-5-5",
+        "--manual-ticks",
+        "--respond",
+        "reply:Hello there."
+      ],
+      "replyUtf8": "Hello there.",
+      "steps": "as stream-order up to Enter; 3 s; POST tick n=3 (message_start, content_block_start and 'Hello '); 10 snapshots 500 ms apart; 17 s; 38 snapshots 500 ms apart (to about 45 s); then 'there.', content_block_stop, message_delta and message_stop one tick each, 1 s and a snapshot after each; 1.5 s; snapshot 'final'; Ctrl+C, 300 ms, Ctrl+C; wait for the exit",
+      "ticksMsAfterEnter": {
+        "r1": {
+          "tick-e0-e2": 3018,
+          "tick-e3": 44906,
+          "tick-e4": 45932,
+          "tick-e5": 46961,
+          "tick-e6": 47985
+        },
+        "r2": {
+          "tick-e0-e2": 3051,
+          "tick-e3": 45221,
+          "tick-e4": 46253,
+          "tick-e5": 47282,
+          "tick-e6": 48301
+        }
+      },
+      "states": [
+        {
+          "rows": {
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "idle",
+              "idle"
+            ],
+            "r2": [
+              "idle",
+              "idle"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              -313,
+              -313
+            ],
+            "r2": [
+              -345,
+              -345
+            ]
+          }
+        },
+        {
+          "rows": {
+            "6": "❯ Say hello.",
+            "34": "{frame} {verb}… ({s}s · ↓ 2 tokens)",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "p-0",
+              "q-37"
+            ],
+            "r2": [
+              "p-0",
+              "q-37"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              3529,
+              44903
+            ],
+            "r2": [
+              3567,
+              45204
+            ]
+          }
+        },
+        {
+          "rows": {
+            "6": "❯ Say hello.",
+            "34": "{frame} {verb}… ({s}s · ↓ 3 tokens)",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "e3-delta2",
+              "e3-delta2"
+            ],
+            "r2": [
+              "e3-delta2",
+              "e3-delta2"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              45927,
+              45927
+            ],
+            "r2": [
+              46237,
+              46237
+            ]
+          }
+        },
+        {
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● Hello there.",
+            "33": "{frame} {verb}… ({s}s · ↓ 3 tokens)",
+            "34": "  ⎿  Tip: Use /btw to ask a side question without interrupting Claude",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "e4-block_stop",
+              "e5-message_delta"
+            ],
+            "r2": [
+              "e4-block_stop",
+              "e5-message_delta"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              46956,
+              47979
+            ],
+            "r2": [
+              47277,
+              48296
+            ]
+          }
+        },
+        {
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● Hello there.",
+            "10": "✻ {pastVerb} for {duration} · done {clock}",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ ",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "snapshotLabels": {
+            "r1": [
+              "e6-message_stop",
+              "final"
+            ],
+            "r2": [
+              "e6-message_stop",
+              "final"
+            ]
+          },
+          "observedMsAfterEnter": {
+            "r1": [
+              49008,
+              50519
+            ],
+            "r2": [
+              49314,
+              50824
+            ]
+          }
+        }
+      ],
+      "notes": [
+        "With a text delta at 3 s the suffix shows from 3 s: '({s}s · ↓ 2 tokens)'.",
+        "No tip row from 30 s to 45 s with no event, nor after the second text delta (44.9 s and 45.2 s after Enter; the snapshot 1 s later has none); content_block_stop brings it, with the reply on row 8, and the spinner row moves to row 33.",
+        "message_stop removes both rows and draws the completion row on row 10."
+      ]
+    }
+  ],
+  "expected": {
+    "exitCode": 0,
+    "terminatedByHarness": false,
+    "requests": "two Messages requests per run: the main request (claude-opus-5-5) and the session-title request (claude-haiku-5-5); nothing else reaches the mock",
+    "streamOrder": "the reply's text is drawn once, at content_block_stop; text deltas before it change only the spinner row's token count ('↓ N tokens', N the received text's length divided by 4 and rounded); message_stop replaces the spinner row (and the tip row) with the completion row '✻ {pastVerb} for {duration} · done {clock}' after a blank row",
+    "timerRule": "the spinner row shows '({elapsed})' once more than 16000 ms have passed since the Turn started, or as soon as a text delta has arrived ('({elapsed} · ↓ N tokens)'); {elapsed} is '{s}s' (whole seconds, rounded down) under a minute and '{m}m {s}s' (seconds rounded to the nearest) from a minute on",
+    "tipRule": "no tip row while the Turn is younger than 30 s; afterwards the tip row '  ⎿  Tip: Use /btw to ask a side question without interrupting Claude' appears at the next redraw of the Turn's rows (observed: content_block_stop, and message_start ending the stall row), with the spinner row one row up (33); a text delta alone did not bring it; it stays until message_stop",
+    "frames": "the glyph cell cycles · ✢ * ✶ ✻ ✽ ✻ ✶ * ✢ · …, each change to a neighbour in that order; a cycle from one '·' to the next is about 2 s and the end glyphs '·' and '✽' last longer than the four between them (values in timedEffects.frames)",
+    "durationsStatic": "chunk-k1v8mcjf.js Mn: under 60000 ms '0s' for 0 and floor(ms/1000)+'s' otherwise; from 60000 ms d = floor(ms/86400000), h, m and s = round(ms%60000/1000), with carries (s 60 → m+1, m 60 → h+1, h 24 → d+1); '{d}d {h}h {m}m' with days, '{h}h {m}m {s}s' with hours, else '{m}m {s}s'. Hours and days were not reached by any run here (static reading, not compared)",
+    "negativePath": "the same stream without holds (every reply fixture) shows the reply at once with the completion row; no tip row and no timer suffix appear in a Turn shorter than 16 s without text",
+    "static": "chunk-d6s07s7y.js: iF=16000 (the suffix shows when elapsed > iF or tokens > 0, or verbose); the token count is round(animated length / 4); the glyph index is round(GUt(t, 2000) × 5) with GUt(t, p) = (1 − cos(2πt/p)) / 2 (chunk-qrxskvxr.js), t a shared clock quantized to ceil(50/16)×16 = 64 ms while requesting and ceil(100/16)×16 = 112 ms otherwise (chunk-jejvrp4j.js Nu, chunk-zsywjnh1.js Xw=16), the glyphs '·', '✢', '*', '✶', '✻', '✽' (on TERM=xterm-ghostty '·', '✢', '✳', '✶', '✻', '✻'). chunk-7efwbsvy.js TXt: the /btw tip when spinnerTipsEnabled is not false, btwUseCount is 0 and the Turn's elapsed time, computed when that component renders, exceeds 30000 ms; the row is hidden while a retry status is shown"
+  },
+  "timedEffects": {
+    "compared": {
+      "timerAppears": "no '(…s)' suffix in any snapshot up to 16000 ms after Enter without text; the suffix in every snapshot from 17000 ms after Enter on",
+      "minuteFormat": "'(59s)' and '({m}m {s}s)' never both: the last '{s}s' snapshot is earlier than the first '1m 0s' or '1m 1s' one; '1m 0s' shows for at most 500 ms",
+      "tipNotBefore30s": "no tip row in any snapshot earlier than 30000 ms after Enter"
+    },
+    "observed": {
+      "hold/r1": {
+        "no suffix": [
+          531,
+          16059
+        ],
+        "16s": [
+          16583,
+          17104
+        ],
+        "17s": [
+          17625,
+          18147
+        ],
+        "59s": [
+          59621,
+          60139
+        ],
+        "1m 0s": [
+          60411,
+          60670
+        ],
+        "1m 1s": [
+          60929,
+          61711
+        ],
+        "1m 2s": [
+          61983,
+          62503
+        ],
+        "done 1m 14s": [
+          76166,
+          76166
+        ]
+      },
+      "hold/r2": {
+        "no suffix": [
+          522,
+          15648
+        ],
+        "16s": [
+          16172,
+          16690
+        ],
+        "17s": [
+          17214,
+          17745
+        ],
+        "59s": [
+          59548,
+          60070
+        ],
+        "1m 0s": [
+          60328,
+          60328
+        ],
+        "1m 1s": [
+          60590,
+          61369
+        ],
+        "1m 2s": [
+          61630,
+          62410
+        ],
+        "done 1m 14s": [
+          76681,
+          76681
+        ]
+      },
+      "tip/r1": {
+        "done 48s": [
+          50519,
+          50519
+        ]
+      },
+      "tip/r2": {
+        "done 48s": [
+          50824,
+          50824
+        ]
+      },
+      "order/r1": {
+        "no suffix": [
+          1532,
+          3587
+        ],
+        "done 8s": [
+          11224,
+          11224
+        ]
+      },
+      "order/r2": {
+        "no suffix": [
+          1531,
+          3571
+        ],
+        "done 8s": [
+          11239,
+          11239
+        ]
+      }
+    },
+    "frames": {
+      "stream-order": {
+        "r1": [
+          {
+            "windowMsAfterEnter": [
+              2600,
+              8600
+            ],
+            "changes": 30,
+            "everyChangeToANeighbour": true,
+            "glyphMs": {
+              "·": [
+                436,
+                455
+              ],
+              "✢": [
+                102,
+                223
+              ],
+              "*": [
+                97,
+                236
+              ],
+              "✶": [
+                101,
+                235
+              ],
+              "✻": [
+                101,
+                219
+              ],
+              "✽": [
+                435,
+                455
+              ]
+            },
+            "cycleMs": [
+              2001,
+              2024
+            ]
+          }
+        ],
+        "r2": [
+          {
+            "windowMsAfterEnter": [
+              2600,
+              8600
+            ],
+            "changes": 30,
+            "everyChangeToANeighbour": true,
+            "glyphMs": {
+              "·": [
+                449,
+                455
+              ],
+              "✢": [
+                100,
+                217
+              ],
+              "*": [
+                108,
+                219
+              ],
+              "✶": [
+                100,
+                218
+              ],
+              "✻": [
+                100,
+                218
+              ],
+              "✽": [
+                452,
+                455
+              ]
+            },
+            "cycleMs": [
+              2018,
+              2021
+            ]
+          }
+        ]
+      },
+      "held-before-first-event": {
+        "r1": [
+          {
+            "windowMsAfterEnter": [
+              0,
+              45000
+            ],
+            "changes": 224,
+            "everyChangeToANeighbour": true,
+            "glyphMs": {
+              "·": [
+                316,
+                481
+              ],
+              "✢": [
+                90,
+                246
+              ],
+              "*": [
+                75,
+                237
+              ],
+              "✶": [
+                97,
+                269
+              ],
+              "✻": [
+                85,
+                244
+              ],
+              "✽": [
+                330,
+                465
+              ]
+            },
+            "cycleMs": [
+              1892,
+              2044
+            ]
+          },
+          {
+            "windowMsAfterEnter": [
+              47000,
+              66000
+            ],
+            "changes": 95,
+            "everyChangeToANeighbour": true,
+            "glyphMs": {
+              "·": [
+                334,
+                452
+              ],
+              "✢": [
+                99,
+                236
+              ],
+              "*": [
+                99,
+                219
+              ],
+              "✶": [
+                90,
+                218
+              ],
+              "✻": [
+                100,
+                234
+              ],
+              "✽": [
+                335,
+                454
+              ]
+            },
+            "cycleMs": [
+              1902,
+              2030
+            ]
+          }
+        ],
+        "r2": [
+          {
+            "windowMsAfterEnter": [
+              0,
+              45000
+            ],
+            "changes": 226,
+            "everyChangeToANeighbour": true,
+            "glyphMs": {
+              "·": [
+                79,
+                535
+              ],
+              "✢": [
+                69,
+                592
+              ],
+              "*": [
+                62,
+                309
+              ],
+              "✶": [
+                52,
+                326
+              ],
+              "✻": [
+                35,
+                370
+              ],
+              "✽": [
+                157,
+                478
+              ]
+            },
+            "cycleMs": [
+              1622,
+              2420
+            ]
+          },
+          {
+            "windowMsAfterEnter": [
+              47000,
+              66000
+            ],
+            "changes": 95,
+            "everyChangeToANeighbour": true,
+            "glyphMs": {
+              "·": [
+                334,
+                451
+              ],
+              "✢": [
+                101,
+                236
+              ],
+              "*": [
+                100,
+                235
+              ],
+              "✶": [
+                100,
+                234
+              ],
+              "✻": [
+                100,
+                235
+              ],
+              "✽": [
+                335,
+                454
+              ]
+            },
+            "cycleMs": [
+              1906,
+              2028
+            ]
+          }
+        ]
+      },
+      "held-after-first-delta": {
+        "r1": [
+          {
+            "windowMsAfterEnter": [
+              3600,
+              44000
+            ],
+            "changes": 203,
+            "everyChangeToANeighbour": true,
+            "glyphMs": {
+              "·": [
+                333,
+                457
+              ],
+              "✢": [
+                100,
+                236
+              ],
+              "*": [
+                98,
+                236
+              ],
+              "✶": [
+                100,
+                237
+              ],
+              "✻": [
+                100,
+                235
+              ],
+              "✽": [
+                334,
+                455
+              ]
+            },
+            "cycleMs": [
+              1896,
+              2024
+            ]
+          }
+        ],
+        "r2": [
+          {
+            "windowMsAfterEnter": [
+              3600,
+              44000
+            ],
+            "changes": 198,
+            "everyChangeToANeighbour": false,
+            "glyphMs": {
+              "·": [
+                286,
+                684
+              ],
+              "✢": [
+                101,
+                309
+              ],
+              "*": [
+                19,
+                229
+              ],
+              "✶": [
+                66,
+                289
+              ],
+              "✻": [
+                78,
+                271
+              ],
+              "✽": [
+                275,
+                504
+              ]
+            },
+            "cycleMs": [
+              1896,
+              2066
+            ]
+          }
+        ]
+      }
+    },
+    "effortRowAndFooterHint": {
+      "order/r1": {
+        "effortRow35": {
+          "lastShownMs": 6637,
+          "firstGoneMs": 7668
+        },
+        "footerForAgents": {
+          "lastShownMs": 6637,
+          "firstGoneMs": 7668
+        }
+      },
+      "order/r2": {
+        "effortRow35": {
+          "lastShownMs": 6637,
+          "firstGoneMs": 7667
+        },
+        "footerForAgents": {
+          "lastShownMs": 6637,
+          "firstGoneMs": 7667
+        }
+      },
+      "hold/r1": {
+        "effortRow35": {
+          "lastShownMs": 6714,
+          "firstGoneMs": 7236
+        },
+        "footerForAgents": {
+          "lastShownMs": 6714,
+          "firstGoneMs": 7236
+        }
+      },
+      "hold/r2": {
+        "effortRow35": {
+          "lastShownMs": 6721,
+          "firstGoneMs": 7241
+        },
+        "footerForAgents": {
+          "lastShownMs": 6721,
+          "firstGoneMs": 7241
+        }
+      },
+      "tip/r1": {
+        "effortRow35": {
+          "lastShownMs": 6641,
+          "firstGoneMs": 7160
+        },
+        "footerForAgents": {
+          "lastShownMs": 7160,
+          "firstGoneMs": 7681
+        }
+      },
+      "tip/r2": {
+        "effortRow35": {
+          "lastShownMs": 7207,
+          "firstGoneMs": 7838
+        },
+        "footerForAgents": {
+          "lastShownMs": 7207,
+          "firstGoneMs": 7838
+        }
+      }
+    },
+    "effortRowAndFooterHintNote": "the effort row 35 ('◐ medium · /effort' at the right) and the footer's ' · ← for agents' are left out of the states: in every run both were last seen 6637-7207 ms and gone 7160-7838 ms after Enter, whatever the stream does (in stream-order the same snapshot as content_block_stop); what removes them was not traced",
+    "stallRow": "held-before-first-event: the stall row first in the snapshot at 45652 ms (r1) and 45519 ms (r2) after Enter, the snapshot before it at 45132 ms and 44961 ms without it; stall-row-120x40 holds its rule"
+  },
+  "normalizations": [
+    "the spinner row's glyph is {frame} and its verb {verb} (random words of the comparator)",
+    "the suffix's numbers are {s} and {m}; their observed values are in timedEffects.observed",
+    "the completion row's past verb, duration and clock are {pastVerb}, {duration} and {clock}",
+    "the stall row's countdown is {countdown}",
+    "rows 0-4 (the logo, the version and the workspace path) are not recorded",
+    "the effort row 35 and the footer's ' · ← for agents' are left out (timedEffects.effortRowAndFooterHint)",
+    "consecutive snapshots with equal normalized rows are one state, with the first and last snapshot label and time of each run"
+  ],
+  "coverage": "120x40, conhost, the default renderer, NO_COLOR (so the dim and shimmer colors and the stall tint are not recorded). Not covered: thinking, tool use, the classic renderer, Ghostty's glyphs, reduced motion (prefersReducedMotion, where the glyph is a fixed '●'), other tips (only the /btw tip appeared in these fresh profiles), a Turn of an hour or more, and the terminal title's spinner"
+}

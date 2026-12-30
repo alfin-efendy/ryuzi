@@ -1,0 +1,84 @@
+{
+  "case": "workspace-isolation-print",
+  "family": "F07",
+  "status": "characterized",
+  "evidenceId": "4398bf6d-cb31-4d17-b0ad-8e10c8822323",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "directories, environment, proxy guard and mock as in prompt-sources-print.json; argv ['-p', 'Reply with one line.'] in every run; stdin at end of file; no .claude.json seeded",
+    "the two-workspace cases share one per-run home {home} and one profile {profile} = {home}\\profile; the workspaces are {home}\\wsa and {home}\\wsb, each the working directory of its own comparator process",
+    "the git case: Git for Windows' cmd directory is on PATH (git version 2.50.1.windows.1) under the git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND naming a local stub (Git for Windows' sh running a one-line script) that appends its arguments to a log and exits 255, and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1; the stub logged nothing in any run",
+    "the git repository is {home}\\outer\\repo, created by the run with 'git init -b main', repository-local user 'C07 Probe', every file committed once with fixed dates, no remote; the workspace is its subfolder {home}\\outer\\repo\\sub"
+  ],
+  "provider": { "tool": "tools/mock-provider", "reply": "Mock reply.", "concurrentCase": "--tick-ms 150, so that each streamed reply lasts about a second and the two runs overlap" },
+  "cases": [
+    {
+      "name": "two workspaces, one after the other",
+      "files": { "{home}\\wsa\\CLAUDE.md": "marker(wsa-CLAUDE.md)", "{home}\\wsb\\CLAUDE.md": "marker(wsb-CLAUDE.md)" },
+      "runs": "wsa's process runs to its exit, then wsb's starts",
+      "requests": [
+        { "from": "wsa", "instructionSources": [ { "path": "{home}\\wsa\\CLAUDE.md", "label": "project", "content": "marker(wsa-CLAUDE.md)" } ], "environmentLines": ["Primary working directory: {home}\\wsa", "Is a git repository: false"] },
+        { "from": "wsb", "instructionSources": [ { "path": "{home}\\wsb\\CLAUDE.md", "label": "project", "content": "marker(wsb-CLAUDE.md)" } ], "environmentLines": ["Primary working directory: {home}\\wsb", "Is a git repository: false"] }
+      ],
+      "profileAfterEachRun": {
+        "afterWsa": ["projects/{projectKey(wsa)}/", "projects/{projectKey(wsa)}/memory/", "projects/{projectKey(wsa)}/{sessionId}.jsonl", "sessions/"],
+        "afterWsb": "the same, plus projects/{projectKey(wsb)}/, its memory/ folder and its own {sessionId}.jsonl; nothing under wsa's folder changes"
+      }
+    },
+    {
+      "name": "two workspaces at the same time",
+      "files": "as in the previous case",
+      "runs": "both processes start within 12 ms of each other and run concurrently: the second request reached the mock before the first reply had finished streaming in both runs (request arrivals 530 and 744 ms, first response end 1583 ms in run-1; 1289 and 1587 ms, 2343 ms in run-2; not compared)",
+      "requests": "one request from each workspace, each with only its own workspace's CLAUDE.md and its own working directory, as in the previous case; neither carries the other's text",
+      "profileAfterExit": "the same entries as the sequential case: one projects/ folder per workspace, each with memory/ and one session file"
+    },
+    {
+      "name": "workspace in a git repository's subfolder",
+      "workspace": "{home}\\outer\\repo\\sub",
+      "files": {
+        "{home}\\outer\\CLAUDE.md": "marker(outer-CLAUDE.md)",
+        "{home}\\outer\\repo\\CLAUDE.md": "marker(repo-root-CLAUDE.md)",
+        "{ws}\\CLAUDE.md": "marker(repo-sub-CLAUDE.md)",
+        "{home}\\outer\\repo\\readme.txt": "tracked file\n"
+      },
+      "instructionSources": [
+        { "path": "{home}\\outer\\CLAUDE.md", "label": "project", "content": "marker(outer-CLAUDE.md)" },
+        { "path": "{home}\\outer\\repo\\CLAUDE.md", "label": "project", "content": "marker(repo-root-CLAUDE.md)" },
+        { "path": "{ws}\\CLAUDE.md", "label": "project", "content": "marker(repo-sub-CLAUDE.md)" }
+      ],
+      "messages[0]": ["{instructionsReminder}", "{gitContextReminder}", "{attributionReminder}", "the prompt"],
+      "gitContextReminder": { "currentBranch": "main", "mainBranch": "main", "gitUser": "C07 Probe", "status": "(clean)", "recentCommits": ["{shortHash} c07 probe commit"] },
+      "environmentLines": ["Primary working directory: {ws}", "Is a git repository: true"],
+      "profileAfterExit": ["projects/{projectKey(repository root)}/", "projects/{projectKey(repository root)}/memory/", "projects/{projectKey(ws)}/", "projects/{projectKey(ws)}/{sessionId}.jsonl", "and the other entries of instruction-files-print.json"],
+      "note": "the walk does not stop at the repository root: the file above the repository is sent too, outermost first, all labelled project. With instructions present the git context reminder is the second block, after the instructions and before the attribution reminder (environment-git-add-dir-print.json had no instruction file). The auto-memory folder is created under the repository root's project key, the session file under the workspace's own key"
+    }
+  ],
+  "expected": {
+    "everyRun": {
+      "providerRequestsPerProcess": 1,
+      "model": "claude-opus-5-5",
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "workspaceAfterExit": "unchanged",
+      "temporaryDirectoryAfterExit": ["claude/"]
+    },
+    "sharedProfile": ".claude.json, its backup, plugins/store/cc-plugin-agents-md_builtin-{hex12}.json and sessions/ are shared; in the two two-workspace cases .claude.json gains no projects entry (the git case's .claude.json was not read)"
+  },
+  "negativePath": "One profile does not carry instruction text across workspaces: in either order and when the runs overlap, each request holds only its own workspace's file and working directory, and each workspace gets its own project folder. A git repository's root does not end the walk.",
+  "ryuziDifference": {
+    "adr": "docs/adr/0026-read-agents-md-where-the-comparator-reads-claude-md.md and docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md",
+    "decided": [
+      "The walk above a repository root and the per-workspace isolation follow the comparator, with AGENTS.md in place of CLAUDE.md (ADR 0026). The git context reminder's wording is bundled prose (ADR 0025); its values and place are the comparison."
+    ],
+    "undecided": [
+      "The profile layout (projects/{projectKey}/, the auto-memory folder under the repository root's key, sessions/) is the comparator's storage; Ryuzi's session store is its own design, so only the isolation it shows is compared here."
+    ]
+  },
+  "normalizations": [
+    "{home}, {ws}, {profile}, {sessionId}, {epochMs} and {hex12} as in instruction-files-print.json; {projectKey(x)} is path x with every non-alphanumeric character replaced by '-'; {shortHash} is the commit's abbreviated hash (fixed dates made it the same in both runs).",
+    "Arrival and exit times are observations, not compared."
+  ],
+  "coverage": "Two runs per case (run-1 and run-2), each in a fresh home under its own probe directory, agreed on each process's stdout, stderr and exit status, the request count, every request's instruction sources and environment lines, the git context values, and the profile entries (after each process in the sequential case). The sequential case's first two runs were discarded because the driver did not record the exit statuses; it was run twice more with the fix. No listener appeared on the proxy port, the SSH stub logged nothing, the Credential Manager target names did not change, and the comparator's sha256 matched the pin before the first and after the last run. Not measured: two workspaces that share a parent with its own CLAUDE.md, a worktree, a nested repository, a repository root that is the home directory, trusted or interactive runs, and git with a remote."
+}

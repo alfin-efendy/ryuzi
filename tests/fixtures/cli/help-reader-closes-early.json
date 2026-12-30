@@ -1,0 +1,107 @@
+{
+  "case": "help-reader-closes-early",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "6fd30254-10a1-4379-85de-cc27262114b1",
+  "platform": "Windows",
+  "host": "none: stdout is an anonymous pipe with the default buffer whose reader closes it early; stdin and stderr piped",
+  "conditions": [
+    "fresh profile and workspace; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
+    "environment built from scratch: system variables and a minimal PATH; telemetry, nonessential traffic and updates disabled",
+    "HTTPS_PROXY and HTTP_PROXY at 127.0.0.1:9. Another process on the machine listened on that address during these runs, so it was not dead; connections to it were not observed",
+    "no provider keys supplied",
+    "color disabled",
+    "stdin at EOF; stderr read to its end",
+    "stdout is an anonymous pipe created with CreatePipe and a buffer size of 0, the system default. GetNamedPipeInfo reports 4096 bytes in each direction, less than the 22465-byte help",
+    "the stdout reader makes one read of at most 64 bytes, then closes its end of the pipe at once",
+    "the process shares the harness's console: no creation flag gives it a console of its own",
+    "the process starts suspended inside a job object, so every process that joins its job is counted"
+  ],
+  "argv": [
+    "--help"
+  ],
+  "stdinUtf8": "",
+  "reader": {
+    "readLimitBytes": 64,
+    "closesAfterFirstRead": true
+  },
+  "expected": {
+    "stdoutDeliveredUtf8": "Usage: ryuzi [options] [command] [prompt]\n\nRyuzi - starts an int",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "lifetime": "After the first read the pipe still holds the rest of the help, more than its buffer, and the process is still running when the reader closes. It exits after the close, within 1 s, with status 0 and nothing on stderr.",
+    "processes": {
+      "created": 1,
+      "runningAfterExit": 0
+    },
+    "stillEmptyAfterExit": [
+      "workspace",
+      "home",
+      "configuration",
+      "local app data",
+      "roaming app data",
+      "temporary directory"
+    ]
+  },
+  "negativePaths": [
+    {
+      "reader": "one read of at most 64 bytes, then the pipe stays open for 1.5 s before the reader closes it",
+      "expect": {
+        "stdoutDeliveredUtf8": "the same 64 bytes",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "lifetime": "still running when the reader closes, 1.5 s after the first read; it exits after the close, within 1 s",
+        "processes": {
+          "created": 1,
+          "runningAfterExit": 0
+        },
+        "stillEmptyAfterExit": "all six"
+      }
+    },
+    {
+      "reader": "the read end is closed before the process is created",
+      "expect": {
+        "stdoutDeliveredUtf8": "",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "processes": {
+          "created": 1,
+          "runningAfterExit": 0
+        },
+        "stillEmptyAfterExit": "all six"
+      }
+    },
+    {
+      "reader": "one read of at most 64 bytes, then the pipe stays open for 1.5 s before the reader closes it; stdout's pipe was created with a 65536-byte buffer, which holds the whole help",
+      "expect": {
+        "stdoutDeliveredUtf8": "the same 64 bytes",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "lifetime": "the process has already exited when the reader closes; the rest of the help is still in the pipe",
+        "processes": {
+          "created": 1,
+          "runningAfterExit": 0
+        },
+        "stillEmptyAfterExit": "all six"
+      }
+    }
+  ],
+  "conditionCheck": {
+    "evidenceId": "4eafa4eb-ff2d-4863-ad2f-acaf84de12bf",
+    "conditions": [
+      "the environment, directories and job of this fixture, in a fresh run directory per run",
+      "the stdout pipe's buffer size and the console arrangement varied as listed; the TCP connections owned by the process were sampled every few milliseconds while it ran"
+    ],
+    "observed": [
+      "default buffer (4096 bytes), 30 runs: 16 immediate closes and 10 closes after a 1.5 s hold, each sharing the harness's console or detached from any console, and 4 immediate closes in a console of the process's own. In every run the pipe still held 22401 bytes when the reader closed, and the process was still running. GetProcessTimes put its exit under 1 ms after the close; the harness saw its handle signaled 9.1-13.1 ms after the close. Every run delivered the same 64 bytes and exited 0 with empty stderr and no entries.",
+      "65536-byte buffer, 3 runs with the 1.5 s hold: the process had exited on its own about 1.5 s before the reader closed, leaving 22401 bytes in the pipe; exit 0, empty stderr, no entries. With an immediate close instead (3 runs), GetProcessTimes put its exit just before the close, so the close raced with its own exit; exit 0 and empty stderr as well.",
+      "no sampled TCP connection was owned by the process in any run"
+    ]
+  },
+  "normalizations": [
+    "stdoutDeliveredUtf8 is the first 64 bytes of the help in fixtures/cli/root-help.json, which applies the ADR 0001 substitutions. The comparator delivered the first 64 bytes of its own help: 'Usage: claude [options] [command] [prompt]\\n\\nClaude Code - starts'.",
+    "Times are compared only as the order under lifetime and its 1 s bound. The milliseconds under conditionCheck are observations, not expectations.",
+    "processes.created counts every process in the job. A harness that gives the process a console of its own (CREATE_NEW_CONSOLE or CREATE_NO_WINDOW) also finds the console host, conhost.exe, in the job, for a count of 2; with DETACHED_PROCESS the count is 1. The comparator starts no process of its own in any of these arrangements (conditionCheck evidence)."
+  ],
+  "coverage": "A reader that closes after one partial read, one that holds the pipe open first, one closed before the start, and a buffer that holds the whole help. Not covered: stderr closed early, a reader that closes during a later write, other output such as print results or streams, and Windows Terminal."
+}

@@ -1,0 +1,850 @@
+{
+  "case": "fullscreen-offer-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "674758c8-afbc-49b1-84d0-932e28e98b60",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "the reference build 2.1.337 (pin 22c67de30d21ccd5)",
+  "conditions": [
+    "the measuring harness (case file driver/f02_16_offer.py, label f02-16; the cases named in each launch's 'recordedAs'): fresh probe directories per run, the run directory as the home directory and the workspace '<run>\\ws' below it, the workspace trusted and onboarding completed in .claude.json, no arguments, 120x40. ANTHROPIC_BASE_URL names a loopback mock provider, which no launch reached; HTTPS_PROXY and HTTP_PROXY name 127.0.0.1:9, where nothing listens. The harness also sets CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, CLAUDE_CODE_DISABLE_CLAUDE_MDS and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL in every launch",
+    "settings.json is seeded as each launch's 'settings' states: the classic renderer by {\"tui\": \"default\"}, and auto mode turned off by \"disableAutoMode\": \"disable\", so that no auto-mode notice is drawn and the footer names the manual mode, Ryuzi's default permission mode. A launch's 'env' is added to the environment; 'seed' is added to .claude.json before the launch",
+    "steps: wait for the offer's title ('Try the new fullscreen renderer?'), or for the composer where no offer shows, and take the snapshot 'offer' at once (the first frame that shows it); 1.5 s idle. Then, by launch: 'esc' is Escape and 2 s idle; 'down' is Down and 0.8 s idle; 'after' is Enter on the focused 'Not now', then the snapshot as soon as the composer shows; 'relaunched' is Enter on 'Yes, try it', then the snapshot as soon as the relaunched composer shows; 'relaunch-settled' 1.5 s later; 'healthy' 12 s after that, past the 10 s boot check",
+    "'end' says how a launch ends: 'kill' is the harness terminating the job (exit code 1); 'ctrlCTwice' is Ctrl+C twice inside the exit window and a wait for the exit",
+    "two runs per launch in fresh profiles"
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "expected": {
+    "rule": "CLAUDE_CODE_FORCE_FULLSCREEN_UPSELL set offers a trial of the fullscreen renderer in the composer's place in the first frame, whatever the tui setting, the count of earlier impressions (d) and CLAUDE_CODE_NO_FLICKER=0 (e), and also in the fullscreen renderer (g); without it the classic composer shows and nothing is counted (f). The impression sets fullscreenUpsellSeenCount to one more, at most 3 (a, d). Esc (a-esc) and 'Not now' (c) dismiss it, set the count to 3 and show the composer in the same process. 'Yes, try it' resets the input modes and starts a new process with CLAUDE_CODE_TUI_TRIAL=fullscreen and CLAUDE_CODE_TUI_JUST_SWITCHED=fullscreen, without CLAUDE_CODE_NO_FLICKER, CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN and CLAUDE_CODE_FORCE_FULLSCREEN_UPSELL (chunk-7efwbsvy.js, the relaunch's env and dropEnv): the new process draws below the offer, which stays on the main screen. With the classic tui setting the setting wins over the trial, the new process draws in the classic renderer and nothing is kept (b). With no tui key the trial starts the fullscreen renderer with the switch message (b-trial); once it is healthy or exits cleanly, settings.json gets \"tui\": \"fullscreen\" and the count 3 (b-trial, b-trial-early); a trial killed inside the boot check keeps neither and leaves its pending entry (b-trial-killed)",
+    "members": "per launch: per frame, 'buffer', the visible 'rows' and 'drawnCursor' (the single inverse cell, null where there is none); 'exitCode'; the fullscreen* keys of .claude.json after the exit ('globalStateAfterExit') and settings.json after the exit ('settingsAfterExit')",
+    "launches": [
+      {
+        "case": "a",
+        "name": "the offer at its first frame; the harness ends the job while it is open",
+        "recordedAs": "ma-offer",
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "tui": "default"
+        },
+        "env": {
+          "CLAUDE_CODE_FORCE_FULLSCREEN_UPSELL": "1"
+        },
+        "frames": [
+          {
+            "label": "offer",
+            "buffer": "main",
+            "rows": {
+              "0": "{logo} {productName} v{version}",
+              "1": "{logo} {activeModelLabel} · {billingLabel}",
+              "2": "{logo} {workspace}",
+              "5": "{ruleFullWidth}",
+              "6": "  Try the new fullscreen renderer?",
+              "8": "  · Flicker-free output",
+              "9": "  · Mouse support: click to move your cursor or expand results",
+              "10": "  · Selected text auto-copies to your clipboard",
+              "12": "  ❯ 1. Yes, try it",
+              "13": "    2. Not now",
+              "15": "  Enter to confirm · Esc to cancel"
+            },
+            "drawnCursor": null
+          }
+        ],
+        "end": "kill",
+        "exitCode": 1,
+        "globalStateAfterExit": {
+          "fullscreenUpsellSeenCount": 1
+        },
+        "settingsAfterExit": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "tui": "default"
+        },
+        "runs": 2
+      },
+      {
+        "case": "a-esc",
+        "name": "Esc on the offer",
+        "recordedAs": "ma-esc",
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "tui": "default"
+        },
+        "env": {
+          "CLAUDE_CODE_FORCE_FULLSCREEN_UPSELL": "1"
+        },
+        "frames": [
+          {
+            "label": "offer",
+            "buffer": "main",
+            "rows": {
+              "0": "{logo} {productName} v{version}",
+              "1": "{logo} {activeModelLabel} · {billingLabel}",
+              "2": "{logo} {workspace}",
+              "5": "{ruleFullWidth}",
+              "6": "  Try the new fullscreen renderer?",
+              "8": "  · Flicker-free output",
+              "9": "  · Mouse support: click to move your cursor or expand results",
+              "10": "  · Selected text auto-copies to your clipboard",
+              "12": "  ❯ 1. Yes, try it",
+              "13": "    2. Not now",
+              "15": "  Enter to confirm · Esc to cancel"
+            },
+            "drawnCursor": null
+          },
+          {
+            "label": "esc",
+            "buffer": "main",
+            "rows": {
+              "0": "{logo} {productName} v{version}",
+              "1": "{logo} {activeModelLabel} · {billingLabel}",
+              "2": "{logo} {workspace}",
+              "5": "{ruleFullWidth}",
+              "6": "❯ ",
+              "7": "{ruleFullWidth}",
+              "8": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+            },
+            "drawnCursor": {
+              "row": 6,
+              "column": 2
+            }
+          }
+        ],
+        "end": "ctrlCTwice",
+        "exitCode": 0,
+        "globalStateAfterExit": {
+          "fullscreenUpsellSeenCount": 3
+        },
+        "settingsAfterExit": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "tui": "default"
+        },
+        "runs": 2
+      },
+      {
+        "case": "b",
+        "name": "Enter on 'Yes, try it' with the classic tui setting",
+        "recordedAs": "mb-yes",
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "tui": "default"
+        },
+        "env": {
+          "CLAUDE_CODE_FORCE_FULLSCREEN_UPSELL": "1"
+        },
+        "frames": [
+          {
+            "label": "offer",
+            "buffer": "main",
+            "rows": {
+              "0": "{logo} {productName} v{version}",
+              "1": "{logo} {activeModelLabel} · {billingLabel}",
+              "2": "{logo} {workspace}",
+              "5": "{ruleFullWidth}",
+              "6": "  Try the new fullscreen renderer?",
+              "8": "  · Flicker-free output",
+              "9": "  · Mouse support: click to move your cursor or expand results",
+              "10": "  · Selected text auto-copies to your clipboard",
+              "12": "  ❯ 1. Yes, try it",
+              "13": "    2. Not now",
+              "15": "  Enter to confirm · Esc to cancel"
+            },
+            "drawnCursor": null
+          },
+          {
+            "label": "relaunched",
+            "buffer": "main",
+            "rows": {
+              "0": "{logo} {productName} v{version}",
+              "1": "{logo} {activeModelLabel} · {billingLabel}",
+              "2": "{logo} {workspace}",
+              "5": "{ruleFullWidth}",
+              "6": "  Try the new fullscreen renderer?",
+              "8": "  · Flicker-free output",
+              "9": "  · Mouse support: click to move your cursor or expand results",
+              "10": "  · Selected text auto-copies to your clipboard",
+              "12": "  ❯ 1. Yes, try it",
+              "13": "    2. Not now",
+              "15": "  Enter to confirm · Esc to cancel",
+              "16": "{logo} {productName} v{version}",
+              "17": "{logo} {activeModelLabel} · {billingLabel}",
+              "18": "{logo} {workspace}",
+              "21": "{ruleFullWidth}",
+              "22": "❯ ",
+              "23": "{ruleFullWidth}",
+              "24": "  ⏸ manual mode on · ? for shortcuts · ← for agents{padTo100}◐ medium · /effort"
+            },
+            "drawnCursor": {
+              "row": 22,
+              "column": 2
+            }
+          },
+          {
+            "label": "relaunch-settled",
+            "buffer": "main",
+            "rows": {
+              "0": "{logo} {productName} v{version}",
+              "1": "{logo} {activeModelLabel} · {billingLabel}",
+              "2": "{logo} {workspace}",
+              "5": "{ruleFullWidth}",
+              "6": "  Try the new fullscreen renderer?",
+              "8": "  · Flicker-free output",
+              "9": "  · Mouse support: click to move your cursor or expand results",
+              "10": "  · Selected text auto-copies to your clipboard",
+              "12": "  ❯ 1. Yes, try it",
+              "13": "    2. Not now",
+              "15": "  Enter to confirm · Esc to cancel",
+              "16": "{logo} {productName} v{version}",
+              "17": "{logo} {activeModelLabel} · {billingLabel}",
+              "18": "{logo} {workspace}",
+              "21": "{ruleFullWidth}",
+              "22": "❯ ",
+              "23": "{ruleFullWidth}",
+              "24": "  ⏸ manual mode on · ? for shortcuts · ← for agents{padTo100}◐ medium · /effort"
+            },
+            "drawnCursor": {
+              "row": 22,
+              "column": 2
+            }
+          }
+        ],
+        "end": "ctrlCTwice",
+        "exitCode": 0,
+        "globalStateAfterExit": {
+          "fullscreenUpsellSeenCount": 1
+        },
+        "settingsAfterExit": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "tui": "default"
+        },
+        "runs": 2
+      },
+      {
+        "case": "b-trial",
+        "name": "Enter on 'Yes, try it' with no tui key, the classic renderer chosen by CLAUDE_CODE_NO_FLICKER=0; 12 s idle past the boot check",
+        "recordedAs": "mb2-yes-trial",
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable"
+        },
+        "env": {
+          "CLAUDE_CODE_FORCE_FULLSCREEN_UPSELL": "1",
+          "CLAUDE_CODE_NO_FLICKER": "0"
+        },
+        "frames": [
+          {
+            "label": "offer",
+            "buffer": "main",
+            "rows": {
+              "0": "{logo} {productName} v{version}",
+              "1": "{logo} {activeModelLabel} · {billingLabel}",
+              "2": "{logo} {workspace}",
+              "5": "{ruleFullWidth}",
+              "6": "  Try the new fullscreen renderer?",
+              "8": "  · Flicker-free output",
+              "9": "  · Mouse support: click to move your cursor or expand results",
+              "10": "  · Selected text auto-copies to your clipboard",
+              "12": "  ❯ 1. Yes, try it",
+              "13": "    2. Not now",
+              "15": "  Enter to confirm · Esc to cancel"
+            },
+            "drawnCursor": null
+          },
+          {
+            "label": "relaunched",
+            "buffer": "alternate",
+            "rows": {
+              "1": "{logo} {productName} v{version}",
+              "2": "{logo} {activeModelLabel} · {billingLabel}",
+              "3": "{logo} {workspace}",
+              "5": "  ✔ Using flicker-free rendering · if you want to go back, use /tui classic",
+              "6": "    · Click to move your cursor in the text input",
+              "7": "    · Click to expand collapsed tool results",
+              "8": "    · By default, text auto-copies when you select it (/config to change)",
+              "9": "    · Hold Shift while selecting to use your terminal's native copy instead",
+              "35": "{padTo100}◐ medium · /effort",
+              "36": "{ruleFullWidth}",
+              "37": "❯ ",
+              "38": "{ruleFullWidth}",
+              "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 2
+            }
+          },
+          {
+            "label": "healthy",
+            "buffer": "alternate",
+            "rows": {
+              "1": "{logo} {productName} v{version}",
+              "2": "{logo} {activeModelLabel} · {billingLabel}",
+              "3": "{logo} {workspace}",
+              "5": "  ✔ Using flicker-free rendering · if you want to go back, use /tui classic",
+              "6": "    · Click to move your cursor in the text input",
+              "7": "    · Click to expand collapsed tool results",
+              "8": "    · By default, text auto-copies when you select it (/config to change)",
+              "9": "    · Hold Shift while selecting to use your terminal's native copy instead",
+              "36": "{ruleFullWidth}",
+              "37": "❯ ",
+              "38": "{ruleFullWidth}",
+              "39": "  ⏸ manual mode on · ? for shortcuts"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 2
+            }
+          }
+        ],
+        "end": "ctrlCTwice",
+        "exitCode": 0,
+        "globalStateAfterExit": {
+          "fullscreenUpsellSeenCount": 3
+        },
+        "settingsAfterExit": {
+          "disableAutoMode": "disable",
+          "theme": "auto",
+          "tui": "fullscreen"
+        },
+        "runs": 2
+      },
+      {
+        "case": "b-trial-early",
+        "name": "as b-trial, Ctrl+C twice as soon as the relaunched composer shows",
+        "recordedAs": "mb3-yes-trial-early",
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable"
+        },
+        "env": {
+          "CLAUDE_CODE_FORCE_FULLSCREEN_UPSELL": "1",
+          "CLAUDE_CODE_NO_FLICKER": "0"
+        },
+        "frames": [
+          {
+            "label": "offer",
+            "buffer": "main",
+            "rows": {
+              "0": "{logo} {productName} v{version}",
+              "1": "{logo} {activeModelLabel} · {billingLabel}",
+              "2": "{logo} {workspace}",
+              "5": "{ruleFullWidth}",
+              "6": "  Try the new fullscreen renderer?",
+              "8": "  · Flicker-free output",
+              "9": "  · Mouse support: click to move your cursor or expand results",
+              "10": "  · Selected text auto-copies to your clipboard",
+              "12": "  ❯ 1. Yes, try it",
+              "13": "    2. Not now",
+              "15": "  Enter to confirm · Esc to cancel"
+            },
+            "drawnCursor": null
+          },
+          {
+            "label": "relaunched",
+            "buffer": "alternate",
+            "rows": {
+              "1": "{logo} {productName} v{version}",
+              "2": "{logo} {activeModelLabel} · {billingLabel}",
+              "3": "{logo} {workspace}",
+              "5": "  ✔ Using flicker-free rendering · if you want to go back, use /tui classic",
+              "6": "    · Click to move your cursor in the text input",
+              "7": "    · Click to expand collapsed tool results",
+              "8": "    · By default, text auto-copies when you select it (/config to change)",
+              "9": "    · Hold Shift while selecting to use your terminal's native copy instead",
+              "35": "{padTo100}◐ medium · /effort",
+              "36": "{ruleFullWidth}",
+              "37": "❯ ",
+              "38": "{ruleFullWidth}",
+              "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 2
+            }
+          }
+        ],
+        "end": "ctrlCTwice",
+        "exitCode": 0,
+        "globalStateAfterExit": {
+          "fullscreenUpsellSeenCount": 3
+        },
+        "settingsAfterExit": {
+          "disableAutoMode": "disable",
+          "theme": "auto",
+          "tui": "fullscreen"
+        },
+        "runs": 2
+      },
+      {
+        "case": "b-trial-killed",
+        "name": "as b-trial, the harness ends the job as soon as the relaunched composer shows",
+        "recordedAs": "mb4-yes-trial-killed",
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable"
+        },
+        "env": {
+          "CLAUDE_CODE_FORCE_FULLSCREEN_UPSELL": "1",
+          "CLAUDE_CODE_NO_FLICKER": "0"
+        },
+        "frames": [
+          {
+            "label": "offer",
+            "buffer": "main",
+            "rows": {
+              "0": "{logo} {productName} v{version}",
+              "1": "{logo} {activeModelLabel} · {billingLabel}",
+              "2": "{logo} {workspace}",
+              "5": "{ruleFullWidth}",
+              "6": "  Try the new fullscreen renderer?",
+              "8": "  · Flicker-free output",
+              "9": "  · Mouse support: click to move your cursor or expand results",
+              "10": "  · Selected text auto-copies to your clipboard",
+              "12": "  ❯ 1. Yes, try it",
+              "13": "    2. Not now",
+              "15": "  Enter to confirm · Esc to cancel"
+            },
+            "drawnCursor": null
+          },
+          {
+            "label": "relaunched",
+            "buffer": "alternate",
+            "rows": {
+              "1": "{logo} {productName} v{version}",
+              "2": "{logo} {activeModelLabel} · {billingLabel}",
+              "3": "{logo} {workspace}",
+              "5": "  ✔ Using flicker-free rendering · if you want to go back, use /tui classic",
+              "6": "    · Click to move your cursor in the text input",
+              "7": "    · Click to expand collapsed tool results",
+              "8": "    · By default, text auto-copies when you select it (/config to change)",
+              "9": "    · Hold Shift while selecting to use your terminal's native copy instead",
+              "35": "{padTo100}◐ medium · /effort",
+              "36": "{ruleFullWidth}",
+              "37": "❯ ",
+              "38": "{ruleFullWidth}",
+              "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+            },
+            "drawnCursor": {
+              "row": 37,
+              "column": 2
+            }
+          }
+        ],
+        "end": "kill",
+        "exitCode": 1,
+        "globalStateAfterExit": {
+          "fullscreenUpsellSeenCount": 1,
+          "fullscreenBootPending": {
+            "{pid}": {
+              "startedAt": "{time}",
+              "version": "2.1.337",
+              "host": "{host}",
+              "platform": "windows"
+            }
+          }
+        },
+        "settingsAfterExit": {
+          "theme": "auto",
+          "disableAutoMode": "disable"
+        },
+        "runs": 2
+      },
+      {
+        "case": "c",
+        "name": "Down, then Enter on 'Not now'",
+        "recordedAs": "mc-notnow",
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "tui": "default"
+        },
+        "env": {
+          "CLAUDE_CODE_FORCE_FULLSCREEN_UPSELL": "1"
+        },
+        "frames": [
+          {
+            "label": "offer",
+            "buffer": "main",
+            "rows": {
+              "0": "{logo} {productName} v{version}",
+              "1": "{logo} {activeModelLabel} · {billingLabel}",
+              "2": "{logo} {workspace}",
+              "5": "{ruleFullWidth}",
+              "6": "  Try the new fullscreen renderer?",
+              "8": "  · Flicker-free output",
+              "9": "  · Mouse support: click to move your cursor or expand results",
+              "10": "  · Selected text auto-copies to your clipboard",
+              "12": "  ❯ 1. Yes, try it",
+              "13": "    2. Not now",
+              "15": "  Enter to confirm · Esc to cancel"
+            },
+            "drawnCursor": null
+          },
+          {
+            "label": "down",
+            "buffer": "main",
+            "rows": {
+              "0": "{logo} {productName} v{version}",
+              "1": "{logo} {activeModelLabel} · {billingLabel}",
+              "2": "{logo} {workspace}",
+              "5": "{ruleFullWidth}",
+              "6": "  Try the new fullscreen renderer?",
+              "8": "  · Flicker-free output",
+              "9": "  · Mouse support: click to move your cursor or expand results",
+              "10": "  · Selected text auto-copies to your clipboard",
+              "12": "    1. Yes, try it",
+              "13": "  ❯ 2. Not now",
+              "15": "  Enter to confirm · Esc to cancel"
+            },
+            "drawnCursor": null
+          },
+          {
+            "label": "after",
+            "buffer": "main",
+            "rows": {
+              "0": "{logo} {productName} v{version}",
+              "1": "{logo} {activeModelLabel} · {billingLabel}",
+              "2": "{logo} {workspace}",
+              "5": "{ruleFullWidth}",
+              "6": "❯ ",
+              "7": "{ruleFullWidth}",
+              "8": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+            },
+            "drawnCursor": {
+              "row": 6,
+              "column": 2
+            }
+          }
+        ],
+        "end": "ctrlCTwice",
+        "exitCode": 0,
+        "globalStateAfterExit": {
+          "fullscreenUpsellSeenCount": 3
+        },
+        "settingsAfterExit": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "tui": "default"
+        },
+        "runs": 2
+      },
+      {
+        "case": "d",
+        "name": "fullscreenUpsellSeenCount seeded as 3",
+        "recordedAs": "md-seen3",
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "tui": "default"
+        },
+        "env": {
+          "CLAUDE_CODE_FORCE_FULLSCREEN_UPSELL": "1"
+        },
+        "seed": {
+          "fullscreenUpsellSeenCount": 3
+        },
+        "frames": [
+          {
+            "label": "offer",
+            "buffer": "main",
+            "rows": {
+              "0": "{logo} {productName} v{version}",
+              "1": "{logo} {activeModelLabel} · {billingLabel}",
+              "2": "{logo} {workspace}",
+              "5": "{ruleFullWidth}",
+              "6": "  Try the new fullscreen renderer?",
+              "8": "  · Flicker-free output",
+              "9": "  · Mouse support: click to move your cursor or expand results",
+              "10": "  · Selected text auto-copies to your clipboard",
+              "12": "  ❯ 1. Yes, try it",
+              "13": "    2. Not now",
+              "15": "  Enter to confirm · Esc to cancel"
+            },
+            "drawnCursor": null
+          }
+        ],
+        "end": "kill",
+        "exitCode": 1,
+        "globalStateAfterExit": {
+          "fullscreenUpsellSeenCount": 3
+        },
+        "settingsAfterExit": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "tui": "default"
+        },
+        "runs": 2
+      },
+      {
+        "case": "e",
+        "name": "CLAUDE_CODE_NO_FLICKER=0 with the forced offer",
+        "recordedAs": "me-noflicker0",
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "tui": "default"
+        },
+        "env": {
+          "CLAUDE_CODE_FORCE_FULLSCREEN_UPSELL": "1",
+          "CLAUDE_CODE_NO_FLICKER": "0"
+        },
+        "frames": [
+          {
+            "label": "offer",
+            "buffer": "main",
+            "rows": {
+              "0": "{logo} {productName} v{version}",
+              "1": "{logo} {activeModelLabel} · {billingLabel}",
+              "2": "{logo} {workspace}",
+              "5": "{ruleFullWidth}",
+              "6": "  Try the new fullscreen renderer?",
+              "8": "  · Flicker-free output",
+              "9": "  · Mouse support: click to move your cursor or expand results",
+              "10": "  · Selected text auto-copies to your clipboard",
+              "12": "  ❯ 1. Yes, try it",
+              "13": "    2. Not now",
+              "15": "  Enter to confirm · Esc to cancel"
+            },
+            "drawnCursor": null
+          }
+        ],
+        "end": "kill",
+        "exitCode": 1,
+        "globalStateAfterExit": {
+          "fullscreenUpsellSeenCount": 1
+        },
+        "settingsAfterExit": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "tui": "default"
+        },
+        "runs": 2
+      },
+      {
+        "case": "f",
+        "name": "the classic tui setting without the forced variable",
+        "recordedAs": "mf-unforced",
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "tui": "default"
+        },
+        "env": {},
+        "frames": [
+          {
+            "label": "offer",
+            "buffer": "main",
+            "rows": {
+              "0": "{logo} {productName} v{version}",
+              "1": "{logo} {activeModelLabel} · {billingLabel}",
+              "2": "{logo} {workspace}",
+              "5": "{ruleFullWidth}",
+              "6": "❯ ",
+              "7": "{ruleFullWidth}",
+              "8": "  ⏸ manual mode on · ? for shortcuts · ← for agents{padTo100}◐ medium · /effort"
+            },
+            "drawnCursor": {
+              "row": 6,
+              "column": 2
+            }
+          }
+        ],
+        "end": "ctrlCTwice",
+        "exitCode": 0,
+        "globalStateAfterExit": {},
+        "settingsAfterExit": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "tui": "default"
+        },
+        "runs": 2
+      },
+      {
+        "case": "g",
+        "name": "the forced variable with no tui key: the fullscreen renderer",
+        "recordedAs": "mi-fullscreen-forced",
+        "settings": {
+          "theme": "auto",
+          "disableAutoMode": "disable"
+        },
+        "env": {
+          "CLAUDE_CODE_FORCE_FULLSCREEN_UPSELL": "1"
+        },
+        "frames": [
+          {
+            "label": "offer",
+            "buffer": "alternate",
+            "rows": {
+              "1": "{logo} {productName} v{version}",
+              "2": "{logo} {activeModelLabel} · {billingLabel}",
+              "3": "{logo} {workspace}",
+              "29": "{ruleFullWidth}",
+              "30": "  Try the new fullscreen renderer?",
+              "32": "  · Flicker-free output",
+              "33": "  · Mouse support: click to move your cursor or expand results",
+              "34": "  · Selected text auto-copies to your clipboard",
+              "36": "  ❯ 1. Yes, try it",
+              "37": "    2. Not now",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "drawnCursor": null
+          }
+        ],
+        "end": "kill",
+        "exitCode": 1,
+        "globalStateAfterExit": {
+          "fullscreenBootPending": {
+            "{pid}": {
+              "startedAt": "{time}",
+              "version": "2.1.337",
+              "host": "{host}",
+              "platform": "windows"
+            }
+          },
+          "fullscreenUpsellSeenCount": 1
+        },
+        "settingsAfterExit": {
+          "theme": "auto",
+          "disableAutoMode": "disable"
+        },
+        "runs": 2
+      }
+    ],
+    "cancel": {
+      "recordedAs": "ma-ctrlc",
+      "steps": "Run 1, same launch as a-esc. Ctrl+C twice outside the 800 ms window (key-c1, expiry at c1, key-c2, expiry at c2), then twice inside it (exit-1, exit-2). The harness eventually stopped the process waiting at the composer. Compare through dismissal and the files, excluding the harness timeout.",
+      "frames": [
+        {
+          "label": "key-c1",
+          "buffer": "main",
+          "rows": {
+            "0": "{logo} {productName} v{version}",
+            "1": "{logo} {activeModelLabel} · {billingLabel}",
+            "2": "{logo} {workspace}",
+            "5": "{ruleFullWidth}",
+            "6": "  Try the new fullscreen renderer?",
+            "8": "  · Flicker-free output",
+            "9": "  · Mouse support: click to move your cursor or expand results",
+            "10": "  · Selected text auto-copies to your clipboard",
+            "12": "  ❯ 1. Yes, try it",
+            "13": "    2. Not now",
+            "15": "  Press Ctrl-C again to cancel"
+          },
+          "drawnCursor": null
+        },
+        {
+          "label": "c1",
+          "buffer": "main",
+          "rows": {
+            "0": "{logo} {productName} v{version}",
+            "1": "{logo} {activeModelLabel} · {billingLabel}",
+            "2": "{logo} {workspace}",
+            "5": "{ruleFullWidth}",
+            "6": "  Try the new fullscreen renderer?",
+            "8": "  · Flicker-free output",
+            "9": "  · Mouse support: click to move your cursor or expand results",
+            "10": "  · Selected text auto-copies to your clipboard",
+            "12": "  ❯ 1. Yes, try it",
+            "13": "    2. Not now",
+            "15": "  Enter to confirm · Esc to cancel"
+          },
+          "drawnCursor": null
+        },
+        {
+          "label": "key-c2",
+          "buffer": "main",
+          "rows": {
+            "0": "{logo} {productName} v{version}",
+            "1": "{logo} {activeModelLabel} · {billingLabel}",
+            "2": "{logo} {workspace}",
+            "5": "{ruleFullWidth}",
+            "6": "  Try the new fullscreen renderer?",
+            "8": "  · Flicker-free output",
+            "9": "  · Mouse support: click to move your cursor or expand results",
+            "10": "  · Selected text auto-copies to your clipboard",
+            "12": "  ❯ 1. Yes, try it",
+            "13": "    2. Not now",
+            "15": "  Press Ctrl-C again to cancel"
+          },
+          "drawnCursor": null
+        },
+        {
+          "label": "c2",
+          "buffer": "main",
+          "rows": {
+            "0": "{logo} {productName} v{version}",
+            "1": "{logo} {activeModelLabel} · {billingLabel}",
+            "2": "{logo} {workspace}",
+            "5": "{ruleFullWidth}",
+            "6": "  Try the new fullscreen renderer?",
+            "8": "  · Flicker-free output",
+            "9": "  · Mouse support: click to move your cursor or expand results",
+            "10": "  · Selected text auto-copies to your clipboard",
+            "12": "  ❯ 1. Yes, try it",
+            "13": "    2. Not now",
+            "15": "  Enter to confirm · Esc to cancel"
+          },
+          "drawnCursor": null
+        },
+        {
+          "label": "exit-1",
+          "buffer": "main",
+          "rows": {
+            "0": "{logo} {productName} v{version}",
+            "1": "{logo} {activeModelLabel} · {billingLabel}",
+            "2": "{logo} {workspace}",
+            "5": "{ruleFullWidth}",
+            "6": "  Try the new fullscreen renderer?",
+            "8": "  · Flicker-free output",
+            "9": "  · Mouse support: click to move your cursor or expand results",
+            "10": "  · Selected text auto-copies to your clipboard",
+            "12": "  ❯ 1. Yes, try it",
+            "13": "    2. Not now",
+            "15": "  Press Ctrl-C again to cancel"
+          },
+          "drawnCursor": null
+        },
+        {
+          "label": "exit-2",
+          "buffer": "main",
+          "rows": {
+            "0": "{logo} {productName} v{version}",
+            "1": "{logo} {activeModelLabel} · {billingLabel}",
+            "2": "{logo} {workspace}",
+            "5": "{ruleFullWidth}",
+            "6": "❯ ",
+            "7": "{ruleFullWidth}",
+            "8": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "drawnCursor": {
+            "row": 6,
+            "column": 2
+          }
+        }
+      ],
+      "globalStateAfterExit": {
+        "fullscreenUpsellSeenCount": 3
+      },
+      "settingsAfterExit": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "tui": "default"
+      }
+    }
+  },
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/first-run-120x40.json: {logo} is the mark with its gap (columns 0-9), {productName}, {version}, {activeModelLabel}, {billingLabel}, {ruleFullWidth}; {workspace} is the workspace as the reference shows it, home-relative ('~\\ws'); {padTo100} pads with spaces so that the text after it starts at cell 100. Rows not listed are blank; trailing spaces are dropped. The composer prompt is ❯ followed by U+00A0, written \\u00a0",
+    "globalStateAfterExit: {pid}, {time} and {host} are the killed launch's process id, start time and host name; the version is the reference's own",
+    "The terminal cursor is hidden in every frame and is not a member; it varied between runs in the relaunched fullscreen frame. Times and bytes are not compared"
+  ],
+  "coverage": "Two runs of each case in launches agreed on every member (driver/f02_16_build_json.py). The additional cancel frames are from ma-ctrlc run 1. Both this run and a-ctrlc run 3 showed the hint on each widely spaced press and restored it before the next press. Only the last pair fell inside 800 ms and cancelled. The presses came more than 2 s after the offer appeared. The relaunch is compared through the frame, renderer and persistent profile fields. Process identity and transient files are outside this comparison (ADR 0015). Observed separately, the first pass of the cases, with the reference's default auto mode, drew the same offer below the auto-mode notice, and its relaunch carried the auto permission mode, so the relaunched frame drew the auto-mode entry warning; the resume hint the reference prints below the main screen after a fullscreen trial exits. Not covered: digits on the offer, CLAUDE_CODE_TUI_ASKED (the answer the /tui relaunch carries, not the offer's), the hosted flag that offers the trial without the forced variable, a trial with a tui key written during the trial, other sizes, Windows Terminal itself"
+}

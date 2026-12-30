@@ -1,0 +1,59 @@
+{
+  "case": "esc-meta-pair-gaps-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "f13118f7-2ef7-40cc-8f81-1386cb24a47e",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the probe directories, environment and seeded onboarding of fixtures/terminal/lone-esc-hold-120x40.json: trusted workspace, default fullscreen renderer, program run directly in the pseudo console, no connection opened",
+    "one launch per run, three runs in fresh profiles (gap/r01, r02 and r03 of evidenceId). The composer idles 2.5 s after its first frame; then two passes over the gaps, each gap one trial: 'hello world' typed in one write, 0.4 s of quiet, the pair, 0.4 s of quiet and a snapshot, then Ctrl+C, which clears the draft, and 1.1 s of quiet so the Ctrl+C hint expires before the next trial. Every input comes less than 5 s after the previous one",
+    "the pair is Esc followed by the printable key b, as win32-input-mode records (Esc: CSI 27;1;27;1;0;1 _ CSI 27;1;27;0;0;1 _; b: CSI 66;48;98;1;0;1 _ CSI 66;48;98;0;0;1 _). 'one write' sends both keys' records in a single write; every other gap sends Esc, waits the requested gap in the harness's pump loop, then sends b",
+    "the gap that counts is the measured one: the time between the two writes on the harness clock. The harness waits in steps of its pump loop, so the measured gap is the requested gap or longer (for example 41-42 ms for a requested 35 ms)",
+    "row 35 holds the effort notice before the first four trials of the first pass and is blank before every later trial: the notice expires about 10 s after the composer's first frame (fixtures/terminal/relaunch-trusted-workspace.json timedEffects). Every trial read as Escape then b came after that expiry"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "before": {
+    "rows": { "35": "{padTo100}◐ medium · /effort before the first four trials of the first pass, blank before the others", "37": "❯ hello world", "39": "  ⏵⏵ auto mode on (shift+tab to cycle)" },
+    "drawnCursor": { "row": 37, "column": 13 }
+  },
+  "expected": {
+    "rule": "an Esc followed by a printable byte within the incomplete-escape hold is read as one Alt (meta) key; after the hold it is read as Escape and then the byte. On this host the boundary lies between a measured gap of 42 ms (always meta) and 53 ms (always Escape then the key), which brackets the bundle's 50 ms hold",
+    "outcomes": {
+      "metaKey": {
+        "name": "Alt+B, backward word",
+        "rows": { "35": "unchanged", "37": "❯ hello world" },
+        "drawnCursor": { "row": 37, "column": 8 },
+        "note": "no b is inserted and no 'esc again to clear' hint appears; the drawn cursor moves from the end of the draft to the start of 'world'"
+      },
+      "escapeThenKey": {
+        "rows": { "35": "{padTo100}esc again to clear", "37": "❯ hello worldb" },
+        "drawnCursor": { "row": 37, "column": 14 },
+        "note": "the Escape arms the clear-draft hint of fixtures/terminal/lone-esc-hold-120x40.json and b is then inserted at the cursor; the draft is not cleared"
+      }
+    },
+    "byGap": [
+      { "requested": "one write", "measuredMs": "0", "outcome": "metaKey", "trials": "6 of 6" },
+      { "requested": 0, "measuredMs": "0", "outcome": "metaKey", "trials": "6 of 6" },
+      { "requested": 10, "measuredMs": "10-24", "outcome": "metaKey", "trials": "6 of 6" },
+      { "requested": 25, "measuredMs": "26-38", "outcome": "metaKey", "trials": "6 of 6" },
+      { "requested": 35, "measuredMs": "41-42", "outcome": "metaKey", "trials": "6 of 6" },
+      { "requested": 40, "measuredMs": "41-42 in 5 trials, 55 in 1", "outcome": "metaKey at 41-42 ms (5 trials); escapeThenKey at 55 ms (r02, first pass)", "trials": "6 of 6 as the measured gap predicts" },
+      { "requested": 45, "measuredMs": "53-55", "outcome": "escapeThenKey", "trials": "6 of 6" },
+      { "requested": 50, "measuredMs": "53-57", "outcome": "escapeThenKey", "trials": "6 of 6" },
+      { "requested": 75, "measuredMs": "85-90", "outcome": "escapeThenKey", "trials": "6 of 6" },
+      { "requested": 100, "measuredMs": "102-106", "outcome": "escapeThenKey", "trials": "6 of 6" },
+      { "requested": 150, "measuredMs": "150-165", "outcome": "escapeThenKey", "trials": "6 of 6" }
+    ],
+    "negativePath": "a lone Esc with no byte after it is the Escape key after the hold, 54-59 ms after its write (fixtures/terminal/lone-esc-hold-120x40.json); the Escape outcome above shows the same hint",
+    "exit": "Ctrl+C twice after the last trial exits 0 with the terminal restored as in fixtures/terminal/exit-paths.json"
+  },
+  "staticReading": "the input reader keeps a trailing ESC as an incomplete sequence and flushes it as Escape when 50 ms pass with no more input (rearmed while input is still readable or terminal-query replies are due); a byte that arrives first is parsed with the ESC as a meta key. When an ESC and a key arrive together but the ESC was read late, the composer can split them back into Escape and the key; that recovery path was not reached here. In the composer, meta-b is backward word, meta-f forward word, meta-d delete word and meta-y yank-pop",
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/lone-esc-hold-120x40.json. The composer prompt is ❯ followed by U+00A0, compared as a space; trailing spaces are ignored. The snapshot compared is the one 0.4 s after b's write; a snapshot taken at the write itself depends on timing and is not compared.",
+    "The boundary is stated on measured gaps; requested gaps are only the probe's input. Timing values are observed, with evidenceId, and only the outcome per measured gap is compared."
+  ],
+  "coverage": "Three runs, two passes each, 66 trials: every trial with a measured gap of 42 ms or less was read as meta-b, every trial of 53 ms or more as Escape then b, in every run and pass. Snapshots agreed across runs except the trial whose measured gap differed (requested 40 ms, measured 55 ms in r02's first pass), and the composer's first snapshot, whose logo cells were blank in one run (start-up animation). Not measured: gaps between 43 and 52 ms, other printable bytes or keys after Esc, Windows Terminal itself and the classic renderer. What each run left: the profile's .claude.json, settings.json, one backup and an empty sessions/; no history.jsonl; an empty claude/ in the temporary directory; home and workspace unchanged."
+}

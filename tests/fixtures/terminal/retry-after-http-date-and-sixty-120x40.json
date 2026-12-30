@@ -1,0 +1,574 @@
+{
+  "case": "retry-after-http-date-and-sixty-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "fd06020c-22d8-447e-8861-72a8dc856e39",
+  "remeasurement": {
+    "evidenceId": "4af0bf53-88bd-4a36-a756-01b0affcca39",
+    "why": "the independent verifier of 056edb2 (evidence f6f9d984-21a5-494c-b3b4-3fce051cd045) saw the main request (mock seq 1) arrive 2 ms before the session-title request (seq 2) in its run tra1-429-retry-after-60.5-1, against the order that requests lists; everything else in that run, and all of its rerun, matched. The pair normalization below now covers that order",
+    "conditions": "the conditions above, with the same driver, the same mock and conpty-capture sources and a probe root of its own. The five first launches ran one at a time, then the five relaunches ran together, 0.3-40.7 s after their own first launch ended (evidenceId's runs: 338.4-436.3 s); the machine-wide serial lock was held from before the first launch until the last relaunch ended",
+    "runs": {
+      "429-retry-after-http-date": [
+        "fix-tty-429-date-1",
+        "fix-tty-429-date-2"
+      ],
+      "429-retry-after-60.5": [
+        "fix-tty-429-ra60-1",
+        "fix-tty-429-ra60-2",
+        "fix-tty-429-ra60-3"
+      ]
+    },
+    "observedRetryGapMs": {
+      "429-retry-after-http-date": [
+        565,
+        629
+      ],
+      "429-retry-after-60.5": [
+        71960,
+        73606,
+        66515
+      ]
+    },
+    "result": "every run matched every listed row, title and drawn cursor in order, the request sequence in arrival order (the title request came first in all five, 0-1 ms before the main request), the main transcript after exit, exit status 0, the provider plan and the compared profile and temporary-directory entries. The proxy logged no connection during any relaunch, no Credential Manager target was added or removed and the mock's stderr was empty"
+  },
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor (checked before each run); the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on (CLAUDE_CODE_DISABLE_CLAUDE_MDS is not set)",
+    "the environment is built from scratch: SystemRoot, SystemDrive, windir, ComSpec, PATHEXT, OS, PROCESSOR_ARCHITECTURE, NUMBER_OF_PROCESSORS, a minimal PATH (system32, Windows, Wbem, WindowsPowerShell), the home, profile, app data and temp variables above (HOME, USERPROFILE, HOMEDRIVE, HOMEPATH, APPDATA, LOCALAPPDATA, TEMP, TMP, CLAUDE_CONFIG_DIR), a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05w7AA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19150, WT_SESSION and NODE_EXTRA_CA_CERTS at a copy of the probe CA in the run's directories and NO_COLOR=1; ProgramFiles is not set",
+    "127.0.0.1:19150 is owned by the probe for the whole session: during a first launch it answers the two reachability checks under a probe CA (NODE_EXTRA_CA_CERTS) and refuses every other CONNECT; during every measured relaunch it refuses every connection, and it logged none",
+    "conpty-capture at 120x40 with 2000 lines of scrollback; a first launch completes onboarding (theme, custom key, security notes, trust) and exits by two Ctrl+C; the relaunch in the same directories is measured. The first prompt is typed 12.5 s after the composer's first frame, after the effort notice and the footer suffix have expired, and Enter follows the typed text",
+    "times are ms from the composer's first frame of the relaunch on the capture clock; mock times are aligned by a sync tick",
+    "the loopback mock is tools/mock-provider as changed on this branch (main's plans plus reset:N), built outside the repository; its --respond plans apply in order to requests for claude-opus-5-5, and requests for other models (the session-title request to claude-haiku-5-5) get the default reply",
+    "the HTTP-date is an IMF-fixdate set when the mock starts at the first launch, 3600 s ahead of the driver's clock, so it is still ahead at the relaunch's 429"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "{providerPlan}"
+    ]
+  },
+  "variants": [
+    {
+      "variant": "429-retry-after-http-date",
+      "runs": [
+        "tty-429-date-1",
+        "tty-429-date-2"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:429;retry-after={httpDate+3600s}",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "steps": [
+        {
+          "after": "the relaunch's composer, 12.5 s after its first frame (before typing)",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\workspace",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-429-date-1": [
+              13024,
+              13440
+            ],
+            "tty-429-date-2": [
+              13044,
+              13448
+            ]
+          }
+        },
+        {
+          "input": {
+            "text": "Say hello.",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "6": "❯ Say hello.",
+            "34": "✻ API error · retrying in {n}s · attempt 1/10",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "title": "{titleSpinner} {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-429-date-1": [
+              14047,
+              14496
+            ],
+            "tty-429-date-2": [
+              14049,
+              14499
+            ]
+          }
+        },
+        {
+          "after": "the retry's reply",
+          "rows": {
+            "8": "● Hello world.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "34": "",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-429-date-1": [
+              14602,
+              20306
+            ],
+            "tty-429-date-2": [
+              14604,
+              20345
+            ]
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-429-date-1": [
+              20784,
+              20784
+            ],
+            "tty-429-date-2": [
+              20835,
+              20835
+            ]
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "rows": {
+            "1": "Resume this session with:",
+            "2": "claude --resume {sessionId}"
+          },
+          "title": "",
+          "buffer": "main",
+          "observedMs": {
+            "tty-429-date-1": [
+              21263,
+              22200
+            ],
+            "tty-429-date-2": [
+              21314,
+              22248
+            ]
+          },
+          "note": "the process exits with status 0 and leaves the alternate screen; this step lists the main screen's non-blank rows, the others are blank"
+        }
+      ],
+      "expected": {
+        "requests": [
+          {
+            "model": "claude-haiku-5-5",
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 6
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "Say hello."
+                ]
+              },
+              {
+                "role": "system",
+                "text": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "sameBodyAsFirstMain": true,
+            "stream": true,
+            "ends": [
+              {
+                "type": "response",
+                "status": 429,
+                "events": 0
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "Say hello."
+                ]
+              },
+              {
+                "role": "system",
+                "text": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "sameBodyAsFirstMain": true,
+            "stream": true,
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 7
+              }
+            ]
+          }
+        ],
+        "exitCode": 0,
+        "mainTranscriptAfterExit": [
+          "",
+          "Resume this session with:",
+          "claude --resume {sessionId}"
+        ],
+        "observedMainRequestMs": {
+          "tty-429-date-1": [
+            13970,
+            14499
+          ],
+          "tty-429-date-2": [
+            13972,
+            14494
+          ]
+        }
+      }
+    },
+    {
+      "variant": "429-retry-after-60.5",
+      "runs": [
+        "tty-429-ra60-1",
+        "tty-429-ra60-2"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:429;retry-after=60.5",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "steps": [
+        {
+          "after": "the relaunch's composer, 12.5 s after its first frame (before typing)",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\workspace",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-429-ra60-1": [
+              13083,
+              13498
+            ],
+            "tty-429-ra60-2": [
+              13025,
+              13430
+            ]
+          }
+        },
+        {
+          "input": {
+            "text": "Say hello.",
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "6": "❯ Say hello.",
+            "34": "✻ API error · retrying in {minutes}m {n}s · attempt 1/10",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "title": "{titleSpinner} {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-429-ra60-1": [
+              14111,
+              18294
+            ],
+            "tty-429-ra60-2": [
+              14030,
+              20153
+            ]
+          }
+        },
+        {
+          "after": "the countdown drops below one minute",
+          "rows": {
+            "34": "✻ API error · retrying in {n}s · attempt 1/10"
+          },
+          "title": "{titleSpinner} {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-429-ra60-1": [
+              19302,
+              77161
+            ],
+            "tty-429-ra60-2": [
+              21169,
+              79982
+            ]
+          }
+        },
+        {
+          "after": "the retry's reply",
+          "rows": {
+            "8": "● Hello world.",
+            "10": "✻ {pastVerb} for {minutes}m {seconds}s · done {clock}",
+            "34": "",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-429-ra60-1": [
+              78179,
+              104573
+            ],
+            "tty-429-ra60-2": [
+              80993,
+              104343
+            ]
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "title": "✳ {productName}",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-429-ra60-1": [
+              105058,
+              105058
+            ],
+            "tty-429-ra60-2": [
+              104820,
+              104820
+            ]
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "rows": {
+            "1": "Resume this session with:",
+            "2": "claude --resume {sessionId}"
+          },
+          "title": "",
+          "buffer": "main",
+          "observedMs": {
+            "tty-429-ra60-1": [
+              105535,
+              106466
+            ],
+            "tty-429-ra60-2": [
+              105311,
+              106240
+            ]
+          },
+          "note": "the process exits with status 0 and leaves the alternate screen; this step lists the main screen's non-blank rows, the others are blank"
+        }
+      ],
+      "expected": {
+        "requests": [
+          {
+            "model": "claude-haiku-5-5",
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 6
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "Say hello."
+                ]
+              },
+              {
+                "role": "system",
+                "text": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "sameBodyAsFirstMain": true,
+            "stream": true,
+            "ends": [
+              {
+                "type": "response",
+                "status": 429,
+                "events": 0
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "Say hello."
+                ]
+              },
+              {
+                "role": "system",
+                "text": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "sameBodyAsFirstMain": true,
+            "stream": true,
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 7
+              }
+            ]
+          }
+        ],
+        "exitCode": 0,
+        "mainTranscriptAfterExit": [
+          "",
+          "Resume this session with:",
+          "claude --resume {sessionId}"
+        ],
+        "observedMainRequestMs": {
+          "tty-429-ra60-1": [
+            14058,
+            77307
+          ],
+          "tty-429-ra60-2": [
+            13958,
+            79951
+          ]
+        }
+      }
+    }
+  ],
+  "expected": {
+    "httpDate": "an HTTP-date one hour ahead is ignored: the retry row ('✻ API error · retrying in {n}s · attempt 1/10') counts down the backoff, and the retry follows the 429 after the first backoff wait, 500-625 ms by the rule of print/retry-before-stream.json, as in print mode (print/retry-after-http-date-and-sixty.json). Measured from the 429's end to the retry on the mock's clock, which adds the client's scheduling time, the gap was 522-529 ms in evidenceId and 565-629 ms in the re-measurement (observed, not compared)",
+    "sixty": "retry-after: 60.5 is honored: the retry follows the 429 after a wait of 60-75 s (the header's 60 s plus 0-25 %, the rule of print/retry-after-http-date-and-sixty.json); the gap was 63249-65993 ms in evidenceId and 66515-73606 ms in the re-measurement (observed, not compared). The row first reads '✻ API error · retrying in 1m {n}s · attempt 1/10' and, once the countdown is under a minute, 'retrying in {n}s'. The composer keeps focus and the footer shows ' · esc to interrupt'; the reply's completion row gives the time in minutes and seconds",
+    "files": {
+      "profile": [
+        ".claude.json",
+        "backups/",
+        "backups/.claude.json.backup.{epochMs}",
+        "history.jsonl",
+        "projects/",
+        "projects/{projectKey}/",
+        "projects/{projectKey}/memory/",
+        "projects/{projectKey}/{sessionId}.jsonl",
+        "sessions/",
+        "settings.json"
+      ],
+      "temporary directory": [
+        "claude/"
+      ],
+      "workspace": "no entries",
+      "app data (Roaming and Local)": "no entries",
+      "home": "no entries outside the probe directories",
+      "credentialManager": "no target added or removed",
+      "note": "backups/.claude.json.backup.{epochMs} entries follow the 60 s rule of terminal/rate-limit-429-120x40.json and are not compared"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in terminal/stream-two-chunks-120x40.json: {spinner} is one animation frame of · ✢ ✳ ✶ ✻ ✽ *; {titleSpinner} is ◐ or ◑; {verb} is a random present-participle verb and {pastVerb} a random past-tense verb; {seconds} and {minutes} are elapsed time; {tokens} is the spinner's token count; {elapsed} is the spinner's elapsed time when it shows no token count (Ns or Nm Ns); {clock} is local time as h:mm AM/PM; {sessionId} is the session UUID; {productName} is the comparator's name in the title; {n} is a countdown value; {tip} is a spinner tip; {mockPort} is the mock's loopback port; {ruleFullWidth} is a row of ─ across the whole width.",
+    "A step's rows are the rows that changed since the previous step's state; the first step lists its non-blank rows, and a step marked full lists every row. Trailing spaces are ignored. The composer prompt is ❯ followed by U+00A0, and in rows that start with '  ⎿' the space after ⎿ is U+00A0; both are compared as spaces.",
+    "observedMs gives, per run, the first and last capture times at which the step's state was seen; observed values are not compared.",
+    "requests lists every request of the relaunch in order: the model, for claude-opus-5-5 the history (role and text blocks, with {systemReminder} for the leading <system-reminder> block and {environment} for the environment block), whether the body equals the first main request's, and how the mock ended it.",
+    "A session-title request and the main request sent for the same prompt are started together and reach the mock on separate connections, so their arrival order is a race. Over the 84 such pairs in the evidence of the eight wave-7 terminal fixtures, the re-measurement 4af0bf53-88bd-4a36-a756-01b0affcca39 and the verifier's f6f9d984-21a5-494c-b3b4-3fce051cd045, the main request arrived from 2 ms before to 37 ms after the title request on the mock's clock, and first once (f6f9d984, run tra1-429-retry-after-60.5-1). requests lists each such pair title first and their relative order is not compared; the order of the main requests among themselves and each pair's place among the other requests are compared. Static reading (chunk-7efwbsvy.js): at the start of a Turn the client calls requestSessionTitle and goes on without awaiting it.",
+    "{httpDate+3600s} is that IMF-fixdate; {minutes} in a retry row is the countdown's whole minutes."
+  ],
+  "coverage": "Each variant ran twice in separate fresh profiles (evidenceId), and the re-measurement (remeasurement.evidenceId) ran the HTTP-date variant twice and the 60.5 variant three times more; all runs agreed on every listed row, title, drawn cursor, request sequence (under the pair normalization), main transcript after exit and exit status. Not covered: an HTTP-date on a 529 or 500, and retry-after above 60 s interactively (print/retry-after-529-long-and-short.json)."
+}

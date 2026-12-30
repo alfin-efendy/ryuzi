@@ -1,0 +1,396 @@
+{
+  "case": "plugin-panel-offline-120x40",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "38313e63-57de-4bce-a9db-3c90050c0781",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
+    "the environment is built from scratch: a minimal PATH (system32, Windows, Wbem, WindowsPowerShell; no git), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c10w7probeA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19160, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and C10_HOOK_LOG={home}\\hooklog, a variable only the owned hook script reads",
+    "Git for Windows is installed at its default location and is not on PATH; the comparator finds its bash there and runs every command hook with it",
+    "127.0.0.1:19160 is held by a logger that refuses every request with 403; this is the only route off the machine, so the panel has no marketplace network",
+    "the profile is seeded with completed onboarding (theme auto), the dummy key's approved tail and the trusted workspace; settings.json is {\"theme\": \"auto\"}; no --permission-mode is passed",
+    "the mock (tools/mock-provider --reply ok --target-model claude-opus-5-5 --respond \"reply:Mock reply.\") is running but nothing is submitted, so it gets no request",
+    "keys are win32-input-mode records; typed text is sent in one write; each settled snapshot is read 0.9 to 3 s after the input",
+    "Git for Windows is installed but not on PATH",
+    "no project contribution and no installed plugin"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "C10_HOOK_LOG": "{home}\\hooklog",
+    "WT_SESSION": "{wtSession}"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "contributions": {},
+  "launches": [
+    {
+      "name": "offline /plugin",
+      "steps": [
+        {
+          "input": {
+            "text": "/plugin"
+          },
+          "rows": {
+            "rowRange": [
+              31,
+              39
+            ],
+            "31": "  ❯ /plugin (plugins)           Manage Claude Code plugins",
+            "32": "    /plugin-authoring           Write a mod: a live pane, view or behaviour change in Claude Code",
+            "33": "    /reload-plugins             Activate pending plugin changes in the current session",
+            "34": "    /doctor                     Health-check your setup and fix issues: installation, unused extensions, duplicated or",
+            "35": "                                bloated memory files, slow hooks, updates, permissions",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /plugin",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              9,
+              10
+            ]
+          ],
+          "note": "the menu shows the alias as '/plugin (plugins)'"
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              30,
+              39
+            ],
+            "30": "{overlineFullWidth}",
+            "31": "  Plugins  Discover   Installed   Built-in   Marketplaces   Errors",
+            "33": "  ⚠ Couldn't load marketplace 'anthropic-plugin-directory': Anthropic Directory is unavailable: it could not be",
+            "34": "    reached; check your network connection.",
+            "36": "  Git is required to install marketplaces.",
+            "37": "  Install git and restart Claude Code.",
+            "39": "  ←/→ to switch · Esc to close"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              31,
+              10,
+              20
+            ]
+          ],
+          "note": "the panel opens on Discover; the official marketplace could not be reached and git is not on PATH"
+        },
+        {
+          "input": {
+            "keys": [
+              "Tab"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              32,
+              39
+            ],
+            "32": "{overlineFullWidth}",
+            "33": "  Plugins  Discover   Installed   Built-in   Marketplaces   Errors",
+            "35": "  ⌕ Search installed items…",
+            "37": "  ❯ All 10 built-in plugins →",
+            "39": "  ↑ to navigate · ←/→ to switch · / to search · Enter to select · Esc to close"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              33,
+              21,
+              32
+            ]
+          ]
+        },
+        {
+          "input": {
+            "keys": [
+              "Tab"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              14,
+              39
+            ],
+            "14": "{overlineFullWidth}",
+            "15": "  Plugins  Discover   Installed   Built-in   Marketplaces   Errors",
+            "17": "  ⌕ Search built-in plugins…",
+            "19": "    Interface",
+            "20": "  ❯ ✔ Example prompts    The example in an empty prompt",
+            "21": "    ✔ Spinner tips       The tip line under the spinner",
+            "22": "    ✔ Spinner verbs      The words beside the spinner",
+            "23": "    ✔ Tab title mark     The busy mark in the tab title",
+            "24": "    ✔ Terminal progress  The busy bar while Claude works",
+            "26": "    Commands",
+            "27": "    ✔ Diff               /diff, changed files and hunks",
+            "28": "    ✔ Extras             /stickers and other extras",
+            "30": "    What Claude sees",
+            "31": "    ✔ AGENTS.md          AGENTS.md as project instructions",
+            "33": "    Skills and agents",
+            "34": "    ✔ Plugin authoring   How to write and debug plugins",
+            "36": "    Security",
+            "37": "    ✔ Privacy            Blocks your email as a client ID",
+            "39": "  ↑/↓ to navigate · ←/→ to switch · Space to toggle · f to favorite · / to search · Enter to select · Esc to close"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              15,
+              33,
+              43
+            ]
+          ],
+          "note": "ten built-in plugins, all enabled"
+        },
+        {
+          "input": {
+            "keys": [
+              "Tab"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              29,
+              39
+            ],
+            "29": "{overlineFullWidth}",
+            "30": "  Plugins  Discover   Installed   Built-in   Marketplaces   Errors",
+            "32": "  ✘ Couldn't load marketplace 'anthropic-plugin-directory': Anthropic Directory is unavailable: it could not be",
+            "33": "    reached; check your network connection",
+            "35": "  ❯ + Add marketplace",
+            "36": "    ⚠ Anthropic Directory   not loaded",
+            "37": "      Built in",
+            "39": "  ↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to close"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              30,
+              44,
+              58
+            ]
+          ]
+        },
+        {
+          "input": {
+            "keys": [
+              "Tab"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              30,
+              39
+            ],
+            "30": "{overlineFullWidth}",
+            "31": "  Plugins  Discover   Installed   Built-in   Marketplaces   Errors",
+            "33": "  ❯ ✘ Anthropic Directory",
+            "35": "  ✘ Anthropic Directory is unavailable: it could not be reached; check your network connection",
+            "37": "  Reopen /plugin later to try again. Enter opens it in Marketplaces, where you can update it now or turn it off.",
+            "39": "  ←/→ to switch · Enter to resolve · Esc to close"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              31,
+              59,
+              67
+            ]
+          ],
+          "note": "the Errors label has no count here; the tab lists the marketplace error"
+        },
+        {
+          "input": {
+            "keys": [
+              "Tab"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              30,
+              39
+            ],
+            "30": "{overlineFullWidth}",
+            "31": "  Plugins  Discover   Installed   Built-in   Marketplaces   Errors",
+            "33": "  ⚠ Couldn't load marketplace 'anthropic-plugin-directory': Anthropic Directory is unavailable: it could not be",
+            "34": "    reached; check your network connection.",
+            "36": "  Git is required to install marketplaces.",
+            "37": "  Install git and restart Claude Code.",
+            "39": "  ←/→ to switch · Esc to close"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              31,
+              10,
+              20
+            ]
+          ],
+          "note": "Tab wraps from Errors to Discover"
+        },
+        {
+          "input": {
+            "keys": [
+              "Esc"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              9,
+              39
+            ],
+            "10": "❯ /plugin",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "note": "the panel closes and leaves '❯ /plugin' in the transcript. Row 39 is timed: ' · ← for agents' follows it when the panel closed before the suffix's timer ended (normalizations, timedRowsObserved)"
+        },
+        {
+          "input": {
+            "keys": [
+              "Esc"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              9,
+              39
+            ],
+            "10": "❯ /plugin",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "note": "a second Esc, a separate press sent after the previous snapshot (1093 to 2440 ms after the first in 3c622792-2ba5-4d75-a3ae-d7f200e024f3), changes nothing; row 39 follows the timed rule"
+        }
+      ],
+      "providerRequests": 0,
+      "proxy": [
+        "CONNECT downloads.claude.ai:443 at start",
+        "CONNECT api.anthropic.com:443, then CONNECT storage.googleapis.com:443 twice, after /plugin opened: the first when Enter opens the panel, the second at the fifth Tab, when the panel wraps back to Discover (9cde8dd1-4551-46be-843b-a4b20b1b3683, at two refusal latencies); all refused by the logger. Other flows try storage.googleapis.com a different number of times (remeasure)"
+      ],
+      "exit": "two Ctrl+C presses, the second while the first one's '  Press Ctrl-C again to exit' is still on row 39 (timedEffects.ctrlCHint in fixtures/terminal/exit-paths.json: the footer is redrawn about 810 ms after the first press); exit status 0. In the runs of 3c622792-2ba5-4d75-a3ae-d7f200e024f3 the two presses were written 471 to 491 ms apart. A verifier's presses written 792 to 801 ms apart exited and 806 ms apart did not (a0a38acc-e421-49d6-819a-c857923e316a, VERIFY.md; t6-hooks run-1)"
+    }
+  ],
+  "timedRowsObserved": {
+    "evidenceId": "3c622792-2ba5-4d75-a3ae-d7f200e024f3",
+    "rule": "row 39's suffix ' · ← for agents' after the panel closes (normalizations; timedEffects.agentsSuffix in fixtures/discovery/slash-menu-120x40.json)",
+    "clock": "milliseconds after the composer's first frame: the driver's first step polls the screen every 10 ms, without waiting for output to settle, until the composer appears; the output's first '/effort' bytes came 0 to 3 ms earlier",
+    "observed": [
+      "this fixture's script and pacing (e6-tty-plugin, two runs): step 7's Esc was written 22215 and 22681 ms after the composer's first frame, and steps 7 and 8 (24651 to 27193 ms) had no suffix. In the main evidence and ed9ad429-e7b5-4c3a-80ab-1296b7811a1e the panel closed 21860 to 22657 ms after the first '/effort' bytes, also with no suffix after it",
+      "the same steps with each snapshot read about 0.9 s after its input (e6-tty-plugin-fast, two runs): step 7's Esc at 8546 and 8948 ms. In the earlier close step 7 (9740 ms) showed the suffix, gone by 10828 ms; in the later one the composer was back without it by 10034 ms. Step 8 (10935 and 11342 ms) had none. The two runs differ only there, as the rule says",
+      "the same steps read about 0.65 s after each input (e6-tty-plugin-brisk, two runs): step 7's Esc at 6907 and 7123 ms; steps 7 and 8 (7998 to 9316 ms) showed the suffix, last seen at 9952 and 9959 ms and gone at 10164 and 10176 ms",
+      "/plugin, Enter and step 7's Esc at 3464 and 3711 ms (e6-tty-plugin-quick, two runs): steps 7 and 8 (4651 to 6112 ms) showed the suffix, last seen at 9787 and 9931 ms and gone at 10002 and 10145 ms",
+      "in every run the suffix showed only with the composer on screen and an empty draft, and once gone it did not return; row 35 was blank in every snapshot with the composer after the panel closed",
+      "a verifier's snapshot right after the panel closed, 3653 ms after its own settled composer snapshot (t6-plugin-quickclose), and the next one 0.8 s later showed the suffix; in its run of the full script (t6-plugin-offline) the snapshot after the close came at 15777 ms and showed none (a0a38acc-e421-49d6-819a-c857923e316a, checks/footer-facts.txt)"
+    ],
+    "note": "These are observed values, not bounds. In the runs that polled the screen every 200 ms after the close (e6-tty-hooks-quick, e6-tty-hooks-dblesc-early, e6-tty-plugin-quick, e6-tty-plugin-brisk) the suffix was last seen 9787 to 9959 ms and gone from 10002 to 10176 ms after the composer's first frame. An independent check of this fixture with its own driver and the same clock, 15360612-48be-4fb2-837b-37d0aefd3da6 (VERIFY.md, runs polled every 200 ms: hooks-quick twice, hooks-brisk, hooks-dblesc-early, plugin-quick twice, plugin-brisk), saw it last at 9806 to 9959 ms and gone from 10007 to 10174 ms"
+  },
+  "entriesAfterExit": {
+    "workspace": [],
+    "profile": [
+      ".claude.json",
+      "backups/",
+      "backups/.claude.json.backup.{epochMs}",
+      "history.jsonl",
+      "projects/",
+      "projects/{projectKey}/",
+      "projects/{projectKey}/{sessionId}.jsonl",
+      "sessions/",
+      "settings.json"
+    ],
+    "profileNote": "no plugins/ entry at all: opening the panel offline writes no marketplace, cache or install record; the session file holds the /plugin line",
+    "temporary directory": [
+      "claude/"
+    ]
+  },
+  "staticReading": "'Git is required to install marketplaces.' with the hint 'Install git and restart Claude Code.' is the git-not-installed state, and the Errors guidance is shown for the official marketplace (chunk-z1mp3hbr.js)",
+  "identity": {
+    "substitutions": {
+      "branding": "'restart Claude Code', the header and 'Claude' in the Built-in descriptions follow Ryuzi's identity (ADR 0001, ADR 0003)"
+    },
+    "undecided": {
+      "marketplace": "the official marketplace 'anthropic-plugin-directory' (Anthropic Directory), the hosts it is fetched from and the ten built-in plugins are the vendor's catalog; whether Ryuzi has a default marketplace or built-in plugins is not decided (raised in the F10 characterization)"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in fixtures/discovery/plugin-contributions-120x40.json: {ruleFullWidth} and {overlineFullWidth} (▔ repeated to the full width).",
+    "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. inverse lists [row, from, to] cell spans drawn in reverse video inside the range; the composer's span is the drawn cursor.",
+    "Row 39's footer suffix ' · ← for agents' depends on elapsed time and follows timedEffects.agentsSuffix in fixtures/discovery/slash-menu-120x40.json; footer rows are listed without it. While the composer is on screen with an empty draft, row 39 is the listed row followed by ' · ← for agents' until the suffix's timer ends, and the listed row alone after that. The end was observed between the last snapshot that showed the suffix, 9787 to 9959 ms after the composer's first frame, and the first that did not, 10002 to 10176 ms (3c622792-2ba5-4d75-a3ae-d7f200e024f3, timedRowsObserved), and between 9806 to 9959 ms and 10007 to 10174 ms in an independent check (15360612-48be-4fb2-837b-37d0aefd3da6, VERIFY.md), both with the screen polled every 200 ms; a panel closed 21860 to 22657 ms after the first '/effort' bytes never brought it back (38313e63-57de-4bce-a9db-3c90050c0781 and ed9ad429-e7b5-4c3a-80ab-1296b7811a1e). These are observed values, not bounds. Closing the plugin panel (step 7) before then brings the suffix back; it does not return later, and a draft or an open panel never shows it. Whether the steps after the close show it therefore depends on when the panel closed; timedRowsObserved gives the times seen. Row 35 is not timed in these steps: once the panel has replaced the composer the effort notice does not return (timedEffects.effortNotice of the same fixture), so row 35 is compared blank.",
+    "Step inputs: text is typed in one write into the empty composer. then lists keys pressed after the text.",
+    "Rows 0 to 8 (the header and the auto mode notice) are the headerRows of fixtures/extensions/plugin-dir-120x40.json in every snapshot, except the logo cells during the start-up animation (headerRows.logoAnimation) and are not repeated.",
+    "{wtSession} is the fixed WT_SESSION value of the driver."
+  ],
+  "remeasure": [
+    {
+      "evidenceId": "ed9ad429-e7b5-4c3a-80ab-1296b7811a1e",
+      "cases": [
+        "offline /plugin"
+      ],
+      "conditions": [
+        "the conditions and step script of this fixture, two runs (run-1 and run-2), each in a fresh probe root under its own probe directory; the refusing logger held the runner's assigned port"
+      ],
+      "observed": "the runs agreed with each other and with every step of this fixture, rows 0 to 8 included; the mock got no request, the proxy log held CONNECT requests to downloads.claude.ai, api.anthropic.com, storage.googleapis.com and storage.googleapis.com again, in that order, the profile gained no plugins/ entry and both launches exited with status 0. No non-loopback endpoint, no Credential Manager change and no process left"
+    },
+    {
+      "evidenceId": "3c622792-2ba5-4d75-a3ae-d7f200e024f3",
+      "cases": [
+        "offline /plugin as written (e6-tty-plugin)",
+        "the same steps read about 0.9 s and 0.65 s after each input (e6-tty-plugin-fast, e6-tty-plugin-brisk)",
+        "/plugin, Enter and the two closing Esc presses within about 5 s of the composer's first frame (e6-tty-plugin-quick)"
+      ],
+      "conditions": [
+        "the conditions of this fixture, two runs per case, each in a fresh probe root under its own probe directory; the refusing logger held the runner's assigned port. Every launch starts with a step that marks the composer's first frame (timedRowsObserved.clock); the faster cases poll the screen every 200 ms after their last step"
+      ],
+      "observed": "every step of the as-written, fast and brisk runs and steps 0, 1, 7 and 8 of the quick runs matched this fixture under its normalizations, rows 0 to 8 included. The two runs of each case agreed except the logo cells during the start-up animation and, in e6-tty-plugin-fast, the timed suffix in step 7. No launch sent a provider request; the proxy log held downloads.claude.ai, api.anthropic.com and storage.googleapis.com twice, except the quick runs, which closed the panel before the second storage.googleapis.com request. Every launch exited with status 0, and the as-written runs left the entries of entriesAfterExit, with no plugins/ entry. No non-loopback endpoint, no Credential Manager change and no process left"
+    },
+    {
+      "evidenceId": "9cde8dd1-4551-46be-843b-a4b20b1b3683",
+      "cases": [
+        "offline /plugin as written (e6-tty-plugin), for the proxy count only: run-1 and run-2 with the logger holding each 403 until 100 ms after the accept, run-3 and run-4 with the logger answering as soon as each request head arrived (0.7 to 5.1 ms after the accept for api.anthropic.com and storage.googleapis.com)"
+      ],
+      "conditions": [
+        "the conditions and step script of this fixture, each run in a fresh probe root under its own probe directory; the proxy variables pointed at the runner's assigned port (127.0.0.1:19171), held by the runner's refusing logger, which records the client process and the time of each accept and 403. Only the four runs' agreement with each other was checked on screens, not their agreement with this fixture"
+      ],
+      "observed": "in all four runs claude.exe sent CONNECT downloads.claude.ai:443 at start, CONNECT api.anthropic.com:443 and CONNECT storage.googleapis.com:443 when Enter opened the panel, and CONNECT storage.googleapis.com:443 again at the fifth Tab, when the panel wrapped back to Discover: twice at both refusal latencies, as the proxy step says. The runs agreed with each other on every settled snapshot, exited with status 0 and sent no provider request. Other flows try storage.googleapis.com a different number of times: once when the panel is opened on Discover and closed (verify-c10-r1, 030848be-6861-438f-b20e-070c669995d1), and two or three times, depending on the refusal latency, when '/plugin install' opens it (fixtures/extensions/plugin-marketplace-install-remove-120x40.json, network.storageCount)"
+    }
+  ],
+  "coverage": "Two runs in separate fresh profiles agreed on every settled snapshot's rows, cursor visibility and reverse-video spans, the exit status, the proxy log and every directory entry except backups/ and sessions/ (ADR 0015); a re-measurement (remeasure) ran the launch twice more, and a second one ran it as written, at two faster paces and with the panel closed early (timedRowsObserved). Not covered: Left and Right keys, Enter on a row, Space to toggle a built-in plugin, the search box, adding a marketplace, git on PATH, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL, a reachable marketplace and 80x24."
+}

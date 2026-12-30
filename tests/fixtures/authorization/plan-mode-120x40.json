@@ -1,0 +1,315 @@
+{
+  "case": "plan-mode-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "85e761b8-bd4b-4941-b62a-578777670ad7",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["--permission-mode", "plan"],
+  "stdinUtf8": null,
+  "conditions": [
+    "the conditions of authorization/bash-prompt-amend-120x40.json (fresh directories, environment, git egress guard, refusing logger on 127.0.0.1:19110, seeded onboarding and trust, settings.json {\"theme\": \"auto\"}, no permission rule), launched with --permission-mode plan",
+    "the mock (tools/mock-provider --reply ok --target-model claude-opus-5-5, one --queue-events script per queued turn) serves no server-side safety check: its replies carry nothing that answers the safeguards member",
+    "queued turns, in the order each case uses them: Bash tool_use toolu_c08_080901 {\"command\": \"mkdir marker\", \"description\": \"Create a marker directory\"}; in the plan-file cases a second Bash tool_use toolu_c08_081203 (description 'Write the plan file') whose command finds the plan file name in the session transcript and writes '## Plan\\n\\n1. Create the marker directory.\\n2. Report back.\\n' there, because the file name holds random words the mock cannot know; then ExitPlanMode toolu_c08_081202 {\"plan\": \"## Plan\\n\\n1. Create the marker directory.\\n2. Report back.\"}; then one text turn ('Coding done.' or 'Second answer.')"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse", "--queue-events", "queue-3.sse", "--queue-events", "queue-4.sse"]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "Plan the marker.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "6": "❯ Plan the marker.",
+        "8": "{blink}Creating a marker directory",
+        "9": "  ⎿  $ mkdir marker",
+        "11": "∷ Auto mode can't check actions in this session. Its safety check runs on the server, and your requests go",
+        "12": "  through 127.0.0.1:{mockPort}, which doesn't pass it through. Actions that need the check now ask for your approval.",
+        "13": "  To work without these prompts, switch permission mode with Shift+Tab. To use auto mode, ask whoever runs",
+        "14": "  127.0.0.1:{mockPort} to pass Claude Code's server-side safety check through:",
+        "15": "  {serverSideCheckDocsUrl}",
+        "25": "{ruleFullWidth}",
+        "26": " Bash command",
+        "27": " Create a marker directory",
+        "29": "{dashedRuleFullWidth}",
+        "30": " mkdir marker",
+        "31": "{dashedRuleFullWidth}",
+        "33": " Auto mode can't check actions in this session, so this one needs your approval",
+        "35": " Do you want to proceed?",
+        "36": " ❯ No",
+        "37": "   Yes",
+        "39": " Esc to cancel · Tab to amend"
+      },
+      "title": "✳ {productName}",
+      "drawnCursor": null,
+      "note": "plan mode sends the call to the server-side check; the mock does not serve it, so the comparator draws the notice and falls back to a two-choice prompt whose focus starts on No. Nothing has run"
+    },
+    {
+      "input": {
+        "keys": ["Down", "Enter"]
+      },
+      "rows": {
+        "8": "{blink}Writing the plan file",
+        "9": "  ⎿  $ n=$(grep -oh 'plan-the-marker-[a-z-]*\\.md' ../profile/projects/*/*.jsonl | head -1); mkdir -p ../profile/plans;",
+        "10": "     printf '## Plan\\n\\n1. Create the marker directory.\\n2. Report back.\\n' > \"../profile/plans/$n\"",
+        "11": "",
+        "12": "∷ Auto mode can't check actions in this session. Its safety check runs on the server, and your requests go",
+        "13": "  through 127.0.0.1:{mockPort}, which doesn't pass it through. Actions that need the check now ask for your approval.",
+        "14": "  To work without these prompts, switch permission mode with Shift+Tab. To use auto mode, ask whoever runs",
+        "15": "  127.0.0.1:{mockPort} to pass Claude Code's server-side safety check through:",
+        "16": "  {serverSideCheckDocsUrl}",
+        "24": "{ruleFullWidth}",
+        "25": " Bash command",
+        "26": " Write the plan file",
+        "27": "",
+        "28": "{dashedRuleFullWidth}",
+        "29": " │ n=$(grep -oh 'plan-the-marker-[a-z-]*\\.md' ../profile/projects/*/*.jsonl | head -1); mkdir -p ../profile/plans;",
+        "30": " │ printf '## Plan\\n\\n1. Create the marker directory.\\n2. Report back.\\n' > \"../profile/plans/$n\"",
+        "31": "{dashedRuleFullWidth}",
+        "33": " Auto mode can't check actions in this session, so this one needs your approval",
+        "35": " Do you want to proceed?",
+        "36": " ❯ No",
+        "37": "   Yes"
+      },
+      "note": "Down moves the focus to Yes (row 37 ' ❯ Yes'); Enter runs the command: marker/ is created although the session is in plan mode. The transcript records permissionDecision {\"decision\": \"accept\", \"source\": \"user_temporary\", \"grantScope\": \"once\", \"reasonCode\": \"other\"}. The result request goes out at once and the reply's second Bash call gets the same fallback prompt, its two-line command drawn with a '│' bar. Rows 31, 33 and 35 to 37 are as in the first prompt; the hint row is ' Esc to cancel · Tab to amend'"
+    },
+    {
+      "input": {
+        "keys": ["Down", "Enter"]
+      },
+      "rows": {
+        "0": "  127.0.0.1:{mockPort} to pass Claude Code's server-side safety check through:",
+        "1": "  {serverSideCheckDocsUrl}",
+        "2": "{upperRuleFullWidth}",
+        "4": "  {rule116}",
+        "5": "   Ready to code?",
+        "6": "   Here is Claude's plan:",
+        "8": "  {dashedRule116}",
+        "9": "   Plan",
+        "11": "   1. Create the marker directory.",
+        "12": "   2. Report back.",
+        "13": "  {dashedRule116}",
+        "31": "  {rule116}",
+        "32": "   Would you like to proceed?",
+        "34": "   ❯ 1. Yes, and use auto mode",
+        "35": "     2. Yes, manually approve edits",
+        "36": "     3. Tell Claude what to change",
+        "37": "        shift+tab to approve with this feedback",
+        "39": "   ctrl+g to edit in Notepad · ~\\profile\\plans\\plan-the-marker-{planWords}.md"
+      },
+      "title": "✳ {productName}",
+      "drawnCursor": null,
+      "note": "the second command runs and writes the plan file; the reply's ExitPlanMode call opens this dialog, which fills the screen (rows 0 and 1 are the end of the notice). The plan shown is the plan file's content rendered as Markdown (the heading drawn as 'Plan'). The last row names the editor for ctrl+g (Notepad here, with no EDITOR set) and the plan file under the home ('~' is the home directory, the run directory here)"
+    },
+    {
+      "input": {
+        "keys": ["Down", "Down", "Down", "Down"]
+      },
+      "rows": {
+        "34": "     1. Yes, and use auto mode",
+        "36": "   ❯ 3. Tell Claude what to change"
+      },
+      "drawnCursor": {
+        "row": 36,
+        "column": 8
+      },
+      "note": "the first Down focuses 2 (' ❯ 2. Yes, manually approve edits' on row 35), the second 3; the third and fourth change nothing (Down on the last choice does not wrap). Focus on 3 puts a drawn input cursor on the row"
+    },
+    {
+      "input": {
+        "keys": ["Up", "Up", "Up", "Up"]
+      },
+      "rows": {
+        "34": "   ❯ 1. Yes, and use auto mode",
+        "36": "     3. Tell Claude what to change"
+      },
+      "drawnCursor": null,
+      "note": "the first two Ups change nothing (they undo the two extra Downs, the arrow-key rule of authorization/bash-prompt-deny-120x40.json); the third focuses 2, the fourth 1"
+    },
+    {
+      "input": {
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "8": "  Ran 2 shell commands",
+        "10": "∷ Auto mode can't check actions in this session. Its safety check runs on the server, and your requests go",
+        "16": "● Approved Claude's plan",
+        "17": "  ⎿  Plan saved to: ~\\profile\\plans\\plan-the-marker-{planWords}.md · /plan to edit",
+        "18": "     Plan",
+        "20": "     1. Create the marker directory.",
+        "21": "     2. Report back.",
+        "23": "● Coding done.",
+        "25": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "27": "∷ Auto mode lets Claude handle permission prompts automatically — Claude checks each tool call for risky actions",
+        "28": "  and prompt injection before executing. Actions Claude identifies as safe are executed, while actions Claude",
+        "29": "  identifies as risky are blocked and Claude may try a different approach. Ideal for long-running tasks.",
+        "30": "  Sessions are slightly more expensive. Claude can make mistakes that allow harmful commands to run, it's",
+        "31": "  recommended to only use in isolated environments. Shift+Tab to change mode.",
+        "35": "",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle){agentsSuffix}"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "note": "rows 1 to 3 are the header again and rows 11 to 14 the rest of the notice. Choice 1 approves and turns on auto mode"
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C", "Ctrl+C"]
+      },
+      "exitCode": 0
+    }
+  ],
+  "cases": [
+    {
+      "name": "the Bash prompt denied (e12-bash-no)",
+      "keys": "Enter at the first prompt (focus on No); then submit 'Second prompt.'",
+      "rows": {
+        "8": "  Did not run 1 call",
+        "10": "  ⎿  Interrupted · What should Claude do instead?",
+        "35": "",
+        "39": "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}"
+      },
+      "expect": "nothing runs and no request is sent; the notice moves down one row (rows 12 to 16). The next prompt carries the STOP denial of authorization/bash-prompt-deny-120x40.json for toolu_c08_080901, '[Request interrupted by user for tool use]\\n' and 'Second prompt.', and still carries the safeguards member with permission_mode \"plan\". The workspace stays empty"
+    },
+    {
+      "name": "plan file present, choice 2 (e12-ready-manual)",
+      "keys": "at the dialog: Down, Enter",
+      "rows": {
+        "16": "● Approved Claude's plan",
+        "17": "  ⎿  Plan saved to: ~\\profile\\plans\\plan-the-marker-{planWords}.md · /plan to edit",
+        "23": "● Coding done.",
+        "35": "",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      },
+      "expect": "the plan is approved and the session goes to default mode: the result request carries no safeguards member and the auto-mode notice is not drawn. The tool_result is the approval text below"
+    },
+    {
+      "name": "plan file present, choice 3 with feedback (e12-ready-keep)",
+      "keys": "at the dialog: Down four times, the text 'Add a test step.', Enter",
+      "rows": {
+        "after the text": { "36": "   ❯ 3. Add a test step." },
+        "after Enter": {
+          "15": "  ⎿  Rejected Claude's plan:",
+          "16": "     ╭─────────────────────────────────╮",
+          "17": "     │ Plan                            │",
+          "18": "     │                                 │",
+          "19": "     │ 1. Create the marker directory. │",
+          "20": "     │ 2. Report back.                 │",
+          "21": "     ╰─────────────────────────────────╯",
+          "23": "● Second answer.",
+          "35": "",
+          "39": "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}"
+        }
+      },
+      "drawnCursor": { "after the text": { "row": 36, "column": 24 } },
+      "expect": "the typed text replaces the row's label. Enter keeps planning: the request goes out at once with {\"type\": \"tool_result\", \"content\": \"The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). To tell you how to proceed, the user said:\\nAdd a test step.\", \"is_error\": true, \"tool_use_id\": \"toolu_c08_081202\"} and the safeguards member with permission_mode \"plan\"; the mode stays plan"
+    },
+    {
+      "name": "no plan file, choice 1 (e12-empty-yes)",
+      "keys": "after the Bash call is approved: Enter at the dialog",
+      "rows": {
+        "dialog": {
+          "31": "{upperRuleFullWidth}",
+          "33": "  {rule116}",
+          "34": "   Exit plan mode?",
+          "36": "   Claude wants to exit plan mode",
+          "38": "   ❯ 1. Yes, and switch to default (ask each time) for this session",
+          "39": "     2. No"
+        },
+        "after Enter": {
+          "16": "● Exited plan mode",
+          "18": "● Coding done.",
+          "35": "",
+          "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+        }
+      },
+      "expect": "without a plan file the comparator shows this short dialog instead of 'Ready to code?' (its plan is empty; the plan input of the call is not used for the check). Choice 1 sends {\"type\": \"tool_result\", \"content\": \"User has approved exiting plan mode. You can now proceed.\", \"tool_use_id\": \"toolu_c08_081202\"} followed by a system message '## Exited Plan Mode\\n\\nYou have exited plan mode. You can now make edits, run tools, and take actions.' and no safeguards member"
+    },
+    {
+      "name": "no plan file, Esc (e12-empty-esc)",
+      "keys": "after the Bash call is approved: Esc at the dialog; then submit 'Second prompt.'",
+      "rows": {
+        "15": "  ⎿  Rejected Claude's plan:",
+        "16": "     ╭─────────────────────────────────╮",
+        "17": "     │ Plan                            │",
+        "21": "     ╰─────────────────────────────────╯",
+        "35": "",
+        "39": "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}"
+      },
+      "expect": "the box shows the call's plan input. No request is sent; the next prompt carries the STOP denial for toolu_c08_081202, '[Request interrupted by user for tool use]\\n' and 'Second prompt.', with permission_mode \"plan\" in safeguards"
+    }
+  ],
+  "expected": {
+    "safeguards": "every claude-opus-5-5 request while plan mode is on carries the safeguards member of authorization/disallowed-tools-and-plan-print.json with permission_mode \"plan\"; after choice 1 of 'Ready to code?' it carries permission_mode \"auto\"; after choice 2, or choice 1 of 'Exit plan mode?', there is none. Title requests to claude-haiku-5-5 never carry it",
+    "toolsOffered": "15 names, as authorization/bash-prompt-deny-120x40.json: ExitPlanMode is not among them. It is named in the deferred-tools list carried in the request's messages (not in the system member), which has the same 13 entries in plan mode as in the default mode of the other interactive fixtures (CronCreate, CronDelete, CronList, EnterPlanMode, EnterWorktree, ExitPlanMode, ExitWorktree, Monitor, NotebookEdit, SendMessage, TaskStop, WebFetch, WebSearch). A direct ExitPlanMode tool_use is accepted without ToolSearch",
+    "planFile": "the plan-mode instructions (bundled prose, not recorded) name the session's plan file {profile}\\plans\\plan-the-marker-{planWords}.md, where 'plan-the-marker' comes from the first prompt and {planWords} are random words; the transcript records it in a plan_mode attachment ({\"type\": \"plan_mode\", \"reminderType\": \"full\", \"isSubAgent\": false, \"planFilePath\": …, \"planExists\": false}). The dialog reads the plan from that file",
+    "approvalToolResult": {
+      "type": "tool_result",
+      "content": "User has approved your plan. You can now start coding. Start with updating your todo list if applicable\n\nYour plan has been saved to: {profile}\\plans\\plan-the-marker-{planWords}.md\nYou can refer back to it if needed during implementation.\n\n## Approved Plan:\n## Plan\n\n1. Create the marker directory.\n2. Report back.\n",
+      "tool_use_id": "toolu_c08_081202"
+    },
+    "approvalFollowUp": "a system message '## Exited Plan Mode\\n\\nYou have exited plan mode. You can now make edits, run tools, and take actions. The plan file is located at {planFile}…' (rest not recorded) follows the tool_result. In the requests after an approval of a plan file, the assistant's ExitPlanMode block is echoed with input {\"plan\": the file's content, \"planFilePath\": the file's path}, not the input as sent",
+    "namingRequest": "approving a plan file adds a claude-haiku-5-5 request with no tools whose user message is the plan inside <conversation>…</conversation> and whose output_config asks for JSON {\"name\": string} (a short kebab-case name); the mock's 'ok' answer changes nothing visible",
+    "transcript": "the transcript's user record that carries the ExitPlanMode tool_result holds permissionDecision, and it depends on the choice. Choice 1 of 'Ready to code?' records {\"decision\": \"accept\", \"source\": \"user_temporary\", \"grantScope\": \"session\", \"shownPlanDigest\": {sha256 hex}, \"reasonCode\": \"unknown\"}, where {sha256 hex} is the SHA-256 of the plan file's bytes (155e493ae853b3c0a9ea4bec18d79279e2ee93c7ade7c0709084e0d51cd4302f for the plan file here). Choice 2 of 'Ready to code?' (e12-ready-manual) and choice 1 of 'Exit plan mode?' (e12-empty-yes) record {\"decision\": \"accept\", \"source\": \"user_temporary\", \"grantScope\": \"session\", \"reasonCode\": \"unknown\"}, with no shownPlanDigest",
+    "transcriptCheck": {
+      "evidenceId": "c74c42d1-ddf2-4097-a995-d4951d8f037e",
+      "conditions": [
+        "the conditions above, except that HTTPS_PROXY and HTTP_PROXY pointed at 127.0.0.1:19111 (the re-measuring node's assigned port, held by a logger that refuses every request; nothing connected to it) and the runs used another probe root on the same drive",
+        "e12-ready-approve, e12-ready-manual and e12-empty-yes, two runs each, at the pace of evidenceId's runs"
+      ],
+      "observed": [
+        "e12-ready-approve, both runs: toolu_c08_081202 recorded the choice-1 decision with shownPlanDigest 155e493ae853b3c0a9ea4bec18d79279e2ee93c7ade7c0709084e0d51cd4302f, the SHA-256 of the plan file's bytes '## Plan\\n\\n1. Create the marker directory.\\n2. Report back.\\n'",
+        "e12-ready-manual and e12-empty-yes, both runs of each: toolu_c08_081202 recorded the decision without shownPlanDigest",
+        "every run: each Bash call approved at the fallback prompt (toolu_c08_080901 and, in the plan-file cases, toolu_c08_081203) recorded {\"decision\": \"accept\", \"source\": \"user_temporary\", \"grantScope\": \"once\", \"reasonCode\": \"other\"}. The listed rows, the requests (safeguards permission_mode \"plan\" up to the approval, then \"auto\" after choice 1 and no safeguards member after choice 2 or after choice 1 of 'Exit plan mode?'), the approval tool_results with the '## Exited Plan Mode' system text, the plan files and marker/ agreed with the steps, cases[1], cases[3] and expected",
+        "evidenceId's runs of the same three cases recorded the same decisions (e12-ready-manual run-1 and run-2 without shownPlanDigest), as did the verifiers' runs (evidence 265b3998-1556-40ef-8b4f-caed01e58494, t2- and t3-e12-ready-manual, at commit 9ccf056; evidence 168055b5-b0ca-4501-9ef3-866844054eb4 at commit 2af76e6)"
+      ]
+    },
+    "files": {
+      "workspace": "marker/ in every case where the Bash call was approved; none in e12-bash-no",
+      "profile": "the plan-file cases add plans/ and plans/plan-the-marker-{planWords}.md (the file the second Bash call wrote); the Bash cases add session-env/ and shell-snapshots/ as in authorization/bash-failures-print.json",
+      "credentialManager": "no target added or removed"
+    },
+    "processesLeft": "none: 1 s after the comparator exited, no process of its Windows process tree was running (entries whose process ID had been reused by an unrelated process are excluded)",
+    "staticReading": "chunk-7efwbsvy.js draws 'Exit plan mode?' when the plan read for the dialog is empty and 'Ready to code?' otherwise; Shift+Tab in the dialog approves with the typed feedback ('shift+tab to approve with this feedback'). chunk-apeq4vjx.js holds the plan-mode instructions and the plan-file line ('No plan file exists yet. You should create your plan at {path} using the Write tool.')"
+  },
+  "identity": {
+    "undecided": {
+      "serverSideCheck": "plan mode's routing of actions to the vendor's server-side check, the notice that names it and the two-choice fallback prompt have no Ryuzi counterpart (ADR 0025: no hosted check, no auto mode); what Ryuzi's plan mode asks before an action is not decided",
+      "planDialog": "'Ready to code?', 'Here is Claude's plan:', 'Claude wants to exit plan mode', 'Approved Claude's plan' and 'Rejected Claude's plan' name the comparator's assistant ({assistantName})",
+      "planFilePath": "the plans directory under the comparator's configuration directory and the random-word file name are the comparator's layout; Ryuzi's is not decided",
+      "approvalText": "the tool_result and system texts are the comparator's provider-facing strings"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in authorization/bash-prompt-amend-120x40.json. {mockPort} is the mock's loopback port; {serverSideCheckDocsUrl} the vendor's permission-modes page anchor on server-side classifier review; {upperRuleFullWidth} is '▔' times 120, {rule116} '─' times 116 and {dashedRule116} '╌' times 116, each after two spaces; {profile} is the run's profile directory; {planWords} are the plan file's random words (two in each of the six runs that wrote one).",
+    "Timed rows as in authorization/bash-prompt-amend-120x40.json ({effortNotice}, {agentsSuffix}): the pace is not part of this fixture, so {agentsSuffix} is written on every composer footer. Every composer frame listed here follows a prompt, so its row 35 is ''.",
+    "Rows not listed are blank or unchanged. Frames are compared after the screen settled."
+  ],
+  "timedRows": {
+    "evidenceId": "fb9dd0eb-9b39-4911-a299-35482a1b2a4f",
+    "conditions": [
+      "the conditions above, except that HTTPS_PROXY and HTTP_PROXY pointed at 127.0.0.1:19111 (the re-measuring node's assigned port, held by a logger that refuses every request; nothing connected to it) and the runs used another probe root on the same drive",
+      "e12-bash-no and e12-empty-esc at the fast pace: the capture settles each step after 250 ms of quiet (at most 800 ms), each key is sent as soon as its step settled, a waitFor step waits for the question row, the plan dialog and the reply, and each listed frame is snapshotted 300 ms after its step settled (1 s after the Esc or Enter that closes a prompt or dialog)"
+    ],
+    "observed": [
+      "e12-bash-no, two runs (f12-bash-no): the rows, the notice moved to rows 12 to 16, the four requests with the STOP denial and safeguards permission_mode \"plan\", and the empty workspace agreed with the case. The frame after Enter came 4.05–4.58 s after the composer's first frame and the second answer 5.49–6.03 s after it, both with ' · ← for agents' and a blank row 35; the suffix was last seen 8.58–9.13 s and gone by 9.44–9.90 s",
+      "e12-empty-esc, two runs (f12-empty-esc): the 'Exit plan mode?' dialog, the rejected-plan box, the five requests (the last with the STOP denial for toolu_c08_081202 and safeguards permission_mode \"plan\") and marker/ agreed with the case. The frame after Esc came 6.35–6.95 s after the composer's first frame and the second answer 7.79–8.39 s after it, both with the suffix and a blank row 35; the suffix was last seen 9.16–9.34 s and gone by 9.93–10.11 s",
+      "the verifier's runs (evidence 265b3998-1556-40ef-8b4f-caed01e58494) drew the same: t2-e12-bash-no B1 at 5.26 s and t3-e12-empty-esc Y1 at 8.84 s with the suffix; t2-e12-empty-yes drew it 8.00 s after the composer, before its settled frame X2 at 10.77 s. In evidenceId's runs every composer frame listed here came 9.22 s or more after the composer's first frame, without the suffix"
+    ],
+    "timing": "seconds on the harness clock from the first step record that showed the composer, which follows the composer's first frame by up to one settle; observed minimum–maximum values, not compared"
+  },
+  "coverage": "Two runs each of e12-ready-approve (the steps), e12-ready-manual, e12-ready-keep, e12-bash-no, e12-empty-yes and e12-empty-esc, in separate fresh profiles, agreed on every settled frame, exit status, every request's model, tool names, roles and tool_results, and every directory entry. Two more runs each of e12-bash-no and e12-empty-esc at the fast pace (timedRows) agreed with them apart from the timed rows. Two more runs each of e12-ready-approve, e12-ready-manual and e12-empty-yes (transcriptCheck) agreed with them and with the permission decisions in expected.transcript. Two single pilot runs, not kept, first showed the fallback prompt and the short dialog. Not covered: plan mode against a server that runs the check (hosted, F14), a read-only action in plan mode, Shift+Tab in the plan dialog, ctrl+g, the plan file written by the Write tool, and a plan longer than the screen."
+}

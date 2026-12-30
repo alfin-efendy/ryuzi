@@ -1,0 +1,496 @@
+{
+  "case": "plugin-marketplace-entry-paths-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "0096eaf2-7b23-4fbe-b5fd-a35f567e247a",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Each variant starts in a fresh trusted Workspace {ws} under its own home with separate profile, AppData and temp folders. Launches of a variant share those folders. No keys were sent.",
+    "The profile seed has only projects[\"{wsFwd}\"].hasTrustDialogAccepted true in .claude.json and {\"disableAutoMode\":\"disable\"} in settings.json. No project settings, installed record or cache is seeded.",
+    "PATH contains system32, Windows, Wbem and WindowsPowerShell in that order. The HTTP proxies point to a dead loopback port. ANTHROPIC_BASE_URL points to the loopback mock Provider.",
+    "All launches used the command sandbox except dj-junction run 2, which ran outside it. Run 1 stopped during junction preparation before the comparator launched.",
+    "The user install uses argv without a scope flag. A project variant appends argvAdd. The default setup uses the known marketplace seed. The seed-check control starts with the default Workspace contributions and no known_marketplaces.json, then adds the marketplace through the CLI. No Model replies were queued. Provider args set the specified title fallback for replay. No request used it."
+  ],
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitDirFwd}/bin/sh.exe' '{guardFwd}/ssh-stub.sh'",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok"
+    ],
+    "scriptedReplies": []
+  },
+  "contributions": {
+    "market/.claude-plugin/marketplace.json": "{\n  \"name\": \"c10-market\",\n  \"owner\": {\n    \"name\": \"C10 Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"c10-plugin\",\n      \"source\": \"./plugins/c10-plugin\"\n    }\n  ]\n}",
+    "market/plugins/c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"1.0.0\"\n}",
+    "{profileDir}\\plugins\\known_marketplaces.json": "The directory entry in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/afterPrep/profile/0 with both paths set to {ws}\\market and lastUpdated fixed at {isoTime}. The seed has two-space indentation and no final LF.",
+    "note": "source replaces plugins[0].source literally. pluginDirectory gives the location of the seeded .claude-plugin/plugin.json relative to {ws}, or null if none was written. A junction-marker.txt contribution is relative to pluginDirectory. The plugin has no other files unless listed."
+  },
+  "argv": [
+    "plugin",
+    "install",
+    "c10-plugin@c10-market"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "entry-dot-parts",
+      "variants": [
+        {
+          "name": "dp-control",
+          "source": "./plugins/c10-plugin",
+          "pluginDirectory": "market/plugins/c10-plugin",
+          "expect": "installed"
+        },
+        {
+          "name": "dp-dotdot",
+          "source": "./plugins/../plugins/c10-plugin",
+          "pluginDirectory": "market/plugins/c10-plugin",
+          "expect": {
+            "install": "outside",
+            "settings": "userFailure"
+          }
+        },
+        {
+          "name": "dp-mid-dot",
+          "source": "./plugins/./c10-plugin",
+          "pluginDirectory": "market/plugins/c10-plugin",
+          "expect": {
+            "install": "outside",
+            "settings": "userFailure"
+          }
+        },
+        {
+          "name": "dp-trail-dot",
+          "source": "./plugins/c10-plugin/.",
+          "pluginDirectory": "market/plugins/c10-plugin",
+          "expect": {
+            "install": "outside",
+            "settings": "userFailure"
+          }
+        },
+        {
+          "name": "dp-triple-dot",
+          "source": "./plugins/.../c10-plugin",
+          "pluginDirectory": "market/plugins/c10-plugin",
+          "prep": "The extra write under market/plugins/.../c10-plugin failed with FileNotFoundError [WinError 3]. The ordinary seed remained.",
+          "expect": {
+            "install": "outside",
+            "settings": "userFailure"
+          }
+        },
+        {
+          "name": "dp-dot-drive",
+          "source": "./{drive}:/x",
+          "pluginDirectory": "market/plugins/c10-plugin",
+          "expect": {
+            "install": "outside",
+            "settings": "userFailure"
+          }
+        }
+      ]
+    },
+    {
+      "name": "entry-separator-forms",
+      "variants": [
+        {
+          "name": "sf-backslash",
+          "source": "./plugins\\c10-plugin",
+          "pluginDirectory": "market/plugins/c10-plugin",
+          "expect": "installed"
+        },
+        {
+          "name": "sf-double-slash",
+          "source": "./plugins//c10-plugin",
+          "pluginDirectory": "market/plugins/c10-plugin",
+          "expect": "installed"
+        },
+        {
+          "name": "sf-lead-double",
+          "source": ".//plugins/c10-plugin",
+          "pluginDirectory": "market/plugins/c10-plugin",
+          "expect": "installed"
+        },
+        {
+          "name": "sf-slash-bslash",
+          "source": "./\\plugins\\c10-plugin",
+          "pluginDirectory": "market/plugins/c10-plugin",
+          "expect": "installed"
+        },
+        {
+          "name": "sf-a-dotdot-b",
+          "source": "./plugins/a..b",
+          "pluginDirectory": "market/plugins/a..b",
+          "expect": "installed"
+        },
+        {
+          "name": "sf-hidden",
+          "source": "./plugins/.hidden",
+          "pluginDirectory": "market/plugins/.hidden",
+          "expect": "installed"
+        },
+        {
+          "name": "sf-trailing-slash",
+          "source": "./plugins/c10-plugin/",
+          "pluginDirectory": "market/plugins/c10-plugin",
+          "launches": [
+            {
+              "argv": [
+                "plugin",
+                "install",
+                "c10-plugin@c10-market"
+              ],
+              "expect": "installed"
+            },
+            {
+              "argv": [
+                "plugin",
+                "install",
+                "c10-plugin@c10-market"
+              ],
+              "expect": {
+                "stdout": {
+                  "stream": "stdout",
+                  "line": 1,
+                  "len": 245,
+                  "rawLen": 307,
+                  "first60": "Installing plugin \"c10-plugin@c10-market\"...√ Plugin \"c10-pl",
+                  "sourcePath": {
+                    "offset": 137,
+                    "len": 35,
+                    "value": "{ws}\\market\\plugins\\c10-plugin\\"
+                  },
+                  "scope": {
+                    "offset": 98,
+                    "len": 13,
+                    "value": "(scope: user)"
+                  },
+                  "guidance": {
+                    "offset": 172,
+                    "len": 73,
+                    "marker": "/reload-plugins"
+                  },
+                  "updateSuffix": null,
+                  "notice": {
+                    "offset": 77,
+                    "len": 60,
+                    "value": "is already installed (scope: user) — it loads in place from "
+                  }
+                },
+                "stderrUtf8": "",
+                "exitCode": 0
+              }
+            }
+          ],
+          "expect": "The final files match installed."
+        },
+        {
+          "name": "sf-colon",
+          "source": "./a:b",
+          "pluginDirectory": null,
+          "expect": {
+            "install": "outside",
+            "settings": "userFailure",
+            "diagnostic": "No a:b substring on stderr."
+          }
+        }
+      ]
+    },
+    {
+      "name": "entry-missing-and-file",
+      "variants": [
+        {
+          "name": "mf-absent-project",
+          "source": "./plugins/absent/",
+          "pluginDirectory": null,
+          "argvAdd": [
+            "--scope",
+            "project"
+          ],
+          "expect": {
+            "install": "missing",
+            "settings": "projectFailure"
+          }
+        },
+        {
+          "name": "mf-file-project",
+          "source": "./plugins/source.txt",
+          "pluginDirectory": null,
+          "contributions": {
+            "market/plugins/source.txt": "SOURCE_FILE_MARKER\n"
+          },
+          "argvAdd": [
+            "--scope",
+            "project"
+          ],
+          "expect": {
+            "install": "file",
+            "settings": "projectFailure"
+          }
+        },
+        {
+          "name": "mf-outside-project",
+          "source": "./../outside-plugin",
+          "pluginDirectory": "outside-plugin",
+          "argvAdd": [
+            "--scope",
+            "project"
+          ],
+          "expect": {
+            "install": "outside",
+            "settings": "projectFailure"
+          }
+        },
+        {
+          "name": "mf-absent-user",
+          "source": "./plugins/absent/",
+          "pluginDirectory": null,
+          "expect": {
+            "install": "missing",
+            "settings": "userFailure"
+          }
+        }
+      ]
+    },
+    {
+      "name": "entry-dot-space-drive-junction",
+      "variants": [
+        {
+          "name": "dj-dot-space",
+          "source": "./a/. /b",
+          "pluginDirectory": "market/a/b",
+          "expect": {
+            "install": "outside",
+            "settings": "userFailure"
+          }
+        },
+        {
+          "name": "dj-dot-space-ctrl",
+          "source": "./a/b",
+          "pluginDirectory": "market/a/b",
+          "expect": "installed"
+        },
+        {
+          "name": "dj-drive-colon",
+          "source": "./{drive}:",
+          "pluginDirectory": null,
+          "expect": {
+            "install": "outside",
+            "settings": "userFailure"
+          }
+        },
+        {
+          "name": "dj-junction",
+          "source": "./plugins/linked",
+          "pluginDirectory": "{home}\\junction-target",
+          "contributions": {
+            "junction-marker.txt": "JUNCTION_TARGET_MARKER\n"
+          },
+          "prep": {
+            "operation": "_winapi.CreateJunction(target, link)",
+            "target": "{home}\\junction-target",
+            "link": "{ws}\\market\\plugins\\linked",
+            "resolved": "{home}\\junction-target",
+            "resolvesToTarget": true
+          },
+          "expect": {
+            "install": "outside",
+            "settings": "userFailure",
+            "junctionMarkerCopied": false
+          }
+        },
+        {
+          "name": "dj-junction-ctrl",
+          "source": "./plugins/ordinary",
+          "pluginDirectory": "market/plugins/ordinary",
+          "contributions": {
+            "junction-marker.txt": "JUNCTION_TARGET_MARKER\n"
+          },
+          "expect": {
+            "install": "installed",
+            "cache": "The copy also contains junction-marker.txt with the same marker and LF."
+          }
+        }
+      ]
+    },
+    {
+      "name": "seed-check",
+      "prep": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "stdoutUtf8": "As in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/0/stdoutUtf8",
+          "stderrUtf8": "",
+          "exitCode": 0
+        },
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "c10-plugin@c10-market"
+          ],
+          "stdoutUtf8": "As in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/1/stdoutUtf8",
+          "stderrUtf8": "",
+          "exitCode": 0
+        }
+      ],
+      "afterPrep": {
+        "userSettings": "As in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/afterPrep/userSettings with the path {ws}\\market and disableAutoMode set to \"disable\" between extraKnownMarketplaces and enabledPlugins.",
+        "profile": "As in installed with plugins/marketplaces/ empty and the known marketplace entry of contributions with a generated lastUpdated."
+      }
+    }
+  ],
+  "expected": {
+    "installed": {
+      "stdoutUtf8": "As in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/1/stdoutUtf8",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "stdoutLine": {
+        "stream": "stdout",
+        "line": 1,
+        "len": 112
+      },
+      "userSettings": "{\n  \"disableAutoMode\": \"disable\",\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+      "projectSettings": "absent",
+      "profile": "For plugins/installed_plugins.json use fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/afterPrep/profile/1, with the fields shown here. User records lack projectPath. The file has two-space indentation and no final LF.",
+      "installedPlugins": {
+        "scope": "user",
+        "installPath": "{profileDir}\\plugins\\cache\\c10-market\\c10-plugin\\1.0.0",
+        "version": "1.0.0"
+      },
+      "cache": "The installPath directory contains the seeded .claude-plugin/plugin.json."
+    },
+    "outside": {
+      "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...\n",
+      "stderr": {
+        "stream": "stderr",
+        "line": 1,
+        "len": 406,
+        "rawLen": 406,
+        "first60": "× Failed to install plugin \"c10-plugin@c10-market\": Cannot i",
+        "marker": {
+          "offset": 117,
+          "len": 20,
+          "value": "does not stay inside"
+        },
+        "functionalText": "× Failed to install plugin \"c10-plugin@c10-market\": Cannot install c10-plugin@c10-market: its marketplace entry path does not stay inside the marketplace directory",
+        "explanation": {
+          "offset": 163,
+          "len": 243,
+          "markers": [
+            "backslash-containing",
+            "link-traversing"
+          ]
+        }
+      },
+      "exitCode": 1,
+      "profile": "No plugins/installed_plugins.json and no plugins/cache/.",
+      "stdoutLine": {
+        "stream": "stdout",
+        "line": 1,
+        "len": 44
+      }
+    },
+    "missing": {
+      "stdoutUtf8": "As in outside.stdoutUtf8",
+      "stderrUtf8": "× Failed to install plugin \"c10-plugin@c10-market\": Source path does not exist: {ws}\\market\\plugins\\absent\\\n",
+      "stderr": {
+        "stream": "stderr",
+        "line": 1,
+        "len": 111,
+        "rawLen": {
+          "project": 173,
+          "user": 170
+        },
+        "first60": "× Failed to install plugin \"c10-plugin@c10-market\": Source p",
+        "marker": {
+          "offset": 64,
+          "len": 14,
+          "value": "does not exist"
+        },
+        "sourcePath": {
+          "offset": 80,
+          "len": 31,
+          "value": "{ws}\\market\\plugins\\absent\\"
+        }
+      },
+      "exitCode": 1,
+      "profile": "No plugins/installed_plugins.json. The plugins/cache/ directory exists and is empty."
+    },
+    "file": {
+      "stdoutUtf8": "As in outside.stdoutUtf8",
+      "stderrUtf8": "× Failed to install plugin \"c10-plugin@c10-market\": ENOTDIR: not a directory, scandir '{ws}\\market\\plugins\\source.txt'\n",
+      "stderr": {
+        "stream": "stderr",
+        "line": 1,
+        "len": 122,
+        "rawLen": 182,
+        "first60": "× Failed to install plugin \"c10-plugin@c10-market\": ENOTDIR:",
+        "marker": {
+          "offset": 52,
+          "len": 7,
+          "value": "ENOTDIR"
+        },
+        "sourcePath": {
+          "offset": 87,
+          "len": 34,
+          "value": "{ws}\\market\\plugins\\source.txt"
+        }
+      },
+      "exitCode": 1,
+      "profile": "As in missing.profile."
+    },
+    "userFailure": {
+      "userSettings": "{\n  \"enabledPlugins\": {},\n  \"disableAutoMode\": \"disable\"\n}\n",
+      "projectSettings": "absent"
+    },
+    "projectFailure": {
+      "userSettings": "Unchanged, without enabledPlugins.",
+      "projectSettings": "As in fixtures/extensions/plugin-marketplace-install-remove-120x40.json#/launches/1/steps/6/files/workspace (.claude/settings.json with an empty enabledPlugins object)."
+    },
+    "providerRequests": 0,
+    "network": "No non-loopback endpoint was recorded.",
+    "processes": "No timeout or leftover process was reported."
+  },
+  "identity": {
+    "substitutions": {
+      "projectSettingsPath": "As in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/identity/substitutions/projectSettingsPath (ADR 0005).",
+      "pluginFiles": "The captured .claude-plugin/ paths and plugins/ layout follow ADR 0046.",
+      "profile": "The .claude.json file, CLAUDE_CONFIG_DIR, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, CLAUDE_CODE_DISABLE_CLAUDE_MDS, ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL are comparator names (ADR 0004)."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory. {ws} is {home}\\ws and {profileDir} is {home}\\profile, both with backslashes. {wsFwd} uses forward slashes. {isoTime} replaces ISO timestamps in plugin files.",
+    "{mockPort} and {proxyPort} replace the mock and dead proxy ports. {dummyKey} replaces the API key. {gitDirFwd} and {guardFwd} replace the Git installation and the harness guard directory with forward slashes.",
+    "CLI line numbers start at 1. Lengths exclude LF. rawLen counts captured characters and len and zero-based offsets use the measurement’s five-character run placeholder, written {run} here. Expand {ws} to {run}\\ws for those counts. Keep separators, including a final backslash.",
+    "{drive} stands for the literal uppercase U+0043 in the two synthetic marketplace entry strings. The colon is part of the input. A null updateSuffix denotes no suffix."
+  ],
+  "coverage": "F10. One completed run per variant, including the separate seed-check probe. The two dj-junction folders contain one blocked preparation and one outside run. No variant has a second completed run to compare. The two absent-folder runs agreed on the normalized diagnostic and empty cache. Not covered are a literal ... directory on disk or a comparator launch through the junction inside the sandbox."
+}

@@ -1,0 +1,192 @@
+{
+  "case": "plugin-inline-registry-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "d46a3e6d-de23-4544-a664-986597f0635e",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Inside a command sandbox. No keystrokes.",
+    "Each run starts in {ws} with its own home, profile, workspace, AppData and temp directories. Launches within a run share them. PATH contains system32, Windows, Wbem and WindowsPowerShell in that order. The mock Provider is on loopback and the proxy points to a closed loopback port.",
+    "The initial .claude.json backup has only projects[\"{wsFwd}\"].hasTrustDialogAccepted set to true.",
+    "The absolute --plugin-dir path is a sibling of {ws}. The cases give the user settings and any project or local settings in {ws}\\.claude. No installed file was seeded.",
+    "Provider args give replay options. The mock command line was not captured. The six events in queue-1.sse follow fixtures/extensions/plugin-marketplace-installed-init-print.json#/provider/scriptedReplies/0/events with each case’s queuedMessageId and provider.reply. Request 1 used this reply. The title fallback ok was unused."
+  ],
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitDirFwd}/bin/sh.exe' '{guardDirFwd}/ssh-stub.sh'",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse"
+    ],
+    "reply": "INLINE_DONE"
+  },
+  "contributions": {
+    "{home}/inline/.claude-plugin/plugin.json": "As in fixtures/extensions/enabled-plugins-installed-records-print.json#/contributions/inline-enable-record/c10-plugin~1.claude-plugin~1plugin.json.",
+    "{home}/inline/commands/hello.md": "INLINE_BODY\n"
+  },
+  "argv": [
+    "--plugin-dir",
+    "{home}\\inline",
+    "-p",
+    "INLINE_PROMPT",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "plugin-inline-registry-user",
+      "userSettings": "{\r\n  \"disableAutoMode\": \"disable\",\r\n  \"enabledPlugins\": {\r\n    \"c10-plugin@inline\": true\r\n  }\r\n}",
+      "queuedMessageId": "msg_ir_u",
+      "expect": {
+        "request": {
+          "systemChars": [
+            74,
+            62,
+            7149
+          ],
+          "systemRoleMessageChars": 9278
+        },
+        "entriesAfterExit": {
+          "profile": {
+            "plugins/installed_plugins.json": "As in fixtures/extensions/enabled-plugins-installed-records-print.json#/cases/0/expect/entriesAfterExit/profile/plugins~1installed_plugins.json."
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-inline-registry-project",
+      "userSettings": "{\r\n  \"disableAutoMode\": \"disable\"\r\n}",
+      "projectSettings": "{\n  \"enabledPlugins\": {\n    \"c10-plugin@inline\": true\n  }\n}",
+      "queuedMessageId": "msg_ir_p",
+      "expect": {
+        "request": {
+          "systemChars": [
+            74,
+            62,
+            7155
+          ],
+          "systemRoleMessageChars": 9281
+        },
+        "entriesAfterExit": {
+          "profile": {
+            "plugins/installed_plugins.json": "As in fixtures/extensions/enabled-plugins-installed-records-print.json#/cases/1/expect/entriesAfterExit/profile/plugins~1installed_plugins.json."
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-inline-registry-local",
+      "userSettings": "{\r\n  \"disableAutoMode\": \"disable\"\r\n}",
+      "localSettings": "{\n  \"enabledPlugins\": {\n    \"c10-plugin@inline\": true\n  }\n}",
+      "queuedMessageId": "msg_ir_l",
+      "expect": {
+        "request": {
+          "systemChars": [
+            74,
+            62,
+            7151
+          ],
+          "systemRoleMessageChars": 9279
+        },
+        "entriesAfterExit": {
+          "profile": {
+            "plugins/installed_plugins.json": "As in fixtures/extensions/enabled-plugins-installed-records-print.json#/cases/2/expect/entriesAfterExit/profile/plugins~1installed_plugins.json."
+          }
+        }
+      }
+    },
+    {
+      "name": "plugin-inline-registry-none",
+      "userSettings": "{\r\n  \"disableAutoMode\": \"disable\"\r\n}",
+      "queuedMessageId": "msg_ir_n",
+      "expect": {
+        "request": {
+          "systemChars": [
+            74,
+            62,
+            7149
+          ],
+          "systemRoleMessageChars": 9278
+        },
+        "entriesAfterExit": {
+          "profile": {
+            "plugins/installed_plugins.json": "As in fixtures/extensions/enabled-plugins-installed-records-print.json#/cases/3/expect/entriesAfterExit/profile/plugins~1installed_plugins.json."
+          }
+        }
+      }
+    }
+  ],
+  "expected": {
+    "records": "As in fixtures/extensions/plugin-dir-print.json#/cases/1/expect/records with INLINE_DONE as assistant text and result.",
+    "init": {
+      "plugins": "As in fixtures/extensions/enabled-plugins-installed-records-print.json#/cases/0/expect/init/plugins with path {home}\\inline for the first entry.",
+      "plugin_errors": "As in fixtures/extensions/plugin-dir-print.json#/cases/1/expect/init/plugin_errors.",
+      "slash_commandsStart": "First two entries as in fixtures/extensions/plugin-dir-print.json#/cases/1/expect/init/slash_commandsStart, immediately followed by dataviz.",
+      "skills": "c10-plugin:hello is absent."
+    },
+    "summary": "All four launches loaded the same inline plugin and listed its command. Only the none case left the registry absent.",
+    "providerRequests": 1,
+    "request": "As in fixtures/extensions/plugin-dir-hook-data-print.json#/expected/request for the model, ordered tools, property types, description lengths and message layout. The prompt in messages[0].content[1].text is INLINE_PROMPT. The system blocks, attribution reminder, tool descriptions and system-role text contain no case markers. Neither c10-plugin:hello nor INLINE_BODY occurs in the request.",
+    "entriesAfterExit": {
+      "profile": {
+        "plugins/cache/": "absent",
+        "plugins/data/": "absent",
+        "registryFormat": "As in fixtures/extensions/enabled-plugins-installed-records-print.json#/expected/emptyFile for the three files created here."
+      }
+    },
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "network": "No non-loopback endpoint was recorded.",
+    "processes": "No leftover process was recorded."
+  },
+  "identity": {
+    "substitutions": {
+      "profile": ".claude.json, CLAUDE_CONFIG_DIR and CLAUDE_CODE_* follow ADR 0004.",
+      "pluginDirectory": ".claude-plugin/ and the profile plugins/ layout follow ADR 0046.",
+      "projectSettingsPath": ".claude/settings.json and .claude/settings.local.json follow ADR 0005."
+    },
+    "undecided": {
+      "catalog": "The four referenced cc-plugin-* entries in system/init.plugins belong to the comparator.",
+      "request": "Claude, Claude Code, Anthropic, claude, anthropic and claude.ai in omitted request text and tool descriptions."
+    },
+    "provider": "ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL are captured environment names. claude-opus-5-5 is the captured model identifier."
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} is {home}\\ws and {profileDir} is {home}\\profile. {wsFwd} is the workspace with forward slashes. File labels use / and decoded Windows paths use backslashes.",
+    "{dummyKey} replaces the API key. {mockPort} and {proxyPort} replace the loopback ports. {gitDirFwd} and {guardDirFwd} stand for the Git installation and guard directories with forward slashes.",
+    "Requests start at 1. Message, block, tool and record indices start at 0. Character counts and offsets use Unicode code points before normalization. Session IDs, record UUIDs, timing, usage and cost are omitted. Queued message IDs are fixed inputs.",
+    "{{model}} in the referenced SSE sequence stands for the requested model. systemChars gives request 1 system[].text lengths in order. systemRoleMessageChars measures messages[1].content[0].text."
+  ],
+  "coverage": "f10/R54. One run each for user, project, local and none. No repeat, explicit false or command invocation."
+}

@@ -1,0 +1,126 @@
+{
+  "case": "print-session-resume",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "b98d523e-092b-4365-bab6-1c329e6d6901",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "the conditions of print-create.json, with a second empty workspace ws-b beside ws-a",
+    "case resume: seven steps in one profile, one after another, each with its own loopback mock answering with that step's reply",
+    "cases resume-fresh-unknown and resume-fresh-malformed: one step each in an otherwise empty profile",
+    "{unknownId} is a fresh random UUID v4 that names no session"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["--resume", "{S1}", "-p", "Second prompt.", "--output-format", "json"],
+  "stdinUtf8": "",
+  "steps": [
+    {
+      "n": 1,
+      "workingDirectory": "ws-a",
+      "argv": ["-p", "First prompt.", "--output-format", "json"],
+      "expected": "print-create.json: session S1, 24 records"
+    },
+    {
+      "n": 2,
+      "workingDirectory": "ws-a",
+      "argv": ["--resume", "{S1}", "-p", "Second prompt.", "--output-format", "json"],
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "sessionId": "S1",
+        "result": "'Reply two.', total_cost_usd 0.00029600000000000004 (cumulative)",
+        "requestMessages": "[user: reminder, 'First prompt.'], [system], [assistant: 'Reply one.'], [user: 'Second prompt.']",
+        "sessionFile": "S1.jsonl gains the same 10 records as print-continue.json step 2, the mode record included; no other file is added"
+      }
+    },
+    {
+      "n": 3,
+      "workingDirectory": "ws-a",
+      "argv": ["--resume", "{unknownId}", "-p", "Third prompt."],
+      "expected": {
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "No conversation found with session ID: {unknownId}\n",
+        "providerRequests": 0,
+        "files": "no change"
+      }
+    },
+    {
+      "n": 4,
+      "workingDirectory": "ws-a",
+      "argv": ["--resume", "{unknownId}", "-p", "Third prompt.", "--output-format", "json"],
+      "expected": {
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "No conversation found with session ID: {unknownId}\n",
+        "providerRequests": 0,
+        "files": "no change",
+        "note": "no JSON result is written: stdout stays empty with --output-format json"
+      }
+    },
+    {
+      "n": 5,
+      "workingDirectory": "ws-a",
+      "argv": ["--resume", "not-a-session", "-p", "Third prompt."],
+      "expected": {
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "Error: --resume requires a valid session ID or session title when used with --print. Usage: claude -p --resume <session-id|title>. Provided value \"not-a-session\" is not a UUID and does not match any session title.\n",
+        "providerRequests": 0,
+        "files": "no change"
+      }
+    },
+    {
+      "n": 6,
+      "workingDirectory": "ws-a",
+      "argv": ["--resume", "not-a-session", "-p", "Third prompt.", "--output-format", "json"],
+      "expected": "as step 5: the same stderr, empty stdout, exit 1"
+    },
+    {
+      "n": 7,
+      "workingDirectory": "ws-b",
+      "argv": ["--resume", "{S1}", "-p", "Fifth prompt.", "--output-format", "json"],
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "sessionId": "S1: an ID made in ws-a is found from ws-b",
+        "result": "'Reply five.', total_cost_usd 0.00044400000000000006 (cumulative over turns 1, 2 and 5)",
+        "requestMessages": "[user: reminder, 'First prompt.'], [system], [assistant: 'Reply one.'], [user: 'Second prompt.'], [assistant: 'Reply two.'], [user: 'Fifth prompt.'], [system: a note that the working directory changed, bundled wording, not recorded]",
+        "sessionFile": "the original file projects/{keyA}/S1.jsonl gains 11 records: queue-operation enqueue and dequeue, api-request-route, user (cwd ws-b; parent: the previous leaf), attachment {type: 'environment', snapshot.workingDirectory ws-b, changes [{field: 'workingDirectory', from: ws-a}]}, api-request-blob (the new system message), api-request, assistant, last-prompt, api-request-route, cost-state. No session file is written under ws-b's key",
+        "otherFiles": "projects/{keyB}/memory/ is added (empty)"
+      }
+    }
+  ],
+  "freshProfileNegatives": {
+    "resume-fresh-unknown": {
+      "argv": ["--resume", "{unknownId}", "-p", "First prompt."],
+      "expected": "exit 1, stdout empty, stderr 'No conversation found with session ID: {unknownId}' and LF, no request",
+      "profileAfterExit": [".claude.json", "backups/.claude.json.backup.{epochMs}", "sessions/ (empty)"],
+      "temporaryDirectoryAfterExit": ["claude/ (empty)"]
+    },
+    "resume-fresh-malformed": {
+      "argv": ["--resume", "not-a-session", "-p", "First prompt."],
+      "expected": "exit 1, stdout empty, the stderr of step 5, no request",
+      "profileAfterExit": [".claude.json", "backups/.claude.json.backup.{epochMs}", "sessions/ (empty)"],
+      "temporaryDirectoryAfterExit": ["claude/ (empty)"]
+    }
+  },
+  "expected": {
+    "summary": "--resume <sessionId> in print mode continues that session wherever it was made: same ID, the original file appended, the full history sent. An unknown UUID and a value that is neither a UUID nor a session title both exit 1 before any request, with one stderr line and empty stdout in text and JSON output",
+    "staticReading": "Read from the bundle and not measured: a non-UUID value is matched against session titles; several matching sessions give an error listing them"
+  },
+  "negativePath": "steps 3 to 6 and the two fresh-profile cases",
+  "normalizations": [
+    "S1, {unknownId}, {keyA}, {keyB} and {epochMs} are per run.",
+    "'claude' in the usage text is the comparator's command name.",
+    "Record field values other than those listed are not compared; transient files as in print-create.json."
+  ],
+  "timing": "observed, not compared (evidenceId): successful resume steps exited 425 to 438 ms after launch; the refusals 266 to 300 ms in the populated profile, 345 to 892 ms in a fresh one",
+  "coverage": "Two runs in separate fresh profiles of each case (resume, resume-fresh-unknown and resume-fresh-malformed, run-1 and run-2 of evidenceId) agreed on every step's exit code, streams after normalization, request messages, record types and order, sessionId values, parentUuid chains and file changes. Resume by session title (one or several matches), --resume without a value in print mode and stream-json output were not measured."
+}

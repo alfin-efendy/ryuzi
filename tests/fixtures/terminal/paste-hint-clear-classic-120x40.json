@@ -1,0 +1,143 @@
+{
+  "case": "paste-hint-clear-classic-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "a98f4f9f-f275-4fb2-a455-7c2d3f6fcda4",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (SHA-256 prefix 22c67de30d21ccd5)",
+  "renderer": "classic, selected in the seeded settings.json",
+  "conditions": [
+    "classic-paste-hint-clear inside a command sandbox. Each run has its own home, profile, app data, temporary directory and trusted workspace {ws}. Fresh processes within a run share those directories and the loopback mock. No workspace files seeded.",
+    "The seed in {profile}/.claude.json sets hasCompletedOnboarding to true, lastOnboardingVersion \"2.1.337\", the dummy key tail in customApiKeyResponses.approved, an empty rejected list and projects[{ws}].hasTrustDialogAccepted true. User settings in {profile}/settings.json are {\"theme\": \"auto\", \"disableAutoMode\": \"disable\", \"tui\": \"default\"}.",
+    "No inherited variables. HOME and USERPROFILE are {home}. TEMP and TMP share a per-run directory. PATH contains only Windows system directories, including Wbem and Windows PowerShell. HTTP_PROXY and HTTPS_PROXY point at an unused loopback port. GIT_SSH_COMMAND names a stub. The captures report no failed steps, leftover processes or non-loopback connections.",
+    "Wait for the composer, then a 1500 ms idle step and the start snapshot. Keys and typed text use win32-input-mode except for raw writes. Each launch ends with two Ctrl+C writes and a wait for exit.",
+    "Two launches per run. Each sends one bracketed paste with CR line endings into the empty draft. After hint-on, launch 1 sends Ctrl+C and launch 2 sends Escape twice.",
+    "Run 1 uses separate sleep and snapshot steps, with a 250 ms sleep before hint-on and a 250 ms sleep between separate Escape steps. Runs 2 and 3 send the pair in one step with gapMs 250. Their hint-on sleeps are 50 and 150 ms respectively. Run 3 also sleeps 300 ms before pasting.",
+    "The sleeps for after-clear and settled-hint are 150 and 1050 ms. The final sleep in run 1 is 7600 ms in launch 1 and 7350 ms in launch 2. It is 7500 ms in both launches of runs 2 and 3.",
+    "No replies queued. No request reached the mock."
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5"]
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0"
+  },
+  "expected": {
+    "hintEndings": {
+      "input": { "paste": "PASTE_ONE\rPASTE_TWO\rPASTE_THREE\rPASTE_FOUR\rPASTE_FIVE" },
+      "placeholder": {
+        "rows": { "6": "❯\u00a0[Pasted text #1 +4 lines]", "8": "  paste again to expand{padTo100}◐ medium · /effort" },
+        "drawnCursor": { "row": 6, "column": 27 }
+      },
+      "cleared": { "rows": { "6": "❯\u00a0" }, "drawnCursor": { "row": 6, "column": 2 } },
+      "ctrlC": { "rows": { "8": "  Press Ctrl-C again to exit{padTo100}◐ medium · /effort" } },
+      "empty": { "rows": { "8": "  ⏸ manual mode on · ? for shortcuts · ← for agents{padTo100}◐ medium · /effort" } },
+      "late": { "rows": { "8": "  ⏸ manual mode on · ? for shortcuts" } },
+      "lateWithEffort": { "rows": { "8": "  ⏸ manual mode on · ? for shortcuts{padTo100}◐ medium · /effort" } },
+      "note": "For the two clear actions see fixtures/terminal/paste-placeholder-keys-120x40.json $.expected.hintEndings.ph-ctrlc and $.expected.hintEndings.ph-esc2. The four footer variants share the cleared draft. On row 8 the paste hint spans [2,23) and the exit hint [2,28). Of the two late frames, only lateWithEffort retains the notice at [100,118)."
+    },
+    "providerRequests": 0,
+    "exit": { "input": { "keys": ["Ctrl+C", "Ctrl+C"] }, "exitCode": 0 },
+    "files": {
+      "workspace": "no entries",
+      "profile": "settings.json as seeded, .claude.json updated, one backup of the seeded .claude.json and an empty sessions/ directory. Each run left one history.jsonl entry with display \"[Pasted text #1 +4 lines]\" and empty pastedContents. No projects/ directory."
+    }
+  },
+  "timedEffects": {
+    "ctrlC": "The key-ctrl-c snapshots all show ctrlC. In run 1 after-clear came 1225 ms after Ctrl+C and already showed empty. In runs 2 and 3 it came 631 and 641 ms after Ctrl+C and still showed ctrlC.",
+    "escape": "Run 1 key-esc-1 still shows the placeholder and paste hint, with esc again to clear at [100,118) on row 8. In run 2 the hint-on snapshot precedes the output that draws the placeholder and paste hint at 11590 ms. The Escape hint follows at 11630 ms and the empty frame at 11879 ms."
+  },
+  "identity": {
+    "undecided": {
+      "comparator": "Claude Code in the version label and .claude.json in the profile are comparator names. The model identifiers and environment variable names describe the captured configuration."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {profile} its profile directory and {ws} its ws directory (forward slashes in the trust key). {dummyKey} replaces the dummy API key and {mockPort} the loopback mock port.",
+    "The main screen uses fixtures/terminal/composer-editing-classic-120x40.json layout.frame and layout.cursor. At start the left and right texts of fixtures/authorization/mode-cycle-no-auto-120x40.json steps[0].rows[39] and [35] share row 8. {padTo100} pads with spaces to column 100. The space after ❯ in a draft is U+00A0.",
+    "Rows and columns count from zero. The terminal cursor is hidden. drawnCursor locates the single inverse cell, including a blank just beyond the last character. Times are observations in milliseconds on each launch clock, with no timing tolerance inferred. Input steps include about 400 ms of quiet settling.",
+    "In each launch atMs and frames follow hint-on, after-clear, settled-hint and expired-hint in order. Frame names refer to expected.hintEndings. Intervals [start,end) exclude the end column. The writeMs array gives the clear keys in order."
+  ],
+  "observed": [
+    {
+      "run": 1,
+      "launches": [
+        {
+          "n": 1,
+          "pasteMs": 4182,
+          "writeMs": [5287],
+          "atMs": [5285, 6512, 7981, 15997],
+          "frames": ["placeholder", "empty", "empty", "late"]
+        },
+        {
+          "n": 2,
+          "pasteMs": 4341,
+          "writeMs": [5437, 6180],
+          "gapMs": 743,
+          "atMs": [5435, 7228, 8690, 16652],
+          "frames": ["placeholder", "empty", "empty", "late"]
+        }
+      ]
+    },
+    {
+      "run": 2,
+      "launches": [
+        {
+          "n": 1,
+          "pasteMs": 4631,
+          "writeMs": [5119],
+          "atMs": [5117, 5750, 6808, 14309],
+          "frames": ["placeholder", "ctrlC", "empty", "late"]
+        },
+        {
+          "n": 2,
+          "pasteMs": 11052,
+          "writeMs": [11546, 11807],
+          "gapMs": 261,
+          "atMs": [11543, 12642, 13693, 21208],
+          "frames": ["empty", "empty", "empty", "lateWithEffort"]
+        }
+      ]
+    },
+    {
+      "run": 3,
+      "launches": [
+        {
+          "n": 1,
+          "pasteMs": 4923,
+          "writeMs": [5520],
+          "atMs": [5518, 6161, 7218, 14727],
+          "frames": ["placeholder", "ctrlC", "empty", "late"]
+        },
+        {
+          "n": 2,
+          "pasteMs": 4269,
+          "writeMs": [4847, 5101],
+          "gapMs": 254,
+          "atMs": [4844, 5925, 6982, 14497],
+          "frames": ["placeholder", "empty", "empty", "lateWithEffort"]
+        }
+      ]
+    }
+  ],
+  "coverage": "Three runs of classic-paste-hint-clear, two launches each. Five of six hint-on snapshots show the placeholder. The late effort notice remains only after the Escape pair in runs 2 and 3. The captures do not establish exact expiry times or a fixed result at 150 ms, 1.2 s or 9 s. No other sizes or Windows Terminal measured."
+}

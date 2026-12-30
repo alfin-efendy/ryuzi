@@ -1,0 +1,2721 @@
+{
+ "case": "argument-hints-and-tie-order-120x40",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "1ca81cb8-f3e9-4886-a334-a3dd9ed7ddf8",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "fresh profile, home, app data, temporary and workspace directories for each run, all in one run directory under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH (System32, Windows, Wbem, WindowsPowerShell) without git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; NO_PROXY=127.0.0.1,localhost; HTTPS_PROXY and HTTP_PROXY at a refusing loopback logger on the node's assigned proxy port (measured: 127.0.0.1:19150), which answers every connection with 403; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok')",
+  "git egress guard in every launch, although git is not on PATH: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a stub that logs its arguments in the run directory and exits 255; the stub logged nothing in any run",
+  "seeded onboarding: before launch 1 the probe wrote the profile's .claude.json (hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters in customApiKeyResponses.approved, and hasTrustDialogAccepted true for the workspace, keyed by the path with forward slashes) and settings.json ({\"theme\": \"auto\"}). No onboarding screen or trust dialog was shown",
+  "launch 1 of every run is the seeded profile's first start: the composer, 8 s idle, then Ctrl+C twice. In it the comparator tried the official plugin marketplace through the proxy (CONNECT downloads.claude.ai:443), which the logger refused; git is not on PATH, so it recorded the attempt in .claude.json with fail reason git_unavailable and a next retry 7,200,000 ms after it. The measured launches are relaunches into that profile within that time; none opened a proxy connection (fixtures/discovery/warmup-marketplace-record-120x40.json gives the precondition)",
+  "API key profile without a claude.ai account; default model and effort; ANTHROPIC_API_KEY held a dummy key beginning 'sk-ant-api03-', sent as x-api-key with no Authorization header; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset",
+  "keys are win32-input-mode records; typed text is sent in one write",
+  "a probe watcher polled the profile's top level, sessions/ and backups/ and the temporary directory's claude/ tree about once a millisecond in every launch (as in evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc); a load monitor sampled CPU use, and other probe nodes ran on the machine at the same time",
+  "the workspace is not a git repository and holds README.md, notes.txt, alpha.txt, alpine/one.txt and docs/guide.md",
+  "the mock answers every request with a streamed 'ok'",
+  "the terminal is 120x40 from launch 1 on; the default (fullscreen) renderer",
+  "launch 2 types, in this order: /add-dir , /auto-mode-setup , /autocompact , /background , /branch , /btw , /bug , /cd , /clear , /color , /compact , /config , /context , /copy , /diff , /effort , /exit , /export , /fast , /feedback , /focus , /fork , /goal , /help , /hooks , /ide , /keybindings , /list-agents , /login , /logout , /mcp , /memory , /mobile , /model , /output-style , /permissions , /plan , /plugin , /powerup , /radio , /recap , /release-notes , /reload-plugins , /reload-skills , /rename , /resume , /rewind , /scroll-speed , /skills , /status , /stickers , /subtask , /tasks , /terminal-setup , /theme , /tui , /usage , /workflows , /init , /insights , /statusline , /team-onboarding ; the aliases /reset , /new , /settings , /bg , /quit , /ios , /android , /plugins , /marketplace , /name , /continue , /share , /checkpoint , /undo , /cost , /stats , /allowed-tools , /peers , /bashes ; the bundled skills /batch , /claude-api , /code-review , /dataviz , /debug , /deep-research , /doctor , /fewer-permission-prompts , /loop , /plugin-authoring , /run , /run-skill-generator , /security-review , /simplify , /update-config , /verify , /workflow-authoring ; then the alias filters /reset, /new, /settings, /bg, /quit, /ios, /android, /plugins, /marketplace, /name, /continue, /share, /checkpoint, /undo, /cost, /stats, /allowed-tools, /peers, /bashes, /rese, /qu, /sett, /pee, /chec, /allowed, /bash, /marke, /cos, /che, each with Tab",
+  "launch 3 types the filters /to, /co, /re, /st, /pl, /he, /mo, /cl, /ex, /in, /lo, /ch, /di, /pe, /ta, /ag, /ad, /me, /ca, /fo, /pr, /ru, /un, /wo, /ba, /sk, /te, /up, /ar, /de, /ma, /na, /ne, /th, /ou, /ac, /al, /on, /li, /ti, /ed, /se, /us, /ra, /ri, /ho, /ke, /fe, /go, /em, /ses, /con, /rep, /set, /sta, /cle, /the, /for, /res, /rel"
+ ],
+ "size": {"columns": 120, "rows": 40},
+ "argv": [],
+ "stdinUtf8": null,
+ "contributions": {},
+ "summary": "every built-in command, alias and bundled skill typed with a space (argument hints and argument rows), every alias as a filter with Tab, and two- and three-letter filters in the default renderer's five-row window",
+ "observed": {
+  "hints": "'/name ' (a name and one space) draws the command's argument hint one cell after the drawn cursor, which stays after the space. Built-in commands with a hint: /add-dir <path>, /autocompact [auto|<tokens>], /background [prompt], /branch [name], /btw [question], /bug [report], /cd <path>, /clear [name], /color [red|blue|green|yellow|purple|orange|pink|cyan|default], /compact <optional custom summarization instructions>, /config [key=value], /context [all], /effort [low|medium|high|xhigh|max|auto|ultracode [on|off]], /export [filename], /fast [on|off], /feedback [report], /fork [prompt], /goal [<condition> | clear], /help [command], /ide [open], /mcp [reconnect|enable|disable (<server>|all)], /model [model], /output-style [style], /plan [open|<description>], /reload-plugins [--force], /rename [name], /resume [session ID or search term], /subtask <task>, /tui [classic|fullscreen]. No hint: /auto-mode-setup, /copy, /diff, /exit, /focus, /hooks, /keybindings, /list-agents, /login, /logout, /memory, /mobile, /permissions, /plugin, /powerup, /radio, /recap, /release-notes, /reload-skills, /rewind, /scroll-speed, /skills, /status, /stickers, /tasks, /terminal-setup, /theme, /usage, /workflows, /init, /insights, /statusline and /team-onboarding. An alias gives its command's hint: /reset and /new [name], /settings [key=value], /bg [prompt], /name [name], /continue [session ID or search term], /share [report]; /quit, /ios, /android, /plugins, /marketplace, /checkpoint, /undo, /cost, /stats, /allowed-tools, /peers and /bashes draw none. Bundled skills: /batch, /code-review, /debug, /doctor, /loop and /simplify draw a hint ({bundledSkillArgumentHint}), the others none (hintsByName)",
+  "argumentRows": "some names also list argument rows in the list's place, bottom-aligned on rows 31-35 with nothing selected: /color (red, blue, green, yellow, purple), /config and /settings (setting keys with 'true | false'), /effort (low, medium, high and xhigh with a description), /mcp (reconnect, enable and disable with a description), /model (default, opus, fable, sonnet and haiku with a description and prices), /plugin, /plugins and /marketplace (list, enable, disable, install and uninstall with a description), /tui (classic, fullscreen) and the bundled /claude-api (five rows, {bundledSkillArgumentRow})",
+  "aliasTab": "an alias typed in full selects the entry that shows it: /clear (reset), /clear (new), /config (settings), /background (bg), /exit (quit), /mobile (ios), /mobile (android), /plugin (plugins), /plugin (marketplace), /rename (name), /resume (continue), /bug (share), /rewind (checkpoint), /rewind (undo), /usage (cost), /usage (stats), '…rmissions (allowed-tools)' (cut from its start), /list-agents (peers), /tasks (bashes). Tab writes the alias, a space and its command's hint and rows, never the command's name. A prefix led by an alias does the same: '/rese' gives '/reset ', '/qu' '/quit ', '/sett' '/settings ', '/pee' '/peers ', '/allowed' '/allowed-tools ', '/bash' '/bashes ', '/marke' '/marketplace ', '/cos' '/cost ', and '/chec' and '/che', led by the bundled '/doctor (checkup)', '/checkup ' with /doctor's hint",
+  "filters": "launch 3 gives the five-row window of 60 filters (rowsChanged). A filter selects its first entry when it starts that entry's name or alias, or a part of one after a '-' ('/ag' selects /list-agents, '/on' /team-onboarding); '/to', '/ca', '/ar', '/ac', '/ti', '/ed', '/ri', '/em', '/ses' and '/rep' select nothing. An alias that starts with the filter leads the list and is shown: '/un' /rewind (undo), '/ma' /plugin (marketplace), '/na' /rename (name), '/ne' /clear (new), '/pr' /loop (proactive), '/ch' /doctor (checkup) before /rewind (checkpoint), '/al' …rmissions (allowed-tools). '/di' leads with /diff; '/to' shows /auto-mode-setup, /autocompact, /doctor and /run-skill-generator in its window (the whole '/to' list is in fixtures/discovery/filter-tie-order-classic-120x40.json)"
+ },
+ "staticReading": "The hint is the command's argumentHint, shown when the draft is a name found by the exact lookup (name, display name or alias, case-sensitive) followed by one space and nothing else. A command with an argument-completion function lists its completions instead of the menu, with the hint while the draft is '/name' and spaces, and nothing selected unless the completion keeps a selection. A menu entry matched through an alias carries that alias, which Tab writes. The first entry is selected when the query, without '-', ':' and '_', starts its name, display name or an alias, or one of their parts split at those characters joined with the parts after it.",
+ "hintsByName": {
+  "/add-dir": {"composer": "❯ /add-dir  <path>", "drawnCursor": {"row": 37, "column": 11}},
+  "/auto-mode-setup": {"composer": "❯ /auto-mode-setup", "drawnCursor": {"row": 37, "column": 19}},
+  "/autocompact": {"composer": "❯ /autocompact  [auto|<tokens>]", "drawnCursor": {"row": 37, "column": 15}},
+  "/background": {"composer": "❯ /background  [prompt]", "drawnCursor": {"row": 37, "column": 14}},
+  "/branch": {"composer": "❯ /branch  [name]", "drawnCursor": {"row": 37, "column": 10}},
+  "/btw": {"composer": "❯ /btw  [question]", "drawnCursor": {"row": 37, "column": 7}},
+  "/bug": {"composer": "❯ /bug  [report]", "drawnCursor": {"row": 37, "column": 7}},
+  "/cd": {"composer": "❯ /cd  <path>", "drawnCursor": {"row": 37, "column": 6}},
+  "/clear": {"composer": "❯ /clear  [name]", "drawnCursor": {"row": 37, "column": 9}},
+  "/color": {
+   "composer": "❯ /color  [red|blue|green|yellow|purple|orange|pink|cyan|default]",
+   "drawnCursor": {"row": 37, "column": 9},
+   "rows": {"31": "    red", "32": "    blue", "33": "    green", "34": "    yellow", "35": "    purple"}
+  },
+  "/compact": {
+   "composer": "❯ /compact  <optional custom summarization instructions>",
+   "drawnCursor": {"row": 37, "column": 11}
+  },
+  "/config": {
+   "composer": "❯ /config  [key=value]",
+   "drawnCursor": {"row": 37, "column": 10},
+   "rows": {
+    "31": "    autoCompact=             true | false",
+    "32": "    autoConnectIde=          true | false",
+    "33": "    autoScroll=              true | false",
+    "34": "    checkpoints=             true | false",
+    "35": "    copyFullResponse=        true | false"
+   }
+  },
+  "/context": {"composer": "❯ /context  [all]", "drawnCursor": {"row": 37, "column": 11}},
+  "/copy": {"composer": "❯ /copy", "drawnCursor": {"row": 37, "column": 8}},
+  "/diff": {"composer": "❯ /diff", "drawnCursor": {"row": 37, "column": 8}},
+  "/effort": {
+   "composer": "❯ /effort  [low|medium|high|xhigh|max|auto|ultracode [on|off]]",
+   "drawnCursor": {"row": 37, "column": 10},
+   "rows": {
+    "32": "    low         Quick, straightforward implementation with minimal overhead",
+    "33": "    medium      Balanced approach with standard implementation and testing",
+    "34": "    high        Comprehensive implementation with extensive testing and documentation",
+    "35": "    xhigh       Deeper reasoning than high, just below maximum (on supported models)"
+   }
+  },
+  "/exit": {"composer": "❯ /exit", "drawnCursor": {"row": 37, "column": 8}},
+  "/export": {"composer": "❯ /export  [filename]", "drawnCursor": {"row": 37, "column": 10}},
+  "/fast": {"composer": "❯ /fast  [on|off]", "drawnCursor": {"row": 37, "column": 8}},
+  "/feedback": {"composer": "❯ /feedback  [report]", "drawnCursor": {"row": 37, "column": 12}},
+  "/focus": {"composer": "❯ /focus", "drawnCursor": {"row": 37, "column": 9}},
+  "/fork": {"composer": "❯ /fork  [prompt]", "drawnCursor": {"row": 37, "column": 8}},
+  "/goal": {"composer": "❯ /goal  [<condition> | clear]", "drawnCursor": {"row": 37, "column": 8}},
+  "/help": {"composer": "❯ /help  [command]", "drawnCursor": {"row": 37, "column": 8}},
+  "/hooks": {"composer": "❯ /hooks", "drawnCursor": {"row": 37, "column": 9}},
+  "/ide": {"composer": "❯ /ide  [open]", "drawnCursor": {"row": 37, "column": 7}},
+  "/keybindings": {"composer": "❯ /keybindings", "drawnCursor": {"row": 37, "column": 15}},
+  "/list-agents": {"composer": "❯ /list-agents", "drawnCursor": {"row": 37, "column": 15}},
+  "/login": {"composer": "❯ /login", "drawnCursor": {"row": 37, "column": 9}},
+  "/logout": {"composer": "❯ /logout", "drawnCursor": {"row": 37, "column": 10}},
+  "/mcp": {
+   "composer": "❯ /mcp  [reconnect|enable|disable (<server>|all)]",
+   "drawnCursor": {"row": 37, "column": 7},
+   "rows": {
+    "33": "    reconnect   Reconnect a server",
+    "34": "    enable      Turn a server on",
+    "35": "    disable     Turn a server off"
+   }
+  },
+  "/memory": {"composer": "❯ /memory", "drawnCursor": {"row": 37, "column": 10}},
+  "/mobile": {"composer": "❯ /mobile", "drawnCursor": {"row": 37, "column": 10}},
+  "/model": {
+   "composer": "❯ /model  [model]",
+   "drawnCursor": {"row": 37, "column": 9},
+   "rows": {
+    "31": "    default   Use the default model (currently {activeModelLabel}) · $4/$20 per Mtok",
+    "32": "    opus      {activeModelLabel} · Best for everyday, complex tasks · $4/$20 per Mtok",
+    "33": "    fable     Fable 5.2 · Most capable for your hardest and longest-running tasks · $8/$40 per Mtok",
+    "34": "    sonnet    Sonnet 5.5 · Efficient for routine tasks · $2/$10 per Mtok",
+    "35": "    haiku     Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts over 100k)"
+   }
+  },
+  "/output-style": {"composer": "❯ /output-style  [style]", "drawnCursor": {"row": 37, "column": 16}},
+  "/permissions": {"composer": "❯ /permissions", "drawnCursor": {"row": 37, "column": 15}},
+  "/plan": {"composer": "❯ /plan  [open|<description>]", "drawnCursor": {"row": 37, "column": 8}},
+  "/plugin": {
+   "composer": "❯ /plugin",
+   "drawnCursor": {"row": 37, "column": 10},
+   "rows": {
+    "31": "    list          List installed plugins",
+    "32": "    enable        Turn on an installed plugin",
+    "33": "    disable       Turn off an installed plugin",
+    "34": "    install       Install a plugin from a marketplace",
+    "35": "    uninstall     Remove an installed plugin"
+   }
+  },
+  "/powerup": {"composer": "❯ /powerup", "drawnCursor": {"row": 37, "column": 11}},
+  "/radio": {"composer": "❯ /radio", "drawnCursor": {"row": 37, "column": 9}},
+  "/recap": {"composer": "❯ /recap", "drawnCursor": {"row": 37, "column": 9}},
+  "/release-notes": {"composer": "❯ /release-notes", "drawnCursor": {"row": 37, "column": 17}},
+  "/reload-plugins": {"composer": "❯ /reload-plugins  [--force]", "drawnCursor": {"row": 37, "column": 18}},
+  "/reload-skills": {"composer": "❯ /reload-skills", "drawnCursor": {"row": 37, "column": 17}},
+  "/rename": {"composer": "❯ /rename  [name]", "drawnCursor": {"row": 37, "column": 10}},
+  "/resume": {"composer": "❯ /resume  [session ID or search term]", "drawnCursor": {"row": 37, "column": 10}},
+  "/rewind": {"composer": "❯ /rewind", "drawnCursor": {"row": 37, "column": 10}},
+  "/scroll-speed": {"composer": "❯ /scroll-speed", "drawnCursor": {"row": 37, "column": 16}},
+  "/skills": {"composer": "❯ /skills", "drawnCursor": {"row": 37, "column": 10}},
+  "/status": {"composer": "❯ /status", "drawnCursor": {"row": 37, "column": 10}},
+  "/stickers": {"composer": "❯ /stickers", "drawnCursor": {"row": 37, "column": 12}},
+  "/subtask": {"composer": "❯ /subtask  <task>", "drawnCursor": {"row": 37, "column": 11}},
+  "/tasks": {"composer": "❯ /tasks", "drawnCursor": {"row": 37, "column": 9}},
+  "/terminal-setup": {"composer": "❯ /terminal-setup", "drawnCursor": {"row": 37, "column": 18}},
+  "/theme": {"composer": "❯ /theme", "drawnCursor": {"row": 37, "column": 9}},
+  "/tui": {
+   "composer": "❯ /tui  [classic|fullscreen]",
+   "drawnCursor": {"row": 37, "column": 7},
+   "rows": {"34": "    classic", "35": "    fullscreen"}
+  },
+  "/usage": {"composer": "❯ /usage", "drawnCursor": {"row": 37, "column": 9}},
+  "/workflows": {"composer": "❯ /workflows", "drawnCursor": {"row": 37, "column": 13}},
+  "/init": {"composer": "❯ /init", "drawnCursor": {"row": 37, "column": 8}},
+  "/insights": {"composer": "❯ /insights", "drawnCursor": {"row": 37, "column": 12}},
+  "/statusline": {"composer": "❯ /statusline", "drawnCursor": {"row": 37, "column": 14}},
+  "/team-onboarding": {"composer": "❯ /team-onboarding", "drawnCursor": {"row": 37, "column": 19}},
+  "/reset": {"composer": "❯ /reset  [name]", "drawnCursor": {"row": 37, "column": 9}},
+  "/new": {"composer": "❯ /new  [name]", "drawnCursor": {"row": 37, "column": 7}},
+  "/settings": {
+   "composer": "❯ /settings  [key=value]",
+   "drawnCursor": {"row": 37, "column": 12},
+   "rows": {
+    "31": "    autoCompact=             true | false",
+    "32": "    autoConnectIde=          true | false",
+    "33": "    autoScroll=              true | false",
+    "34": "    checkpoints=             true | false",
+    "35": "    copyFullResponse=        true | false"
+   }
+  },
+  "/bg": {"composer": "❯ /bg  [prompt]", "drawnCursor": {"row": 37, "column": 6}},
+  "/quit": {"composer": "❯ /quit", "drawnCursor": {"row": 37, "column": 8}},
+  "/ios": {"composer": "❯ /ios", "drawnCursor": {"row": 37, "column": 7}},
+  "/android": {"composer": "❯ /android", "drawnCursor": {"row": 37, "column": 11}},
+  "/plugins": {
+   "composer": "❯ /plugins",
+   "drawnCursor": {"row": 37, "column": 11},
+   "rows": {
+    "31": "    list          List installed plugins",
+    "32": "    enable        Turn on an installed plugin",
+    "33": "    disable       Turn off an installed plugin",
+    "34": "    install       Install a plugin from a marketplace",
+    "35": "    uninstall     Remove an installed plugin"
+   }
+  },
+  "/marketplace": {
+   "composer": "❯ /marketplace",
+   "drawnCursor": {"row": 37, "column": 15},
+   "rows": {
+    "31": "    list          List installed plugins",
+    "32": "    enable        Turn on an installed plugin",
+    "33": "    disable       Turn off an installed plugin",
+    "34": "    install       Install a plugin from a marketplace",
+    "35": "    uninstall     Remove an installed plugin"
+   }
+  },
+  "/name": {"composer": "❯ /name  [name]", "drawnCursor": {"row": 37, "column": 8}},
+  "/continue": {"composer": "❯ /continue  [session ID or search term]", "drawnCursor": {"row": 37, "column": 12}},
+  "/share": {"composer": "❯ /share  [report]", "drawnCursor": {"row": 37, "column": 9}},
+  "/checkpoint": {"composer": "❯ /checkpoint", "drawnCursor": {"row": 37, "column": 14}},
+  "/undo": {"composer": "❯ /undo", "drawnCursor": {"row": 37, "column": 8}},
+  "/cost": {"composer": "❯ /cost", "drawnCursor": {"row": 37, "column": 8}},
+  "/stats": {"composer": "❯ /stats", "drawnCursor": {"row": 37, "column": 9}},
+  "/allowed-tools": {"composer": "❯ /allowed-tools", "drawnCursor": {"row": 37, "column": 17}},
+  "/peers": {"composer": "❯ /peers", "drawnCursor": {"row": 37, "column": 9}},
+  "/bashes": {"composer": "❯ /bashes", "drawnCursor": {"row": 37, "column": 10}},
+  "/batch": {"composer": "❯ /batch  {bundledSkillArgumentHint '/batch'}", "drawnCursor": {"row": 37, "column": 9}},
+  "/claude-api": {
+   "composer": "❯ /claude-api",
+   "drawnCursor": {"row": 37, "column": 14},
+   "rows": {
+    "31": "    {bundledSkillArgumentRow '/claude-api' 1}",
+    "32": "    {bundledSkillArgumentRow '/claude-api' 2}",
+    "33": "    {bundledSkillArgumentRow '/claude-api' 3}",
+    "34": "    {bundledSkillArgumentRow '/claude-api' 4}",
+    "35": "    {bundledSkillArgumentRow '/claude-api' 5}"
+   }
+  },
+  "/code-review": {
+   "composer": "❯ /code-review  {bundledSkillArgumentHint '/code-review'}",
+   "drawnCursor": {"row": 37, "column": 15}
+  },
+  "/dataviz": {"composer": "❯ /dataviz", "drawnCursor": {"row": 37, "column": 11}},
+  "/debug": {"composer": "❯ /debug  {bundledSkillArgumentHint '/debug'}", "drawnCursor": {"row": 37, "column": 9}},
+  "/deep-research": {"composer": "❯ /deep-research", "drawnCursor": {"row": 37, "column": 17}},
+  "/doctor": {"composer": "❯ /doctor  {bundledSkillArgumentHint '/doctor'}", "drawnCursor": {"row": 37, "column": 10}},
+  "/fewer-permission-prompts": {"composer": "❯ /fewer-permission-prompts", "drawnCursor": {"row": 37, "column": 28}},
+  "/loop": {"composer": "❯ /loop  {bundledSkillArgumentHint '/loop'}", "drawnCursor": {"row": 37, "column": 8}},
+  "/plugin-authoring": {"composer": "❯ /plugin-authoring", "drawnCursor": {"row": 37, "column": 20}},
+  "/run": {"composer": "❯ /run", "drawnCursor": {"row": 37, "column": 7}},
+  "/run-skill-generator": {"composer": "❯ /run-skill-generator", "drawnCursor": {"row": 37, "column": 23}},
+  "/security-review": {"composer": "❯ /security-review", "drawnCursor": {"row": 37, "column": 19}},
+  "/simplify": {
+   "composer": "❯ /simplify  {bundledSkillArgumentHint '/simplify'}",
+   "drawnCursor": {"row": 37, "column": 12}
+  },
+  "/update-config": {"composer": "❯ /update-config", "drawnCursor": {"row": 37, "column": 17}},
+  "/verify": {"composer": "❯ /verify", "drawnCursor": {"row": 37, "column": 10}},
+  "/workflow-authoring": {"composer": "❯ /workflow-authoring", "drawnCursor": {"row": 37, "column": 22}}
+ },
+ "launches": [
+  {
+   "name": "launch 2: names with a space, then alias filters with Tab",
+   "startRows": {
+    "rowRange": [0, 39],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "36": "{ruleFullWidth}",
+    "37": "❯",
+    "38": "{ruleFullWidth}",
+    "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 37, "column": 2},
+   "steps": [
+    {
+     "label": "h-add-dir",
+     "input": {"text": "/add-dir ", "readAfterMs": 700},
+     "draft": "/add-dir  <path>",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /add-dir  <path>"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "h-auto-mode-setup",
+     "input": {"text": "/auto-mode-setup ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/auto-mode-setup",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /auto-mode-setup"},
+     "drawnCursor": {"row": 37, "column": 19}
+    },
+    {
+     "label": "h-autocompact",
+     "input": {"text": "/autocompact ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/autocompact  [auto|<tokens>]",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /autocompact  [auto|<tokens>]"},
+     "drawnCursor": {"row": 37, "column": 15}
+    },
+    {
+     "label": "h-background",
+     "input": {"text": "/background ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/background  [prompt]",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /background  [prompt]"},
+     "drawnCursor": {"row": 37, "column": 14}
+    },
+    {
+     "label": "h-branch",
+     "input": {"text": "/branch ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/branch  [name]",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /branch  [name]"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "h-btw",
+     "input": {"text": "/btw ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/btw  [question]",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /btw  [question]"},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "h-bug",
+     "input": {"text": "/bug ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/bug  [report]",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /bug  [report]"},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "h-cd",
+     "input": {"text": "/cd ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/cd  <path>",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /cd  <path>"},
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "h-clear",
+     "input": {"text": "/clear ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/clear  [name]",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /clear  [name]"},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "h-color",
+     "input": {"text": "/color ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/color  [red|blue|green|yellow|purple|orange|pink|cyan|default]",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    red",
+      "32": "    blue",
+      "33": "    green",
+      "34": "    yellow",
+      "35": "    purple",
+      "37": "❯ /color  [red|blue|green|yellow|purple|orange|pink|cyan|default]"
+     },
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "h-compact",
+     "input": {"text": "/compact ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/compact  <optional custom summarization instructions>",
+     "selected": null,
+     "rowsChanged": {
+      "31": "",
+      "32": "",
+      "33": "",
+      "34": "",
+      "35": "",
+      "37": "❯ /compact  <optional custom summarization instructions>"
+     },
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "h-config",
+     "input": {"text": "/config ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/config  [key=value]",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    autoCompact=             true | false",
+      "32": "    autoConnectIde=          true | false",
+      "33": "    autoScroll=              true | false",
+      "34": "    checkpoints=             true | false",
+      "35": "    copyFullResponse=        true | false",
+      "37": "❯ /config  [key=value]"
+     },
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "h-context",
+     "input": {"text": "/context ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/context  [all]",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "", "37": "❯ /context  [all]"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "h-copy",
+     "input": {"text": "/copy ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/copy",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /copy"},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "h-diff",
+     "input": {"text": "/diff ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/diff",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /diff"},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "h-effort",
+     "input": {"text": "/effort ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/effort  [low|medium|high|xhigh|max|auto|ultracode [on|off]]",
+     "selected": null,
+     "rowsChanged": {
+      "32": "    low         Quick, straightforward implementation with minimal overhead",
+      "33": "    medium      Balanced approach with standard implementation and testing",
+      "34": "    high        Comprehensive implementation with extensive testing and documentation",
+      "35": "    xhigh       Deeper reasoning than high, just below maximum (on supported models)",
+      "37": "❯ /effort  [low|medium|high|xhigh|max|auto|ultracode [on|off]]"
+     },
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "h-exit",
+     "input": {"text": "/exit ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/exit",
+     "selected": null,
+     "rowsChanged": {"32": "", "33": "", "34": "", "35": "", "37": "❯ /exit"},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "h-export",
+     "input": {"text": "/export ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/export  [filename]",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /export  [filename]"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "h-fast",
+     "input": {"text": "/fast ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/fast  [on|off]",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /fast  [on|off]"},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "h-feedback",
+     "input": {"text": "/feedback ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/feedback  [report]",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /feedback  [report]"},
+     "drawnCursor": {"row": 37, "column": 12}
+    },
+    {
+     "label": "h-focus",
+     "input": {"text": "/focus ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/focus",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /focus"},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "h-fork",
+     "input": {"text": "/fork ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/fork  [prompt]",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /fork  [prompt]"},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "h-goal",
+     "input": {"text": "/goal ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/goal  [<condition> | clear]",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /goal  [<condition> | clear]"},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "h-help",
+     "input": {"text": "/help ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/help  [command]",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /help  [command]"},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "h-hooks",
+     "input": {"text": "/hooks ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/hooks",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /hooks"},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "h-ide",
+     "input": {"text": "/ide ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/ide  [open]",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /ide  [open]"},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "h-keybindings",
+     "input": {"text": "/keybindings ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/keybindings",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /keybindings"},
+     "drawnCursor": {"row": 37, "column": 15}
+    },
+    {
+     "label": "h-list-agents",
+     "input": {"text": "/list-agents ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/list-agents",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /list-agents"},
+     "drawnCursor": {"row": 37, "column": 15}
+    },
+    {
+     "label": "h-login",
+     "input": {"text": "/login ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/login",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /login"},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "h-logout",
+     "input": {"text": "/logout ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/logout",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /logout"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "h-mcp",
+     "input": {"text": "/mcp ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/mcp  [reconnect|enable|disable (<server>|all)]",
+     "selected": null,
+     "rowsChanged": {
+      "33": "    reconnect   Reconnect a server",
+      "34": "    enable      Turn a server on",
+      "35": "    disable     Turn a server off",
+      "37": "❯ /mcp  [reconnect|enable|disable (<server>|all)]"
+     },
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "h-memory",
+     "input": {"text": "/memory ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/memory",
+     "selected": null,
+     "rowsChanged": {"33": "", "34": "", "35": "", "37": "❯ /memory"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "h-mobile",
+     "input": {"text": "/mobile ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/mobile",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /mobile"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "h-model",
+     "input": {"text": "/model ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/model  [model]",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    default   Use the default model (currently {activeModelLabel}) · $4/$20 per Mtok",
+      "32": "    opus      {activeModelLabel} · Best for everyday, complex tasks · $4/$20 per Mtok",
+      "33": "    fable     Fable 5.2 · Most capable for your hardest and longest-running tasks · $8/$40 per Mtok",
+      "34": "    sonnet    Sonnet 5.5 · Efficient for routine tasks · $2/$10 per Mtok",
+      "35": "    haiku     Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts over 100k)",
+      "37": "❯ /model  [model]"
+     },
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "h-output-style",
+     "input": {"text": "/output-style ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/output-style  [style]",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "", "37": "❯ /output-style  [style]"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "h-permissions",
+     "input": {"text": "/permissions ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/permissions",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /permissions"},
+     "drawnCursor": {"row": 37, "column": 15}
+    },
+    {
+     "label": "h-plan",
+     "input": {"text": "/plan ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/plan  [open|<description>]",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /plan  [open|<description>]"},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "h-plugin",
+     "input": {"text": "/plugin ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/plugin",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    list          List installed plugins",
+      "32": "    enable        Turn on an installed plugin",
+      "33": "    disable       Turn off an installed plugin",
+      "34": "    install       Install a plugin from a marketplace",
+      "35": "    uninstall     Remove an installed plugin",
+      "37": "❯ /plugin"
+     },
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "h-powerup",
+     "input": {"text": "/powerup ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/powerup",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "", "37": "❯ /powerup"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "h-radio",
+     "input": {"text": "/radio ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/radio",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /radio"},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "h-recap",
+     "input": {"text": "/recap ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/recap",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /recap"},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "h-release-notes",
+     "input": {"text": "/release-notes ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/release-notes",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /release-notes"},
+     "drawnCursor": {"row": 37, "column": 17}
+    },
+    {
+     "label": "h-reload-plugins",
+     "input": {"text": "/reload-plugins ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/reload-plugins  [--force]",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /reload-plugins  [--force]"},
+     "drawnCursor": {"row": 37, "column": 18}
+    },
+    {
+     "label": "h-reload-skills",
+     "input": {"text": "/reload-skills ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/reload-skills",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /reload-skills"},
+     "drawnCursor": {"row": 37, "column": 17}
+    },
+    {
+     "label": "h-rename",
+     "input": {"text": "/rename ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/rename  [name]",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /rename  [name]"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "h-resume",
+     "input": {"text": "/resume ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/resume  [session ID or search term]",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /resume  [session ID or search term]"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "h-rewind",
+     "input": {"text": "/rewind ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/rewind",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /rewind"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "h-scroll-speed",
+     "input": {"text": "/scroll-speed ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/scroll-speed",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /scroll-speed"},
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "h-skills",
+     "input": {"text": "/skills ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/skills",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /skills"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "h-status",
+     "input": {"text": "/status ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/status",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /status"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "h-stickers",
+     "input": {"text": "/stickers ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/stickers",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /stickers"},
+     "drawnCursor": {"row": 37, "column": 12}
+    },
+    {
+     "label": "h-subtask",
+     "input": {"text": "/subtask ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/subtask  <task>",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /subtask  <task>"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "h-tasks",
+     "input": {"text": "/tasks ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/tasks",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /tasks"},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "h-terminal-setup",
+     "input": {"text": "/terminal-setup ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/terminal-setup",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /terminal-setup"},
+     "drawnCursor": {"row": 37, "column": 18}
+    },
+    {
+     "label": "h-theme",
+     "input": {"text": "/theme ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/theme",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /theme"},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "h-tui",
+     "input": {"text": "/tui ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/tui  [classic|fullscreen]",
+     "selected": null,
+     "rowsChanged": {"34": "    classic", "35": "    fullscreen", "37": "❯ /tui  [classic|fullscreen]"},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "h-usage",
+     "input": {"text": "/usage ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/usage",
+     "selected": null,
+     "rowsChanged": {"34": "", "35": "", "37": "❯ /usage"},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "h-workflows",
+     "input": {"text": "/workflows ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/workflows",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /workflows"},
+     "drawnCursor": {"row": 37, "column": 13}
+    },
+    {
+     "label": "h-init",
+     "input": {"text": "/init ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/init",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /init"},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "h-insights",
+     "input": {"text": "/insights ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/insights",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /insights"},
+     "drawnCursor": {"row": 37, "column": 12}
+    },
+    {
+     "label": "h-statusline",
+     "input": {"text": "/statusline ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/statusline",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /statusline"},
+     "drawnCursor": {"row": 37, "column": 14}
+    },
+    {
+     "label": "h-team-onboarding",
+     "input": {"text": "/team-onboarding ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/team-onboarding",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /team-onboarding"},
+     "drawnCursor": {"row": 37, "column": 19}
+    },
+    {
+     "label": "h-reset",
+     "input": {"text": "/reset ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/reset  [name]",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /reset  [name]"},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "h-new",
+     "input": {"text": "/new ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/new  [name]",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /new  [name]"},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "h-settings",
+     "input": {"text": "/settings ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/settings  [key=value]",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    autoCompact=             true | false",
+      "32": "    autoConnectIde=          true | false",
+      "33": "    autoScroll=              true | false",
+      "34": "    checkpoints=             true | false",
+      "35": "    copyFullResponse=        true | false",
+      "37": "❯ /settings  [key=value]"
+     },
+     "drawnCursor": {"row": 37, "column": 12}
+    },
+    {
+     "label": "h-bg",
+     "input": {"text": "/bg ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/bg  [prompt]",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "", "37": "❯ /bg  [prompt]"},
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "h-quit",
+     "input": {"text": "/quit ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/quit",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /quit"},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "h-ios",
+     "input": {"text": "/ios ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/ios",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /ios"},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "h-android",
+     "input": {"text": "/android ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/android",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /android"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "h-plugins",
+     "input": {"text": "/plugins ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/plugins",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    list          List installed plugins",
+      "32": "    enable        Turn on an installed plugin",
+      "33": "    disable       Turn off an installed plugin",
+      "34": "    install       Install a plugin from a marketplace",
+      "35": "    uninstall     Remove an installed plugin",
+      "37": "❯ /plugins"
+     },
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "h-marketplace",
+     "input": {"text": "/marketplace ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/marketplace",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /marketplace"},
+     "drawnCursor": {"row": 37, "column": 15}
+    },
+    {
+     "label": "h-name",
+     "input": {"text": "/name ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/name  [name]",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "", "37": "❯ /name  [name]"},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "h-continue",
+     "input": {"text": "/continue ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/continue  [session ID or search term]",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /continue  [session ID or search term]"},
+     "drawnCursor": {"row": 37, "column": 12}
+    },
+    {
+     "label": "h-share",
+     "input": {"text": "/share ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/share  [report]",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /share  [report]"},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "h-checkpoint",
+     "input": {"text": "/checkpoint ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/checkpoint",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /checkpoint"},
+     "drawnCursor": {"row": 37, "column": 14}
+    },
+    {
+     "label": "h-undo",
+     "input": {"text": "/undo ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/undo",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /undo"},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "h-cost",
+     "input": {"text": "/cost ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/cost",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /cost"},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "h-stats",
+     "input": {"text": "/stats ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/stats",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /stats"},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "h-allowed-tools",
+     "input": {"text": "/allowed-tools ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/allowed-tools",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /allowed-tools"},
+     "drawnCursor": {"row": 37, "column": 17}
+    },
+    {
+     "label": "h-peers",
+     "input": {"text": "/peers ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/peers",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /peers"},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "h-bashes",
+     "input": {"text": "/bashes ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/bashes",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /bashes"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "h-batch",
+     "input": {"text": "/batch ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/batch  {bundledSkillArgumentHint '/batch'}",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /batch  {bundledSkillArgumentHint '/batch'}"},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "h-claude-api",
+     "input": {"text": "/claude-api ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/claude-api",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    {bundledSkillArgumentRow '/claude-api' 1}",
+      "32": "    {bundledSkillArgumentRow '/claude-api' 2}",
+      "33": "    {bundledSkillArgumentRow '/claude-api' 3}",
+      "34": "    {bundledSkillArgumentRow '/claude-api' 4}",
+      "35": "    {bundledSkillArgumentRow '/claude-api' 5}",
+      "37": "❯ /claude-api"
+     },
+     "drawnCursor": {"row": 37, "column": 14}
+    },
+    {
+     "label": "h-code-review",
+     "input": {"text": "/code-review ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/code-review  {bundledSkillArgumentHint '/code-review'}",
+     "selected": null,
+     "rowsChanged": {
+      "31": "",
+      "32": "",
+      "33": "",
+      "34": "",
+      "35": "",
+      "37": "❯ /code-review  {bundledSkillArgumentHint '/code-review'}"
+     },
+     "drawnCursor": {"row": 37, "column": 15}
+    },
+    {
+     "label": "h-dataviz",
+     "input": {"text": "/dataviz ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/dataviz",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /dataviz"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "h-debug",
+     "input": {"text": "/debug ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/debug  {bundledSkillArgumentHint '/debug'}",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /debug  {bundledSkillArgumentHint '/debug'}"},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "h-deep-research",
+     "input": {"text": "/deep-research ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/deep-research",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /deep-research"},
+     "drawnCursor": {"row": 37, "column": 17}
+    },
+    {
+     "label": "h-doctor",
+     "input": {"text": "/doctor ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/doctor  {bundledSkillArgumentHint '/doctor'}",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /doctor  {bundledSkillArgumentHint '/doctor'}"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "h-fewer-permission-prompts",
+     "input": {"text": "/fewer-permission-prompts ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/fewer-permission-prompts",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /fewer-permission-prompts"},
+     "drawnCursor": {"row": 37, "column": 28}
+    },
+    {
+     "label": "h-loop",
+     "input": {"text": "/loop ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/loop  {bundledSkillArgumentHint '/loop'}",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /loop  {bundledSkillArgumentHint '/loop'}"},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "h-plugin-authoring",
+     "input": {"text": "/plugin-authoring ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/plugin-authoring",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /plugin-authoring"},
+     "drawnCursor": {"row": 37, "column": 20}
+    },
+    {
+     "label": "h-run",
+     "input": {"text": "/run ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/run",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /run"},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "h-run-skill-generator",
+     "input": {"text": "/run-skill-generator ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/run-skill-generator",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /run-skill-generator"},
+     "drawnCursor": {"row": 37, "column": 23}
+    },
+    {
+     "label": "h-security-review",
+     "input": {"text": "/security-review ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/security-review",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /security-review"},
+     "drawnCursor": {"row": 37, "column": 19}
+    },
+    {
+     "label": "h-simplify",
+     "input": {"text": "/simplify ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/simplify  {bundledSkillArgumentHint '/simplify'}",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /simplify  {bundledSkillArgumentHint '/simplify'}"},
+     "drawnCursor": {"row": 37, "column": 12}
+    },
+    {
+     "label": "h-update-config",
+     "input": {"text": "/update-config ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/update-config",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /update-config"},
+     "drawnCursor": {"row": 37, "column": 17}
+    },
+    {
+     "label": "h-verify",
+     "input": {"text": "/verify ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/verify",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /verify"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "h-workflow-authoring",
+     "input": {"text": "/workflow-authoring ", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/workflow-authoring",
+     "selected": null,
+     "rowsChanged": {"37": "❯ /workflow-authoring"},
+     "drawnCursor": {"row": 37, "column": 22}
+    },
+    {
+     "label": "a-reset",
+     "input": {"text": "/reset", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/reset",
+     "selected": "/clear (reset)",
+     "rowsChanged": {
+      "32": "  ❯ /clear (reset)              Start a new session with empty context; loops carry over, and the old one stays in",
+      "33": "                                /resume",
+      "34": "    /deep-research              [dynamic workflow] {bundledSkillDescription '/deep-research' line 1}",
+      "35": "                                                   {bundledSkillDescription '/deep-research' line 2}",
+      "37": "❯ /reset"
+     },
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "a-resett",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/reset  [name]",
+     "selected": null,
+     "rowsChanged": {"32": "", "33": "", "34": "", "35": "", "37": "❯ /reset  [name]"},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "a-new",
+     "input": {"text": "/new", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/new",
+     "selected": "/clear (new)",
+     "rowsChanged": {
+      "31": "  ❯ /clear (new)                Start a new session with empty context; loops carry over, and the old one stays in",
+      "32": "                                /resume",
+      "33": "    /fork                       Copy this conversation into a new background session and keep working here",
+      "34": "    /cd                         Move this session to a new working directory",
+      "35": "    /init                       Initialize a new {instructionsFile} file with codebase documentation",
+      "37": "❯ /new"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "a-newt",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/new  [name]",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "", "37": "❯ /new  [name]"},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "a-settings",
+     "input": {"text": "/settings", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/settings",
+     "selected": "/config (settings)",
+     "rowsChanged": {
+      "31": "  ❯ /config (settings)          Open settings",
+      "32": "    /update-config              {bundledSkillDescription '/update-config' line 1}",
+      "33": "    /fewer-permission-prompts   {bundledSkillDescription '/fewer-permission-prompts' line 1}",
+      "34": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "35": "                                {bundledSkillDescription '/doctor' line 2}",
+      "37": "❯ /settings"
+     },
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "a-settingst",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/settings  [key=value]",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    autoCompact=             true | false",
+      "32": "    autoConnectIde=          true | false",
+      "33": "    autoScroll=              true | false",
+      "34": "    checkpoints=             true | false",
+      "35": "    copyFullResponse=        true | false",
+      "37": "❯ /settings  [key=value]"
+     },
+     "drawnCursor": {"row": 37, "column": 12}
+    },
+    {
+     "label": "a-bg",
+     "input": {"text": "/bg", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/bg",
+     "selected": "/background (bg)",
+     "rowsChanged": {
+      "31": "",
+      "32": "",
+      "33": "",
+      "34": "",
+      "35": "  ❯ /background (bg)            Send this session to the background and free the terminal",
+      "37": "❯ /bg"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "a-bgt",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/bg  [prompt]",
+     "selected": null,
+     "rowsChanged": {"35": "", "37": "❯ /bg  [prompt]"},
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "a-quit",
+     "input": {"text": "/quit", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/quit",
+     "selected": "/exit (quit)",
+     "rowsChanged": {"35": "  ❯ /exit (quit)                Exit the CLI", "37": "❯ /quit"},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "a-quitt",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/quit",
+     "selected": null,
+     "rowsChanged": {"35": ""},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "a-ios",
+     "input": {"text": "/ios", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/ios",
+     "selected": "/mobile (ios)",
+     "rowsChanged": {
+      "35": "  ❯ /mobile (ios)               Show QR code to download the {assistantName} mobile app",
+      "37": "❯ /ios"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "a-iost",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/ios",
+     "selected": null,
+     "rowsChanged": {"35": ""},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "a-android",
+     "input": {"text": "/android", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/android",
+     "selected": "/mobile (android)",
+     "rowsChanged": {
+      "35": "  ❯ /mobile (android)           Show QR code to download the {assistantName} mobile app",
+      "37": "❯ /android"
+     },
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "a-androidt",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/android",
+     "selected": null,
+     "rowsChanged": {"35": ""},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "a-plugins",
+     "input": {"text": "/plugins", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/plugins",
+     "selected": "/plugin (plugins)",
+     "rowsChanged": {
+      "31": "  ❯ /plugin (plugins)           Manage {productName} plugins",
+      "32": "    /reload-plugins             Activate pending plugin changes in the current session",
+      "33": "    /plugin-authoring           {bundledSkillDescription '/plugin-authoring' line 1}",
+      "34": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "35": "                                {bundledSkillDescription '/doctor' line 2}",
+      "37": "❯ /plugins"
+     },
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "a-pluginst",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/plugins",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    list          List installed plugins",
+      "32": "    enable        Turn on an installed plugin",
+      "33": "    disable       Turn off an installed plugin",
+      "34": "    install       Install a plugin from a marketplace",
+      "35": "    uninstall     Remove an installed plugin"
+     },
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "a-marketplace",
+     "input": {"text": "/marketplace", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/marketplace",
+     "selected": "/plugin (marketplace)",
+     "rowsChanged": {
+      "31": "",
+      "32": "",
+      "33": "",
+      "34": "",
+      "35": "  ❯ /plugin (marketplace)       Manage {productName} plugins",
+      "37": "❯ /marketplace"
+     },
+     "drawnCursor": {"row": 37, "column": 14}
+    },
+    {
+     "label": "a-marketplacet",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/marketplace",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    list          List installed plugins",
+      "32": "    enable        Turn on an installed plugin",
+      "33": "    disable       Turn off an installed plugin",
+      "34": "    install       Install a plugin from a marketplace",
+      "35": "    uninstall     Remove an installed plugin"
+     },
+     "drawnCursor": {"row": 37, "column": 15}
+    },
+    {
+     "label": "a-name",
+     "input": {"text": "/name", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/name",
+     "selected": "/rename (name)",
+     "rowsChanged": {
+      "31": "",
+      "32": "",
+      "33": "",
+      "34": "  ❯ /rename (name)              Rename the current conversation",
+      "35": "    /claude-api                 {bundledSkillDescription '/claude-api' line 1}",
+      "37": "❯ /name"
+     },
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "a-namet",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/name  [name]",
+     "selected": null,
+     "rowsChanged": {"34": "", "35": "", "37": "❯ /name  [name]"},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "a-continue",
+     "input": {"text": "/continue", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/continue",
+     "selected": "/resume (continue)",
+     "rowsChanged": {"35": "  ❯ /resume (continue)          Resume a previous session", "37": "❯ /continue"},
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "a-continuet",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/continue  [session ID or search term]",
+     "selected": null,
+     "rowsChanged": {"35": "", "37": "❯ /continue  [session ID or search term]"},
+     "drawnCursor": {"row": 37, "column": 12}
+    },
+    {
+     "label": "a-share",
+     "input": {"text": "/share", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/share",
+     "selected": "/bug (share)",
+     "rowsChanged": {
+      "34": "  ❯ /bug (share)                Report a bug or share your session",
+      "35": "    /dataviz                    {bundledSkillDescription '/dataviz' line 1}",
+      "37": "❯ /share"
+     },
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "a-sharet",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/share  [report]",
+     "selected": null,
+     "rowsChanged": {"34": "", "35": "", "37": "❯ /share  [report]"},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "a-checkpoint",
+     "input": {"text": "/checkpoint", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/checkpoint",
+     "selected": "/rewind (checkpoint)",
+     "rowsChanged": {
+      "35": "  ❯ /rewind (checkpoint)        Restore earlier code, conversation, or both",
+      "37": "❯ /checkpoint"
+     },
+     "drawnCursor": {"row": 37, "column": 13}
+    },
+    {
+     "label": "a-checkpointt",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/checkpoint",
+     "selected": null,
+     "rowsChanged": {"35": ""},
+     "drawnCursor": {"row": 37, "column": 14}
+    },
+    {
+     "label": "a-undo",
+     "input": {"text": "/undo", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/undo",
+     "selected": "/rewind (undo)",
+     "rowsChanged": {"35": "  ❯ /rewind (undo)              Restore earlier code, conversation, or both", "37": "❯ /undo"},
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "a-undot",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/undo",
+     "selected": null,
+     "rowsChanged": {"35": ""},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "a-cost",
+     "input": {"text": "/cost", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/cost",
+     "selected": "/usage (cost)",
+     "rowsChanged": {
+      "31": "  ❯ /usage (cost)               Show session cost, plan usage, and activity stats",
+      "32": "    /context                    Show what fills the context",
+      "33": "    /resume                     Resume a previous session",
+      "34": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "35": "                                {bundledSkillDescription '/doctor' line 2}",
+      "37": "❯ /cost"
+     },
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "a-costt",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/cost",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": ""},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "a-stats",
+     "input": {"text": "/stats", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/stats",
+     "selected": "/usage (stats)",
+     "rowsChanged": {
+      "33": "  ❯ /usage (stats)              Show session cost, plan usage, and activity stats",
+      "34": "    /status                     Show version, account, model, MCP servers, and setup warnings",
+      "35": "    /statusline                 Set up the status line",
+      "37": "❯ /stats"
+     },
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "a-statst",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/stats",
+     "selected": null,
+     "rowsChanged": {"33": "", "34": "", "35": ""},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "a-allowed-tools",
+     "input": {"text": "/allowed-tools", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/allowed-tools",
+     "selected": "…rmissions (allowed-tools)",
+     "rowsChanged": {
+      "35": "  ❯ …rmissions (allowed-tools)  Manage allow and deny tool permission rules",
+      "37": "❯ /allowed-tools"
+     },
+     "drawnCursor": {"row": 37, "column": 16}
+    },
+    {
+     "label": "a-allowed-toolst",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/allowed-tools",
+     "selected": null,
+     "rowsChanged": {"35": ""},
+     "drawnCursor": {"row": 37, "column": 17}
+    },
+    {
+     "label": "a-peers",
+     "input": {"text": "/peers", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/peers",
+     "selected": "/list-agents (peers)",
+     "rowsChanged": {
+      "35": "  ❯ /list-agents (peers)        List subagents, teammates, and other {assistantName} sessions you can message",
+      "37": "❯ /peers"
+     },
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "a-peerst",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/peers",
+     "selected": null,
+     "rowsChanged": {"35": ""},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "a-bashes",
+     "input": {"text": "/bashes", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/bashes",
+     "selected": "/tasks (bashes)",
+     "rowsChanged": {
+      "35": "  ❯ /tasks (bashes)             View and manage this session's background work",
+      "37": "❯ /bashes"
+     },
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "a-bashest",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/bashes",
+     "selected": null,
+     "rowsChanged": {"35": ""},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "a-rese",
+     "input": {"text": "/rese", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/rese",
+     "selected": "/clear (reset)",
+     "rowsChanged": {
+      "31": "  ❯ /clear (reset)              Start a new session with empty context; loops carry over, and the old one stays in",
+      "32": "                                /resume",
+      "33": "    /deep-research              [dynamic workflow] {bundledSkillDescription '/deep-research' line 1}",
+      "34": "                                                   {bundledSkillDescription '/deep-research' line 2}",
+      "35": "    /release-notes              View release notes",
+      "37": "❯ /rese"
+     },
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "a-reset.2",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/reset  [name]",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "", "37": "❯ /reset  [name]"},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "a-qu",
+     "input": {"text": "/qu", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/qu",
+     "selected": "/exit (quit)",
+     "rowsChanged": {
+      "31": "  ❯ /exit (quit)                Exit the CLI",
+      "32": "    /simplify                   {bundledSkillDescription '/simplify' line 1}",
+      "33": "    /claude-api                 {bundledSkillDescription '/claude-api' line 1}",
+      "34": "    /workflow-authoring         {bundledSkillDescription '/workflow-authoring' line 1}",
+      "35": "    /btw                        Ask a side question without interrupting {assistantName}",
+      "37": "❯ /qu"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "a-qut",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/quit",
+     "selected": null,
+     "rowsChanged": {"31": "", "32": "", "33": "", "34": "", "35": "", "37": "❯ /quit"},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "a-sett",
+     "input": {"text": "/sett", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/sett",
+     "selected": "/config (settings)",
+     "rowsChanged": {
+      "31": "  ❯ /config (settings)          Open settings",
+      "32": "    /auto-mode-setup            Teach auto mode about your environment",
+      "33": "    /terminal-setup             Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)",
+      "34": "    /clear                      Start a new session with empty context; loops carry over, and the old one stays in",
+      "35": "                                /resume",
+      "37": "❯ /sett"
+     },
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "a-settt",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/settings  [key=value]",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    autoCompact=             true | false",
+      "32": "    autoConnectIde=          true | false",
+      "33": "    autoScroll=              true | false",
+      "34": "    checkpoints=             true | false",
+      "35": "    copyFullResponse=        true | false",
+      "37": "❯ /settings  [key=value]"
+     },
+     "drawnCursor": {"row": 37, "column": 12}
+    },
+    {
+     "label": "a-pee",
+     "input": {"text": "/pee", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/pee",
+     "selected": "/list-agents (peers)",
+     "rowsChanged": {
+      "31": "",
+      "32": "",
+      "33": "",
+      "34": "  ❯ /list-agents (peers)        List subagents, teammates, and other {assistantName} sessions you can message",
+      "35": "    /scroll-speed               Adjust mouse wheel scroll speed",
+      "37": "❯ /pee"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "a-peet",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/peers",
+     "selected": null,
+     "rowsChanged": {"34": "", "35": "", "37": "❯ /peers"},
+     "drawnCursor": {"row": 37, "column": 9}
+    },
+    {
+     "label": "a-chec",
+     "input": {"text": "/chec", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/chec",
+     "selected": "/doctor (checkup)",
+     "rowsChanged": {
+      "31": "  ❯ /doctor (checkup)           {bundledSkillDescription '/doctor' line 1}",
+      "32": "                                {bundledSkillDescription '/doctor' line 2}",
+      "33": "    /rewind (checkpoint)        Restore earlier code, conversation, or both",
+      "34": "    /stickers                   Check {productName} sticker availability",
+      "35": "    /terminal-setup             Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)",
+      "37": "❯ /chec"
+     },
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "a-chect",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/checkup  {bundledSkillArgumentHint '/doctor'}",
+     "selected": null,
+     "rowsChanged": {
+      "31": "",
+      "32": "",
+      "33": "",
+      "34": "",
+      "35": "",
+      "37": "❯ /checkup  {bundledSkillArgumentHint '/doctor'}"
+     },
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "a-allowed",
+     "input": {"text": "/allowed", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/allowed",
+     "selected": "…rmissions (allowed-tools)",
+     "rowsChanged": {"35": "  ❯ …rmissions (allowed-tools)  Manage allow and deny tool permission rules", "37": "❯ /allowed"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "a-allowedt",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/allowed-tools",
+     "selected": null,
+     "rowsChanged": {"35": "", "37": "❯ /allowed-tools"},
+     "drawnCursor": {"row": 37, "column": 17}
+    },
+    {
+     "label": "a-bash",
+     "input": {"text": "/bash", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/bash",
+     "selected": "/tasks (bashes)",
+     "rowsChanged": {
+      "34": "  ❯ /tasks (bashes)             View and manage this session's background work",
+      "35": "    /fewer-permission-prompts   {bundledSkillDescription '/fewer-permission-prompts' line 1}",
+      "37": "❯ /bash"
+     },
+     "drawnCursor": {"row": 37, "column": 7}
+    },
+    {
+     "label": "a-basht",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/bashes",
+     "selected": null,
+     "rowsChanged": {"34": "", "35": "", "37": "❯ /bashes"},
+     "drawnCursor": {"row": 37, "column": 10}
+    },
+    {
+     "label": "a-marke",
+     "input": {"text": "/marke", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/marke",
+     "selected": "/plugin (marketplace)",
+     "rowsChanged": {"35": "  ❯ /plugin (marketplace)       Manage {productName} plugins", "37": "❯ /marke"},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "a-market",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/marketplace",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    list          List installed plugins",
+      "32": "    enable        Turn on an installed plugin",
+      "33": "    disable       Turn off an installed plugin",
+      "34": "    install       Install a plugin from a marketplace",
+      "35": "    uninstall     Remove an installed plugin",
+      "37": "❯ /marketplace"
+     },
+     "drawnCursor": {"row": 37, "column": 15}
+    },
+    {
+     "label": "a-cos",
+     "input": {"text": "/cos", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/cos",
+     "selected": "/usage (cost)",
+     "rowsChanged": {
+      "31": "",
+      "32": "",
+      "33": "  ❯ /usage (cost)               Show session cost, plan usage, and activity stats",
+      "34": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "35": "                                {bundledSkillDescription '/doctor' line 2}",
+      "37": "❯ /cos"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "a-cost.2",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/cost",
+     "selected": null,
+     "rowsChanged": {"33": "", "34": "", "35": "", "37": "❯ /cost"},
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "a-che",
+     "input": {"text": "/che", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/che",
+     "selected": "/doctor (checkup)",
+     "rowsChanged": {
+      "31": "  ❯ /doctor (checkup)           {bundledSkillDescription '/doctor' line 1}",
+      "32": "                                {bundledSkillDescription '/doctor' line 2}",
+      "33": "    /rewind (checkpoint)        Restore earlier code, conversation, or both",
+      "34": "    /stickers                   Check {productName} sticker availability",
+      "35": "    /terminal-setup             Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)",
+      "37": "❯ /che"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "a-chet",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/checkup  {bundledSkillArgumentHint '/doctor'}",
+     "selected": null,
+     "rowsChanged": {
+      "31": "",
+      "32": "",
+      "33": "",
+      "34": "",
+      "35": "",
+      "37": "❯ /checkup  {bundledSkillArgumentHint '/doctor'}"
+     },
+     "drawnCursor": {"row": 37, "column": 11}
+    }
+   ],
+   "files": {},
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": null,
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  },
+  {
+   "name": "launch 3: two- and three-letter filters",
+   "startRows": {
+    "rowRange": [0, 39],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "36": "{ruleFullWidth}",
+    "37": "❯",
+    "38": "{ruleFullWidth}",
+    "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 37, "column": 2},
+   "steps": [
+    {
+     "label": "t-to",
+     "input": {"text": "/to", "readAfterMs": 700},
+     "draft": "/to",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    /auto-mode-setup            Teach auto mode about your environment",
+      "32": "    /autocompact                Set how full the context gets before auto-summarizing",
+      "33": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "34": "                                {bundledSkillDescription '/doctor' line 2}",
+      "35": "    /run-skill-generator        {bundledSkillDescription '/run-skill-generator' line 1}",
+      "37": "❯ /to"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-co",
+     "input": {"text": "/co", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/co",
+     "selected": "/copy",
+     "rowsChanged": {
+      "31": "  ❯ /copy                       Copy the last response to clipboard (/copy 2 for the one before)",
+      "32": "    /color                      Set the prompt bar color for this session",
+      "33": "    /config                     Open settings",
+      "34": "    /compact                    Free up context by summarizing the conversation so far",
+      "35": "    /context                    Show what fills the context",
+      "37": "❯ /co"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-re",
+     "input": {"text": "/re", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/re",
+     "selected": "/recap",
+     "rowsChanged": {
+      "31": "  ❯ /recap                      Generate a one-line session recap now",
+      "32": "    /rename                     Rename the current conversation",
+      "33": "    /resume                     Resume a previous session",
+      "34": "    /rewind                     Restore earlier code, conversation, or both",
+      "35": "    /release-notes              View release notes",
+      "37": "❯ /re"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-st",
+     "input": {"text": "/st", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/st",
+     "selected": "/status",
+     "rowsChanged": {
+      "31": "  ❯ /status                     Show version, account, model, MCP servers, and setup warnings",
+      "32": "    /stickers                   Check {productName} sticker availability",
+      "33": "    /statusline                 Set up the status line",
+      "34": "    /usage (stats)              Show session cost, plan usage, and activity stats",
+      "35": "    /list-agents                List subagents, teammates, and other {assistantName} sessions you can message",
+      "37": "❯ /st"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-pl",
+     "input": {"text": "/pl", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/pl",
+     "selected": "/plan",
+     "rowsChanged": {
+      "31": "  ❯ /plan                       Turn on plan mode or view the plan",
+      "32": "    /plugin (plugins)           Manage {productName} plugins",
+      "33": "    /plugin-authoring           {bundledSkillDescription '/plugin-authoring' line 1}",
+      "34": "    /reload-plugins             Activate pending plugin changes in the current session",
+      "35": "    /simplify                   {bundledSkillDescription '/simplify' line 1}",
+      "37": "❯ /pl"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-he",
+     "input": {"text": "/he", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/he",
+     "selected": "/help",
+     "rowsChanged": {
+      "31": "  ❯ /help                       Show help and available commands",
+      "32": "    /theme                      Change the theme",
+      "33": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "34": "                                {bundledSkillDescription '/doctor' line 2}",
+      "35": "    /rewind                     Restore earlier code, conversation, or both",
+      "37": "❯ /he"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-mo",
+     "input": {"text": "/mo", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/mo",
+     "selected": "/model",
+     "rowsChanged": {
+      "31": "  ❯ /model                      Switch model (currently {activeModelLabel})",
+      "32": "    /mobile                     Show QR code to download the {assistantName} mobile app",
+      "33": "    /auto-mode-setup            Teach auto mode about your environment",
+      "34": "    /memory                     Edit {instructionsFile} files and memory settings",
+      "35": "    /update-config              {bundledSkillDescription '/update-config' line 1}",
+      "37": "❯ /mo"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-cl",
+     "input": {"text": "/cl", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/cl",
+     "selected": "/clear",
+     "rowsChanged": {
+      "31": "",
+      "32": "  ❯ /clear                      Start a new session with empty context; loops carry over, and the old one stays in",
+      "33": "                                /resume",
+      "34": "    /claude-api                 {bundledSkillDescription '/claude-api' line 1}",
+      "35": "    /code-review                {bundledSkillDescription '/code-review' line 1}",
+      "37": "❯ /cl"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-ex",
+     "input": {"text": "/ex", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/ex",
+     "selected": "/exit",
+     "rowsChanged": {
+      "31": "  ❯ /exit                       Exit the CLI",
+      "32": "    /export                     Export this session to a file or clipboard",
+      "33": "    /context                    Show what fills the context",
+      "34": "    /update-config              {bundledSkillDescription '/update-config' line 1}",
+      "35": "    /verify                     {bundledSkillDescription '/verify' line 1}",
+      "37": "❯ /ex"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-in",
+     "input": {"text": "/in", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/in",
+     "selected": "/init",
+     "rowsChanged": {
+      "31": "  ❯ /init                       Initialize a new {instructionsFile} file with codebase documentation",
+      "32": "    /insights                   Generate a report analyzing your {productName} sessions",
+      "33": "    /plugin-authoring           {bundledSkillDescription '/plugin-authoring' line 1}",
+      "34": "    /rewind                     Restore earlier code, conversation, or both",
+      "35": "    /plugin                     Manage {productName} plugins",
+      "37": "❯ /in"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-lo",
+     "input": {"text": "/lo", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/lo",
+     "selected": "/loop",
+     "rowsChanged": {
+      "31": "  ❯ /loop                       {bundledSkillDescription '/loop' line 1}",
+      "32": "    /login                      Switch Anthropic accounts",
+      "33": "    /logout                     Sign out from your Anthropic account",
+      "34": "    /reload-plugins             Activate pending plugin changes in the current session",
+      "35": "    /reload-skills              Pick up skills added or changed on disk during this session",
+      "37": "❯ /lo"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-ch",
+     "input": {"text": "/ch", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/ch",
+     "selected": "/doctor (checkup)",
+     "rowsChanged": {
+      "31": "",
+      "32": "  ❯ /doctor (checkup)           {bundledSkillDescription '/doctor' line 1}",
+      "33": "                                {bundledSkillDescription '/doctor' line 2}",
+      "34": "    /rewind (checkpoint)        Restore earlier code, conversation, or both",
+      "35": "    /batch                      {bundledSkillDescription '/batch' line 1}",
+      "37": "❯ /ch"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-di",
+     "input": {"text": "/di", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/di",
+     "selected": "/diff",
+     "rowsChanged": {
+      "31": "  ❯ /diff                       Toggle the diff panel showing uncommitted changes",
+      "32": "    /add-dir                    Add a working directory",
+      "33": "    /radio                      Listen to {assistantName} FM lo-fi radio",
+      "34": "    /team-onboarding            Help teammates ramp on {productName} with a guide from your usage",
+      "35": "    /keybindings                Open your keyboard shortcuts file",
+      "37": "❯ /di"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-pe",
+     "input": {"text": "/pe", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/pe",
+     "selected": "/permissions",
+     "rowsChanged": {
+      "31": "  ❯ /permissions                Manage allow and deny tool permission rules",
+      "32": "    /list-agents (peers)        List subagents, teammates, and other {assistantName} sessions you can message",
+      "33": "    /fewer-permission-prompts   {bundledSkillDescription '/fewer-permission-prompts' line 1}",
+      "34": "    /scroll-speed               Adjust mouse wheel scroll speed",
+      "35": "    /dataviz                    {bundledSkillDescription '/dataviz' line 1}",
+      "37": "❯ /pe"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-ta",
+     "input": {"text": "/ta", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/ta",
+     "selected": "/tasks",
+     "rowsChanged": {
+      "31": "  ❯ /tasks                      View and manage this session's background work",
+      "32": "    /status                     Show version, account, model, MCP servers, and setup warnings",
+      "33": "    /statusline                 Set up the status line",
+      "34": "    /dataviz                    {bundledSkillDescription '/dataviz' line 1}",
+      "35": "    /subtask                    Send a subagent off with your full context; its result comes back here",
+      "37": "❯ /ta"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-ag",
+     "input": {"text": "/ag", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/ag",
+     "selected": "/list-agents",
+     "rowsChanged": {
+      "31": "  ❯ /list-agents                List subagents, teammates, and other {assistantName} sessions you can message",
+      "32": "    /usage                      Show session cost, plan usage, and activity stats",
+      "33": "    /claude-api                 {bundledSkillDescription '/claude-api' line 1}",
+      "34": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "35": "                                {bundledSkillDescription '/doctor' line 2}",
+      "37": "❯ /ag"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-ad",
+     "input": {"text": "/ad", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/ad",
+     "selected": "/add-dir",
+     "rowsChanged": {
+      "31": "",
+      "32": "  ❯ /add-dir                    Add a working directory",
+      "33": "    /radio                      Listen to {assistantName} FM lo-fi radio",
+      "34": "    /reload-plugins             Activate pending plugin changes in the current session",
+      "35": "    /reload-skills              Pick up skills added or changed on disk during this session",
+      "37": "❯ /ad"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-me",
+     "input": {"text": "/me", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/me",
+     "selected": "/memory",
+     "rowsChanged": {
+      "31": "  ❯ /memory                     Edit {instructionsFile} files and memory settings",
+      "32": "    /rename                     Rename the current conversation",
+      "33": "    /theme                      Change the theme",
+      "34": "    /resume                     Resume a previous session",
+      "35": "    /dataviz                    {bundledSkillDescription '/dataviz' line 1}",
+      "37": "❯ /me"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-ca",
+     "input": {"text": "/ca", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/ca",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    /recap                      Generate a one-line session recap now",
+      "32": "    /claude-api                 {bundledSkillDescription '/claude-api' line 1}",
+      "33": "    /dataviz                    {bundledSkillDescription '/dataviz' line 1}",
+      "34": "    /update-config              {bundledSkillDescription '/update-config' line 1}",
+      "35": "    /fewer-permission-prompts   {bundledSkillDescription '/fewer-permission-prompts' line 1}",
+      "37": "❯ /ca"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-fo",
+     "input": {"text": "/fo", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/fo",
+     "selected": "/fork",
+     "rowsChanged": {
+      "31": "  ❯ /fork                       Copy this conversation into a new background session and keep working here",
+      "32": "    /focus                      Toggle focus view: just your prompt, summary, and response",
+      "33": "    /effort                     Set the model's effort level",
+      "34": "    /dataviz                    {bundledSkillDescription '/dataviz' line 1}",
+      "35": "    /claude-api                 {bundledSkillDescription '/claude-api' line 1}",
+      "37": "❯ /fo"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-pr",
+     "input": {"text": "/pr", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/pr",
+     "selected": "/loop (proactive)",
+     "rowsChanged": {
+      "31": "",
+      "32": "  ❯ /loop (proactive)           {bundledSkillDescription '/loop' line 1}",
+      "33": "    /fewer-permission-prompts   {bundledSkillDescription '/fewer-permission-prompts' line 1}",
+      "34": "    /claude-api                 {bundledSkillDescription '/claude-api' line 1}",
+      "35": "    /verify                     {bundledSkillDescription '/verify' line 1}",
+      "37": "❯ /pr"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-ru",
+     "input": {"text": "/ru", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/ru",
+     "selected": "/run",
+     "rowsChanged": {
+      "31": "  ❯ /run                        {bundledSkillDescription '/run' line 1}",
+      "32": "    /run-skill-generator        {bundledSkillDescription '/run-skill-generator' line 1}",
+      "33": "    /powerup                    Learn {productName} features in short lessons",
+      "34": "    /dataviz                    {bundledSkillDescription '/dataviz' line 1}",
+      "37": "❯ /ru"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-un",
+     "input": {"text": "/un", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/un",
+     "selected": "/rewind (undo)",
+     "rowsChanged": {
+      "31": "  ❯ /rewind (undo)              Restore earlier code, conversation, or both",
+      "33": "    /run                        {bundledSkillDescription '/run' line 1}",
+      "34": "    /background                 Send this session to the background and free the terminal",
+      "35": "    /code-review                {bundledSkillDescription '/code-review' line 1}",
+      "37": "❯ /un"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-wo",
+     "input": {"text": "/wo", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/wo",
+     "selected": "/workflows",
+     "rowsChanged": {
+      "31": "  ❯ /workflows                  Browse running and completed workflows",
+      "32": "    /workflow-authoring         {bundledSkillDescription '/workflow-authoring' line 1}",
+      "34": "    /code-review                {bundledSkillDescription '/code-review' line 1}",
+      "35": "    /batch                      {bundledSkillDescription '/batch' line 1}",
+      "37": "❯ /wo"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-ba",
+     "input": {"text": "/ba", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/ba",
+     "selected": "/batch",
+     "rowsChanged": {
+      "31": "  ❯ /batch                      {bundledSkillDescription '/batch' line 1}",
+      "32": "    /background                 Send this session to the background and free the terminal",
+      "33": "    /tasks (bashes)             View and manage this session's background work",
+      "34": "    /feedback                   Send feedback to Anthropic or report a bug",
+      "35": "    /fewer-permission-prompts   {bundledSkillDescription '/fewer-permission-prompts' line 1}",
+      "37": "❯ /ba"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-sk",
+     "input": {"text": "/sk", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/sk",
+     "selected": "/skills",
+     "rowsChanged": {
+      "31": "  ❯ /skills                     List available skills",
+      "32": "    /run-skill-generator        {bundledSkillDescription '/run-skill-generator' line 1}",
+      "33": "    /reload-skills              Pick up skills added or changed on disk during this session",
+      "34": "    /tasks                      View and manage this session's background work",
+      "35": "    /subtask                    Send a subagent off with your full context; its result comes back here",
+      "37": "❯ /sk"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-te",
+     "input": {"text": "/te", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/te",
+     "selected": "/terminal-setup",
+     "rowsChanged": {
+      "31": "  ❯ /terminal-setup             Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)",
+      "32": "    /team-onboarding            Help teammates ramp on {productName} with a guide from your usage",
+      "33": "    /update-config              {bundledSkillDescription '/update-config' line 1}",
+      "34": "    /release-notes              View release notes",
+      "35": "    /context                    Show what fills the context",
+      "37": "❯ /te"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-up",
+     "input": {"text": "/up", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/up",
+     "selected": "/update-config",
+     "rowsChanged": {
+      "31": "",
+      "32": "  ❯ /update-config              {bundledSkillDescription '/update-config' line 1}",
+      "33": "    /terminal-setup             Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)",
+      "34": "    /auto-mode-setup            Teach auto mode about your environment",
+      "35": "    /powerup                    Learn {productName} features in short lessons",
+      "37": "❯ /up"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-ar",
+     "input": {"text": "/ar", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/ar",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    /deep-research              [dynamic workflow] {bundledSkillDescription '/deep-research' line 1}",
+      "32": "                                                   {bundledSkillDescription '/deep-research' line 2}",
+      "33": "    /team-onboarding            Help teammates ramp on {productName} with a guide from your usage",
+      "34": "    /clear                      Start a new session with empty context; loops carry over, and the old one stays in",
+      "35": "                                /resume",
+      "37": "❯ /ar"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-de",
+     "input": {"text": "/de", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/de",
+     "selected": "/debug",
+     "rowsChanged": {
+      "31": "  ❯ /debug                      {bundledSkillDescription '/debug' line 1}",
+      "32": "    /deep-research              [dynamic workflow] {bundledSkillDescription '/deep-research' line 1}",
+      "33": "                                                   {bundledSkillDescription '/deep-research' line 2}",
+      "34": "    /code-review                {bundledSkillDescription '/code-review' line 1}",
+      "35": "    /ide                        Manage IDE integrations and show status",
+      "37": "❯ /de"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-ma",
+     "input": {"text": "/ma", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/ma",
+     "selected": "/plugin (marketplace)",
+     "rowsChanged": {
+      "31": "  ❯ /plugin (marketplace)       Manage {productName} plugins",
+      "32": "    /code-review                {bundledSkillDescription '/code-review' line 1}",
+      "33": "    /dataviz                    {bundledSkillDescription '/dataviz' line 1}",
+      "34": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "35": "                                {bundledSkillDescription '/doctor' line 2}",
+      "37": "❯ /ma"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-na",
+     "input": {"text": "/na", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/na",
+     "selected": "/rename (name)",
+     "rowsChanged": {
+      "31": "",
+      "32": "",
+      "33": "  ❯ /rename (name)              Rename the current conversation",
+      "34": "    /terminal-setup             Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)",
+      "35": "    /claude-api                 {bundledSkillDescription '/claude-api' line 1}",
+      "37": "❯ /na"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-ne",
+     "input": {"text": "/ne", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/ne",
+     "selected": "/clear (new)",
+     "rowsChanged": {
+      "31": "  ❯ /clear (new)                Start a new session with empty context; loops carry over, and the old one stays in",
+      "32": "                                /resume",
+      "33": "    /run-skill-generator        {bundledSkillDescription '/run-skill-generator' line 1}",
+      "34": "    /statusline                 Set up the status line",
+      "35": "    /dataviz                    {bundledSkillDescription '/dataviz' line 1}",
+      "37": "❯ /ne"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-th",
+     "input": {"text": "/th", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/th",
+     "selected": "/theme",
+     "rowsChanged": {
+      "31": "  ❯ /theme                      Change the theme",
+      "32": "    /plugin-authoring           {bundledSkillDescription '/plugin-authoring' line 1}",
+      "33": "    /workflow-authoring         {bundledSkillDescription '/workflow-authoring' line 1}",
+      "34": "    /update-config              {bundledSkillDescription '/update-config' line 1}",
+      "35": "    /verify                     {bundledSkillDescription '/verify' line 1}",
+      "37": "❯ /th"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-ou",
+     "input": {"text": "/ou", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/ou",
+     "selected": "/output-style",
+     "rowsChanged": {
+      "31": "",
+      "32": "  ❯ /output-style               List output styles or switch to one",
+      "33": "    /logout                     Sign out from your Anthropic account",
+      "34": "    /background                 Send this session to the background and free the terminal",
+      "35": "    /dataviz                    {bundledSkillDescription '/dataviz' line 1}",
+      "37": "❯ /ou"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-ac",
+     "input": {"text": "/ac", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/ac",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    /background                 Send this session to the background and free the terminal",
+      "32": "    /compact                    Free up context by summarizing the conversation so far",
+      "33": "    /feedback                   Send feedback to Anthropic or report a bug",
+      "34": "    /autocompact                Set how full the context gets before auto-summarizing",
+      "35": "    /loop                       {bundledSkillDescription '/loop' line 1}",
+      "37": "❯ /ac"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-al",
+     "input": {"text": "/al", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/al",
+     "selected": "…rmissions (allowed-tools)",
+     "rowsChanged": {
+      "31": "",
+      "32": "  ❯ …rmissions (allowed-tools)  Manage allow and deny tool permission rules",
+      "33": "    /terminal-setup             Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)",
+      "34": "    /goal                       Set a goal {assistantName} checks before stopping",
+      "35": "    /update-config              {bundledSkillDescription '/update-config' line 1}",
+      "37": "❯ /al"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-on",
+     "input": {"text": "/on", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/on",
+     "selected": "/team-onboarding",
+     "rowsChanged": {
+      "31": "  ❯ /team-onboarding            Help teammates ramp on {productName} with a guide from your usage",
+      "32": "    /config                     Open settings",
+      "33": "    /context                    Show what fills the context",
+      "34": "    /update-config              {bundledSkillDescription '/update-config' line 1}",
+      "35": "    /fewer-permission-prompts   {bundledSkillDescription '/fewer-permission-prompts' line 1}",
+      "37": "❯ /on"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-li",
+     "input": {"text": "/li", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/li",
+     "selected": "/list-agents",
+     "rowsChanged": {
+      "31": "  ❯ /list-agents                List subagents, teammates, and other {assistantName} sessions you can message",
+      "32": "    /simplify                   {bundledSkillDescription '/simplify' line 1}",
+      "33": "    /statusline                 Set up the status line",
+      "34": "    /dataviz                    {bundledSkillDescription '/dataviz' line 1}",
+      "35": "    /claude-api                 {bundledSkillDescription '/claude-api' line 1}",
+      "37": "❯ /li"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-ti",
+     "input": {"text": "/ti", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/ti",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    /stickers                   Check {productName} sticker availability",
+      "32": "    /config                     Open settings",
+      "33": "    /resume                     Resume a previous session",
+      "34": "    /loop                       {bundledSkillDescription '/loop' line 1}",
+      "35": "    /dataviz                    {bundledSkillDescription '/dataviz' line 1}",
+      "37": "❯ /ti"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-ed",
+     "input": {"text": "/ed", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/ed",
+     "selected": null,
+     "rowsChanged": {
+      "31": "",
+      "32": "    /feedback                   Send feedback to Anthropic or report a bug",
+      "33": "    /scroll-speed               Adjust mouse wheel scroll speed",
+      "34": "    /permissions                Manage allow and deny tool permission rules",
+      "35": "    /memory                     Edit {instructionsFile} files and memory settings",
+      "37": "❯ /ed"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-se",
+     "input": {"text": "/se", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/se",
+     "selected": "/security-review",
+     "rowsChanged": {
+      "32": "  ❯ /security-review            {bundledSkillDescription '/security-review' line 1}",
+      "33": "    /config (settings)          Open settings",
+      "34": "    /terminal-setup             Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)",
+      "35": "    /auto-mode-setup            Teach auto mode about your environment",
+      "37": "❯ /se"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-us",
+     "input": {"text": "/us", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/us",
+     "selected": "/usage",
+     "rowsChanged": {
+      "31": "  ❯ /usage                      Show session cost, plan usage, and activity stats",
+      "32": "    /focus                      Toggle focus view: just your prompt, summary, and response",
+      "33": "    /status                     Show version, account, model, MCP servers, and setup warnings",
+      "34": "    /statusline                 Set up the status line",
+      "35": "    /claude-api                 {bundledSkillDescription '/claude-api' line 1}",
+      "37": "❯ /us"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-ra",
+     "input": {"text": "/ra", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/ra",
+     "selected": "/radio",
+     "rowsChanged": {
+      "31": "",
+      "32": "  ❯ /radio                      Listen to {assistantName} FM lo-fi radio",
+      "33": "    /branch                     Create a branch of the current conversation at this point",
+      "34": "    /run-skill-generator        {bundledSkillDescription '/run-skill-generator' line 1}",
+      "35": "    /dataviz                    {bundledSkillDescription '/dataviz' line 1}",
+      "37": "❯ /ra"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-ri",
+     "input": {"text": "/ri", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/ri",
+     "selected": null,
+     "rowsChanged": {
+      "32": "    /security-review            {bundledSkillDescription '/security-review' line 1}",
+      "33": "    /verify                     {bundledSkillDescription '/verify' line 1}",
+      "34": "    /plugin-authoring           {bundledSkillDescription '/plugin-authoring' line 1}",
+      "35": "    /workflow-authoring         {bundledSkillDescription '/workflow-authoring' line 1}",
+      "37": "❯ /ri"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-ho",
+     "input": {"text": "/ho", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/ho",
+     "selected": "/hooks",
+     "rowsChanged": {
+      "31": "  ❯ /hooks                      View hook configurations for tool events",
+      "32": "    /plugin-authoring           {bundledSkillDescription '/plugin-authoring' line 1}",
+      "33": "    /workflow-authoring         {bundledSkillDescription '/workflow-authoring' line 1}",
+      "34": "    /dataviz                    {bundledSkillDescription '/dataviz' line 1}",
+      "35": "    /update-config              {bundledSkillDescription '/update-config' line 1}",
+      "37": "❯ /ho"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-ke",
+     "input": {"text": "/ke", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/ke",
+     "selected": "/keybindings",
+     "rowsChanged": {
+      "31": "  ❯ /keybindings                Open your keyboard shortcuts file",
+      "32": "    /stickers                   Check {productName} sticker availability",
+      "33": "    /plugin                     Manage {productName} plugins",
+      "34": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "35": "                                {bundledSkillDescription '/doctor' line 2}",
+      "37": "❯ /ke"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-fe",
+     "input": {"text": "/fe", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/fe",
+     "selected": "/feedback",
+     "rowsChanged": {
+      "31": "  ❯ /feedback                   Send feedback to Anthropic or report a bug",
+      "32": "    /fewer-permission-prompts   {bundledSkillDescription '/fewer-permission-prompts' line 1}",
+      "33": "    /deep-research              [dynamic workflow] {bundledSkillDescription '/deep-research' line 1}",
+      "34": "                                                   {bundledSkillDescription '/deep-research' line 2}",
+      "35": "    /code-review                {bundledSkillDescription '/code-review' line 1}",
+      "37": "❯ /fe"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-go",
+     "input": {"text": "/go", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/go",
+     "selected": "/goal",
+     "rowsChanged": {
+      "31": "  ❯ /goal                       Set a goal {assistantName} checks before stopping",
+      "32": "    /logout                     Sign out from your Anthropic account",
+      "33": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "34": "                                {bundledSkillDescription '/doctor' line 2}",
+      "35": "    /claude-api                 {bundledSkillDescription '/claude-api' line 1}",
+      "37": "❯ /go"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-em",
+     "input": {"text": "/em", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/em",
+     "selected": null,
+     "rowsChanged": {
+      "31": "",
+      "32": "    /memory                     Edit {instructionsFile} files and memory settings",
+      "33": "    /theme                      Change the theme",
+      "34": "    /clear                      Start a new session with empty context; loops carry over, and the old one stays in",
+      "35": "                                /resume",
+      "37": "❯ /em"
+     },
+     "drawnCursor": {"row": 37, "column": 5}
+    },
+    {
+     "label": "t-ses",
+     "input": {"text": "/ses", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/ses",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    /tasks                      View and manage this session's background work",
+      "32": "    /debug                      {bundledSkillDescription '/debug' line 1}",
+      "33": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "34": "                                {bundledSkillDescription '/doctor' line 2}",
+      "35": "    /fork                       Copy this conversation into a new background session and keep working here",
+      "37": "❯ /ses"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "t-con",
+     "input": {"text": "/con", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/con",
+     "selected": "/config",
+     "rowsChanged": {
+      "31": "",
+      "32": "  ❯ /config                     Open settings",
+      "33": "    /context                    Show what fills the context",
+      "34": "    /resume (continue)          Resume a previous session",
+      "35": "    /update-config              {bundledSkillDescription '/update-config' line 1}",
+      "37": "❯ /con"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "t-rep",
+     "input": {"text": "/rep", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/rep",
+     "selected": null,
+     "rowsChanged": {
+      "31": "    /verify                     {bundledSkillDescription '/verify' line 1}",
+      "32": "    /deep-research              [dynamic workflow] {bundledSkillDescription '/deep-research' line 1}",
+      "33": "                                                   {bundledSkillDescription '/deep-research' line 2}",
+      "34": "    /code-review                {bundledSkillDescription '/code-review' line 1}",
+      "35": "    /feedback                   Send feedback to Anthropic or report a bug",
+      "37": "❯ /rep"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "t-set",
+     "input": {"text": "/set", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/set",
+     "selected": "/config (settings)",
+     "rowsChanged": {
+      "31": "  ❯ /config (settings)          Open settings",
+      "32": "    /terminal-setup             Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)",
+      "33": "    /auto-mode-setup            Teach auto mode about your environment",
+      "34": "    /clear                      Start a new session with empty context; loops carry over, and the old one stays in",
+      "35": "                                /resume",
+      "37": "❯ /set"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "t-sta",
+     "input": {"text": "/sta", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/sta",
+     "selected": "/status",
+     "rowsChanged": {
+      "31": "  ❯ /status                     Show version, account, model, MCP servers, and setup warnings",
+      "32": "    /statusline                 Set up the status line",
+      "33": "    /usage (stats)              Show session cost, plan usage, and activity stats",
+      "34": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "35": "                                {bundledSkillDescription '/doctor' line 2}",
+      "37": "❯ /sta"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "t-cle",
+     "input": {"text": "/cle", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/cle",
+     "selected": "/clear",
+     "rowsChanged": {
+      "31": "",
+      "32": "  ❯ /clear                      Start a new session with empty context; loops carry over, and the old one stays in",
+      "33": "                                /resume",
+      "34": "    /code-review                {bundledSkillDescription '/code-review' line 1}",
+      "35": "    /simplify                   {bundledSkillDescription '/simplify' line 1}",
+      "37": "❯ /cle"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "t-the",
+     "input": {"text": "/the", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/the",
+     "selected": "/theme",
+     "rowsChanged": {
+      "31": "  ❯ /theme                      Change the theme",
+      "32": "    /update-config              {bundledSkillDescription '/update-config' line 1}",
+      "33": "    /verify                     {bundledSkillDescription '/verify' line 1}",
+      "37": "❯ /the"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "t-for",
+     "input": {"text": "/for", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/for",
+     "selected": "/fork",
+     "rowsChanged": {
+      "31": "  ❯ /fork                       Copy this conversation into a new background session and keep working here",
+      "32": "    /effort                     Set the model's effort level",
+      "33": "    /dataviz                    {bundledSkillDescription '/dataviz' line 1}",
+      "34": "    /claude-api                 {bundledSkillDescription '/claude-api' line 1}",
+      "35": "    /update-config              {bundledSkillDescription '/update-config' line 1}",
+      "37": "❯ /for"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "t-res",
+     "input": {"text": "/res", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/res",
+     "selected": "/resume",
+     "rowsChanged": {
+      "31": "  ❯ /resume                     Resume a previous session",
+      "32": "    /clear (reset)              Start a new session with empty context; loops carry over, and the old one stays in",
+      "33": "                                /resume",
+      "34": "    /deep-research              [dynamic workflow] {bundledSkillDescription '/deep-research' line 1}",
+      "35": "                                                   {bundledSkillDescription '/deep-research' line 2}",
+      "37": "❯ /res"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    },
+    {
+     "label": "t-rel",
+     "input": {"text": "/rel", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/rel",
+     "selected": "/release-notes",
+     "rowsChanged": {
+      "31": "",
+      "32": "",
+      "33": "  ❯ /release-notes              View release notes",
+      "34": "    /reload-skills              Pick up skills added or changed on disk during this session",
+      "35": "    /reload-plugins             Activate pending plugin changes in the current session",
+      "37": "❯ /rel"
+     },
+     "drawnCursor": {"row": 37, "column": 6}
+    }
+   ],
+   "files": {},
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": null,
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  }
+ ],
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/slash-menu-120x40.json: in built-in descriptions {productName} stands for the product name, {assistantName} for the assistant's name, {activeModelLabel} for the active model's label and {instructionsFile} for the instructions file's name (ADR 0001); in this fixture every occurrence of the assistant's name in a description is {assistantName}, as in fixtures/discovery/menu-and-mention-list-40x20.json, and 'Anthropic' is recorded as shown. {productName[0:k]}… is the product name cut after k characters with '…'. {bundledSkillDescription '/name' line k} stands for the k-th row of a bundled skill's description and ' cut' marks a row that ends with '…'; that text is not copied. {ruleFullWidth} is a rule of '─' across the whole width. {workspace} is the launch folder and {runDir} the run directory, both with backslashes; {workspace[0:n]}… is the launch folder cut after n characters with '…', as in fixtures/terminal/classic-header-path.json. {logo}, {version}, {activeModelLabel} and {billingLabel} in header rows follow fixtures/terminal/relaunch-trusted-workspace.json.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), as in fixtures/terminal/composer-editing-120x40.json; prompt echoes in the transcript use an ordinary space. drawnCursor is the single inverse cell the comparator draws as its cursor.",
+  "Step inputs: text is typed in one write at the cursor. keys are sent in order, gapMs apart when given; repeat n sends the key n times, one press at a time once the screen has settled (200 ms of quiet). A reading is taken readAfterMs (500 when not given) after the output that followed the input settled: 400 ms of quiet, or 1500 ms for an Enter that submits. An input {} is a reading with no other input, readAfterMs after the previous reading.",
+  "afterDraft \"\" means the driver first deleted the previous draft with End, then Backspace presses (at least two more than its length) and checked that the composer was empty in both runs before typing; clearDraft marks a reading after such a deletion with no other input.",
+  "startRows gives the whole screen at the composer before the launch's first step, with startDrawnCursor. Each step's rowsChanged lists the rows of the whole screen that differ from the previous reading (from startRows for the first step), after the substitutions; '' marks a row that became blank, and unlisted rows are unchanged. rowsChangedAfterEachPress does the same after each press of a repeat.",
+  "The effort notice, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json; the effort notice row is listed only when a list row or notice holds it, and footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch added, modified or removed, read from the step snapshots and the watcher; timedTemp lists the file-watch probe claude/fswatch-probe-{hex12}/ and its file probe. Both are timed effects, observed but not compared (ADR 0015); sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid}, {hash} and {hex12} and gives the order of the writes.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
+  "proxyEvents lists the connections the refusing logger received during the launch; empty means none. They depend on launch 1 having recorded the marketplace attempt (conditions).",
+  "historyAfterLaunch gives the display field of every line of the profile's history.jsonl after the launch, oldest first, read from the copies conpty-capture keeps; null means the file did not exist.",
+  "A step's draft and selected are read from its rows: draft is the text after the composer's prompt on its first row (null when no composer is drawn), including an argument hint drawn after the typed text (the drawn cursor marks where the typed text ends), selected the label of the list entry drawn with '  ❯ ' (null when none)."
+ ],
+ "coverage": "Two runs, each in its own fresh run directory (hints-1 and hints-2 of this evidence), agreed on every listed row, drawn cursor, history line, exit status, file change, mock request and proxy event of every listed launch after the normalizations."
+}

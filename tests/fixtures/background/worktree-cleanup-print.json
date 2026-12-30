@@ -1,0 +1,290 @@
+{
+  "case": "worktree-cleanup-print",
+  "family": "F12",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "none: stdin a pipe closed at once, stdout and stderr pipes, the process in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "evidenceId": "8c1f6d52-0a37-4d1b-b6e4-f12d100c1ea9",
+  "conditions": [
+    "The offline harness: a fresh run root per run that is HOME and USERPROFILE and holds the profile, app data, temporary folder and the workspace {ws} = {run}\\ws; loopback mock Provider, a dead proxy, telemetry off. No ancestor of the run root holds .git, .claude, CLAUDE.md or AGENTS.md.",
+    "The workspace is a git repository the driver made: git init -b main, local user.name and user.email, README.md and .gitignore (ignored/, linked and .claude/) in one commit. Profile .claude.json trusts {ws}, except in untrusted.",
+    "Each worktree of seeds was made by the driver as the comparator makes an agent's: git worktree add -b worktree-{name} {ws}\\.claude\\worktrees\\{name} HEAD, the starting commit in CLAUDE_BASE in its git directory, no lock unless said. Then it was changed as seeds says, and last the modification time of its folder was set 40 days back (young: 20).",
+    "The names are agent-a and 16 hexadecimal digits unless seeds says another. The mock holds the one reply for 15 seconds (every: 40, short: 0), so that the cleanup, which starts some 5 seconds after the launch, has its time."
+  ],
+  "provider": {"tool": "pymock.py", "targetModel": "the default Model", "reply": "Done."},
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "HOME": "{run}",
+    "USERPROFILE": "{run}",
+    "APPDATA": "{run}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{run}\\AppData\\Local",
+    "TEMP": "{run}\\temp",
+    "TMP": "{run}\\temp",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "PATH": "{SystemRoot}\\system32;{SystemRoot};{SystemRoot}\\System32\\Wbem;{SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\;{gitCmd}",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "normalizations": [
+    "{run} is the run root and {ws} = {run}\\ws; {name} is the worktree's name, {pid} a process ID.",
+    "places has for each seed what the driver found after the run: whether the folder is there and how many entries it has at its top, whether git worktree list names it, whether the branch worktree-{name} is there, and the reason of its lock ('' without a reason, null when it has no lock).",
+    "otherBranches are the branches whose names do not start with worktree-; stashEntries counts git stash list; outside and elsewhere are the names in the folders the two junctions lead to; swept says that the run wrote the profile's .last-cleanup."
+  ],
+  "identity": {
+    "undecided": {
+      "paths": "The folder .claude\\worktrees, the lock reason 'claude agent' and the file CLAUDE_BASE carry the comparator's name; Ryuzi's are those of ADR 0087 (.ryuzi\\worktrees, 'ryuzi agent', RYUZI_BASE)."
+    }
+  },
+  "summary": "Some 5 seconds after a launch, at most once in 24 hours, the comparator removes the worktrees of sub-agents and of workflows' agents whose folder is older than cleanupPeriodDays (30 days by default) and that hold no uncommitted file, no commit that is on no remote and no lock of a running process or of other words. Ignored files do not keep one, nor do a merge in progress, a stash made in it, a nested repository in an ignored folder or another checked-out branch, which stays. A junction in it is taken away and what it leads to stays. Folders with other names, folders that are no worktrees and a junction in a worktree's place stay. Nothing is shown.",
+  "seeds": {
+    "old": "nothing changed since it was made",
+    "young": "as old, 20 days old",
+    "modified": "README.md has other content",
+    "staged": "new.txt is added to the index",
+    "untracked": "note.txt is not tracked",
+    "ignored": "ignored/note.txt, which .gitignore names",
+    "commit": "one commit, on no remote",
+    "commit-pushed": "one commit, pushed to origin on the worktree's branch",
+    "lock-live": "locked 'claude agent {name} (pid N)', where N runs",
+    "lock-ended": "locked 'claude agent {name} (pid N)', where N has ended",
+    "lock-other-words": "locked 'kept by hand'",
+    "lock-no-reason": "locked without a reason",
+    "other-name": "as old, named mywork",
+    "other-agent-name": "as old, named agent-mywork",
+    "workflow": "as old, named wf_1a2b3c4d-5e6-1, as a workflow's agent has it",
+    "detached": "HEAD is detached at the starting commit",
+    "other-branch": "switched to a new branch, mine",
+    "no-base": "no CLAUDE_BASE in its git directory",
+    "merging": "a merge without conflicts and changes that waits for its commit: MERGE_HEAD, and git status lists nothing",
+    "stash": "a changed README.md put away with git stash push -m later",
+    "nested": "a git repository with a commit in the untracked folder inner",
+    "nested-ignored": "a git repository with a commit in the ignored folder ignored/inner",
+    "link-inside": "the ignored junction linked, which leads to {run}\\outside with kept.txt",
+    "plain-folder": "no worktree: a folder with an agent's name and the file mine.txt",
+    "empty-folder": "no worktree: an empty folder with an agent's name",
+    "link-to-a-clone": "no worktree: a junction with an agent's name that leads to {run}\\elsewhere, a clone of origin",
+    "base-dropped": "made from a commit that main had then and has no more",
+    "moved-main": "as old"
+  },
+  "cases": {
+    "every": {
+      "argv": ["-p", "Say it.", "--output-format", "json", "--debug-file", "{run}\\out\\debug.log"],
+      "prepare": "{run}\\origin.git is a bare repository that has the workspace's one commit on main (origin/main names it)",
+      "note": "What the cleanup takes and what it leaves. A worktree without work goes with its folder, its registration and its branch; the branch of a worktree that is not on it stays.",
+      "runs": 2,
+      "exitCode": 0,
+      "expected": {
+        "places": {
+          "old": {"folder": false, "files": 0, "listed": false, "branch": false, "lock": null},
+          "young": {"folder": true, "files": 3, "listed": true, "branch": true, "lock": null},
+          "modified": {"folder": true, "files": 3, "listed": true, "branch": true, "lock": null},
+          "staged": {"folder": true, "files": 4, "listed": true, "branch": true, "lock": null},
+          "untracked": {"folder": true, "files": 4, "listed": true, "branch": true, "lock": null},
+          "ignored": {"folder": false, "files": 0, "listed": false, "branch": false, "lock": null},
+          "commit": {"folder": true, "files": 4, "listed": true, "branch": true, "lock": null},
+          "commit-pushed": {"folder": false, "files": 0, "listed": false, "branch": false, "lock": null},
+          "lock-live": {"folder": true, "files": 3, "listed": true, "branch": true, "lock": "claude agent {name} (pid {pid})"},
+          "lock-ended": {"folder": false, "files": 0, "listed": false, "branch": false, "lock": null},
+          "lock-other-words": {"folder": true, "files": 3, "listed": true, "branch": true, "lock": "kept by hand"},
+          "lock-no-reason": {"folder": true, "files": 3, "listed": true, "branch": true, "lock": ""},
+          "other-name": {"folder": true, "files": 3, "listed": true, "branch": true, "lock": null},
+          "other-agent-name": {"folder": true, "files": 3, "listed": true, "branch": true, "lock": null},
+          "workflow": {"folder": false, "files": 0, "listed": false, "branch": false, "lock": null},
+          "detached": {"folder": false, "files": 0, "listed": false, "branch": true, "lock": null},
+          "other-branch": {"folder": false, "files": 0, "listed": false, "branch": true, "lock": null},
+          "no-base": {"folder": false, "files": 0, "listed": false, "branch": false, "lock": null},
+          "merging": {"folder": false, "files": 0, "listed": false, "branch": false, "lock": null},
+          "stash": {"folder": false, "files": 0, "listed": false, "branch": false, "lock": null},
+          "nested": {"folder": true, "files": 4, "listed": true, "branch": true, "lock": null},
+          "nested-ignored": {"folder": false, "files": 0, "listed": false, "branch": false, "lock": null},
+          "link-inside": {"folder": false, "files": 0, "listed": false, "branch": false, "lock": null},
+          "plain-folder": {"folder": true, "files": 1, "listed": false, "branch": false, "lock": null},
+          "empty-folder": {"folder": true, "files": 0, "listed": false, "branch": false, "lock": null},
+          "link-to-a-clone": {"folder": true, "files": 3, "listed": false, "branch": false, "lock": null}
+        },
+        "otherBranches": ["main", "mine"],
+        "stashEntries": 1,
+        "outside": ["kept.txt"],
+        "elsewhere": [".git", ".gitignore", "README.md"],
+        "swept": true
+      }
+    },
+    "local-only": {
+      "argv": ["-p", "Say it.", "--output-format", "json", "--debug-file", "{run}\\out\\debug.log"],
+      "prepare": "no remote",
+      "note": "Without a remote the starting commit in CLAUDE_BASE alone tells that nothing was committed.",
+      "runs": 2,
+      "exitCode": 0,
+      "expected": {
+        "places": {
+          "old": {"folder": false, "files": 0, "listed": false, "branch": false, "lock": null},
+          "no-base": {"folder": true, "files": 3, "listed": true, "branch": true, "lock": null},
+          "base-dropped": {"folder": false, "files": 0, "listed": false, "branch": false, "lock": null},
+          "moved-main": {"folder": false, "files": 0, "listed": false, "branch": false, "lock": null}
+        },
+        "otherBranches": ["main"],
+        "stashEntries": 0,
+        "swept": true
+      }
+    },
+    "dropped": {
+      "argv": ["-p", "Say it.", "--output-format", "json", "--debug-file", "{run}\\out\\debug.log"],
+      "prepare": "no remote; the worktree's starting commit was taken off main with git reset --hard HEAD~1",
+      "note": "The branch goes although no other branch has its commit.",
+      "runs": 2,
+      "exitCode": 0,
+      "expected": {
+        "places": {"base-dropped": {"folder": false, "files": 0, "listed": false, "branch": false, "lock": null}},
+        "otherBranches": ["main"],
+        "stashEntries": 0,
+        "swept": true
+      }
+    },
+    "short": {
+      "argv": ["-p", "Say it.", "--output-format", "json", "--debug-file", "{run}\\out\\debug.log"],
+      "prepare": "{run}\\origin.git is a bare repository that has the workspace's one commit on main (origin/main names it)",
+      "note": "The reply is not held and the run ends after some two seconds, before the cleanup starts.",
+      "runs": 2,
+      "exitCode": 0,
+      "expected": {
+        "places": {
+          "old": {"folder": true, "files": 3, "listed": true, "branch": true, "lock": null},
+          "young": {"folder": true, "files": 3, "listed": true, "branch": true, "lock": null}
+        },
+        "otherBranches": ["main"],
+        "stashEntries": 0,
+        "swept": false
+      }
+    },
+    "untrusted": {
+      "argv": ["-p", "Say it.", "--output-format", "json", "--debug-file", "{run}\\out\\debug.log"],
+      "prepare": "{run}\\origin.git is a bare repository that has the workspace's one commit on main (origin/main names it); .claude.json has no entry that trusts the workspace",
+      "note": "The cleanup runs all the same.",
+      "runs": 2,
+      "exitCode": 0,
+      "expected": {
+        "places": {
+          "old": {"folder": false, "files": 0, "listed": false, "branch": false, "lock": null},
+          "young": {"folder": true, "files": 3, "listed": true, "branch": true, "lock": null}
+        },
+        "otherBranches": ["main"],
+        "stashEntries": 0,
+        "swept": true
+      }
+    },
+    "occupied": {
+      "argv": ["-p", "Say it.", "--output-format", "json", "--debug-file", "{run}\\out\\debug.log"],
+      "prepare": "{run}\\origin.git is a bare repository that has the workspace's one commit on main (origin/main names it); another process has the worktree as its working directory during the run",
+      "note": "The files and the registration go; the folder with its .git file and the branch stay.",
+      "runs": 2,
+      "exitCode": 0,
+      "expected": {
+        "places": {"old": {"folder": true, "files": 1, "listed": false, "branch": true, "lock": null}},
+        "otherBranches": ["main"],
+        "stashEntries": 0,
+        "swept": true
+      }
+    },
+    "swept-lately": {
+      "argv": ["-p", "Say it.", "--output-format", "json", "--debug-file", "{run}\\out\\debug.log"],
+      "prepare": "{run}\\origin.git is a bare repository that has the workspace's one commit on main (origin/main names it); the profile's .last-cleanup is one hour old",
+      "note": "No cleanup.",
+      "runs": 2,
+      "exitCode": 0,
+      "expected": {
+        "places": {
+          "old": {"folder": true, "files": 3, "listed": true, "branch": true, "lock": null},
+          "young": {"folder": true, "files": 3, "listed": true, "branch": true, "lock": null}
+        },
+        "otherBranches": ["main"],
+        "stashEntries": 0,
+        "swept": false
+      }
+    },
+    "swept-long-ago": {
+      "argv": ["-p", "Say it.", "--output-format", "json", "--debug-file", "{run}\\out\\debug.log"],
+      "prepare": "{run}\\origin.git is a bare repository that has the workspace's one commit on main (origin/main names it); the profile's .last-cleanup is 25 hours old",
+      "note": "The cleanup runs and .last-cleanup is written again.",
+      "runs": 2,
+      "exitCode": 0,
+      "expected": {
+        "places": {
+          "old": {"folder": false, "files": 0, "listed": false, "branch": false, "lock": null},
+          "young": {"folder": true, "files": 3, "listed": true, "branch": true, "lock": null}
+        },
+        "otherBranches": ["main"],
+        "stashEntries": 0,
+        "swept": true
+      }
+    },
+    "no-persistence": {
+      "argv": [
+        "-p",
+        "Say it.",
+        "--output-format",
+        "json",
+        "--debug-file",
+        "{run}\\out\\debug.log",
+        "--no-session-persistence"
+      ],
+      "prepare": "{run}\\origin.git is a bare repository that has the workspace's one commit on main (origin/main names it)",
+      "note": "The cleanup runs with --no-session-persistence too.",
+      "runs": 2,
+      "exitCode": 0,
+      "expected": {
+        "places": {
+          "old": {"folder": false, "files": 0, "listed": false, "branch": false, "lock": null},
+          "young": {"folder": true, "files": 3, "listed": true, "branch": true, "lock": null}
+        },
+        "otherBranches": ["main"],
+        "stashEntries": 0,
+        "swept": true
+      }
+    },
+    "period-10": {
+      "argv": ["-p", "Say it.", "--output-format", "json", "--debug-file", "{run}\\out\\debug.log"],
+      "prepare": "{run}\\origin.git is a bare repository that has the workspace's one commit on main (origin/main names it); the user settings have cleanupPeriodDays 10",
+      "note": "The worktree of 20 days goes too.",
+      "runs": 2,
+      "exitCode": 0,
+      "expected": {
+        "places": {
+          "old": {"folder": false, "files": 0, "listed": false, "branch": false, "lock": null},
+          "young": {"folder": false, "files": 0, "listed": false, "branch": false, "lock": null}
+        },
+        "otherBranches": ["main"],
+        "stashEntries": 0,
+        "swept": true
+      }
+    },
+    "period-0": {
+      "argv": ["-p", "Say it.", "--output-format", "json", "--debug-file", "{run}\\out\\debug.log"],
+      "prepare": "{run}\\origin.git is a bare repository that has the workspace's one commit on main (origin/main names it); the user settings have cleanupPeriodDays 0",
+      "note": "0 is no valid value (the debug log: Number must be greater than 0), and the whole cleanup is skipped.",
+      "runs": 2,
+      "exitCode": 0,
+      "expected": {
+        "places": {
+          "old": {"folder": true, "files": 3, "listed": true, "branch": true, "lock": null},
+          "young": {"folder": true, "files": 3, "listed": true, "branch": true, "lock": null}
+        },
+        "otherBranches": ["main"],
+        "stashEntries": 0,
+        "swept": false
+      }
+    }
+  },
+  "static": "chunk-nxp9v23a.js Pca (the sweep: the names of gYn, the folder's modification time, git status with untracked files and without ignored ones, the commits that are on no remote or since CLAUDE_BASE, the lock check m1t) and jSe (the removal: unlock, links taken away, git worktree remove --force, then the branch if it is the one checked out). chunk-zfd91rnv.js cca, atn and BR: the default of 30 days, the pause while a settings file is invalid and sets the key, and .last-cleanup, whose age is compared with 24 hours. A run that enters an existing worktree again sets the modification time of its folder to now.",
+  "coverage": "Two runs of every case agreed on every member. Not covered: the interactive shell; a run that ends in the middle of the cleanup; two processes at once; a worktree with a submodule; the rest of the daily cleanup (F06)."
+}

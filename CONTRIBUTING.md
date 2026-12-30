@@ -1,0 +1,40 @@
+# Contributing to Ryuzi
+
+Use English for repository content and filenames.
+
+Use project-owned fixtures and assets. Keep reference binaries, machine-specific paths, and raw captures out of version control. Preserve required third-party license notices.
+
+## Building and testing
+
+Use `make run -- --yolo -p hello` for simple arguments. `ARGS` comes first and supports shell quoting, as in `make run ARGS='-p "hello world"'`. Use it with appropriate escaping for `=`, `$` and `#`.
+`make install` installs the release binary in Cargo's bin folder (keep it on PATH). `make uninstall` removes it.
+
+Run `./tools/test/test.ps1` on Windows or `./tools/test/test.sh` on Linux (extra arguments go to `cargo test`). Both set the environment a build needs; do not build from a plain shell on Windows.
+
+- Windows: the script finds Visual Studio with `vswhere` and enters its developer shell — bindgen (btls-sys, through wreq) needs the MSVC header paths only that shell sets — and points CMake at `tools/cmake/no-asm-toolchain.cmake`. A fresh BoringSSL configure otherwise fails with CMake 4.x whether nasm is present (it rejects `CMAKE_MSVC_RUNTIME_LIBRARY` for the ASM_NASM language) or absent (`enable_language(ASM_NASM)` finds no compiler). LLVM (for libclang) and CMake must be installed.
+- Linux: needs clang/libclang, CMake, Ninja or Make, Go, Perl, libssl-dev and binutils (`nm`/`objcopy`, for btls-sys's symbol prefixing; see the target-specific `wreq` features in `crates/ryuzi-engine/Cargo.toml`); the script picks up a user-local LLVM under `~/local/llvm18` when present.
+
+The suite refuses a test root inside the home directory, at a drive root, or below a folder holding a workspace marker; the scripts default `RYUZI_TEST_ROOT`, `TEMP` and `TMP` outside the home directory. Set `RYUZI_TEST_ROOT` to override. The unit tests get a scratch home folder of the test process, so no unit test reads or writes the home or the profile of the person who runs them; a test that needs something there puts it there (`crates/ryuzi-engine/src/adapters/output/profile.rs`, `test_home`).
+
+## Where things live
+
+The module comments under `apps/cli/src/` and `crates/ryuzi-engine/src/` give the boundaries. [ADR 0057](docs/adr/0057-send-web-search-to-a-named-search-service-for-every-model.md) shows how they work for web search.
+
+- `crates/ryuzi-engine/src/domain/` holds decisions and the data they use. Keep terminal, network and file I/O out.
+- `crates/ryuzi-engine/src/application/` orders the work and defines the ports it needs. Leave the concrete I/O to adapters.
+- `apps/cli/src/adapters/` and `crates/ryuzi-engine/src/adapters/` connects the application to the outside world. Keep policy decisions in the domain.
+- `apps/cli/src/adapters/input/` turns commands and keystrokes into requests and presents replies. Leave Provider I/O to output adapters.
+- `crates/ryuzi-engine/src/adapters/output/` talks to Providers, files and other processes. Keep screen drawing out.
+
+Follow an existing example when adding something.
+
+- For a subcommand, parse it in `apps/cli/src/adapters/input/cli.rs`, dispatch it in `apps/cli/src/main.rs` and follow `apps/cli/src/adapters/input/cli/doctor.rs` for the command itself.
+- For a tool, add its entry in `crates/ryuzi-engine/src/application/tools/specs.rs` and follow `crates/ryuzi-engine/src/application/tools/web_search.rs` for its arguments and result.
+- For a Provider, put the adapter in `crates/ryuzi-engine/src/adapters/output/`. Implement the port defined in `crates/ryuzi-engine/src/application/chat.rs`, as the test Provider in `crates/ryuzi-engine/src/adapters/output/recording.rs` does. Wire the new Provider into `apps/cli/src/main.rs`. A Provider's wire identity is changed in that Provider's `identity.rs`, and the golden tests and the guard test `wire_identity_stays_home` say when a request changed.
+- For a client, choose its `Entrypoint` in `crates/ryuzi-engine/src/domain/session.rs`, open its Session with `open` in `crates/ryuzi-engine/src/application/assembly.rs`, declare its answers with `crates/ryuzi-engine/src/application/client.rs` and word the notices it returns in the client. Pass a `Submission` to the Session's `turns` handle in `crates/ryuzi-engine/src/application/driver.rs`, as print mode does in `apps/cli/src/adapters/input/print.rs`.
+- For a shell screen, follow `apps/cli/src/adapters/input/tui/help.rs`. Write each new sentence a person sees in full in the file that draws the screen. Never assemble it from fragments across files.
+- Put unit tests beside the code and tests that run the program in `apps/cli/tests/`, as in `apps/cli/tests/cli_doctor.rs`. The recordings of the comparator's behavior live in `tests/fixtures/`.
+
+`docs/adr/` records decisions and `docs/specs/` holds the specs, their ledgers and their tickets. `tools/` holds the test programs and build helpers, including the scripts in `tools/test/`.
+
+[ADR 0063](docs/adr/0063-open-a-session-and-drive-a-turn-in-one-engine.md) moves the terminal program and engine into separate crates. Update this section with that move.

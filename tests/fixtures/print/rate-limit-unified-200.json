@@ -1,0 +1,826 @@
+{
+  "case": "print-rate-limit-unified-200",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "07296b63-5a11-4912-a834-b401bdfda1ad",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5, checked before every run)",
+  "conditions": [
+    "each run has its own home (the run directory), trusted workspace, profile, app data and temporary directory, made new under a probe root; PATH holds only system32, Windows, Wbem and WindowsPowerShell; CLAUDE_CODE_DISABLE_CLAUDE_MDS=1",
+    "the environment is built from scratch with a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-b2probeAAAA in ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost and HTTPS_PROXY and HTTP_PROXY at a dead loopback port; no sign-in, no credential store entry",
+    "the comparator runs hidden, inside a job object; stdin is piped and closed at once with no bytes, stdout and stderr are piped separately; the harness saw no non-loopback connection and no leftover process in any run",
+    "the loopback mock is the harness's Python stand-in for tools/mock-provider, with the same log format, request-id header (req_mock_{seq}) and SSE reply events (message_start with input_tokens 12 and output_tokens 1, one text delta, message_delta with stop_reason end_turn and output_tokens 5); it sends the variant's responseHeaders on the 200 streaming reply, after content-type, cache-control and request-id. providerPlan gives the same answer in tools/mock-provider's arguments",
+    "{resetEpoch} is a Unix time in seconds, the start of the local hour two hours after the run began (between 1 and 2 hours ahead)"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}"
+  },
+  "argv": [
+    "-p",
+    "Say hello.",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+  ],
+  "stdinUtf8": "",
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "Hello world.",
+      "--target-model",
+      "claude-opus-5-5",
+      "{providerPlan}"
+    ]
+  },
+  "expected": {
+    "sameAsPlainReply": "with an API key, a 200 reply that carries anthropic-ratelimit-unified-* headers (status allowed, allowed_warning, or rejected with overage allowed) gives the same stdout as the same reply without them: system/init, assistant and result/success, and no rate_limit_event record; stderr stays empty and exit is 0",
+    "rateLimitEvent": "none of the eight runs writes a rate_limit_event record, nor any record that carries the limit status, the claim, a utilization or a reset time",
+    "variants": [
+      {
+        "variant": "plain-reply-sj",
+        "note": "the control: the same reply without rate limit headers",
+        "responseHeaders": {},
+        "providerPlan": [
+          "--respond",
+          "reply:Hello world."
+        ],
+        "runs": [
+          "plain-1",
+          "plain-2"
+        ],
+        "expected": {
+          "stdoutFraming": "as in print/stream-json-two-deltas.json",
+          "records": [
+            {
+              "record": "system/init",
+              "template": "as in print/stream-json-two-deltas.json"
+            },
+            {
+              "record": "assistant",
+              "template": {
+                "type": "assistant",
+                "message": {
+                  "id": "msg_mock_000001",
+                  "type": "message",
+                  "role": "assistant",
+                  "model": "claude-opus-5-5",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Hello world."
+                    }
+                  ],
+                  "stop_reason": null,
+                  "stop_sequence": null,
+                  "usage": {
+                    "input_tokens": 12,
+                    "cache_creation_input_tokens": 0,
+                    "cache_read_input_tokens": 0,
+                    "output_tokens": 1
+                  },
+                  "context_management": null
+                },
+                "parent_tool_use_id": null,
+                "session_id": "{sessionId}",
+                "uuid": "{uuid}",
+                "timestamp": "{isoTime}",
+                "request_id": "req_mock_000001"
+              }
+            },
+            {
+              "record": "result/success",
+              "template": {
+                "duration_api_ms": "{ms}",
+                "stop_reason": "end_turn",
+                "session_id": "{sessionId}",
+                "total_cost_usd": 0.00014800000000000002,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 5,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "modelUsage": {
+                  "claude-opus-5-5": {
+                    "inputTokens": 12,
+                    "outputTokens": 5,
+                    "cacheReadInputTokens": 0,
+                    "cacheCreationInputTokens": 0,
+                    "webSearchRequests": 0,
+                    "costUSD": 0.00014800000000000002,
+                    "contextWindow": 1000000,
+                    "maxOutputTokens": 128000,
+                    "thinkingTokens": 0,
+                    "cacheCreationEphemeral5mInputTokens": 0,
+                    "cacheCreationEphemeral1hInputTokens": 0,
+                    "canonicalModel": "claude-opus-5-5",
+                    "provider": "firstParty",
+                    "costBasis": "list"
+                  }
+                },
+                "permission_denials": [],
+                "terminal_reason": "completed",
+                "fast_mode_state": "off",
+                "fast_mode_disabled_reason": "sdk_opt_in_required",
+                "subagent_stats": {
+                  "spawned": 0,
+                  "requested": {
+                    "background": 0,
+                    "foreground": 0,
+                    "unset": 0
+                  },
+                  "started_in_background": 0,
+                  "max_depth": 0,
+                  "spawned_by_subagents": 0,
+                  "completed": 0,
+                  "failed": 0,
+                  "killed": {
+                    "parent": 0,
+                    "user": 0,
+                    "system": 0
+                  },
+                  "refused": {
+                    "depth_limit": 0,
+                    "concurrency_limit": 0,
+                    "budget": 0
+                  },
+                  "by_type": {}
+                },
+                "safety_stops": 0,
+                "is_error": false,
+                "num_turns": 1,
+                "subtype": "success",
+                "api_error_status": null,
+                "result": "Hello world.",
+                "ttft_ms": "{ms}",
+                "type": "result",
+                "duration_ms": "{ms}",
+                "uuid": "{uuid}",
+                "ttft_stream_ms": "{ms}",
+                "time_to_request_ms": "{ms}",
+                "first_content_frame_ms": "{ms}",
+                "queued_turn_count": 0,
+                "result_index": 0,
+                "model_usage_since_last_result": {
+                  "claude-opus-5-5": {
+                    "inputTokens": 12,
+                    "outputTokens": 5,
+                    "cacheReadInputTokens": 0,
+                    "cacheCreationInputTokens": 0,
+                    "webSearchRequests": 0,
+                    "costUSD": 0.00014800000000000002,
+                    "contextWindow": 1000000,
+                    "maxOutputTokens": 128000,
+                    "thinkingTokens": 0,
+                    "cacheCreationEphemeral5mInputTokens": 0,
+                    "cacheCreationEphemeral1hInputTokens": 0,
+                    "canonicalModel": "claude-opus-5-5",
+                    "provider": "firstParty",
+                    "costBasis": "list"
+                  }
+                },
+                "written_at": "{isoTime}"
+              }
+            }
+          ],
+          "rateLimitEventRecords": 0,
+          "stderrUtf8": "",
+          "exitCode": 0,
+          "providerRequests": 1,
+          "responses": [
+            200
+          ]
+        }
+      },
+      {
+        "variant": "unified-allowed-reply-sj",
+        "responseHeaders": {
+          "anthropic-ratelimit-unified-status": "allowed",
+          "anthropic-ratelimit-unified-reset": "{resetEpoch}",
+          "anthropic-ratelimit-unified-representative-claim": "five_hour",
+          "anthropic-ratelimit-unified-5h-status": "allowed",
+          "anthropic-ratelimit-unified-5h-utilization": "0.12",
+          "anthropic-ratelimit-unified-5h-reset": "{resetEpoch}",
+          "anthropic-ratelimit-unified-7d-status": "allowed",
+          "anthropic-ratelimit-unified-7d-utilization": "0.05",
+          "anthropic-ratelimit-unified-7d-reset": "{resetEpoch}",
+          "anthropic-ratelimit-unified-fallback-percentage": "0.5"
+        },
+        "providerPlan": [
+          "--header",
+          "anthropic-ratelimit-unified-status=allowed",
+          "--header",
+          "anthropic-ratelimit-unified-reset={resetEpoch}",
+          "--header",
+          "anthropic-ratelimit-unified-representative-claim=five_hour",
+          "--header",
+          "anthropic-ratelimit-unified-5h-status=allowed",
+          "--header",
+          "anthropic-ratelimit-unified-5h-utilization=0.12",
+          "--header",
+          "anthropic-ratelimit-unified-5h-reset={resetEpoch}",
+          "--header",
+          "anthropic-ratelimit-unified-7d-status=allowed",
+          "--header",
+          "anthropic-ratelimit-unified-7d-utilization=0.05",
+          "--header",
+          "anthropic-ratelimit-unified-7d-reset={resetEpoch}",
+          "--header",
+          "anthropic-ratelimit-unified-fallback-percentage=0.5",
+          "--respond",
+          "reply:Hello world."
+        ],
+        "runs": [
+          "allowed-1",
+          "allowed-2"
+        ],
+        "expected": {
+          "stdoutFraming": "as in print/stream-json-two-deltas.json",
+          "records": [
+            {
+              "record": "system/init",
+              "template": "as in print/stream-json-two-deltas.json"
+            },
+            {
+              "record": "assistant",
+              "template": {
+                "type": "assistant",
+                "message": {
+                  "id": "msg_mock_000001",
+                  "type": "message",
+                  "role": "assistant",
+                  "model": "claude-opus-5-5",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Hello world."
+                    }
+                  ],
+                  "stop_reason": null,
+                  "stop_sequence": null,
+                  "usage": {
+                    "input_tokens": 12,
+                    "cache_creation_input_tokens": 0,
+                    "cache_read_input_tokens": 0,
+                    "output_tokens": 1
+                  },
+                  "context_management": null
+                },
+                "parent_tool_use_id": null,
+                "session_id": "{sessionId}",
+                "uuid": "{uuid}",
+                "timestamp": "{isoTime}",
+                "request_id": "req_mock_000001"
+              }
+            },
+            {
+              "record": "result/success",
+              "template": {
+                "duration_api_ms": "{ms}",
+                "stop_reason": "end_turn",
+                "session_id": "{sessionId}",
+                "total_cost_usd": 0.00014800000000000002,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 5,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "modelUsage": {
+                  "claude-opus-5-5": {
+                    "inputTokens": 12,
+                    "outputTokens": 5,
+                    "cacheReadInputTokens": 0,
+                    "cacheCreationInputTokens": 0,
+                    "webSearchRequests": 0,
+                    "costUSD": 0.00014800000000000002,
+                    "contextWindow": 1000000,
+                    "maxOutputTokens": 128000,
+                    "thinkingTokens": 0,
+                    "cacheCreationEphemeral5mInputTokens": 0,
+                    "cacheCreationEphemeral1hInputTokens": 0,
+                    "canonicalModel": "claude-opus-5-5",
+                    "provider": "firstParty",
+                    "costBasis": "list"
+                  }
+                },
+                "permission_denials": [],
+                "terminal_reason": "completed",
+                "fast_mode_state": "off",
+                "fast_mode_disabled_reason": "sdk_opt_in_required",
+                "subagent_stats": {
+                  "spawned": 0,
+                  "requested": {
+                    "background": 0,
+                    "foreground": 0,
+                    "unset": 0
+                  },
+                  "started_in_background": 0,
+                  "max_depth": 0,
+                  "spawned_by_subagents": 0,
+                  "completed": 0,
+                  "failed": 0,
+                  "killed": {
+                    "parent": 0,
+                    "user": 0,
+                    "system": 0
+                  },
+                  "refused": {
+                    "depth_limit": 0,
+                    "concurrency_limit": 0,
+                    "budget": 0
+                  },
+                  "by_type": {}
+                },
+                "safety_stops": 0,
+                "is_error": false,
+                "num_turns": 1,
+                "subtype": "success",
+                "api_error_status": null,
+                "result": "Hello world.",
+                "ttft_ms": "{ms}",
+                "type": "result",
+                "duration_ms": "{ms}",
+                "uuid": "{uuid}",
+                "ttft_stream_ms": "{ms}",
+                "time_to_request_ms": "{ms}",
+                "first_content_frame_ms": "{ms}",
+                "queued_turn_count": 0,
+                "result_index": 0,
+                "model_usage_since_last_result": {
+                  "claude-opus-5-5": {
+                    "inputTokens": 12,
+                    "outputTokens": 5,
+                    "cacheReadInputTokens": 0,
+                    "cacheCreationInputTokens": 0,
+                    "webSearchRequests": 0,
+                    "costUSD": 0.00014800000000000002,
+                    "contextWindow": 1000000,
+                    "maxOutputTokens": 128000,
+                    "thinkingTokens": 0,
+                    "cacheCreationEphemeral5mInputTokens": 0,
+                    "cacheCreationEphemeral1hInputTokens": 0,
+                    "canonicalModel": "claude-opus-5-5",
+                    "provider": "firstParty",
+                    "costBasis": "list"
+                  }
+                },
+                "written_at": "{isoTime}"
+              }
+            }
+          ],
+          "rateLimitEventRecords": 0,
+          "stderrUtf8": "",
+          "exitCode": 0,
+          "providerRequests": 1,
+          "responses": [
+            200
+          ]
+        }
+      },
+      {
+        "variant": "unified-warning-reply-sj",
+        "responseHeaders": {
+          "anthropic-ratelimit-unified-status": "allowed_warning",
+          "anthropic-ratelimit-unified-reset": "{resetEpoch}",
+          "anthropic-ratelimit-unified-representative-claim": "five_hour",
+          "anthropic-ratelimit-unified-5h-status": "allowed_warning",
+          "anthropic-ratelimit-unified-5h-utilization": "0.92",
+          "anthropic-ratelimit-unified-5h-reset": "{resetEpoch}",
+          "anthropic-ratelimit-unified-7d-status": "allowed",
+          "anthropic-ratelimit-unified-7d-utilization": "0.40",
+          "anthropic-ratelimit-unified-7d-reset": "{resetEpoch}",
+          "anthropic-ratelimit-unified-fallback-percentage": "0.5"
+        },
+        "providerPlan": [
+          "--header",
+          "anthropic-ratelimit-unified-status=allowed_warning",
+          "--header",
+          "anthropic-ratelimit-unified-reset={resetEpoch}",
+          "--header",
+          "anthropic-ratelimit-unified-representative-claim=five_hour",
+          "--header",
+          "anthropic-ratelimit-unified-5h-status=allowed_warning",
+          "--header",
+          "anthropic-ratelimit-unified-5h-utilization=0.92",
+          "--header",
+          "anthropic-ratelimit-unified-5h-reset={resetEpoch}",
+          "--header",
+          "anthropic-ratelimit-unified-7d-status=allowed",
+          "--header",
+          "anthropic-ratelimit-unified-7d-utilization=0.40",
+          "--header",
+          "anthropic-ratelimit-unified-7d-reset={resetEpoch}",
+          "--header",
+          "anthropic-ratelimit-unified-fallback-percentage=0.5",
+          "--respond",
+          "reply:Hello world."
+        ],
+        "runs": [
+          "warning-1",
+          "warning-2"
+        ],
+        "expected": {
+          "stdoutFraming": "as in print/stream-json-two-deltas.json",
+          "records": [
+            {
+              "record": "system/init",
+              "template": "as in print/stream-json-two-deltas.json"
+            },
+            {
+              "record": "assistant",
+              "template": {
+                "type": "assistant",
+                "message": {
+                  "id": "msg_mock_000001",
+                  "type": "message",
+                  "role": "assistant",
+                  "model": "claude-opus-5-5",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Hello world."
+                    }
+                  ],
+                  "stop_reason": null,
+                  "stop_sequence": null,
+                  "usage": {
+                    "input_tokens": 12,
+                    "cache_creation_input_tokens": 0,
+                    "cache_read_input_tokens": 0,
+                    "output_tokens": 1
+                  },
+                  "context_management": null
+                },
+                "parent_tool_use_id": null,
+                "session_id": "{sessionId}",
+                "uuid": "{uuid}",
+                "timestamp": "{isoTime}",
+                "request_id": "req_mock_000001"
+              }
+            },
+            {
+              "record": "result/success",
+              "template": {
+                "duration_api_ms": "{ms}",
+                "stop_reason": "end_turn",
+                "session_id": "{sessionId}",
+                "total_cost_usd": 0.00014800000000000002,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 5,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "modelUsage": {
+                  "claude-opus-5-5": {
+                    "inputTokens": 12,
+                    "outputTokens": 5,
+                    "cacheReadInputTokens": 0,
+                    "cacheCreationInputTokens": 0,
+                    "webSearchRequests": 0,
+                    "costUSD": 0.00014800000000000002,
+                    "contextWindow": 1000000,
+                    "maxOutputTokens": 128000,
+                    "thinkingTokens": 0,
+                    "cacheCreationEphemeral5mInputTokens": 0,
+                    "cacheCreationEphemeral1hInputTokens": 0,
+                    "canonicalModel": "claude-opus-5-5",
+                    "provider": "firstParty",
+                    "costBasis": "list"
+                  }
+                },
+                "permission_denials": [],
+                "terminal_reason": "completed",
+                "fast_mode_state": "off",
+                "fast_mode_disabled_reason": "sdk_opt_in_required",
+                "subagent_stats": {
+                  "spawned": 0,
+                  "requested": {
+                    "background": 0,
+                    "foreground": 0,
+                    "unset": 0
+                  },
+                  "started_in_background": 0,
+                  "max_depth": 0,
+                  "spawned_by_subagents": 0,
+                  "completed": 0,
+                  "failed": 0,
+                  "killed": {
+                    "parent": 0,
+                    "user": 0,
+                    "system": 0
+                  },
+                  "refused": {
+                    "depth_limit": 0,
+                    "concurrency_limit": 0,
+                    "budget": 0
+                  },
+                  "by_type": {}
+                },
+                "safety_stops": 0,
+                "is_error": false,
+                "num_turns": 1,
+                "subtype": "success",
+                "api_error_status": null,
+                "result": "Hello world.",
+                "ttft_ms": "{ms}",
+                "type": "result",
+                "duration_ms": "{ms}",
+                "uuid": "{uuid}",
+                "ttft_stream_ms": "{ms}",
+                "time_to_request_ms": "{ms}",
+                "first_content_frame_ms": "{ms}",
+                "queued_turn_count": 0,
+                "result_index": 0,
+                "model_usage_since_last_result": {
+                  "claude-opus-5-5": {
+                    "inputTokens": 12,
+                    "outputTokens": 5,
+                    "cacheReadInputTokens": 0,
+                    "cacheCreationInputTokens": 0,
+                    "webSearchRequests": 0,
+                    "costUSD": 0.00014800000000000002,
+                    "contextWindow": 1000000,
+                    "maxOutputTokens": 128000,
+                    "thinkingTokens": 0,
+                    "cacheCreationEphemeral5mInputTokens": 0,
+                    "cacheCreationEphemeral1hInputTokens": 0,
+                    "canonicalModel": "claude-opus-5-5",
+                    "provider": "firstParty",
+                    "costBasis": "list"
+                  }
+                },
+                "written_at": "{isoTime}"
+              }
+            }
+          ],
+          "rateLimitEventRecords": 0,
+          "stderrUtf8": "",
+          "exitCode": 0,
+          "providerRequests": 1,
+          "responses": [
+            200
+          ]
+        }
+      },
+      {
+        "variant": "unified-rejected-overage-reply-sj",
+        "responseHeaders": {
+          "anthropic-ratelimit-unified-status": "rejected",
+          "anthropic-ratelimit-unified-reset": "{resetEpoch}",
+          "anthropic-ratelimit-unified-representative-claim": "five_hour",
+          "anthropic-ratelimit-unified-5h-status": "rejected",
+          "anthropic-ratelimit-unified-5h-utilization": "1.0",
+          "anthropic-ratelimit-unified-5h-reset": "{resetEpoch}",
+          "anthropic-ratelimit-unified-overage-status": "allowed",
+          "anthropic-ratelimit-unified-overage-reset": "{resetEpoch}",
+          "anthropic-ratelimit-unified-fallback-percentage": "0.5"
+        },
+        "providerPlan": [
+          "--header",
+          "anthropic-ratelimit-unified-status=rejected",
+          "--header",
+          "anthropic-ratelimit-unified-reset={resetEpoch}",
+          "--header",
+          "anthropic-ratelimit-unified-representative-claim=five_hour",
+          "--header",
+          "anthropic-ratelimit-unified-5h-status=rejected",
+          "--header",
+          "anthropic-ratelimit-unified-5h-utilization=1.0",
+          "--header",
+          "anthropic-ratelimit-unified-5h-reset={resetEpoch}",
+          "--header",
+          "anthropic-ratelimit-unified-overage-status=allowed",
+          "--header",
+          "anthropic-ratelimit-unified-overage-reset={resetEpoch}",
+          "--header",
+          "anthropic-ratelimit-unified-fallback-percentage=0.5",
+          "--respond",
+          "reply:Hello world."
+        ],
+        "runs": [
+          "rejected-overage-1",
+          "rejected-overage-2"
+        ],
+        "expected": {
+          "stdoutFraming": "as in print/stream-json-two-deltas.json",
+          "records": [
+            {
+              "record": "system/init",
+              "template": "as in print/stream-json-two-deltas.json"
+            },
+            {
+              "record": "assistant",
+              "template": {
+                "type": "assistant",
+                "message": {
+                  "id": "msg_mock_000001",
+                  "type": "message",
+                  "role": "assistant",
+                  "model": "claude-opus-5-5",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Hello world."
+                    }
+                  ],
+                  "stop_reason": null,
+                  "stop_sequence": null,
+                  "usage": {
+                    "input_tokens": 12,
+                    "cache_creation_input_tokens": 0,
+                    "cache_read_input_tokens": 0,
+                    "output_tokens": 1
+                  },
+                  "context_management": null
+                },
+                "parent_tool_use_id": null,
+                "session_id": "{sessionId}",
+                "uuid": "{uuid}",
+                "timestamp": "{isoTime}",
+                "request_id": "req_mock_000001"
+              }
+            },
+            {
+              "record": "result/success",
+              "template": {
+                "duration_api_ms": "{ms}",
+                "stop_reason": "end_turn",
+                "session_id": "{sessionId}",
+                "total_cost_usd": 0.00014800000000000002,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 5,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "modelUsage": {
+                  "claude-opus-5-5": {
+                    "inputTokens": 12,
+                    "outputTokens": 5,
+                    "cacheReadInputTokens": 0,
+                    "cacheCreationInputTokens": 0,
+                    "webSearchRequests": 0,
+                    "costUSD": 0.00014800000000000002,
+                    "contextWindow": 1000000,
+                    "maxOutputTokens": 128000,
+                    "thinkingTokens": 0,
+                    "cacheCreationEphemeral5mInputTokens": 0,
+                    "cacheCreationEphemeral1hInputTokens": 0,
+                    "canonicalModel": "claude-opus-5-5",
+                    "provider": "firstParty",
+                    "costBasis": "list"
+                  }
+                },
+                "permission_denials": [],
+                "terminal_reason": "completed",
+                "fast_mode_state": "off",
+                "fast_mode_disabled_reason": "sdk_opt_in_required",
+                "subagent_stats": {
+                  "spawned": 0,
+                  "requested": {
+                    "background": 0,
+                    "foreground": 0,
+                    "unset": 0
+                  },
+                  "started_in_background": 0,
+                  "max_depth": 0,
+                  "spawned_by_subagents": 0,
+                  "completed": 0,
+                  "failed": 0,
+                  "killed": {
+                    "parent": 0,
+                    "user": 0,
+                    "system": 0
+                  },
+                  "refused": {
+                    "depth_limit": 0,
+                    "concurrency_limit": 0,
+                    "budget": 0
+                  },
+                  "by_type": {}
+                },
+                "safety_stops": 0,
+                "is_error": false,
+                "num_turns": 1,
+                "subtype": "success",
+                "api_error_status": null,
+                "result": "Hello world.",
+                "ttft_ms": "{ms}",
+                "type": "result",
+                "duration_ms": "{ms}",
+                "uuid": "{uuid}",
+                "ttft_stream_ms": "{ms}",
+                "time_to_request_ms": "{ms}",
+                "first_content_frame_ms": "{ms}",
+                "queued_turn_count": 0,
+                "result_index": 0,
+                "model_usage_since_last_result": {
+                  "claude-opus-5-5": {
+                    "inputTokens": 12,
+                    "outputTokens": 5,
+                    "cacheReadInputTokens": 0,
+                    "cacheCreationInputTokens": 0,
+                    "webSearchRequests": 0,
+                    "costUSD": 0.00014800000000000002,
+                    "contextWindow": 1000000,
+                    "maxOutputTokens": 128000,
+                    "thinkingTokens": 0,
+                    "cacheCreationEphemeral5mInputTokens": 0,
+                    "cacheCreationEphemeral1hInputTokens": 0,
+                    "canonicalModel": "claude-opus-5-5",
+                    "provider": "firstParty",
+                    "costBasis": "list"
+                  }
+                },
+                "written_at": "{isoTime}"
+              }
+            }
+          ],
+          "rateLimitEventRecords": 0,
+          "stderrUtf8": "",
+          "exitCode": 0,
+          "providerRequests": 1,
+          "responses": [
+            200
+          ]
+        }
+      }
+    ]
+  },
+  "normalizations": [
+    "{sessionId}, {uuid}, {isoTime} and \"{ms}\" are as in print/retry-before-stream.json; ttft_ms, ttft_stream_ms, time_to_request_ms and first_content_frame_ms are durations in ms, \"{ms}\" too. {mockPort} is the mock's loopback port, chosen per run.",
+    "msg_mock_{seq} and req_mock_{seq} are the mock's own ids; {seq} counts the mock's requests from 1, zero-padded to six digits.",
+    "system/init differs between runs only in memory_paths and messaging_socket_path, which name the run's directories; it is not given here (as in print/stream-json-two-deltas.json).",
+    "{resetEpoch} is defined in the conditions; a replay may use any reset time ahead."
+  ],
+  "coverage": "Each variant ran twice in separate fresh profiles (8 runs); after the normalizations every header variant's stdout equals the control's, and the runs agree on record order and content, stderr and exit status. Not covered, because the harness cannot make it: the rate_limit_event the reference builds from the limit windows of a claude.ai subscription login (five_hour, seven_day) and from credit offers, which needs a sign-in the measuring rules forbid. Not covered either: text and json output formats, the terminal, a 429 (print/rate-limit-unified-429.json) and other Providers."
+}

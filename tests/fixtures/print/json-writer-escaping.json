@@ -1,0 +1,1840 @@
+{
+  "case": "print-json-writer-escaping",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "d44326a3-55be-4d56-859c-25eb02c79b97",
+  "remeasurement": {
+    "evidenceId": "bf92ba65-e557-4248-bdfe-83acbb59df0b",
+    "why": "the independent verifier of f5a65f6 (evidence a14e06a8-dc28-4a5f-b0ab-9174a98643ac, b2/) found only claude/ in the temporary directory of its runs of every-scalar-value-text, -json and -stream-json, which exited 1190-1315 ms after start; its runs of the six other variants, which exited 1019-1293 ms after start, kept claude/fswatch-probe-{hex12}/ and its probe file. The earlier version of this fixture listed both entries as always present",
+    "conditions": "the conditions above, with the author's driver and fixture writers changed only in the proxy port (127.0.0.1:19101, the re-measuring node's assigned port, refusing every connection), the probe root and the run names (fix-<case>-<n>), and the mock built again, outside the repository, from this branch's tools/mock-provider; each variant ran once alone (pass A, run 1) and twice more with up to eight runs at a time (pass B, runs 2 and 3), each run in fresh directories",
+    "runs": {
+      "sample-text": [
+        "fix-xs-text-1",
+        "fix-xs-text-2",
+        "fix-xs-text-3"
+      ],
+      "sample-json": [
+        "fix-xs-json-1",
+        "fix-xs-json-2",
+        "fix-xs-json-3"
+      ],
+      "sample-stream-json": [
+        "fix-xs-sj-1",
+        "fix-xs-sj-2",
+        "fix-xs-sj-3"
+      ],
+      "every-scalar-value-text": [
+        "fix-xall-text-1",
+        "fix-xall-text-2",
+        "fix-xall-text-3"
+      ],
+      "every-scalar-value-json": [
+        "fix-xall-json-1",
+        "fix-xall-json-2",
+        "fix-xall-json-3"
+      ],
+      "every-scalar-value-stream-json": [
+        "fix-xall-sj-1",
+        "fix-xall-sj-2",
+        "fix-xall-sj-3"
+      ],
+      "lone-surrogates-text": [
+        "fix-xlone-text-1",
+        "fix-xlone-text-2",
+        "fix-xlone-text-3"
+      ],
+      "lone-surrogates-json": [
+        "fix-xlone-json-1",
+        "fix-xlone-json-2",
+        "fix-xlone-json-3"
+      ],
+      "lone-surrogates-stream-json": [
+        "fix-xlone-sj-1",
+        "fix-xlone-sj-2",
+        "fix-xlone-sj-3"
+      ]
+    },
+    "observedExitMs": {
+      "sample-text": [
+        566,
+        665,
+        671
+      ],
+      "sample-json": [
+        589,
+        579,
+        589
+      ],
+      "sample-stream-json": [
+        569,
+        585,
+        580
+      ],
+      "every-scalar-value-text": [
+        585,
+        761,
+        770
+      ],
+      "every-scalar-value-json": [
+        620,
+        754,
+        691
+      ],
+      "every-scalar-value-stream-json": [
+        669,
+        763,
+        773
+      ],
+      "lone-surrogates-text": [
+        511,
+        652,
+        590
+      ],
+      "lone-surrogates-json": [
+        543,
+        585,
+        617
+      ],
+      "lone-surrogates-stream-json": [
+        593,
+        637,
+        639
+      ]
+    },
+    "result": "every run matched every compared value of its variant (the escaping of every code point in every place (escapedForms and escaping), the record order, stderr, exit status and the text output's bytes and sha256) when this fixture was regenerated with its own writer from the re-measured runs (0 differences; the variants that were not re-measured came from evidenceId and also gave 0), and the compared profile and temporary-directory entries. All 27 runs left claude/fswatch-probe-{hex12}/ and its probe file in the temporary directory (exits 511-773 ms)",
+    "concurrent": {
+      "evidenceId": "9f033c52-8cc7-475a-8b00-23f95bb96706",
+      "conditions": "the re-measurement's conditions, with one more run of each variant (run 4) and up to sixteen runs at a time, while the re-measuring node held the machine-wide serial lock",
+      "runs": {
+        "sample-text": [
+          "fix-xs-text-4"
+        ],
+        "sample-json": [
+          "fix-xs-json-4"
+        ],
+        "sample-stream-json": [
+          "fix-xs-sj-4"
+        ],
+        "every-scalar-value-text": [
+          "fix-xall-text-4"
+        ],
+        "every-scalar-value-json": [
+          "fix-xall-json-4"
+        ],
+        "every-scalar-value-stream-json": [
+          "fix-xall-sj-4"
+        ],
+        "lone-surrogates-text": [
+          "fix-xlone-text-4"
+        ],
+        "lone-surrogates-json": [
+          "fix-xlone-json-4"
+        ],
+        "lone-surrogates-stream-json": [
+          "fix-xlone-sj-4"
+        ]
+      },
+      "observedExitMs": {
+        "sample-text": [
+          642
+        ],
+        "sample-json": [
+          672
+        ],
+        "sample-stream-json": [
+          649
+        ],
+        "every-scalar-value-text": [
+          755
+        ],
+        "every-scalar-value-json": [
+          750
+        ],
+        "every-scalar-value-stream-json": [
+          756
+        ],
+        "lone-surrogates-text": [
+          721
+        ],
+        "lone-surrogates-json": [
+          741
+        ],
+        "lone-surrogates-stream-json": [
+          678
+        ]
+      },
+      "observedFileWatchProbeLeft": {
+        "sample-text": [
+          true
+        ],
+        "sample-json": [
+          true
+        ],
+        "sample-stream-json": [
+          true
+        ],
+        "every-scalar-value-text": [
+          true
+        ],
+        "every-scalar-value-json": [
+          true
+        ],
+        "every-scalar-value-stream-json": [
+          true
+        ],
+        "lone-surrogates-text": [
+          true
+        ],
+        "lone-surrogates-json": [
+          true
+        ],
+        "lone-surrogates-stream-json": [
+          true
+        ]
+      },
+      "result": "every run matched every compared value of its variant when this fixture was regenerated with its own writer from runs 1-4 (0 differences), and the compared profile and temporary-directory entries. The file-watch probe's directory was left in 9 of 9 runs (exits 642-756 ms)"
+    },
+    "control": {
+      "evidenceId": "9f033c52-8cc7-475a-8b00-23f95bb96706",
+      "variant": "sample-stream-json",
+      "conditions": "the re-measurement's conditions, one run at a time, with the mock releasing every stream on 300 ms ticks (--tick-ms 300); nothing else differs",
+      "runs": [
+        "fix-ctl-xs-sj-1",
+        "fix-ctl-xs-sj-2"
+      ],
+      "observedExitMs": [
+        2368,
+        2326
+      ],
+      "result": "both runs matched run 1 of sample-stream-json in the re-measurement (fix-xs-sj-1) in every compared value under this fixture's normalizations (exit status, stderr, stdout or records, requests and their histories, the session file), and left only claude/ in the temporary directory"
+    }
+  },
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under the probe root of its own, on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor (checked before each run); the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on (CLAUDE_CODE_DISABLE_CLAUDE_MDS is not set)",
+    "the environment is built from scratch: SystemRoot, SystemDrive, windir, ComSpec, PATHEXT, OS, PROCESSOR_ARCHITECTURE, NUMBER_OF_PROCESSORS, a minimal PATH (system32, Windows, Wbem, WindowsPowerShell; no git), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05w8AA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_MODEL, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19100 (the node's assigned port) and NO_COLOR=1; ProgramFiles is not set",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND at a probe stub that logs its arguments and exits 255 are set in every run; the stub logged nothing",
+    "127.0.0.1:19100 is owned by the probe for the whole session; it logs and refuses every connection, and it logged none during any print run",
+    "the comparator runs in its own hidden console with Ctrl+C processing enabled, inside a job object that ends it if the driver stops; stdin is piped, carries 'Say hello.' and LF and is then closed; stdout and stderr are piped separately",
+    "the loopback mock is tools/mock-provider as on this branch (main's plans plus --no-request-id and --header), built outside the repository; it applies its --respond plans and --queue-events scripts, in order, to requests for claude-opus-5-5 only. Its default stream is message_start, content_block_start, one text_delta per word of the --reply text, content_block_stop, message_delta (end_turn, output 5) and message_stop, with ids msg_mock_{seq} and request-id req_mock_{seq}",
+    "the one targeted request is answered with the variant's script; x-lone sends its lone surrogates as JSON \\u escapes in the SSE data"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}"
+  },
+  "argv": "see variants",
+  "stdinUtf8": "Say hello.\n",
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": "the variant's providerArgs",
+    "scriptPlaceholder": "{script:NAME} is the path of a file holding the script NAME from this fixture's scripts; {{model}} inside a script is replaced by the requested model"
+  },
+  "scripts": {
+    "x-sample": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_c05w8_xs\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"{{model}}\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":12,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":1}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"A\\u0000\\u0001\\b\\t\\n\\r\\u001f\\\"/\\\\~ ­؀؜۝܏࣢᠎​‌‏‧  ‪‮  ⁠⁤⁥⁦⁯﻿￹￻￼�𑂽𑃍𓐰𛲠𝅳𝅺😀󠀁󠀠󠁿󠂀󠄀󰀀􏿿B\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":5}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n",
+    "x-lone": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_c05w8_xlone\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"{{model}}\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":12,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":1}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"A\\ud800B\\udfffC\\udc00\\ud800D\\ud83d\\ude00E\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":5}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n",
+    "x-all": "not given inline (about 4.4 MB): message_start (id msg_c05w8_xall), content_block_start, one text_delta per 8192 code points of the string of every scalar value U+0000-U+10FFFF except U+D800-U+DFFF in order (JSON-encoded as UTF-8 with the escapes JSON requires), content_block_stop, message_delta (end_turn, output 5) and message_stop; the evidence holds the file"
+  },
+  "scriptFormat": "each script is the exact body the mock streams: SSE events separated by a blank line, each 'event: NAME' then 'data: JSON' on one line",
+  "expected": {
+    "rule": "stream-json records and the --output-format json result are JSON.stringify output passed through one more replacement: every UTF-16 unit of a character in U+007F-U+009F, U+2028, U+2029 or General_Category Cf is written as \\uXXXX with lowercase hex, so a Cf character outside the BMP becomes a surrogate-pair escape (U+E0001 as \\udb40\\udc01). JSON.stringify itself writes \\b, \\t, \\n, \\f, \\r, \\\" and \\\\, other C0 controls as \\u00XX, lone surrogates as \\udXXX, and every other character as UTF-8 ('/' is not escaped). The same rule holds in the assistant record's text and in the result's result.",
+    "textOutput": "-p text output is the reply's UTF-8 bytes and LF, unchanged, for every scalar value; lone surrogates become U+FFFD.",
+    "sessionFile": "The session file's assistant record uses JSON.stringify's escapes only: C0 controls, '\"' and '\\', and lone surrogates; U+007F-U+009F, U+2028, U+2029 and Cf characters are written as UTF-8.",
+    "unicodeVersion": "Over every scalar value the escaped set matched Cf of Unicode 16.0 exactly (232 code points in all with the C0, C1 and line and paragraph separators): no Cf code point was left raw and nothing outside the rule was escaped. Unassigned code points (U+2065, U+E0080) and noncharacters are not Cf and stay raw.",
+    "staticRule": "chunk-vd2fm24t.js: c9 serializes stdout records with JSON.stringify and, while the gate tengu_sober_inkwell is on (its safe default), passes the text to G8 (chunk-9w54w8k8.js), which replaces /[\\u007F-\\u009F\\u2028\\u2029\\p{Cf}]/gu unit by unit with \\uXXXX; with the gate off only U+2028 and U+2029 are escaped. The gate's value was not controlled; the runs show the on state.",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "sampleCodePoints": [
+      "U+0041",
+      "U+0000",
+      "U+0001",
+      "U+0008",
+      "U+0009",
+      "U+000A",
+      "U+000D",
+      "U+001F",
+      "U+0022",
+      "U+002F",
+      "U+005C",
+      "U+007E",
+      "U+007F",
+      "U+0080",
+      "U+0085",
+      "U+009F",
+      "U+00A0",
+      "U+00AD",
+      "U+0600",
+      "U+061C",
+      "U+06DD",
+      "U+070F",
+      "U+08E2",
+      "U+180E",
+      "U+200B",
+      "U+200C",
+      "U+200F",
+      "U+2027",
+      "U+2028",
+      "U+2029",
+      "U+202A",
+      "U+202E",
+      "U+202F",
+      "U+205F",
+      "U+2060",
+      "U+2064",
+      "U+2065",
+      "U+2066",
+      "U+206F",
+      "U+FEFF",
+      "U+FFF9",
+      "U+FFFB",
+      "U+FFFC",
+      "U+FFFD",
+      "U+110BD",
+      "U+110CD",
+      "U+13430",
+      "U+1BCA0",
+      "U+1D173",
+      "U+1D17A",
+      "U+1F600",
+      "U+E0001",
+      "U+E0020",
+      "U+E007F",
+      "U+E0080",
+      "U+E0100",
+      "U+F0000",
+      "U+10FFFF",
+      "U+0042"
+    ]
+  },
+  "variants": [
+    {
+      "variant": "sample-text",
+      "argv": [
+        "-p"
+      ],
+      "runs": [
+        "xs-text-1",
+        "xs-text-2"
+      ],
+      "expected": {
+        "stdoutUtf8": "A\u0000\u0001\b\t\n\r\u001f\"/\\~ ­؀؜۝܏࣢᠎​‌‏‧  ‪‮  ⁠⁤⁥⁦⁯﻿￹￻￼�𑂽𑃍𓐰𛲠𝅳𝅺😀󠀁󠀠󠁿󠂀󠄀󰀀􏿿B\n",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "requests": [
+          {
+            "seq": 1,
+            "stream": true,
+            "maxTokens": 128000,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello.\n"
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true
+            }
+          }
+        ],
+        "observedExitMs": [
+          627,
+          661
+        ],
+        "stdoutIsReplyBytes": true,
+        "escapedForms": {
+          "sessionFile": [
+            {
+              "codePoint": "U+0000",
+              "written": "\\u0000"
+            },
+            {
+              "codePoint": "U+0001",
+              "written": "\\u0001"
+            },
+            {
+              "codePoint": "U+0008",
+              "written": "\\b"
+            },
+            {
+              "codePoint": "U+0009",
+              "written": "\\t"
+            },
+            {
+              "codePoint": "U+000A",
+              "written": "\\n"
+            },
+            {
+              "codePoint": "U+000D",
+              "written": "\\r"
+            },
+            {
+              "codePoint": "U+001F",
+              "written": "\\u001f"
+            },
+            {
+              "codePoint": "U+0022",
+              "written": "\\\""
+            },
+            {
+              "codePoint": "U+005C",
+              "written": "\\\\"
+            }
+          ]
+        }
+      },
+      "providerArgs": [
+        "--reply",
+        "Follow-up reply.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:x-sample}"
+      ],
+      "stdinUtf8": "Say hello.\n"
+    },
+    {
+      "variant": "sample-json",
+      "argv": [
+        "-p",
+        "--output-format",
+        "json"
+      ],
+      "runs": [
+        "xs-json-1",
+        "xs-json-2"
+      ],
+      "expected": {
+        "stdoutFraming": "one compact JSON object, then LF",
+        "result": {
+          "duration_api_ms": "{ms}",
+          "stop_reason": "end_turn",
+          "session_id": "{sessionId}",
+          "total_cost_usd": 0.00014800000000000002,
+          "usage": {
+            "input_tokens": 12,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "output_tokens": 5,
+            "output_tokens_details": {
+              "thinking_tokens": 0
+            },
+            "server_tool_use": {
+              "web_search_requests": 0,
+              "web_fetch_requests": 0
+            },
+            "service_tier": "standard",
+            "cache_creation": {
+              "ephemeral_1h_input_tokens": 0,
+              "ephemeral_5m_input_tokens": 0
+            },
+            "inference_geo": "",
+            "iterations": [],
+            "speed": "standard",
+            "fallback_credit": null
+          },
+          "modelUsage": {
+            "claude-opus-5-5": {
+              "inputTokens": 12,
+              "outputTokens": 5,
+              "cacheReadInputTokens": 0,
+              "cacheCreationInputTokens": 0,
+              "webSearchRequests": 0,
+              "costUSD": 0.00014800000000000002,
+              "contextWindow": 1000000,
+              "maxOutputTokens": 128000,
+              "thinkingTokens": 0,
+              "cacheCreationEphemeral5mInputTokens": 0,
+              "cacheCreationEphemeral1hInputTokens": 0,
+              "canonicalModel": "claude-opus-5-5",
+              "provider": "firstParty",
+              "costBasis": "list"
+            }
+          },
+          "permission_denials": [],
+          "terminal_reason": "completed",
+          "fast_mode_state": "off",
+          "fast_mode_disabled_reason": "sdk_opt_in_required",
+          "subagent_stats": {
+            "spawned": 0,
+            "requested": {
+              "background": 0,
+              "foreground": 0,
+              "unset": 0
+            },
+            "started_in_background": 0,
+            "max_depth": 0,
+            "spawned_by_subagents": 0,
+            "completed": 0,
+            "failed": 0,
+            "killed": {
+              "parent": 0,
+              "user": 0,
+              "system": 0
+            },
+            "refused": {
+              "depth_limit": 0,
+              "concurrency_limit": 0,
+              "budget": 0
+            },
+            "by_type": {}
+          },
+          "safety_stops": 0,
+          "is_error": false,
+          "num_turns": 1,
+          "subtype": "success",
+          "api_error_status": null,
+          "result": "A\u0000\u0001\b\t\n\r\u001f\"/\\~ ­؀؜۝܏࣢᠎​‌‏‧  ‪‮  ⁠⁤⁥⁦⁯﻿￹￻￼�𑂽𑃍𓐰𛲠𝅳𝅺😀󠀁󠀠󠁿󠂀󠄀󰀀􏿿B",
+          "ttft_ms": "{ms}",
+          "type": "result",
+          "duration_ms": "{ms}",
+          "uuid": "{uuid1}",
+          "ttft_stream_ms": "{ms}",
+          "time_to_request_ms": "{ms}",
+          "first_content_frame_ms": "{ms}",
+          "queued_turn_count": 0,
+          "result_index": 0
+        },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "requests": [
+          {
+            "seq": 1,
+            "stream": true,
+            "maxTokens": 128000,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello.\n"
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true
+            }
+          }
+        ],
+        "observedExitMs": [
+          652,
+          666
+        ],
+        "escapedForms": {
+          "resultRecord": [
+            {
+              "codePoint": "U+0000",
+              "written": "\\u0000"
+            },
+            {
+              "codePoint": "U+0001",
+              "written": "\\u0001"
+            },
+            {
+              "codePoint": "U+0008",
+              "written": "\\b"
+            },
+            {
+              "codePoint": "U+0009",
+              "written": "\\t"
+            },
+            {
+              "codePoint": "U+000A",
+              "written": "\\n"
+            },
+            {
+              "codePoint": "U+000D",
+              "written": "\\r"
+            },
+            {
+              "codePoint": "U+001F",
+              "written": "\\u001f"
+            },
+            {
+              "codePoint": "U+0022",
+              "written": "\\\""
+            },
+            {
+              "codePoint": "U+005C",
+              "written": "\\\\"
+            },
+            {
+              "codePoint": "U+007F",
+              "written": "\\u007f"
+            },
+            {
+              "codePoint": "U+0080",
+              "written": "\\u0080"
+            },
+            {
+              "codePoint": "U+0085",
+              "written": "\\u0085"
+            },
+            {
+              "codePoint": "U+009F",
+              "written": "\\u009f"
+            },
+            {
+              "codePoint": "U+00AD",
+              "written": "\\u00ad"
+            },
+            {
+              "codePoint": "U+0600",
+              "written": "\\u0600"
+            },
+            {
+              "codePoint": "U+061C",
+              "written": "\\u061c"
+            },
+            {
+              "codePoint": "U+06DD",
+              "written": "\\u06dd"
+            },
+            {
+              "codePoint": "U+070F",
+              "written": "\\u070f"
+            },
+            {
+              "codePoint": "U+08E2",
+              "written": "\\u08e2"
+            },
+            {
+              "codePoint": "U+180E",
+              "written": "\\u180e"
+            },
+            {
+              "codePoint": "U+200B",
+              "written": "\\u200b"
+            },
+            {
+              "codePoint": "U+200C",
+              "written": "\\u200c"
+            },
+            {
+              "codePoint": "U+200F",
+              "written": "\\u200f"
+            },
+            {
+              "codePoint": "U+2028",
+              "written": "\\u2028"
+            },
+            {
+              "codePoint": "U+2029",
+              "written": "\\u2029"
+            },
+            {
+              "codePoint": "U+202A",
+              "written": "\\u202a"
+            },
+            {
+              "codePoint": "U+202E",
+              "written": "\\u202e"
+            },
+            {
+              "codePoint": "U+2060",
+              "written": "\\u2060"
+            },
+            {
+              "codePoint": "U+2064",
+              "written": "\\u2064"
+            },
+            {
+              "codePoint": "U+2066",
+              "written": "\\u2066"
+            },
+            {
+              "codePoint": "U+206F",
+              "written": "\\u206f"
+            },
+            {
+              "codePoint": "U+FEFF",
+              "written": "\\ufeff"
+            },
+            {
+              "codePoint": "U+FFF9",
+              "written": "\\ufff9"
+            },
+            {
+              "codePoint": "U+FFFB",
+              "written": "\\ufffb"
+            },
+            {
+              "codePoint": "U+110BD",
+              "written": "\\ud804\\udcbd"
+            },
+            {
+              "codePoint": "U+110CD",
+              "written": "\\ud804\\udccd"
+            },
+            {
+              "codePoint": "U+13430",
+              "written": "\\ud80d\\udc30"
+            },
+            {
+              "codePoint": "U+1BCA0",
+              "written": "\\ud82f\\udca0"
+            },
+            {
+              "codePoint": "U+1D173",
+              "written": "\\ud834\\udd73"
+            },
+            {
+              "codePoint": "U+1D17A",
+              "written": "\\ud834\\udd7a"
+            },
+            {
+              "codePoint": "U+E0001",
+              "written": "\\udb40\\udc01"
+            },
+            {
+              "codePoint": "U+E0020",
+              "written": "\\udb40\\udc20"
+            },
+            {
+              "codePoint": "U+E007F",
+              "written": "\\udb40\\udc7f"
+            }
+          ],
+          "sessionFile": [
+            {
+              "codePoint": "U+0000",
+              "written": "\\u0000"
+            },
+            {
+              "codePoint": "U+0001",
+              "written": "\\u0001"
+            },
+            {
+              "codePoint": "U+0008",
+              "written": "\\b"
+            },
+            {
+              "codePoint": "U+0009",
+              "written": "\\t"
+            },
+            {
+              "codePoint": "U+000A",
+              "written": "\\n"
+            },
+            {
+              "codePoint": "U+000D",
+              "written": "\\r"
+            },
+            {
+              "codePoint": "U+001F",
+              "written": "\\u001f"
+            },
+            {
+              "codePoint": "U+0022",
+              "written": "\\\""
+            },
+            {
+              "codePoint": "U+005C",
+              "written": "\\\\"
+            }
+          ]
+        }
+      },
+      "providerArgs": [
+        "--reply",
+        "Follow-up reply.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:x-sample}"
+      ],
+      "stdinUtf8": "Say hello.\n"
+    },
+    {
+      "variant": "sample-stream-json",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "runs": [
+        "xs-sj-1",
+        "xs-sj-2"
+      ],
+      "expected": {
+        "stdoutFraming": "one compact JSON record per line, each terminated by LF",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "id": "msg_c05w8_xs",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "A\u0000\u0001\b\t\n\r\u001f\"/\\~ ­؀؜۝܏࣢᠎​‌‏‧  ‪‮  ⁠⁤⁥⁦⁯﻿￹￻￼�𑂽𑃍𓐰𛲠𝅳𝅺😀󠀁󠀠󠁿󠂀󠄀󰀀􏿿B"
+                  }
+                ],
+                "stop_reason": null,
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 1
+                },
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid1}",
+              "timestamp": "{isoTime}",
+              "request_id": "req_mock_000001"
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "end_turn",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0.00014800000000000002,
+              "usage": {
+                "input_tokens": 12,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 5,
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 5,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00014800000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "A\u0000\u0001\b\t\n\r\u001f\"/\\~ ­؀؜۝܏࣢᠎​‌‏‧  ‪‮  ⁠⁤⁥⁦⁯﻿￹￻￼�𑂽𑃍𓐰𛲠𝅳𝅺😀󠀁󠀠󠁿󠂀󠄀󰀀􏿿B",
+              "ttft_ms": "{ms}",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid2}",
+              "ttft_stream_ms": "{ms}",
+              "time_to_request_ms": "{ms}",
+              "first_content_frame_ms": "{ms}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 5,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00014800000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "requests": [
+          {
+            "seq": 1,
+            "stream": true,
+            "maxTokens": 128000,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello.\n"
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true
+            }
+          }
+        ],
+        "observedExitMs": [
+          723,
+          759
+        ],
+        "escapedForms": {
+          "assistantRecord": [
+            {
+              "codePoint": "U+0000",
+              "written": "\\u0000"
+            },
+            {
+              "codePoint": "U+0001",
+              "written": "\\u0001"
+            },
+            {
+              "codePoint": "U+0008",
+              "written": "\\b"
+            },
+            {
+              "codePoint": "U+0009",
+              "written": "\\t"
+            },
+            {
+              "codePoint": "U+000A",
+              "written": "\\n"
+            },
+            {
+              "codePoint": "U+000D",
+              "written": "\\r"
+            },
+            {
+              "codePoint": "U+001F",
+              "written": "\\u001f"
+            },
+            {
+              "codePoint": "U+0022",
+              "written": "\\\""
+            },
+            {
+              "codePoint": "U+005C",
+              "written": "\\\\"
+            },
+            {
+              "codePoint": "U+007F",
+              "written": "\\u007f"
+            },
+            {
+              "codePoint": "U+0080",
+              "written": "\\u0080"
+            },
+            {
+              "codePoint": "U+0085",
+              "written": "\\u0085"
+            },
+            {
+              "codePoint": "U+009F",
+              "written": "\\u009f"
+            },
+            {
+              "codePoint": "U+00AD",
+              "written": "\\u00ad"
+            },
+            {
+              "codePoint": "U+0600",
+              "written": "\\u0600"
+            },
+            {
+              "codePoint": "U+061C",
+              "written": "\\u061c"
+            },
+            {
+              "codePoint": "U+06DD",
+              "written": "\\u06dd"
+            },
+            {
+              "codePoint": "U+070F",
+              "written": "\\u070f"
+            },
+            {
+              "codePoint": "U+08E2",
+              "written": "\\u08e2"
+            },
+            {
+              "codePoint": "U+180E",
+              "written": "\\u180e"
+            },
+            {
+              "codePoint": "U+200B",
+              "written": "\\u200b"
+            },
+            {
+              "codePoint": "U+200C",
+              "written": "\\u200c"
+            },
+            {
+              "codePoint": "U+200F",
+              "written": "\\u200f"
+            },
+            {
+              "codePoint": "U+2028",
+              "written": "\\u2028"
+            },
+            {
+              "codePoint": "U+2029",
+              "written": "\\u2029"
+            },
+            {
+              "codePoint": "U+202A",
+              "written": "\\u202a"
+            },
+            {
+              "codePoint": "U+202E",
+              "written": "\\u202e"
+            },
+            {
+              "codePoint": "U+2060",
+              "written": "\\u2060"
+            },
+            {
+              "codePoint": "U+2064",
+              "written": "\\u2064"
+            },
+            {
+              "codePoint": "U+2066",
+              "written": "\\u2066"
+            },
+            {
+              "codePoint": "U+206F",
+              "written": "\\u206f"
+            },
+            {
+              "codePoint": "U+FEFF",
+              "written": "\\ufeff"
+            },
+            {
+              "codePoint": "U+FFF9",
+              "written": "\\ufff9"
+            },
+            {
+              "codePoint": "U+FFFB",
+              "written": "\\ufffb"
+            },
+            {
+              "codePoint": "U+110BD",
+              "written": "\\ud804\\udcbd"
+            },
+            {
+              "codePoint": "U+110CD",
+              "written": "\\ud804\\udccd"
+            },
+            {
+              "codePoint": "U+13430",
+              "written": "\\ud80d\\udc30"
+            },
+            {
+              "codePoint": "U+1BCA0",
+              "written": "\\ud82f\\udca0"
+            },
+            {
+              "codePoint": "U+1D173",
+              "written": "\\ud834\\udd73"
+            },
+            {
+              "codePoint": "U+1D17A",
+              "written": "\\ud834\\udd7a"
+            },
+            {
+              "codePoint": "U+E0001",
+              "written": "\\udb40\\udc01"
+            },
+            {
+              "codePoint": "U+E0020",
+              "written": "\\udb40\\udc20"
+            },
+            {
+              "codePoint": "U+E007F",
+              "written": "\\udb40\\udc7f"
+            }
+          ],
+          "resultRecord": [
+            {
+              "codePoint": "U+0000",
+              "written": "\\u0000"
+            },
+            {
+              "codePoint": "U+0001",
+              "written": "\\u0001"
+            },
+            {
+              "codePoint": "U+0008",
+              "written": "\\b"
+            },
+            {
+              "codePoint": "U+0009",
+              "written": "\\t"
+            },
+            {
+              "codePoint": "U+000A",
+              "written": "\\n"
+            },
+            {
+              "codePoint": "U+000D",
+              "written": "\\r"
+            },
+            {
+              "codePoint": "U+001F",
+              "written": "\\u001f"
+            },
+            {
+              "codePoint": "U+0022",
+              "written": "\\\""
+            },
+            {
+              "codePoint": "U+005C",
+              "written": "\\\\"
+            },
+            {
+              "codePoint": "U+007F",
+              "written": "\\u007f"
+            },
+            {
+              "codePoint": "U+0080",
+              "written": "\\u0080"
+            },
+            {
+              "codePoint": "U+0085",
+              "written": "\\u0085"
+            },
+            {
+              "codePoint": "U+009F",
+              "written": "\\u009f"
+            },
+            {
+              "codePoint": "U+00AD",
+              "written": "\\u00ad"
+            },
+            {
+              "codePoint": "U+0600",
+              "written": "\\u0600"
+            },
+            {
+              "codePoint": "U+061C",
+              "written": "\\u061c"
+            },
+            {
+              "codePoint": "U+06DD",
+              "written": "\\u06dd"
+            },
+            {
+              "codePoint": "U+070F",
+              "written": "\\u070f"
+            },
+            {
+              "codePoint": "U+08E2",
+              "written": "\\u08e2"
+            },
+            {
+              "codePoint": "U+180E",
+              "written": "\\u180e"
+            },
+            {
+              "codePoint": "U+200B",
+              "written": "\\u200b"
+            },
+            {
+              "codePoint": "U+200C",
+              "written": "\\u200c"
+            },
+            {
+              "codePoint": "U+200F",
+              "written": "\\u200f"
+            },
+            {
+              "codePoint": "U+2028",
+              "written": "\\u2028"
+            },
+            {
+              "codePoint": "U+2029",
+              "written": "\\u2029"
+            },
+            {
+              "codePoint": "U+202A",
+              "written": "\\u202a"
+            },
+            {
+              "codePoint": "U+202E",
+              "written": "\\u202e"
+            },
+            {
+              "codePoint": "U+2060",
+              "written": "\\u2060"
+            },
+            {
+              "codePoint": "U+2064",
+              "written": "\\u2064"
+            },
+            {
+              "codePoint": "U+2066",
+              "written": "\\u2066"
+            },
+            {
+              "codePoint": "U+206F",
+              "written": "\\u206f"
+            },
+            {
+              "codePoint": "U+FEFF",
+              "written": "\\ufeff"
+            },
+            {
+              "codePoint": "U+FFF9",
+              "written": "\\ufff9"
+            },
+            {
+              "codePoint": "U+FFFB",
+              "written": "\\ufffb"
+            },
+            {
+              "codePoint": "U+110BD",
+              "written": "\\ud804\\udcbd"
+            },
+            {
+              "codePoint": "U+110CD",
+              "written": "\\ud804\\udccd"
+            },
+            {
+              "codePoint": "U+13430",
+              "written": "\\ud80d\\udc30"
+            },
+            {
+              "codePoint": "U+1BCA0",
+              "written": "\\ud82f\\udca0"
+            },
+            {
+              "codePoint": "U+1D173",
+              "written": "\\ud834\\udd73"
+            },
+            {
+              "codePoint": "U+1D17A",
+              "written": "\\ud834\\udd7a"
+            },
+            {
+              "codePoint": "U+E0001",
+              "written": "\\udb40\\udc01"
+            },
+            {
+              "codePoint": "U+E0020",
+              "written": "\\udb40\\udc20"
+            },
+            {
+              "codePoint": "U+E007F",
+              "written": "\\udb40\\udc7f"
+            }
+          ],
+          "sessionFile": [
+            {
+              "codePoint": "U+0000",
+              "written": "\\u0000"
+            },
+            {
+              "codePoint": "U+0001",
+              "written": "\\u0001"
+            },
+            {
+              "codePoint": "U+0008",
+              "written": "\\b"
+            },
+            {
+              "codePoint": "U+0009",
+              "written": "\\t"
+            },
+            {
+              "codePoint": "U+000A",
+              "written": "\\n"
+            },
+            {
+              "codePoint": "U+000D",
+              "written": "\\r"
+            },
+            {
+              "codePoint": "U+001F",
+              "written": "\\u001f"
+            },
+            {
+              "codePoint": "U+0022",
+              "written": "\\\""
+            },
+            {
+              "codePoint": "U+005C",
+              "written": "\\\\"
+            }
+          ]
+        }
+      },
+      "providerArgs": [
+        "--reply",
+        "Follow-up reply.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:x-sample}"
+      ],
+      "stdinUtf8": "Say hello.\n"
+    },
+    {
+      "variant": "every-scalar-value-text",
+      "argv": [
+        "-p"
+      ],
+      "providerArgs": [
+        "--reply",
+        "Follow-up reply.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:x-all}"
+      ],
+      "stdinUtf8": "Say hello.\n",
+      "runs": [
+        "xall-text-1",
+        "xall-text-2"
+      ],
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "stdout": "exactly the reply's UTF-8 bytes (every scalar value U+0000-U+10FFFF except the surrogates, in order) and LF; nothing is escaped or replaced",
+        "stdoutBytes": 4382593,
+        "stdoutSha256": "d340d61dd691d91e1c68d593dbac68a0d6826f10345cf9f245fe78c0cc8fcf60",
+        "observedExitMs": [
+          888,
+          853
+        ]
+      }
+    },
+    {
+      "variant": "every-scalar-value-json",
+      "argv": [
+        "-p",
+        "--output-format",
+        "json"
+      ],
+      "providerArgs": [
+        "--reply",
+        "Follow-up reply.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:x-all}"
+      ],
+      "stdinUtf8": "Say hello.\n",
+      "runs": [
+        "xall-json-1",
+        "xall-json-2"
+      ],
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "records": [
+          "result/success"
+        ],
+        "escaping": {
+          "resultRecord": {
+            "shortEscapes": {
+              "U+0008": "\\b",
+              "U+0009": "\\t",
+              "U+000A": "\\n",
+              "U+000C": "\\f",
+              "U+000D": "\\r",
+              "U+0022": "\\\"",
+              "U+005C": "\\\\"
+            },
+            "hexDigitsLowercase": true,
+            "uEscapedRanges": [
+              "U+0000-U+0007",
+              "U+000B",
+              "U+000E-U+001F",
+              "U+007F-U+009F",
+              "U+00AD",
+              "U+0600-U+0605",
+              "U+061C",
+              "U+06DD",
+              "U+070F",
+              "U+0890-U+0891",
+              "U+08E2",
+              "U+180E",
+              "U+200B-U+200F",
+              "U+2028-U+202E",
+              "U+2060-U+2064",
+              "U+2066-U+206F",
+              "U+FEFF",
+              "U+FFF9-U+FFFB",
+              "U+110BD",
+              "U+110CD",
+              "U+13430-U+1343F",
+              "U+1BCA0-U+1BCA3",
+              "U+1D173-U+1D17A",
+              "U+E0001",
+              "U+E0020-U+E007F"
+            ],
+            "uEscapedCount": 232,
+            "comparedWithUnicode16Cf": "the \\u-escaped set is exactly C0 (U+0000-U+001F) without the short escapes, U+007F-U+009F, U+2028, U+2029 and General_Category Cf of Unicode 16.0"
+          },
+          "sessionFile": {
+            "shortEscapes": {
+              "U+0008": "\\b",
+              "U+0009": "\\t",
+              "U+000A": "\\n",
+              "U+000C": "\\f",
+              "U+000D": "\\r",
+              "U+0022": "\\\"",
+              "U+005C": "\\\\"
+            },
+            "hexDigitsLowercase": true,
+            "uEscapedRanges": [
+              "U+0000-U+0007",
+              "U+000B",
+              "U+000E-U+001F"
+            ],
+            "uEscapedCount": 27,
+            "comparedWithUnicode16Cf": "only C0 controls without the short escapes are \\u-escaped; U+007F-U+009F, U+2028, U+2029 and every Cf character are written as UTF-8"
+          }
+        },
+        "observedExitMs": [
+          864,
+          768
+        ]
+      }
+    },
+    {
+      "variant": "every-scalar-value-stream-json",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "providerArgs": [
+        "--reply",
+        "Follow-up reply.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:x-all}"
+      ],
+      "stdinUtf8": "Say hello.\n",
+      "runs": [
+        "xall-sj-1",
+        "xall-sj-2"
+      ],
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "records": [
+          "system/init",
+          "assistant",
+          "result/success"
+        ],
+        "escaping": {
+          "assistantRecord": {
+            "shortEscapes": {
+              "U+0008": "\\b",
+              "U+0009": "\\t",
+              "U+000A": "\\n",
+              "U+000C": "\\f",
+              "U+000D": "\\r",
+              "U+0022": "\\\"",
+              "U+005C": "\\\\"
+            },
+            "hexDigitsLowercase": true,
+            "uEscapedRanges": [
+              "U+0000-U+0007",
+              "U+000B",
+              "U+000E-U+001F",
+              "U+007F-U+009F",
+              "U+00AD",
+              "U+0600-U+0605",
+              "U+061C",
+              "U+06DD",
+              "U+070F",
+              "U+0890-U+0891",
+              "U+08E2",
+              "U+180E",
+              "U+200B-U+200F",
+              "U+2028-U+202E",
+              "U+2060-U+2064",
+              "U+2066-U+206F",
+              "U+FEFF",
+              "U+FFF9-U+FFFB",
+              "U+110BD",
+              "U+110CD",
+              "U+13430-U+1343F",
+              "U+1BCA0-U+1BCA3",
+              "U+1D173-U+1D17A",
+              "U+E0001",
+              "U+E0020-U+E007F"
+            ],
+            "uEscapedCount": 232,
+            "comparedWithUnicode16Cf": "the \\u-escaped set is exactly C0 (U+0000-U+001F) without the short escapes, U+007F-U+009F, U+2028, U+2029 and General_Category Cf of Unicode 16.0"
+          },
+          "resultRecord": {
+            "shortEscapes": {
+              "U+0008": "\\b",
+              "U+0009": "\\t",
+              "U+000A": "\\n",
+              "U+000C": "\\f",
+              "U+000D": "\\r",
+              "U+0022": "\\\"",
+              "U+005C": "\\\\"
+            },
+            "hexDigitsLowercase": true,
+            "uEscapedRanges": [
+              "U+0000-U+0007",
+              "U+000B",
+              "U+000E-U+001F",
+              "U+007F-U+009F",
+              "U+00AD",
+              "U+0600-U+0605",
+              "U+061C",
+              "U+06DD",
+              "U+070F",
+              "U+0890-U+0891",
+              "U+08E2",
+              "U+180E",
+              "U+200B-U+200F",
+              "U+2028-U+202E",
+              "U+2060-U+2064",
+              "U+2066-U+206F",
+              "U+FEFF",
+              "U+FFF9-U+FFFB",
+              "U+110BD",
+              "U+110CD",
+              "U+13430-U+1343F",
+              "U+1BCA0-U+1BCA3",
+              "U+1D173-U+1D17A",
+              "U+E0001",
+              "U+E0020-U+E007F"
+            ],
+            "uEscapedCount": 232,
+            "comparedWithUnicode16Cf": "the \\u-escaped set is exactly C0 (U+0000-U+001F) without the short escapes, U+007F-U+009F, U+2028, U+2029 and General_Category Cf of Unicode 16.0"
+          },
+          "sessionFile": {
+            "shortEscapes": {
+              "U+0008": "\\b",
+              "U+0009": "\\t",
+              "U+000A": "\\n",
+              "U+000C": "\\f",
+              "U+000D": "\\r",
+              "U+0022": "\\\"",
+              "U+005C": "\\\\"
+            },
+            "hexDigitsLowercase": true,
+            "uEscapedRanges": [
+              "U+0000-U+0007",
+              "U+000B",
+              "U+000E-U+001F"
+            ],
+            "uEscapedCount": 27,
+            "comparedWithUnicode16Cf": "only C0 controls without the short escapes are \\u-escaped; U+007F-U+009F, U+2028, U+2029 and every Cf character are written as UTF-8"
+          }
+        },
+        "observedExitMs": [
+          734,
+          799
+        ]
+      }
+    },
+    {
+      "variant": "lone-surrogates-text",
+      "argv": [
+        "-p"
+      ],
+      "providerArgs": [
+        "--reply",
+        "Follow-up reply.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:x-lone}"
+      ],
+      "stdinUtf8": "Say hello.\n",
+      "runs": [
+        "xlone-text-1",
+        "xlone-text-2"
+      ],
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "stdoutUtf8": "A�B�C��D😀E\n",
+        "stdout": "each lone surrogate is written as U+FFFD (EF BF BD); the valid pair U+D83D U+DE00 is written as U+1F600",
+        "stdoutBytes": 22,
+        "stdoutSha256": "d1f8a62f75a77295d5672f54255b639e6f724fb7a1545ff2790beb57532b3494",
+        "observedExitMs": [
+          662,
+          678
+        ]
+      }
+    },
+    {
+      "variant": "lone-surrogates-json",
+      "argv": [
+        "-p",
+        "--output-format",
+        "json"
+      ],
+      "providerArgs": [
+        "--reply",
+        "Follow-up reply.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:x-lone}"
+      ],
+      "stdinUtf8": "Say hello.\n",
+      "runs": [
+        "xlone-json-1",
+        "xlone-json-2"
+      ],
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "records": [
+          "result/success"
+        ],
+        "escaping": {
+          "resultRecord": {
+            "shortEscapes": {},
+            "hexDigitsLowercase": true,
+            "uEscaped": [
+              "U+D800",
+              "U+DFFF",
+              "U+DC00",
+              "U+D800"
+            ],
+            "written": [
+              "\\ud800",
+              "\\udfff",
+              "\\udc00",
+              "\\ud800"
+            ]
+          },
+          "sessionFile": {
+            "shortEscapes": {},
+            "hexDigitsLowercase": true,
+            "uEscaped": [
+              "U+D800",
+              "U+DFFF",
+              "U+DC00",
+              "U+D800"
+            ],
+            "written": [
+              "\\ud800",
+              "\\udfff",
+              "\\udc00",
+              "\\ud800"
+            ]
+          }
+        },
+        "observedExitMs": [
+          623,
+          632
+        ]
+      }
+    },
+    {
+      "variant": "lone-surrogates-stream-json",
+      "argv": [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "providerArgs": [
+        "--reply",
+        "Follow-up reply.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:x-lone}"
+      ],
+      "stdinUtf8": "Say hello.\n",
+      "runs": [
+        "xlone-sj-1",
+        "xlone-sj-2"
+      ],
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "records": [
+          "system/init",
+          "assistant",
+          "result/success"
+        ],
+        "escaping": {
+          "assistantRecord": {
+            "shortEscapes": {},
+            "hexDigitsLowercase": true,
+            "uEscaped": [
+              "U+D800",
+              "U+DFFF",
+              "U+DC00",
+              "U+D800"
+            ],
+            "written": [
+              "\\ud800",
+              "\\udfff",
+              "\\udc00",
+              "\\ud800"
+            ]
+          },
+          "resultRecord": {
+            "shortEscapes": {},
+            "hexDigitsLowercase": true,
+            "uEscaped": [
+              "U+D800",
+              "U+DFFF",
+              "U+DC00",
+              "U+D800"
+            ],
+            "written": [
+              "\\ud800",
+              "\\udfff",
+              "\\udc00",
+              "\\ud800"
+            ]
+          },
+          "sessionFile": {
+            "shortEscapes": {},
+            "hexDigitsLowercase": true,
+            "uEscaped": [
+              "U+D800",
+              "U+DFFF",
+              "U+DC00",
+              "U+D800"
+            ],
+            "written": [
+              "\\ud800",
+              "\\udfff",
+              "\\udc00",
+              "\\ud800"
+            ]
+          }
+        },
+        "observedExitMs": [
+          615,
+          639
+        ]
+      }
+    }
+  ],
+  "files": {
+    "app data (Roaming and Local)": "no entries",
+    "credentialManager": "no target added or removed",
+    "home": "no entries outside the probe directories",
+    "profile": [
+      ".claude.json",
+      "backups/",
+      "backups/.claude.json.backup.{epochMs}",
+      "plugins/",
+      "plugins/store/",
+      "plugins/store/cc-plugin-agents-md_builtin-{hash}.json",
+      "projects/",
+      "projects/{projectKey}/",
+      "projects/{projectKey}/memory/",
+      "projects/{projectKey}/{uuid}.jsonl",
+      "sessions/"
+    ],
+    "temporary directory": [
+      "claude/"
+    ],
+    "temporary directory, only in some runs (timing-dependent, not compared)": [
+      "claude/fswatch-probe-{hex12}/",
+      "claude/fswatch-probe-{hex12}/probe"
+    ],
+    "workspace": "no entries",
+    "note": "claude/fswatch-probe-{hex12}/ is the settings watcher's file-watch probe, which ADR 0015 leaves out of the comparison. Static reading (chunk-yx01g0pp.js, started from chunk-dje6kbv4.js when the settings watcher starts): the probe makes that directory and its probe file, rewrites the file every 100 ms until the watcher reports a change or 1500 ms pass, waits 200 ms, closes the watcher and removes the directory; a process that exits before the removal leaves it behind. Observed: present in every run of evidenceId (exits 615-888 ms) and of runs 1-3 of the re-measurement (exits 511-773 ms); in remeasurement.concurrent left in 9 of 9 runs (exits 642-756 ms); gone in both runs of remeasurement.control (exits 2368 and 2326 ms); absent in the verifier's runs of the three every-scalar-value variants (evidence a14e06a8-dc28-4a5f-b0ab-9174a98643ac, exits 1190-1315 ms), present in its runs of the six other variants (exits 1019-1293 ms). The exit time alone does not decide it: across the five fixtures rejected with it, the re-measurement kept it in run fix-u-usage-2, which exited 1432 ms after start, while the verifier's run v-q3 (a14e06a8-dc28-4a5f-b0ab-9174a98643ac, b2/) lost it at 1105 ms."
+  },
+  "normalizations": [
+    "{sessionId} is the run's session id. {uuid1}, {uuid2}, ... stand for the UUIDs of a run, numbered by first appearance across stdout and then the session file, so equal labels are equal values within a run.",
+    "{isoTime} is an ISO-8601 UTC time with milliseconds; \"{ms}\" is a duration in milliseconds; {epochMs} is a Unix time in milliseconds; {hash} is a hex digest that depends on the request.",
+    "{mockPort} is the mock's loopback port, chosen per run. {workspace} and {home} are the run's workspace and home directories; {projectKey} is the profile's project folder name for the workspace.",
+    "{packageVersion} is the comparator's version, 2.1.337.",
+    "msg_mock_{seq} and req_mock_{seq} are the mock's own ids; {seq} counts the mock's requests from 1, zero-padded to six digits.",
+    "In request histories, {attributionReminder} is the first user message's leading system-reminder block (commit and pull-request attribution) and {environmentMessage} is the role-system message that follows the first user message (environment, model, deferred tools, agents and skills); both are the same in every request of a run. Every other block is given exactly.",
+    "Session-file conversation records are given without their envelope fields (userType, entrypoint, cwd, sessionId, version, gitBranch, timestamp, isSidechain, permissionMode, promptSource, sentAtMs, rowSource, turnOrigin, turnPosition, slug), which are as in any print run of the same session. sessionFile.recordTypes leaves out the bookkeeping records listed in sessionFile.metadataTypes (last-prompt, atis-latch, api-request-route, cost-state), whose number and position vary with timing.",
+    "Every observed* value is per run, in the order of the variant's runs; observed values are not compared."
+  ],
+  "coverage": "Each variant ran twice in separate fresh profiles; both runs agreed on the escaping of every code point in every place, the record order, stderr and exit status, and the text output's bytes. The every-scalar variants check all 1,112,064 scalar values in one reply. Not covered: tool input and tool result text, system/init fields, error messages, --include-partial-messages stream_event deltas and the gate's off state. The re-measurement (remeasurement.evidenceId) ran every variant three more times and matched every compared value; the file-watch probe's directory is timing-dependent and not compared (files.note)."
+}

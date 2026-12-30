@@ -1,0 +1,103 @@
+{
+  "case": "lone-esc-hold-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "f13118f7-2ef7-40cc-8f81-1386cb24a47e",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "every directory of a run (profile, home, app data, temporary directory, workspace) is new and lies under one probe root on another drive than the account's home; neither that root nor any ancestor holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git, checked before each run",
+    "environment built from scratch: system variables and a minimal PATH without git; NO_COLOR=1; telemetry, nonessential traffic, the autoupdater and the official marketplace auto-install off; WT_SESSION set; no inherited provider or session variable. A dummy key of the form sk-ant-api03-{40 random characters}-NOTREAL; ANTHROPIC_BASE_URL, HTTPS_PROXY and HTTP_PROXY at a loopback logger that resets every connection; NO_PROXY=127.0.0.1,localhost. No launch of this fixture opened a connection",
+    "seeded onboarding: the profile's .claude.json records completed onboarding for version 2.1.337, approves the dummy key's last 20 characters and, except in the trust-dialog contexts, marks the workspace trusted; settings.json is {\"theme\":\"auto\"}. A launch therefore opens the composer, the trust dialog or the settings dialog directly, with no onboarding screen and no reachability check",
+    "the program runs directly in the pseudo console, with no arguments, in the default fullscreen renderer. Keys are win32-input-mode records; Esc is one write holding its key-down and key-up records (CSI 27;1;27;1;0;1 _ CSI 27;1;27;0;0;1 _); typed text is one write. Terminal queries are left unanswered",
+    "every measured key comes 2.5 s or more after the composer's first frame, after the start-up logo animation, or 0.8 s after a dialog's first frame, and less than 5 s after the previous input, so no mode rewrite precedes it",
+    "ten launches per context, each in a fresh profile (esc-draft-fs, esc-ctrlc-fs, esc-trust-fs, esc-trustctrlc-fs and esc-settings-fs, runs r01 to r10 of evidenceId), and two launches of the Ctrl+C, Esc, Ctrl+C negative path (esc-ctrlc2-fs, r01 and r02)",
+    "times are milliseconds on the harness clock from the key's write to the arrival of the first output chunk after it, or to the moment the harness noticed the exit (its pump loop polls every 10 ms)"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "expected": {
+    "composerWithDraft": {
+      "preconditions": "trusted workspace; 'draft text' typed into the empty composer 2.5 s after its first frame; the first Esc 0.6 s later",
+      "firstEsc": {
+        "rows": {
+          "35": "{padTo100}esc again to clear",
+          "37": "❯ draft text",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+        },
+        "drawnCursor": { "row": 37, "column": 12 },
+        "rule": "the hint takes the place of the effort indicator ('◐ medium · /effort', the same 18 cells); the draft, the drawn cursor and the footer are unchanged",
+        "observed": "the hint arrives 54-59 ms after the write in 10 of 10 launches. Typed text in the same launches is drawn 9-17 ms after its write"
+      },
+      "secondEsc": {
+        "rows": {
+          "35": "{padTo100}◐ medium · /effort",
+          "37": "❯ ",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+        },
+        "drawnCursor": { "row": 37, "column": 2 },
+        "files": { "profile": ["added history.jsonl: the cleared draft"] },
+        "rule": "a second Esc while the hint shows clears the draft, saves it to history.jsonl and restores the effort indicator and the footer's agents suffix",
+        "observed": "written 509-515 ms after the first Esc; the cleared frame arrives 60-66 ms after the write in 10 of 10 launches"
+      }
+    },
+    "ctrlCWindow": {
+      "preconditions": "trusted workspace, empty composer; Ctrl+C 2.5 s after the composer's first frame, then Esc 258-272 ms after the Ctrl+C",
+      "ctrlC": { "rows": { "39": "  Press Ctrl-C again to exit" }, "observed": "drawn 5-7 ms after the write" },
+      "esc": {
+        "rows": "unchanged: the hint stays and the composer stays empty",
+        "rule": "Esc draws nothing and does not end the hint. The next output is the hint's ordinary expiry, the footer '  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents' redrawn 809-812 ms after the Ctrl+C (538-552 ms after Esc), as without Esc in fixtures/terminal/exit-paths.json (808-811 ms)",
+        "observed": "no output chunk between the Esc and the expiry in 10 of 10 launches"
+      },
+      "negativePath": {
+        "input": "Ctrl+C, Esc 261-273 ms later, Ctrl+C 523-538 ms after the first (esc-ctrlc2-fs r01 and r02, and esc-ctrlc2-cl r01 and r02 in the classic renderer)",
+        "expect": "the second Ctrl+C exits 0, 43 and 56 ms after its write (41 and 42 ms in the classic renderer), with the terminal restored as in fixtures/terminal/exit-paths.json; no output arrives between the Esc and the second Ctrl+C. Esc leaves the pending exit armed"
+      }
+    },
+    "trustDialog": {
+      "preconditions": "untrusted workspace; the trust dialog of fixtures/terminal/trust-decline.json, held 0.8 s after its first frame; Down, then Up 307-323 ms later, so the selection is back on '❯ No, exit'; Esc 308-321 ms after Up",
+      "esc": {
+        "exitCode": 0,
+        "buffer": "main",
+        "rows": {
+          "18": "{productName} didn't start because this folder isn't trusted.",
+          "19": "Run {command} again and choose Yes, or run it in another folder."
+        },
+        "rule": "Esc cancels the dialog as 'No, exit' does: the dialog stays on screen, the two lines are printed below it and the process exits 0. Esc records nothing: the workspace stays untrusted and the session key file is removed, as in fixtures/terminal/trust-decline.json",
+        "files": {
+          "profile": "the projects key stays the seeded empty object. .claude.json is still rewritten, by the seeded profile's first start and not by Esc: by the dialog's first frame the start-up adds firstStartTime, firstStartVersion, machineID, migrationVersion, opusProMigrationComplete, seenNotifications and hasResetAutoModeOptInForDefaultOffer and keeps the seed as one backup in backups/; userID, which the seed lacks, is added by the exit. A relaunch in a profile that has already started does not write .claude.json on Esc ('relaunch, decline with Esc' in fixtures/terminal/trust-decline.json)",
+          "observed": "the same keys in 40 of 40 launches (this context and its Ctrl+C window, in both renderers): the start-up keys and the backup at the dialog's first frame, userID first in the snapshot taken at the exit. When a write happens is not compared (ADR 0015)"
+        },
+        "observed": "first output (the mouse-mode resets that start the exit) 51-52 ms after the write; the two lines 71-74 ms; exit 87-89 ms; in 10 of 10 launches. Down and Up in the same dialog are drawn 2-11 ms after their writes"
+      },
+      "inCtrlCWindow": {
+        "input": "Ctrl+C 0.8 s after the dialog's first frame, then Esc 261-267 ms later",
+        "ctrlC": { "rows": { "16": " Press Ctrl-C again to exit" }, "observed": "drawn 5-11 ms after the write" },
+        "esc": "the same exit 0 with the same two lines; first output 54-57 ms, the lines 71-74 ms, exit 86-105 ms after the write, in 10 of 10 launches"
+      }
+    },
+    "settingsDialog": {
+      "preconditions": "trusted workspace whose .claude/settings.json is malformed ('{\"model\": \"claude-opus-4-6\",' and a line break); the settings dialog of fixtures/terminal/invalid-project-settings-dialog.json, held 0.8 s after its first frame; Down, then Up 308-313 ms later, so the selection is back on '❯ 1. Fix with Claude'; Esc 309-322 ms after Up",
+      "esc": {
+        "exitCode": 1,
+        "buffer": "main",
+        "rows": "unchanged: the dialog stays on screen and nothing is printed below it",
+        "rule": "Esc exits 1, as in the escape path of fixtures/terminal/invalid-project-settings-dialog.json; the session key file is removed",
+        "files": {
+          "profile": "the workspace's trust entry stays as seeded. .claude.json is still rewritten, by the seeded profile's first start and not by Esc: it gains the keys the trust-dialog context lists, the start-up keys by the dialog's first frame and userID by the exit, and the seed is kept as one backup in backups/. That fixture's escape path shows 'no net change' because it ran third in a profile that had already started; its first launch, 'exit and fix manually', shows the same file effects as here (modified .claude.json, one backup, an empty sessions/)",
+          "observed": "the same keys after exit in 20 of 20 launches (both renderers); userID was already present at the dialog's first frame in 15 of them. When a write happens is not compared (ADR 0015)"
+        },
+        "observed": "first output (the mouse-mode resets) 51-53 ms after the write; the cursor move and title reset 70-73 ms; exit 72-89 ms; in 10 of 10 launches. Down and Up are drawn 2-9 ms after their writes"
+      }
+    },
+    "hold": "in every context where a lone Esc draws something, its first output came 51-66 ms after its write (observed minimum-maximum over the contexts above, evidenceId, not compared), while every other key measured here (typed text, Down, Up, Ctrl+C) is drawn within 2-17 ms. That is the incomplete-escape hold of the input reader; fixtures/terminal/esc-meta-pair-gaps-120x40.json measures what a byte following the Esc within the hold does"
+  },
+  "staticReading": "the input reader holds a lone ESC as an incomplete sequence for 50 ms before it flushes it as the Escape key; a byte that arrives within the hold joins it. The flush is postponed while more input is readable or terminal-query replies are still due. The double-press window for 'esc again to clear' is 800 ms",
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/first-run-120x40.json; {padTo100} pads with 100 spaces. Rows not listed are those of the composer frame of fixtures/terminal/first-run-120x40.json (header rows 1-3, the auto-mode notice rows 5-8, the effort row 35, the rules 36 and 38), the trust dialog of fixtures/terminal/trust-decline.json or the settings dialog of fixtures/terminal/invalid-project-settings-dialog.json. The composer prompt is ❯ followed by U+00A0, compared as a space; trailing spaces are ignored.",
+    "The logo cells of the composer's first snapshot were blank in 4 of the 10 draft launches and 4 of the 10 Ctrl+C-window launches (the start-up animation); that snapshot comes before every measured key and is not compared.",
+    "Timings are stated as observed minimum-maximum over the launches named, with evidenceId; the 50 ms hold is the compared rule, the observed values are not. Byte sequences and repaint order are not compared."
+  ],
+  "coverage": "Ten launches per context in separate fresh profiles agreed on every snapshot (visible rows with the run label normalized, drawn cursor, buffer, process state and exit code), except the logo cells noted above. Not covered: Windows Terminal itself, a lone Esc in other dialogs or pickers, an Esc during a Turn (see fixtures/terminal/esc-with-draft-120x40.json), and the classic renderer, which fixtures/terminal/lone-esc-hold-classic-120x40.json covers. What each run left: the profile's .claude.json (the seed rewritten by the profile's first start; in the composer contexts also with what a composer launch records), settings.json, one .claude.json backup, an empty sessions/ and, in the draft context, history.jsonl (the settings context's .claude.json.lock and .claude.json.tmp file are gone by the exit); an empty claude/ in the temporary directory; in home only the empty AppData/Local and AppData/Roaming the probe creates; no change in the workspace (the settings context's malformed .claude/settings.json is the probe's own). The loopback logger recorded no connection during these launches."
+}

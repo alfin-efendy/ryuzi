@@ -1,0 +1,262 @@
+{
+  "case": "resume-hint-options-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "d9eba005-89a7-4135-9c10-2fb298e5d0bc",
+  "platform": "Windows",
+  "host": "conpty-capture 0.1.0 on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Offline in a command sandbox. Each run has its own home, profile, app data, temporary directory and working directory {workspace}. inheritEnv is empty. PATH contains only Windows system directories. The mock Provider and the dead proxy use loopback.",
+    "{profile}/.claude.json approves the last 20 characters of the dummy key in customApiKeyResponses.approved. hasCompletedOnboarding is true, lastOnboardingVersion is 2.1.337 and projects[{workspaceFwd}].hasTrustDialogAccepted is true.",
+    "{profile}/settings.json starts with {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "One fresh profile per argument group. In every workspace the driver created the empty directory EXTRA DIR and the file probe settings.json containing {\"theme\": \"dark\"}. Each path and HINT NAME is a single argument.",
+    "Only rho-skip-perm required confirmation before the composer. All eight runs submitted the same prompt and waited for its reply.",
+    "Each queue file provides one six-event text reply ending in end_turn. Queue entries identify the request answered, starting at 1 for the run."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "WT_SESSION": "{wtSession}"
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--permission-mode", "default"],
+  "stdinUtf8": null,
+  "summary": "The hint keeps the equals sign on --model=, the explicit default permission mode, low effort, the bypass flag and the order of the model and effort pair. The directory, settings file and name are absent from their hints.",
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"],
+    "reply": "ok",
+    "queue": {
+      "rho-model-eq": [
+        "queue-1.sse (msg_c06b_rho_model-eq_1): text HINT_OPTION_REPLY, request 1",
+        "queue-2.sse (msg_c06b_rho_model-eq_2): text HINT_OPTION_REPLY, request 2"
+      ],
+      "rho-perm": [
+        "queue-1.sse (msg_c06b_rho_perm_1): text HINT_OPTION_REPLY, request 2",
+        "queue-2.sse (msg_c06b_rho_perm_2): text HINT_OPTION_REPLY, unused"
+      ],
+      "rho-add-dir": [
+        "queue-1.sse (msg_c06b_rho_add-dir_1): text HINT_OPTION_REPLY, request 2",
+        "queue-2.sse (msg_c06b_rho_add-dir_2): text HINT_OPTION_REPLY, unused"
+      ],
+      "rho-settings": [
+        "queue-1.sse (msg_c06b_rho_settings_1): text HINT_OPTION_REPLY, request 2",
+        "queue-2.sse (msg_c06b_rho_settings_2): text HINT_OPTION_REPLY, unused"
+      ],
+      "rho-effort": [
+        "queue-1.sse (msg_c06b_rho_effort_1): text HINT_OPTION_REPLY, request 2",
+        "queue-2.sse (msg_c06b_rho_effort_2): text HINT_OPTION_REPLY, unused"
+      ],
+      "rho-skip-perm": [
+        "queue-1.sse (msg_c06b_rho_skip-perm_1): text HINT_OPTION_REPLY, request 2",
+        "queue-2.sse (msg_c06b_rho_skip-perm_2): text HINT_OPTION_REPLY, unused"
+      ],
+      "rho-name": [
+        "queue-1.sse (msg_c06b_rho_name_1): text HINT_OPTION_REPLY, request 1",
+        "queue-2.sse (msg_c06b_rho_name_2): text HINT_OPTION_REPLY, unused"
+      ],
+      "rho-model-effort": [
+        "queue-1.sse (msg_c06b_rho_model-effort_1): text HINT_OPTION_REPLY, request 1",
+        "queue-2.sse (msg_c06b_rho_model-effort_2): text HINT_OPTION_REPLY, request 2"
+      ]
+    },
+    "argsNote": "One queue per run. rho-model-eq and rho-model-effort use the providerArgs shown below. Both their title and turn target Haiku and consume queued replies."
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "HINT_OPTION_INPUT",
+        "keys": ["Enter"],
+        "waitFor": "HINT_OPTION_REPLY"
+      },
+      "label": "option-settled",
+      "buffer": "alternate",
+      "rows": { "6": "❯ HINT_OPTION_INPUT", "8": "● HINT_OPTION_REPLY" }
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C", "Ctrl+C"],
+        "waitExit": true
+      },
+      "label": "option-exited",
+      "outcome": { "settledBy": "quiet" },
+      "buffer": "main",
+      "title": "",
+      "cursor": { "row": 3, "col": 0, "visible": true },
+      "exitCode": 0,
+      "files": {
+        "added": ["{profile}/projects/{projectKey}/{sessionId}.jsonl"],
+        "sessionFile": "The only file under the project with a .jsonl suffix has the UUID printed in row 2. Record counts are per variant."
+      }
+    }
+  ],
+  "variants": {
+    "rho-model-eq": {
+      "argv": ["--model=claude-haiku-5-5"],
+      "providerArgs": ["--reply", "ok", "--target-model", "claude-haiku-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"],
+      "expected": {
+        "requests": [
+          "Request 1 as titleRequest, answered by queue-1.sse.",
+          "Request 2 (claude-haiku-5-5), system[0..2] lengths 70, 57, 9954. messages[0] user, content[0] reminder 581 characters, content[1] HINT_OPTION_INPUT. messages[1] system, content[0] 10416 characters."
+        ],
+        "mainScreenRows": {
+          "1": "as fixtures/sessions/resume-picker-and-continue-120x40.json launches[0].expected.mainScreenAfterExit row 1",
+          "2": "claude --model=claude-haiku-5-5 --resume {sessionId}"
+        },
+        "recordCount": 30
+      }
+    },
+    "rho-perm": {
+      "argv": ["--permission-mode", "default"],
+      "expected": {
+        "requests": [
+          "Request 1 as titleRequest, answered with ok.",
+          "Request 2 (claude-opus-5-5), system[0..2] lengths 70, 57, 7370. messages[0] user, content[0] reminder 580 characters, content[1] HINT_OPTION_INPUT. messages[1] system, content[0] 10359 characters."
+        ],
+        "mainScreenRows": "as fixtures/sessions/tty-reopen-refused-call-120x40.json steps[2].exit with command claude and S1 = {sessionId}",
+        "recordCount": 29
+      }
+    },
+    "rho-add-dir": {
+      "argv": ["--add-dir", "{workspace}\\EXTRA DIR"],
+      "expected": {
+        "requests": [
+          "Request 1 as titleRequest, answered with ok.",
+          "Request 2 (claude-opus-5-5), system[0..2] lengths 70, 57, 7376. messages[0] user, content[0] reminder 580 characters, content[1] HINT_OPTION_INPUT. messages[1] system, content[0] 10362 characters."
+        ],
+        "mainScreenRows": "as fixtures/sessions/resume-picker-and-continue-120x40.json launches[0].expected.mainScreenAfterExit with command claude and S1 = {sessionId}",
+        "recordCount": 29
+      }
+    },
+    "rho-settings": {
+      "argv": ["--settings", "{workspace}\\probe settings.json"],
+      "expected": {
+        "requests": [
+          "Request 1 as titleRequest, answered with ok.",
+          "Request 2 (claude-opus-5-5), system[0..2] lengths 70, 57, 7378. messages[0] user, content[0] reminder 580 characters, content[1] HINT_OPTION_INPUT. messages[1] system, content[0] 10363 characters."
+        ],
+        "mainScreenRows": "as fixtures/sessions/resume-picker-and-continue-120x40.json launches[0].expected.mainScreenAfterExit with command claude and S1 = {sessionId}",
+        "recordCount": 29
+      }
+    },
+    "rho-effort": {
+      "argv": ["--effort", "low"],
+      "expected": {
+        "requests": [
+          "Request 1 as titleRequest, answered with ok.",
+          "Request 2 (claude-opus-5-5), system[0..2] lengths 70, 57, 7374. messages[0] user, content[0] reminder 580 characters, content[1] HINT_OPTION_INPUT. messages[1] system, content[0] 10361 characters."
+        ],
+        "mainScreenRows": {
+          "1": "as fixtures/sessions/resume-picker-and-continue-120x40.json launches[0].expected.mainScreenAfterExit row 1",
+          "2": "claude --effort low --resume {sessionId}"
+        },
+        "recordCount": 29
+      }
+    },
+    "rho-skip-perm": {
+      "argv": ["--dangerously-skip-permissions"],
+      "steps": [
+        {
+          "input": null,
+          "label": "confirm-dialog",
+          "outcome": { "settledBy": "quiet" },
+          "buffer": "main",
+          "title": "claude",
+          "cursor": { "row": 16, "col": 34, "visible": false },
+          "rows": "as fixtures/settings/permission-default-mode-first-prompt-120x40.json screens.userBypassConsent.rows, No focused on row 13."
+        },
+        {
+          "input": {
+            "keys": ["Down"]
+          },
+          "label": "confirm-down",
+          "outcome": { "settledBy": "quiet" },
+          "buffer": "main",
+          "title": "claude",
+          "cursor": { "row": 14, "col": 3, "visible": false },
+          "rowsChanged": "as fixtures/settings/permission-default-mode-first-prompt-120x40.json screens.userBypassConsentYesFocused.rows"
+        },
+        {
+          "input": {
+            "keys": ["Enter"],
+            "waitFor": "composer"
+          },
+          "note": "Continue with the shared steps."
+        }
+      ],
+      "expected": {
+        "requests": [
+          "Request 1 as titleRequest, answered with ok.",
+          "Request 2 (claude-opus-5-5), system[0..2] lengths 70, 57, 7380. messages[0] user, content[0] reminder 580 characters, content[1] HINT_OPTION_INPUT. messages[1] system, content[0] 10859 characters."
+        ],
+        "mainScreenRows": {
+          "1": "as fixtures/sessions/resume-picker-and-continue-120x40.json launches[0].expected.mainScreenAfterExit row 1",
+          "2": "claude --dangerously-skip-permissions --resume {sessionId}"
+        },
+        "recordCount": 30
+      }
+    },
+    "rho-name": {
+      "argv": ["--name", "HINT NAME"],
+      "optionSettled": {
+        "title": "✳ HINT NAME",
+        "rowsChanged": {
+          "36": "──────────────────────────────────────────────────────────────────────────────────────────────────────────── HINT NAME ─"
+        }
+      },
+      "expected": {
+        "requests": [
+          "Request 1 (claude-opus-5-5), system[0..2] lengths 70, 57, 7370. messages[0] user, content[0] reminder 580 characters, content[1] HINT_OPTION_INPUT. messages[1] system, content[0] 10359 characters."
+        ],
+        "mainScreenRows": "as fixtures/sessions/resume-picker-and-continue-120x40.json launches[0].expected.mainScreenAfterExit with command claude and S1 = {sessionId}",
+        "recordCount": 33,
+        "providerRequests": 1
+      }
+    },
+    "rho-model-effort": {
+      "argv": ["--model", "claude-haiku-5-5", "--effort", "low"],
+      "providerArgs": ["--reply", "ok", "--target-model", "claude-haiku-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"],
+      "expected": {
+        "requests": [
+          "Request 1 as titleRequest, answered by queue-1.sse.",
+          "Request 2 (claude-haiku-5-5), system[0..2] lengths 70, 57, 9962. messages[0] user, content[0] reminder 581 characters, content[1] HINT_OPTION_INPUT. messages[1] system, content[0] 10420 characters."
+        ],
+        "mainScreenRows": {
+          "1": "as fixtures/sessions/resume-picker-and-continue-120x40.json launches[0].expected.mainScreenAfterExit row 1",
+          "2": "claude --model claude-haiku-5-5 --effort low --resume {sessionId}"
+        },
+        "recordCount": 30
+      }
+    }
+  },
+  "titleRequest": "Request 1 (claude-haiku-5-5), system[0..2] lengths 70, 57, 3059. Title as fixtures/sessions/resume-picker-and-continue-120x40.json launches[0].expected.requests[0]. messages[0].content[0] holds HINT_OPTION_INPUT in 218 characters.",
+  "requestText": "No title request in rho-name. For the turn (request 1 in rho-name, request 2 elsewhere) the tools and description lengths are those of fixtures/sessions/trusted-refusals-120x40.json requestText, except tools[2].description in rho-skip-perm, 2343 characters. The turn’s output_config.effort and messages[1].output_config.effort are low in rho-effort and rho-model-effort, medium in the other six.",
+  "identity": {
+    "undecided": {
+      "command": "claude in the command on row 2 of the exit hint.",
+      "models": "claude-opus-5-5 and claude-haiku-5-5 in the mock and requests, and the captured model name where repeated in the hint.",
+      "warning": "claude in the confirmation title, Claude Code on rows 2 and 4 and code.claude.com on row 11."
+    }
+  },
+  "normalizations": [
+    "{workspace} and {profile} are the absolute workspace and configuration paths under the run’s home. {workspaceFwd} is {workspace} with forward slashes. {projectKey} is the workspace directory name under projects, as in fixtures/sessions/print-create.json expected.sessionFile.projectKey.",
+    "{dummyKey}, {mockPort}, {proxyPort} and {wtSession} replace the approved key, the mock and dead proxy ports and WT_SESSION. {sshStub} stands for the harness SSH stub command.",
+    "{sessionId} is local to each run and stands for the Session UUID in the hint and file name. {workspace} in argv uses backslashes.",
+    "Rows and columns are zero-based. Request numbers start at 1 per run. Text lengths count Unicode characters before substitution. Array indexes in fixture references start at 0."
+  ],
+  "coverage": "Eight runs of resume-hint-options, one per variant. All agreed on the submitted and answered rows, status, hint heading, cursor and match between hint and transcript. No independent repeats. The three values containing spaces were omitted, so quoting of a retained value with spaces is not covered."
+}

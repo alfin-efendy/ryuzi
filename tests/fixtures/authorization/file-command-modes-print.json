@@ -1,0 +1,339 @@
+{
+  "case": "file-command-modes-print",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "cd7cc116-a6c0-40cf-b002-ac31a2ef2b66",
+  "platform": "Windows",
+  "host": "none: print mode with captured stdout and stderr in a Windows console job",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Run 1 was inside a command sandbox and run 2 outside it. Each launch has a fresh home, profile, AppData and temporary directory. The workspace entry in the profile’s .claude.json has hasTrustDialogAccepted true. User settings.json contains {\"disableAutoMode\":\"disable\"}.",
+    "Minimal Windows PATH without Git, a loopback mock and dead loopback HTTP_PROXY and HTTPS_PROXY. NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1.",
+    "The workspace .claude/settings.local.json contains {\"permissions\":{\"allow\":[],\"ask\":[],\"deny\":[]}}. Seed remove.txt with REMOVE_LINE\\n, move.txt with MOVE_LINE\\n, source.txt with SOURCE_LINE\\n and an empty empty-dir/.",
+    "The mock serves the six-event scripts listed for each case in order, one per main request.",
+    "fcm-default queue-1.sse (msg_toolu_fcm_def_1) answers request 1 with Bash toolu_fcm_def_1 with input {\"command\":\"touch fresh.txt\",\"description\":\"FILE_COMMAND1\"}",
+    "fcm-default queue-2.sse (msg_toolu_fcm_def_2) answers request 2 with Bash toolu_fcm_def_2 with input {\"command\":\"rm remove.txt\",\"description\":\"FILE_COMMAND2\"}",
+    "fcm-default queue-3.sse (msg_toolu_fcm_def_3) answers request 3 with Bash toolu_fcm_def_3 with input {\"command\":\"rmdir empty-dir\",\"description\":\"FILE_COMMAND3\"}",
+    "fcm-default queue-4.sse (msg_toolu_fcm_def_4) answers request 4 with Bash toolu_fcm_def_4 with input {\"command\":\"mv move.txt moved.txt\",\"description\":\"FILE_COMMAND4\"}",
+    "fcm-default queue-5.sse (msg_toolu_fcm_def_5) answers request 5 with Bash toolu_fcm_def_5 with input {\"command\":\"cp source.txt copied.txt\",\"description\":\"FILE_COMMAND5\"}",
+    "fcm-default queue-6.sse (msg_toolu_fcm_def_6) answers request 6 with Bash toolu_fcm_def_6 with input {\"command\":\"mkdir -p made/child\",\"description\":\"FILE_COMMAND6\"}",
+    "fcm-default queue-7.sse (msg_fcm_def_done) answers request 7 with \"PROBE_DONE\"",
+    "fcm-accept queue-1.sse (msg_toolu_fcm_acc_1) answers request 1 with Bash toolu_fcm_acc_1 with input {\"command\":\"touch fresh.txt\",\"description\":\"FILE_COMMAND1\"}",
+    "fcm-accept queue-2.sse (msg_toolu_fcm_acc_2) answers request 2 with Bash toolu_fcm_acc_2 with input {\"command\":\"rm remove.txt\",\"description\":\"FILE_COMMAND2\"}",
+    "fcm-accept queue-3.sse (msg_toolu_fcm_acc_3) answers request 3 with Bash toolu_fcm_acc_3 with input {\"command\":\"rmdir empty-dir\",\"description\":\"FILE_COMMAND3\"}",
+    "fcm-accept queue-4.sse (msg_toolu_fcm_acc_4) answers request 4 with Bash toolu_fcm_acc_4 with input {\"command\":\"mv move.txt moved.txt\",\"description\":\"FILE_COMMAND4\"}",
+    "fcm-accept queue-5.sse (msg_toolu_fcm_acc_5) answers request 5 with Bash toolu_fcm_acc_5 with input {\"command\":\"cp source.txt copied.txt\",\"description\":\"FILE_COMMAND5\"}",
+    "fcm-accept queue-6.sse (msg_toolu_fcm_acc_6) answers request 6 with Bash toolu_fcm_acc_6 with input {\"command\":\"mkdir -p made/child\",\"description\":\"FILE_COMMAND6\"}",
+    "fcm-accept queue-7.sse (msg_fcm_acc_done) answers request 7 with \"PROBE_DONE\""
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse",
+      "--queue-events",
+      "queue-4.sse",
+      "--queue-events",
+      "queue-5.sse",
+      "--queue-events",
+      "queue-6.sse",
+      "--queue-events",
+      "queue-7.sse"
+    ]
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "argv": [
+    "-p",
+    "PROBE_AUTH",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "default",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "fcm-default",
+      "argv": [
+        "-p",
+        "PROBE_AUTH",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "providerRequests": 7,
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "fixtures/authorization/bash-default-deny-print.json expected.secondRequestToolResult.content with the opening before “ needs approval” replaced by “touch in '{ws}\\fresh.txt'”.",
+            "is_error": true,
+            "tool_use_id": "toolu_fcm_def_1"
+          },
+          {
+            "type": "tool_result",
+            "content": "fixtures/authorization/bash-default-deny-print.json expected.secondRequestToolResult.content with the opening before “ needs approval” replaced by “rm in '{ws}\\remove.txt'”.",
+            "is_error": true,
+            "tool_use_id": "toolu_fcm_def_2"
+          },
+          {
+            "type": "tool_result",
+            "content": "fixtures/authorization/bash-default-deny-print.json expected.secondRequestToolResult.content with the opening before “ needs approval” replaced by “rmdir in '{ws}\\empty-dir'”.",
+            "is_error": true,
+            "tool_use_id": "toolu_fcm_def_3"
+          },
+          {
+            "type": "tool_result",
+            "content": "fixtures/authorization/bash-default-deny-print.json expected.secondRequestToolResult.content with the opening before “ needs approval” replaced by “mv in '{ws}\\move.txt'”.",
+            "is_error": true,
+            "tool_use_id": "toolu_fcm_def_4"
+          },
+          {
+            "type": "tool_result",
+            "content": "fixtures/authorization/bash-default-deny-print.json expected.secondRequestToolResult.content with the opening before “ needs approval” replaced by “cp in '{ws}\\source.txt'”.",
+            "is_error": true,
+            "tool_use_id": "toolu_fcm_def_5"
+          },
+          {
+            "type": "tool_result",
+            "content": "fixtures/authorization/bash-default-deny-print.json expected.secondRequestToolResult.content with the opening before “ needs approval” replaced by “mkdir in '{ws}\\made\\child'”.",
+            "is_error": true,
+            "tool_use_id": "toolu_fcm_def_6"
+          }
+        ],
+        "textLengths": {
+          "requests 1 to 7": {
+            "system": [
+              74,
+              62,
+              7117
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content thereafter": 9262
+          },
+          "request 6 messages[12].content[0].text": 139,
+          "request 7 messages[12].content": 139,
+          "request 2 messages[3].content[0].content": 316,
+          "request 3 messages[5].content[0].content": 314,
+          "request 4 messages[7].content[0].content": 316,
+          "request 5 messages[9].content[0].content": 312,
+          "request 6 messages[11].content[0].content": 314,
+          "request 7 messages[14].content[0].content": 317
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 7,
+          "result": "PROBE_DONE",
+          "permission_denials": [
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "toolu_fcm_def_1",
+              "tool_input": {
+                "command": "touch fresh.txt",
+                "description": "FILE_COMMAND1"
+              }
+            },
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "toolu_fcm_def_2",
+              "tool_input": {
+                "command": "rm remove.txt",
+                "description": "FILE_COMMAND2"
+              }
+            },
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "toolu_fcm_def_3",
+              "tool_input": {
+                "command": "rmdir empty-dir",
+                "description": "FILE_COMMAND3"
+              }
+            },
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "toolu_fcm_def_4",
+              "tool_input": {
+                "command": "mv move.txt moved.txt",
+                "description": "FILE_COMMAND4"
+              }
+            },
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "toolu_fcm_def_5",
+              "tool_input": {
+                "command": "cp source.txt copied.txt",
+                "description": "FILE_COMMAND5"
+              }
+            },
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "toolu_fcm_def_6",
+              "tool_input": {
+                "command": "mkdir -p made/child",
+                "description": "FILE_COMMAND6"
+              }
+            }
+          ]
+        },
+        "filesAfterExit": {
+          "empty-dir/": [],
+          "move.txt": "MOVE_LINE\n",
+          "remove.txt": "REMOVE_LINE\n",
+          "source.txt": "SOURCE_LINE\n"
+        },
+        "absentAfterExit": [
+          "fresh.txt",
+          "moved.txt",
+          "copied.txt",
+          "made/",
+          "made/child/"
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "fcm-accept",
+      "argv": [
+        "-p",
+        "PROBE_AUTH",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "acceptEdits",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "providerRequests": 7,
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_fcm_acc_1",
+            "type": "tool_result",
+            "content": "fixtures/authorization/bash-allowed-tools-print.json expected.secondRequestToolResult.content",
+            "is_error": false
+          },
+          {
+            "tool_use_id": "toolu_fcm_acc_2",
+            "type": "tool_result",
+            "content": "fixtures/authorization/bash-allowed-tools-print.json expected.secondRequestToolResult.content",
+            "is_error": false
+          },
+          {
+            "tool_use_id": "toolu_fcm_acc_3",
+            "type": "tool_result",
+            "content": "fixtures/authorization/bash-allowed-tools-print.json expected.secondRequestToolResult.content",
+            "is_error": false
+          },
+          {
+            "tool_use_id": "toolu_fcm_acc_4",
+            "type": "tool_result",
+            "content": "fixtures/authorization/bash-allowed-tools-print.json expected.secondRequestToolResult.content",
+            "is_error": false
+          },
+          {
+            "tool_use_id": "toolu_fcm_acc_5",
+            "type": "tool_result",
+            "content": "fixtures/authorization/bash-allowed-tools-print.json expected.secondRequestToolResult.content",
+            "is_error": false
+          },
+          {
+            "tool_use_id": "toolu_fcm_acc_6",
+            "type": "tool_result",
+            "content": "fixtures/authorization/bash-allowed-tools-print.json expected.secondRequestToolResult.content",
+            "is_error": false
+          }
+        ],
+        "textLengths": {
+          "requests 1 to 7": {
+            "system": [
+              74,
+              62,
+              7115
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content thereafter": 9261
+          },
+          "request 6 messages[12].content[0].text": 139,
+          "request 7 messages[12].content": 139,
+          "request 2 messages[3].content[0].content": 31,
+          "request 3 messages[5].content[0].content": 31,
+          "request 4 messages[7].content[0].content": 31,
+          "request 5 messages[9].content[0].content": 31,
+          "request 6 messages[11].content[0].content": 31,
+          "request 7 messages[14].content[0].content": 31
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 7,
+          "result": "PROBE_DONE",
+          "permission_denials": []
+        },
+        "filesAfterExit": {
+          "copied.txt": "SOURCE_LINE\n",
+          "fresh.txt": "",
+          "made/": [
+            "child/"
+          ],
+          "made/child/": [],
+          "moved.txt": "MOVE_LINE\n",
+          "source.txt": "SOURCE_LINE\n"
+        },
+        "absentAfterExit": [
+          "remove.txt",
+          "move.txt",
+          "empty-dir/"
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "rule": "Default denies all six calls. The mv and cp refusals name the source. In acceptEdits all six run and return no output.",
+    "request": "Each tool reply to request N is replayed in request N+1. toolResults lists the corresponding tool_result blocks in order. The assistant tool_use and user tool_result are each at content[0], in message pairs 2/3, 4/5, 6/7, 8/9, 10/11, 13/14 as far as each queue runs. The replayed inputs match the queue.",
+    "toolsOffered": "Each main request matches fixtures/authorization/bash-default-deny-print.json expected.toolsOffered. No request carries safeguards.",
+    "inputTypes": {
+      "Bash": "fixtures/authorization/subagent-bash-permissions-print.json expected.inputTypes.Bash"
+    },
+    "descriptionLengths": "All requests use fixtures/authorization/subagent-bash-permissions-print.json expected.descriptionLengths for the tools offered, at the paths in expected.descriptionLengthsNote."
+  },
+  "identity": {
+    "undecided": {
+      "productName": "The inside-directory refusal names Claude Code as in fixtures/authorization/bash-default-deny-print.json expected.secondRequestToolResult.content.",
+      "settingsPath": "The project settings path uses .claude.",
+      "provider": "The comparator name, model identifiers and provider environment names belong to the measured launch."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE. {ws} and {profile} are its ws and profile directories. Windows paths use backslashes. {dummyKey} is the disposable credential, {mockPort} the mock port and {sshStub} the Git shell command for the SSH stub.",
+    "Provider arguments describe replay. Requests are numbered from one. Array indices start at zero. Ignore cache_control, volatile identifiers, usage, costs and timing. Lengths count captured Unicode characters before path substitution. The system array counts system[i].text.",
+    "Relative file names are under {ws}. File contents are UTF-8 with LF shown as \\n. A trailing slash denotes a directory. Only the named targets are compared."
+  ],
+  "coverage": "Two runs per case. Run 1 inside a command sandbox and run 2 outside it agreed on the main request count, permission denials, refusal texts after normalization and exit status. Results and files use run 2 outside it. Only run 2 establishes execution and changes for acceptEdits."
+}

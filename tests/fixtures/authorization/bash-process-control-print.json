@@ -1,0 +1,110 @@
+{
+  "case": "bash-process-control-print",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "fa95d5f3-f1e0-43e3-a5b6-eb5bc332d28b",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "conditions": [
+    "the conditions of authorization/bash-failures-print.json (fresh directories, environment, git egress guard, trusted workspace, no settings file, stdin at end of file, Git for Windows' bash from its default location, the process list 1 s after exit), with the refusing logger on this node's assigned port 127.0.0.1:19130",
+    "cases 1 and 2 pass --allowedTools Bash, so each call runs without a prompt. Case 3 passes no rule and no mode",
+    "the mock (tools/mock-provider with one --queue-events script per call and --target-model claude-opus-5-5) answers the first main requests with one six-event Bash tool_use turn each, in the order of the case's calls below, and every later request with 'Mock reply.'"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--queue-events", "queue-1.sse", "…", "--target-model", "claude-opus-5-5"]
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["-p", "Run the checks.", "--allowedTools", "Bash", "--output-format", "json"],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "timeout above the maximum, stderr only, and the output-size threshold",
+      "argv": ["-p", "Run the checks.", "--allowedTools", "Bash", "--output-format", "json"],
+      "calls": [
+        { "id": "toolu_c08_090501", "input": { "command": "echo c08-max", "description": "Echo with a long timeout", "timeout": 700000 } },
+        { "id": "toolu_c08_090502", "input": { "command": "echo c08-err-only >&2", "description": "Write to stderr only" } },
+        { "id": "toolu_c08_090503", "input": { "command": "head -c 29999 /dev/zero | tr '\\0' x", "description": "Print 29999 characters" } },
+        { "id": "toolu_c08_090504", "input": { "command": "head -c 30000 /dev/zero | tr '\\0' x", "description": "Print 30000 characters" } },
+        { "id": "toolu_c08_090505", "input": { "command": "head -c 30001 /dev/zero | tr '\\0' x", "description": "Print 30001 characters" } }
+      ],
+      "expect": {
+        "toolResults": [
+          { "tool_use_id": "toolu_c08_090501", "type": "tool_result", "content": "c08-max", "is_error": false },
+          { "tool_use_id": "toolu_c08_090502", "type": "tool_result", "content": "c08-err-only", "is_error": false },
+          { "tool_use_id": "toolu_c08_090503", "type": "tool_result", "content": "{x*29999}", "is_error": false },
+          { "tool_use_id": "toolu_c08_090504", "type": "tool_result", "content": "{x*30000}", "is_error": false },
+          { "tool_use_id": "toolu_c08_090505", "type": "tool_result", "content": "<persisted-output>\nOutput too large (29.3KB). Full output saved to: {profile}\\projects\\{projectKey}\\{sessionId}\\tool-results\\{id9}.txt\n\nPreview (first 2KB):\n{x*2000}\n...\n</persisted-output>", "is_error": false }
+        ],
+        "savedFile": "projects/{projectKey}/{sessionId}/tool-results/{id9}.txt in the profile holds the whole output: 30001 bytes of 'x', no line end",
+        "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "num_turns": 6, "result": "Mock reply.", "permission_denials": [] },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "processesLeft": []
+      }
+    },
+    {
+      "name": "long sleeps",
+      "argv": ["-p", "Wait a while.", "--allowedTools", "Bash", "--output-format", "json"],
+      "calls": [
+        { "id": "toolu_c08_090507", "input": { "command": "sleep 25", "description": "Wait 25 seconds" } },
+        { "id": "toolu_c08_090508", "input": { "command": "sleep 25; echo c08-after", "description": "Wait, then echo" } },
+        { "id": "toolu_c08_090509", "input": { "command": "sleep 24.5 && echo c08-short", "description": "Wait just under the threshold" } },
+        { "id": "toolu_c08_090510", "input": { "command": "sleep 25", "description": "Wait in the background", "run_in_background": true } }
+      ],
+      "expect": {
+        "toolResults": [
+          { "type": "tool_result", "content": "<tool_use_error>Blocked: standalone sleep 25. To wait for a condition, use Monitor with an until-loop (e.g. `until <check>; do sleep 2; done`). To wait for a command you started, use run_in_background: true. Do not chain shorter sleeps to work around this block.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_c08_090507" },
+          { "type": "tool_result", "content": "<tool_use_error>Blocked: sleep 25 followed by: echo c08-after. To wait for a condition, use Monitor with an until-loop (e.g. `until <check>; do sleep 2; done`). To wait for a command you started, use run_in_background: true. Do not chain shorter sleeps to work around this block.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_c08_090508" },
+          { "tool_use_id": "toolu_c08_090509", "type": "tool_result", "content": "c08-short", "is_error": false },
+          { "tool_use_id": "toolu_c08_090510", "type": "tool_result", "content": "Command running in background with ID: {taskId}. Output is being written to: {temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output. You will be notified when it completes. To check interim output, use Read on that file path.", "is_error": false }
+        ],
+        "sixthRequest": "when the background sleep ends, a sixth request carries the task notification of authorization/bash-failures-print.json for toolu_c08_090510, with <summary>Background command \"Wait in the background\" completed (exit code 0)</summary>",
+        "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "num_turns": 1, "result": "Mock reply.", "result_index": 1, "origin": { "kind": "task-notification", "producer": "session-task", "runId": "{runId}" }, "permission_denials": [] },
+        "stdoutNote": "the single JSON object printed is the result of the notification turn (result_index 1, num_turns 1, with the origin member); the first turn's result is not printed",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "processesLeft": []
+      }
+    },
+    {
+      "name": "timeout clamped by BASH_MAX_TIMEOUT_MS, no rule",
+      "argv": ["-p", "Run the slow command.", "--output-format", "json"],
+      "environment": { "BASH_DEFAULT_TIMEOUT_MS": "1000", "BASH_MAX_TIMEOUT_MS": "2000" },
+      "calls": [
+        { "id": "toolu_c08_090506", "input": { "command": "sleep 8; echo c08-late", "description": "Wait past the clamped timeout", "timeout": 5000 } }
+      ],
+      "expect": {
+        "toolResults": [
+          { "type": "tool_result", "content": "Exit code 143\nCommand timed out after 2s", "is_error": true, "tool_use_id": "toolu_c08_090506" }
+        ],
+        "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "num_turns": 2, "result": "Mock reply.", "permission_denials": [] },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "processesLeft": [],
+        "note": "with no rule and no mode the read-free command still runs: 'sleep 8; echo c08-late' needs no prompt in print mode. The requested 5000 ms is cut to BASH_MAX_TIMEOUT_MS; c08-late is never printed"
+      }
+    }
+  ],
+  "expected": {
+    "timeoutAboveMaximum": "a timeout input above the 600000 ms maximum is not refused: the call runs and returns its output. By static reading the value is clamped to the maximum (BASH_MAX_TIMEOUT_MS when set, else 600000); case 3 shows the clamp with the variable set",
+    "stderrOnly": "output written only to stderr with exit code 0 is the result's content as is, with is_error false and no 'Exit code' line",
+    "outputThreshold": "the threshold is 30000 characters: 29999 and 30000 characters come back inline, 30001 are saved to the profile and replaced by the <persisted-output> text with a 2000-character preview, '\\n...\\n' and the closing tag. The size line rounds 30001 bytes to '29.3KB'",
+    "sleepBlock": "a command whose first segment is 'sleep N' with N of 25 or more is refused before it runs, as a <tool_use_error> with is_error true and no 'Exit code' line: 'standalone sleep N' when the command is only the sleep, 'sleep N followed by: {rest}' when more follows. 'sleep 24.5' runs. A background sleep is not refused",
+    "providerRequests": "6, 6 and 2 per run, all to claude-opus-5-5, each offering the 14 tool names",
+    "toolResultKeyOrder": "type, content, is_error, tool_use_id for an error result; tool_use_id, type, content, is_error false for the others; cache_control follows",
+    "files": "profile, temporary directory and Credential Manager as authorization/bash-failures-print.json; the threshold case adds projects/{projectKey}/{sessionId}/tool-results/{id9}.txt; no workspace entry; the git stub logged nothing; no non-loopback connection; the proxy logger recorded no request from the run",
+    "staticReading": "chunk-apeq4vjx.js: the sleep block applies when the first command segment matches /^sleep\\s+(\\d+(?:\\.\\d*)?)\\s*$/ and its seconds are at least 25; the message is built from 'standalone sleep {n}' or 'sleep {n} followed by: {rest}'. The default and maximum timeouts are 120000 and 600000 ms, read from BASH_DEFAULT_TIMEOUT_MS and BASH_MAX_TIMEOUT_MS; the output limit is 30000, read from BASH_MAX_OUTPUT_LENGTH"
+  },
+  "normalizations": [
+    "{x*n} stands for n characters 'x'. {profile} and {temp} are the run's profile and temporary directories, {projectKey} the workspace's project key, {sessionId}, {id9}, {hex16}, {taskId} and {runId} the run's random identifiers.",
+    "The tool_result object is compared without its cache_control member. Usage, cost, timing and ID fields of the result object are not compared."
+  ],
+  "timings": "not compared. From launch to exit, the long-sleep case took 50.97–51.04 s and the clamp case 3.36–5.24 s; in the clamp case the second request came 2.64–3.71 s after the first (observed minimum and maximum of the two runs, evidence fa95d5f3-f1e0-43e3-a5b6-eb5bc332d28b)",
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout (volatile fields and origin.runId removed), stderr, exit status, every request's model, tool names, roles and tool_results, every directory entry and the processes left. Not covered in print mode: a background command still running when a turn ends with no notification (the process waits for it), BASH_MAX_OUTPUT_LENGTH, and a 'sleep' after another command. The interactive ctrl+b, task panel and exit while a command runs are in authorization/bash-process-control-120x40.json."
+}

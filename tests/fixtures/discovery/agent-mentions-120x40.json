@@ -1,0 +1,528 @@
+{
+ "case": "agent-mentions-120x40",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "17180a8e-1c4a-4563-89ec-f5dec817ec99",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "fresh profile, home, app data, temporary and workspace directories for each run, all in one run directory under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH (System32, Windows, Wbem, WindowsPowerShell), plus Git for Windows' cmd directory where a case says git is on PATH; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; NO_PROXY=127.0.0.1,localhost; HTTPS_PROXY and HTTP_PROXY at a refusing loopback logger on the node's assigned proxy port (measured: 127.0.0.1:19110), which answers every connection with 403; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok')",
+  "seeded onboarding: before launch 1 the probe wrote the profile's .claude.json (hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters in customApiKeyResponses.approved, and hasTrustDialogAccepted true for the workspace, keyed by the path with forward slashes) and settings.json ({\"theme\": \"auto\"}). No onboarding screen or trust dialog was shown",
+  "launch 1 of every run is the seeded profile's first start: the composer, 8 s idle, then Ctrl+C twice. In it the comparator tried the official plugin marketplace through the proxy (CONNECT downloads.claude.ai:443), which the logger refused; the attempt is recorded in .claude.json with a retry time. The measured launches are relaunches into that profile and workspace; git is not on PATH, so the attempt is recorded with fail reason git_unavailable and a next retry 7,200,000 ms after it, and no measured launch opened a proxy connection. Precondition (fixtures/discovery/warmup-marketplace-record-120x40.json, evidence 43c5b924-c44d-453c-b6a5-bc19eee4b0ef): the measured launches' empty proxyEvents hold only because launch 1 recorded the marketplace attempt in .claude.json (officialMarketplaceAutoInstallAttempted true, a next retry time after the measured launch's start) before its Ctrl+C. On an idle machine that took under 1 s from the composer's first frame; with every logical processor busy it took up to 8.6 s, past the 8 s idle, so a run that repeats this case checks the record before the measured launch instead of relying on the idle time. Without the record the measured launch makes the attempt itself and its proxyEvents are not empty; without git the attempt is the single CONNECT downloads.claude.ai:443 and the record's fail reason is git_unavailable (this fixture's rows were not re-run without the record)",
+  "API key profile without a claude.ai account; default model and effort; ANTHROPIC_API_KEY held a dummy key beginning 'sk-ant-api03-', sent as x-api-key with no Authorization header; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset",
+  "keys are win32-input-mode records; typed text is sent in one write",
+  "a probe watcher polled the profile's top level, sessions/ and backups/ and the temporary directory's claude/ tree about once a millisecond in every launch (as in evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc)",
+  "the workspace is not a git repository and holds README.md ('# Probe workspace'), notes.txt ('notes') and src/lib.rs ('pub fn lib() {}'), each ending with a newline; before launch 1 the probe wrote the agent files of 'contributions'",
+  "nothing is submitted to the model",
+  "three run-directory forms, two runs each (runDirForms)"
+ ],
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [],
+ "stdinUtf8": null,
+ "summary": "user and project agents (agents/*.md) in the @ mention list, the agent column and name clashes, and how the run directory's path changes the rows",
+ "runDirForms": {
+  "A": "{runDir} is {labelDir}\\kq1 or {labelDir}\\kq2: no folder from the drive root down to the folders that hold the loaded agent files ({profileDir}\\agents\\ and {workspace}\\.claude\\agents\\) has a path that holds the letters of 'shared' or 'no-desc' in order, and of those folders only these two agents\\ folders hold the letters of 'agent', so the only absolute paths that match are the loaded agent files themselves and, for 'agent', their agents\\ folders",
+  "B": "{runDir} is {labelDir}\\shared-agent-no-desc-1 or -2: the run directory's own name holds every query's letters in order, so the run directory and every folder below it that holds a loaded agent file also match",
+  "C": "{runDir} is {labelDir}\\shared-agent-no-descx-1 or -2: form B's name one character longer",
+  "labelDir": "{labelDir} is the folder that holds this evidence's run directories, 21 characters long with the drive and two folders below the drive root; no query's letters occur in it in order. {runDir} is a run directory in it, named as runDirForms says."
+ },
+ "pathDependence": "Yes. Rows with an absolute path depend on the run directory. With '@shared', form A lists the absolute paths of the profile's and the workspace's shared-agent.md and of the profile's agent-with-a-much-longer-probe-name.md on rows 33-35; forms B and C list the run directory itself on row 33 and push the last of those below the fifth row. With '@no-desc', form A lists only the profile's no-description-agent.md; forms B and C add the run directory and the folders below it that lead to the loaded agent files. With '@agent' the five visible rows agree in all forms, because the agents rank above the absolute paths, but the last entry of the whole list differs. The bare '@', the agent rows, the selection and the label Enter inserts agreed in all three forms",
+ "contributions": {
+  "profile": {
+   "agents/probe-user-agent.md": "---\nname: probe-user-agent\ndescription: Probe user agent for mention checks\n---\nYou are a probe agent.\n",
+   "agents/shared-agent.md": "---\nname: shared-agent\ndescription: Shared agent (user copy)\n---\nYou are a probe agent.\n",
+   "agents/agent-with-a-much-longer-probe-name.md": "---\nname: agent-with-a-much-longer-probe-name\ndescription: Probe agent whose description is long enough to be cut at the end of the mention row\n---\nYou are a probe agent.\n",
+   "agents/no-description-agent.md": "---\nname: no-description-agent\n---\nYou are a probe agent without a description.\n"
+  },
+  "workspace": {
+   ".claude/agents/probe-project-agent.md": "---\nname: probe-project-agent\ndescription: Probe project agent for mention checks\n---\nYou are a probe agent.\n",
+   ".claude/agents/shared-agent.md": "---\nname: shared-agent\ndescription: Shared agent (project copy)\n---\nYou are a probe agent.\n"
+  }
+ },
+ "agents": {
+  "listed": [
+   "agent-with-a-much-longer-probe-name",
+   "probe-project-agent",
+   "probe-user-agent",
+   "shared-agent (project copy)",
+   "the six built-in agents of file-mention.json"
+  ],
+  "notListed": {
+   "no-description-agent": "no description in its front matter"
+  },
+  "clash": "a user agent and a project agent with the same name: the project agent is listed (the opposite of commands, where the user command wins)",
+  "row": "'* ' at cell 4, the name and ' (agent)', padded to 6 + the longest label in the list + 3, then the description cut to 60 cells ending with '…' when longer",
+  "listLimit": "the merged list shows at most 15 rows: with '@agent' (launch 3) it holds 15, while more files match, such as the relative path .claude\\agents\\shared-agent.md"
+ },
+ "staticReading": "an agent file's front matter needs a string 'name' and a string 'description'; without either the file is reported as an error and not loaded. The @ list merges file suggestions, scored on the path and taken from a file index that holds the workspace's files plus the absolute paths of the configuration files the comparator loaded and of every folder above them, with agent suggestions, and sorts them by score, so an absolute path that holds the query's letters in order joins the list and its rank depends on the whole path. The @ list merges file suggestions, scored on the path and taken from a file index that holds the workspace's files plus the absolute paths of the configuration files the comparator loaded and of every folder above them, with agent suggestions, and sorts them by score, so an absolute path that holds the query's letters in order joins the list and its rank depends on the whole path",
+ "launches": [
+  {
+   "name": "launch 2",
+   "steps": [
+    {
+     "input": {
+      "text": "@"
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "31": "    + .claude\\",
+      "32": "    + notes.txt",
+      "33": "    + README.md",
+      "34": "    + src\\",
+      "35": "    * agent-with-a-much-longer-probe-name (agent)   Probe agent whose description is long enough to be cut at t…",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 37,
+      "column": 3
+     },
+     "note": "files, then agents in case-insensitive order; the agent column is 52: 6 + 'agent-with-a-much-longer-probe-name (agent)' (43 cells) + 3"
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "repeat": 16
+     },
+     "selected": [
+      "+ .claude\\",
+      "+ notes.txt",
+      "+ README.md",
+      "+ src\\",
+      "* agent-with-a-much-longer-probe-name (agent)   Probe agent whose description is long enough to be cut at t…",
+      "{agentRow 'claude'}",
+      "{agentRow 'claude-code-guide'}",
+      "{agentRow 'Explore'}",
+      "{agentRow 'general-purpose'}",
+      "{agentRow 'Plan'}",
+      "* probe-project-agent (agent)                   Probe project agent for mention checks",
+      "* probe-user-agent (agent)                      Probe user agent for mention checks",
+      "* shared-agent (agent)                          Shared agent (project copy)",
+      "{agentRow 'statusline-setup'}",
+      "+ .claude\\",
+      "+ notes.txt"
+     ],
+     "note": "four files and ten agents; the 15th press wraps to the first. no-description-agent is not an agent here, and shared-agent appears once, with the project copy's description"
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ @",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "text": "@shared",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "31": "    + .claude\\agents\\shared-agent.md",
+      "32": "    * shared-agent (agent)   Shared agent (project copy)",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @shared",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "pathDependentRows": {
+      "rows": [
+       33,
+       35
+      ],
+      "A": {
+       "33": "    + {profileDir}\\agents\\shared-agent.md",
+       "34": "    + {workspace}\\.claude\\agents\\shared-agent.md",
+       "35": "    + {profileDir}\\agents\\agent-with-a-much-longer-probe-name.md"
+      },
+      "B, C": {
+       "33": "    + {runDir}\\",
+       "34": "    + {profileDir}\\agents\\shared-agent.md",
+       "35": "    + {workspace}\\.claude\\agents\\shared-agent.md"
+      }
+     },
+     "note": "one shared-agent row, the project copy. The other rows are files: the workspace copy by its relative path, then absolute paths of agent files in the profile and the workspace. With a query, the comparator's file index includes the absolute paths of the configuration files it loaded; which absolute paths appear, and in which order, depends on the run directory (pathDependentRows); which absolute paths appear, and in which order, depends on the run directory (pathDependentRows)"
+    },
+    {
+     "input": {
+      "text": "@agent",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "31": "    + .claude\\agents\\",
+      "32": "    * agent-with-a-much-longer-probe-name (agent)   Probe agent whose description is long enough to be cut at t…",
+      "33": "    * shared-agent (agent)                          Shared agent (project copy)",
+      "34": "    * probe-user-agent (agent)                      Probe user agent for mention checks",
+      "35": "    * probe-project-agent (agent)                   Probe project agent for mention checks",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @agent",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "repeat": 3
+     },
+     "selected": [
+      "+ .claude\\agents\\",
+      "* agent-with-a-much-longer-probe-name (agent)   Probe agent whose description is long enough to be cut at t…",
+      "* shared-agent (agent)                          Shared agent (project copy)"
+     ]
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       37
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ @\"shared-agent (agent)\""
+     },
+     "drawnCursor": {
+      "row": 37,
+      "column": 26
+     },
+     "note": "Enter on an agent inserts its label in double quotes, because it holds a space, and one space"
+    },
+    {
+     "input": {
+      "text": "@no-desc",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ @no-desc",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "pathDependentRows": {
+      "rows": [
+       31,
+       35
+      ],
+      "A": {
+       "35": "    + {profileDir}\\agents\\no-description-agent.md"
+      },
+      "B, C": {
+       "31": "    + {profileDir}\\agents\\no-description-agent.md",
+       "32": "    + {runDir}\\",
+       "33": "    + {workspace}\\",
+       "34": "    + {profileDir}\\",
+       "35": "    + {workspace}\\.claude\\"
+      }
+     },
+     "note": "the agent file without a description is offered only as a file"
+    },
+    {
+     "input": {
+      "keys": [
+       "Ctrl+C",
+       "Ctrl+C"
+      ]
+     },
+     "exitCode": 0,
+     "mainScreenAfterExit": {},
+     "note": "the main screen is blank after exit: nothing was submitted, and the comparator printed no resume line"
+    }
+   ],
+   "files": {},
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}"
+   ],
+   "mockRequests": [],
+   "proxyEvents": []
+  },
+  {
+   "name": "whole lists: launch 3",
+   "steps": [
+    {
+     "input": {
+      "text": "@shared"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "repeat": 16
+     },
+     "selectedByForm": {
+      "A": [
+       "+ .claude\\agents\\shared-agent.md",
+       "* shared-agent (agent)   Shared agent (project copy)",
+       "+ {profileDir}\\agents\\shared-agent.md",
+       "+ {workspace}\\.claude\\agents\\shared-agent.md",
+       "+ {profileDir}\\agents\\agent-with-a-much-longer-probe-name.md",
+       "+ .claude\\agents\\shared-agent.md",
+       "* shared-agent (agent)   Shared agent (project copy)",
+       "+ {profileDir}\\agents\\shared-agent.md",
+       "+ {workspace}\\.claude\\agents\\shared-agent.md",
+       "+ {profileDir}\\agents\\agent-with-a-much-longer-probe-name.md",
+       "+ .claude\\agents\\shared-agent.md",
+       "* shared-agent (agent)   Shared agent (project copy)",
+       "+ {profileDir}\\agents\\shared-agent.md",
+       "+ {workspace}\\.claude\\agents\\shared-agent.md",
+       "+ {profileDir}\\agents\\agent-with-a-much-longer-probe-name.md",
+       "+ .claude\\agents\\shared-agent.md"
+      ],
+      "B, C": [
+       "+ .claude\\agents\\shared-agent.md",
+       "* shared-agent (agent)   Shared agent (project copy)",
+       "+ {runDir}\\",
+       "+ {profileDir}\\agents\\shared-agent.md",
+       "+ {workspace}\\.claude\\agents\\shared-agent.md",
+       "+ {workspace}\\",
+       "+ {profileDir}\\",
+       "+ {workspace}\\.claude\\",
+       "+ {profileDir}\\agents\\",
+       "+ {workspace}\\.claude\\agents\\",
+       "+ {profileDir}\\agents\\probe-user-agent.md",
+       "+ {profileDir}\\agents\\no-description-agent.md",
+       "+ {workspace}\\.claude\\agents\\probe-project-agent.md",
+       "+ {profileDir}\\agents\\agent-with-a-much-longer-probe-name.md",
+       "+ .claude\\agents\\shared-agent.md",
+       "* shared-agent (agent)   Shared agent (project copy)"
+      ]
+     },
+     "note": "the whole list, wrapping to its first row after the last"
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     }
+    },
+    {
+     "input": {
+      "text": "@agent",
+      "afterDraft": ""
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "repeat": 16
+     },
+     "selectedByForm": {
+      "A": [
+       "+ .claude\\agents\\",
+       "* agent-with-a-much-longer-probe-name (agent)   Probe agent whose description is long enough to be cut at t…",
+       "* shared-agent (agent)                          Shared agent (project copy)",
+       "* probe-user-agent (agent)                      Probe user agent for mention checks",
+       "* probe-project-agent (agent)                   Probe project agent for mention checks",
+       "{agentRow 'general-purpose'}",
+       "{agentRow 'Plan'}",
+       "{agentRow 'Explore'}",
+       "{agentRow 'claude'}",
+       "{agentRow 'statusline-setup'}",
+       "{agentRow 'claude-code-guide'}",
+       "+ .claude\\agents\\probe-project-agent.md",
+       "+ {profileDir}\\agents\\",
+       "+ {workspace}\\.claude\\agents\\",
+       "+ {profileDir}\\agents\\shared-agent.md",
+       "+ .claude\\agents\\"
+      ],
+      "B, C": [
+       "+ .claude\\agents\\",
+       "* agent-with-a-much-longer-probe-name (agent)   Probe agent whose description is long enough to be cut at t…",
+       "* shared-agent (agent)                          Shared agent (project copy)",
+       "* probe-user-agent (agent)                      Probe user agent for mention checks",
+       "* probe-project-agent (agent)                   Probe project agent for mention checks",
+       "{agentRow 'general-purpose'}",
+       "{agentRow 'Plan'}",
+       "{agentRow 'Explore'}",
+       "{agentRow 'claude'}",
+       "{agentRow 'statusline-setup'}",
+       "{agentRow 'claude-code-guide'}",
+       "+ .claude\\agents\\probe-project-agent.md",
+       "+ {profileDir}\\agents\\",
+       "+ {workspace}\\.claude\\agents\\",
+       "+ {profileDir}\\agents\\probe-user-agent.md",
+       "+ .claude\\agents\\"
+      ]
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     }
+    },
+    {
+     "input": {
+      "text": "@no-desc",
+      "afterDraft": ""
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "repeat": 16
+     },
+     "selectedByForm": {
+      "A": [
+       "+ {profileDir}\\agents\\no-description-agent.md",
+       "+ {profileDir}\\agents\\no-description-agent.md",
+       "+ {profileDir}\\agents\\no-description-agent.md",
+       "+ {profileDir}\\agents\\no-description-agent.md",
+       "+ {profileDir}\\agents\\no-description-agent.md",
+       "+ {profileDir}\\agents\\no-description-agent.md",
+       "+ {profileDir}\\agents\\no-description-agent.md",
+       "+ {profileDir}\\agents\\no-description-agent.md",
+       "+ {profileDir}\\agents\\no-description-agent.md",
+       "+ {profileDir}\\agents\\no-description-agent.md",
+       "+ {profileDir}\\agents\\no-description-agent.md",
+       "+ {profileDir}\\agents\\no-description-agent.md",
+       "+ {profileDir}\\agents\\no-description-agent.md",
+       "+ {profileDir}\\agents\\no-description-agent.md",
+       "+ {profileDir}\\agents\\no-description-agent.md",
+       "+ {profileDir}\\agents\\no-description-agent.md"
+      ],
+      "B": [
+       "+ {profileDir}\\agents\\no-description-agent.md",
+       "+ {runDir}\\",
+       "+ {workspace}\\",
+       "+ {profileDir}\\",
+       "+ {workspace}\\.claude\\",
+       "+ {profileDir}\\agents\\",
+       "+ {workspace}\\.claude\\agents\\",
+       "+ {profileDir}\\agents\\shared-agent.md",
+       "+ {profileDir}\\agents\\probe-user-agent.md",
+       "+ {workspace}\\.claude\\agents\\shared-agent.md",
+       "+ {workspace}\\.claude\\agents\\probe-project-agent.md",
+       "+ {profileDir}\\agents\\agent-with-a-much-longer-probe-name.md",
+       "+ {profileDir}\\agents\\no-description-agent.md",
+       "+ {runDir}\\",
+       "+ {workspace}\\",
+       "+ {profileDir}\\"
+      ],
+      "C": [
+       "+ {profileDir}\\agents\\no-description-agent.md",
+       "+ {runDir}\\",
+       "+ {workspace}\\",
+       "+ {profileDir}\\",
+       "+ {workspace}\\.claude\\",
+       "+ {profileDir}\\agents\\",
+       "+ {workspace}\\.claude\\agents\\",
+       "+ {profileDir}\\agents\\shared-agent.md",
+       "+ {workspace}\\.claude\\agents\\shared-agent.md",
+       "+ {profileDir}\\agents\\probe-user-agent.md",
+       "+ {workspace}\\.claude\\agents\\probe-project-agent.md",
+       "+ {profileDir}\\agents\\agent-with-a-much-longer-probe-name.md",
+       "+ {profileDir}\\agents\\no-description-agent.md",
+       "+ {runDir}\\",
+       "+ {workspace}\\",
+       "+ {profileDir}\\"
+      ]
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Ctrl+C",
+       "Ctrl+C"
+      ]
+     },
+     "exitCode": 0,
+     "mainScreenAfterExit": {},
+     "note": "the main screen is blank after exit: nothing was submitted, and the comparator printed no resume line"
+    }
+   ],
+   "files": {},
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}"
+   ],
+   "mockRequests": [],
+   "proxyEvents": []
+  }
+ ],
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/slash-menu-120x40.json: {productName}, {assistantName}, {activeModelLabel} and {instructionsFile} in built-in descriptions, {ruleFullWidth}, {padTo118}, {bundledSkillDescription '/name'} for the menu description of a bundled skill or workflow (not copied; 'line k' marks the k-th row of a wrapping one) and {agentRow 'name'} for a built-in agent's mention row (the agent label, padding and a description cut to end with '…'; ' selected' when the row starts with '  ❯ '). {workspace} is the workspace path, {profileDir} the profile directory (CLAUDE_CONFIG_DIR) and {runDir} the run directory that holds both, all with backslashes. {labelDir} is the folder that holds this evidence's run directories, 21 characters long with the drive and two folders below the drive root; no query's letters occur in it in order. {runDir} is a run directory in it, named as runDirForms says. {labelDir} is the folder that holds this evidence's run directories, 21 characters long with the drive and two folders below the drive root; no query's letters occur in it in order. {runDir} is a run directory in it, named as runDirForms says.",
+  "{pid} and {hash} vary and are not compared, as in fixtures/discovery/filter-and-help.json. sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid} and {hash}.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), as in fixtures/terminal/composer-editing-120x40.json; prompt echoes in the transcript use an ordinary space. drawnCursor is the single inverse cell the comparator draws as its cursor.",
+  "Step inputs: text is typed in one write at the cursor. afterDraft \"\" means the driver first deleted the draft that the previous step left with Backspace presses (two more than its length) and typed the text into the empty composer. A text step without afterDraft is typed into the draft the previous step left, which is empty at the start of a launch. keys are sent in order. repeat n sends the keys n times, one press at a time once the screen has settled; 'selected' lists the selection after each press. Rows are read about 500 ms after the output that followed the input settled (400 ms of quiet), unless waitMs says otherwise. Whole-list steps without rows only set up the next step.",
+  "pathDependentRows gives, for the rows in its 'rows' range, each run-directory form's rows (runDirForms); both runs of a form agreed on them, and forms that agreed share one key. They are observed, not compared across forms: which absolute paths match a query, and where they rank, depend on the letters and the length of the folders above the workspace (staticReading). rows leaves that range out. drawnCursorByForm, selectedByForm, mockRequestsByForm and serverMethodsByForm are read the same way.",
+  "Row 35, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json. Row 35 is listed only when a menu row or notice holds it; footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
+  "Row 35, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json. Row 35 is listed only when a menu row or notice holds it; footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
+  "The profile's commands/, skills/, agents/ and plugins/ directories are the comparator's; Ryuzi's profile layout follows ADR 0004 (D2). The workspace's .claude/ directory (commands/, skills/, agents/, settings.local.json) is the comparator's project settings location; Ryuzi's is .ryuzi/ under ADR 0005 (D3). The suffixes, ordering, naming and precedence are the measured contract; the directories they come from follow ADR 0004 and ADR 0005.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch added, modified or removed, read from the step snapshots and the watcher (the key file's temporary sessions/{pid}.{hash}.key.tmp.{hex8} is left out, as in the earlier fixtures); timedTemp lists the file-watch probe claude/fswatch-probe-{hex12}/ and its file probe, read from the watcher. Both are timed effects, observed but not compared (ADR 0015); sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid}, {hash} and {hex12} and gives the order of the writes."
+ ],
+ "coverage": "Two runs of each run-directory form, each in its own fresh run directory (A: kq1 and kq2, B: shared-agent-no-desc-1 and -2, C: shared-agent-no-descx-1 and -2 of this evidence; first input 1.8 to 1.9 s after the composer's first frame), agreed within each form on every listed row, selection, drawn cursor, exit status, file change, mock request and proxy event of the measured launches after the normalizations; values given without a form agreed in all six runs. This restates the fixture of evidence 91518c7d-678a-43a5-acd4-135f1afb0c7b (run directories named run-agents-<n>, a first launch through onboarding and the trust dialog, and a proxy responder that answered two reachability checks), whose rows form A reproduces. Unverified: submitting an agent mention picked from this list (see fixtures/discovery/agent-and-resource-mentions-120x40.json for a typed one), agents from managed settings, an agent whose name clashes with a built-in agent, a git workspace, and the comparator's exact score weights"
+}

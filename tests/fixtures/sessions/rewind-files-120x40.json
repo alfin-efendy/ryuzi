@@ -1,0 +1,222 @@
+{
+  "case": "rewind-files-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "a4d7a0cc-f171-4f55-be19-1830034a45c2",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after each batch)",
+  "conditions": [
+    "the conditions of rewind-picker-open-cancel-120x40.json: fresh seeded profile, the same environment",
+    "case files: the workspace holds notes.txt 'line one\\nline two\\nline three\\n', log.txt 'log start\\n' and user.txt 'user original\\n'; settings.json allows Edit, Write, Read and Bash(echo x >> log.txt). The mock answers the claude-opus-5-5 requests in order with the five replies of rewind-picker-open-cancel-120x40.json, then Bash {\"command\": \"echo x >> log.txt\"} (toolu_p26_0006), text 'Delta reply.' and text 'Echo reply.'. After the fourth turn the driver, acting as the user outside the session, appends 'user line\\n' to notes.txt and rewrites user.txt to 'user changed\\n'",
+    "case filesbash: the workspace holds notes.txt only; settings.json allows Edit, Write, Read and Bash(echo y >> notes.txt). The mock answers with text 'Alpha reply.', the Edit of notes.txt (toolu_p26_0002), text 'Bravo reply.', Bash {\"command\": \"echo y >> notes.txt\"} (toolu_p26_0004), text 'Charlie reply.' and text 'Delta reply.'",
+    "the driver records the workspace files, the backups and the session file's record count before the restore, after it and after the next prompt"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "'Restore code' on an earlier prompt puts every file the session tracks back to its backup from the moment that prompt was sent and deletes tracked files that did not exist then. The conversation, the transcript on screen and the composer stay as they are, and nothing is written to the session file. Tracked means touched by Edit or Write in this session: such a file goes back whole, so a change the user made to it outside the session and a change a Bash command made to it are lost too. A file only Bash or only the user changed is not tracked and is left alone.",
+  "launches": [
+    {
+      "n": 1,
+      "label": "restore-files",
+      "case": "files",
+      "workingDirectory": "ws-a",
+      "argv": [],
+      "steps": [
+        {
+          "input": "the three prompts of rewind-picker-open-cancel-120x40.json, then 'Append to the log.' answered with the Bash call and 'Delta reply.'",
+          "rows": {
+            "28": "❯ Append to the log.",
+            "30": "  Ran 1 shell command",
+            "32": "● Delta reply.",
+            "34": "✻ {verb} for 0s · done {clock}"
+          },
+          "files": "ws-a: log.txt 'log start\\nx\\n', new.txt 'new file line 1\\nnew file line 2\\n', notes.txt 'line one\\nline 2 edited\\nline three\\n', user.txt 'user original\\n'. file-history/{S1}/: {hashNotes}@v1, {hashNotes}@v2, {hashNew}@v2. log.txt gets no backup and no record: the Bash call does not make a file tracked"
+        },
+        {
+          "input": "outside the session: notes.txt gets a fourth line 'user line', user.txt becomes 'user changed\\n'",
+          "files": "ws-a/notes.txt 'line one\\nline 2 edited\\nline three\\nuser line\\n', ws-a/user.txt 'user changed\\n'"
+        },
+        {
+          "input": { "text": "/rewind", "keys": ["Enter"], "waitFor": "(current)" },
+          "rows": {
+            "18": "{topRuleFullWidth}",
+            "19": "  Rewind",
+            "21": "  Restore the code and/or conversation to the point before…",
+            "23": "    Alpha topic.",
+            "24": "    No code changes",
+            "26": "    Edit the notes.",
+            "27": "    notes.txt +1 -1",
+            "29": "    Write a new file.",
+            "30": "    new.txt +2",
+            "32": "    Append to the log.",
+            "33": "    notes.txt +1",
+            "35": "  ❯ (current)",
+            "39": "  ↑/↓ to navigate · Enter to continue · Esc to cancel"
+          },
+          "note": "the last prompt's summary compares its snapshot with the files on disk, so the user's line in the tracked notes.txt is shown on the turn that ran the Bash call; the Bash change to log.txt and the user's change to user.txt are not shown anywhere"
+        },
+        {
+          "input": { "keys": ["Up", "Up", "Up", "Enter", "Down", "Down"], "waitFor": "Restore code" },
+          "rows": {
+            "20": "{topRuleFullWidth}",
+            "21": "  Rewind",
+            "23": "  Restore to the point before you sent this message:",
+            "25": "  │ Edit the notes.",
+            "26": "  │ ({age})",
+            "28": "  The conversation will be unchanged.",
+            "29": "  The code will be restored +1 -4 in notes.txt and new.txt.",
+            "31": "    1. Restore code and conversation",
+            "32": "    2. Restore conversation",
+            "33": "  ❯ 3. Restore code",
+            "34": "    4. Summarize from here",
+            "35": "    5. Summarize up to here",
+            "36": "    6. Never mind",
+            "38": "  ⚠ Restored files go back whole, losing later changes by anyone. Bash changes to other files are not undone."
+          },
+          "note": "+1 -4: notes.txt gets 'line two' back and loses 'line 2 edited' and 'user line'; new.txt loses its two lines"
+        },
+        {
+          "input": { "keys": ["Enter"] },
+          "rows": {
+            "17": "❯ Write a new file.",
+            "19": "● Write(new.txt)",
+            "24": "● Charlie reply.",
+            "28": "❯ Append to the log.",
+            "30": "  Ran 1 shell command",
+            "32": "● Delta reply.",
+            "34": "✻ {verb} for 0s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "note": "the panel closes to the screen from before '/rewind': the whole transcript is still there, the composer is empty, and no row tells of the restore",
+          "files": "ws-a/notes.txt 'line one\\nline two\\nline three\\n' (the user's line is gone with the edit); ws-a/new.txt deleted; ws-a/log.txt 'log start\\nx\\n' and ws-a/user.txt 'user changed\\n' untouched. The backups are unchanged and the session file is byte for byte as before (58 records)",
+          "requests": 0
+        },
+        {
+          "input": { "text": "After restore.", "keys": ["Enter"], "waitFor": "Echo reply." },
+          "rows": {
+            "22": "❯ Append to the log.",
+            "24": "  Ran 1 shell command",
+            "26": "● Delta reply.",
+            "30": "❯ After restore.",
+            "32": "● Echo reply."
+          },
+          "requests": [
+            "claude-haiku-5-5 session-title request",
+            "claude-opus-5-5: the whole history unchanged (the four turns with their tool_use and tool_result blocks, the Write of new.txt included), then [user: 'After restore.'] and a [system] message that starts 'Note: {workspace}\\notes.txt changed on disk since you last read it. That's usually deliberate, so take it as the current state rather than reverting it;'. Nothing names new.txt, which no longer exists, and nothing says that a restore was made"
+          ],
+          "sessionFile": "the new prompt's user record is a child of the last turn's turn_duration record: no branch. Its file-history-snapshot lists new.txt with backupFileName null at version 3 and notes.txt at version 3",
+          "files": "file-history/{S1}/{hashNotes}@v3 added, 'line one\\nline two\\nline three\\n'"
+        },
+        {
+          "input": { "text": "/rewind", "keys": ["Enter"], "waitFor": "(current)" },
+          "rows": {
+            "20": "    Alpha topic.",
+            "21": "    No code changes",
+            "23": "    Edit the notes.",
+            "24": "    notes.txt +1 -1",
+            "26": "    Write a new file.",
+            "27": "    new.txt +2",
+            "29": "    Append to the log.",
+            "30": "    2 files changed +1 -3",
+            "32": "    After restore.",
+            "33": "    No code changes",
+            "35": "  ❯ (current)"
+          },
+          "note": "the restore itself now reads as a change of the turn before it: '2 files changed +1 -3'. Every earlier prompt is still offered"
+        },
+        {
+          "input": { "keys": ["Esc", "Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0
+        }
+      ]
+    },
+    {
+      "n": 1,
+      "label": "restore-files-bash",
+      "case": "filesbash",
+      "workingDirectory": "ws-a",
+      "argv": [],
+      "steps": [
+        {
+          "input": "'Alpha topic.', 'Edit the notes.' (the Edit) and 'Append to the notes.' (the Bash call 'echo y >> notes.txt')",
+          "files": "ws-a/notes.txt 'line one\\nline 2 edited\\nline three\\ny\\n'. file-history/{S1}/: {hashNotes}@v1 (the original) and {hashNotes}@v2 ('line one\\nline 2 edited\\nline three\\n', taken when the third prompt was sent). The Bash call writes no backup and no record"
+        },
+        {
+          "input": { "text": "/rewind", "keys": ["Enter"], "waitFor": "(current)" },
+          "rows": {
+            "26": "    Alpha topic.",
+            "27": "    No code changes",
+            "29": "    Edit the notes.",
+            "30": "    notes.txt +1 -1",
+            "32": "    Append to the notes.",
+            "33": "    notes.txt +1",
+            "35": "  ❯ (current)"
+          },
+          "note": "a Bash change to a file that is already tracked shows up as a change of its turn"
+        },
+        {
+          "input": { "keys": ["Up", "Enter"], "waitFor": "Restore code and conversation" },
+          "rows": {
+            "25": "  │ Append to the notes.",
+            "28": "  The conversation goes back to before this message.",
+            "29": "  The code will be restored -1 in notes.txt."
+          }
+        },
+        {
+          "input": { "keys": ["Esc", "Up", "Enter", "Down", "Down"] },
+          "rows": {
+            "25": "  │ Edit the notes.",
+            "28": "  The conversation will be unchanged.",
+            "29": "  The code will be restored +1 -2 in notes.txt.",
+            "33": "  ❯ 3. Restore code"
+          }
+        },
+        {
+          "input": { "keys": ["Enter"] },
+          "rows": { "28": "❯ Append to the notes.", "30": "  Ran 1 shell command", "32": "● Charlie reply.", "37": "❯ " },
+          "files": "ws-a/notes.txt 'line one\\nline two\\nline three\\n': the Edit and the Bash line are both gone. Backups and session file unchanged (51 records)",
+          "requests": 0
+        },
+        {
+          "input": { "text": "After restore.", "keys": ["Enter"], "waitFor": "Delta reply." },
+          "files": "file-history/{S1}/{hashNotes}@v3 added, 'line one\\nline two\\nline three\\n'",
+          "rowsOfTheNextPanel": {
+            "29": "    Append to the notes.",
+            "30": "    notes.txt +1 -1",
+            "32": "    After restore.",
+            "33": "    No code changes"
+          }
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "rule": "the unit of a file restore is the tracked file, whole. What made the later changes (the model's Edit or Write, a Bash command, the user) does not matter; what matters is whether an Edit or Write of this session ever touched the file",
+    "files": {
+      "files": "before the restore: log.txt (Bash line), new.txt, notes.txt (edit and user line), user.txt (changed). After: log.txt (Bash line kept), notes.txt (original), user.txt (changed, kept); new.txt deleted. Session file 58 records before and after the restore, 66 after the next prompt",
+      "filesbash": "before: notes.txt with the edit and the Bash line. After: notes.txt original. Session file 51 records before and after the restore, 56 after the next prompt"
+    }
+  },
+  "negativePath": "untracked files (log.txt, user.txt) are neither restored nor mentioned; failures are in rewind-edges-120x40.json",
+  "staticReading": "Read from the bundle and not measured: when some files cannot be restored the panel shows 'Couldn't restore <n> file(s): the backup is missing or the file can't be written.' and, if files created since were kept, 'Kept <n> file(s) created since then, because a restore failed.'; the list has a summary form 'Can't restore <file> changed while a command ran' that no run produced",
+  "identity": {
+    "substitute": [],
+    "undecided": {
+      "fileHistory": "as rewind-backups-120x40.json"
+    }
+  },
+  "normalizations": [
+    "Placeholders and row conventions as in rewind-picker-open-cancel-120x40.json and rewind-confirmation-120x40.json.",
+    "'  Ran 1 shell command' is the collapsed row of a finished Bash call; its animated form while running is not compared."
+  ],
+  "coverage": "Two runs of each case in separate fresh profiles agreed on every step's rows after the normalizations, the exit status, the requests and their messages, the record sequence, the marks and the files left. Not covered: a restore to the last prompt or to '(current)', a tracked file the user deleted or made read-only (rewind-edges-120x40.json), files outside the workspace, a file in a new subfolder, line endings other than LF, a Bash command that creates a file, and the text of the 'changed on disk' note beyond its first sentence."
+}

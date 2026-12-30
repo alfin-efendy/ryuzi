@@ -1,0 +1,551 @@
+{
+  "case": "plugin-marketplace-add-rewrites-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "b0c917cd-d508-495b-a651-26391a0b2b7b",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped, stdin closed at once",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Offline in a command sandbox on 2026-12-15. HOME and USERPROFILE are {home}, APPDATA and LOCALAPPDATA are under AppData, and TEMP and TMP share {home}\\temp. Each variant has a fresh home, profile, workspace, AppData and temporary directory. Launches within a variant share them and start in {ws}. No -p, --model or keystrokes.",
+    "The .claude.json backup contains only projects[{wsFwd}].hasTrustDialogAccepted true. PATH contains system32, Windows, Wbem and WindowsPowerShell. Both proxy variables point at the dead loopback proxy.",
+    "provider.args lists case-supplied options. The mock process command line was not captured. The specified reply applies only to title requests. No requests were recorded.",
+    "Seed JSON uses two-space indentation, LF and no final newline unless given as literal bytes. Case settings and contributions override the defaults. No other settings or plugin records are seeded.",
+    "The four settings overrides are literal UTF-8 with no trailing newline. For those files a ReadDirectoryChangesW watcher followed the profile tree. The three sequential adds ran without the watcher."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [],
+    "reply": "ok",
+    "queue": []
+  },
+  "contributions": {
+    "market": "as in fixtures/extensions/plugin-marketplace-project-install-bytes-print.json#/contributions/market"
+  },
+  "argv": [
+    "plugin",
+    "marketplace",
+    "add",
+    "./market"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "add-rewrite-broken",
+      "userSettings": "{broken",
+      "argv": [
+        "plugin",
+        "marketplace",
+        "add",
+        "./market"
+      ],
+      "expect": {
+        "stdoutUtf8": "Adding marketplace…\n",
+        "stderrUtf8": "× Failed to add marketplace: Invalid JSON syntax in settings file at {profileDir}\\settings.json\n",
+        "stderr": {
+          "line": 1,
+          "length": 159
+        },
+        "exitCode": 1,
+        "files": {
+          "profile": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/afterPrep/profile/0 with {ws}\\market in both paths",
+          "userSettings": "{broken",
+          "bytesChanged": false,
+          "mtimeChanged": false
+        },
+        "watchEvents": [
+          {
+            "dtMs": 0,
+            "action": "added",
+            "path": "plugins/known_marketplaces.json.lock"
+          },
+          {
+            "dtMs": 3.521,
+            "action": "added",
+            "path": "plugins/known_marketplaces.json.tmp.{hex8}"
+          },
+          {
+            "dtMs": 3.648,
+            "action": "modified",
+            "path": "plugins/known_marketplaces.json.tmp.{hex8}"
+          },
+          {
+            "dtMs": 4.407,
+            "action": "renamed_old",
+            "path": "plugins/known_marketplaces.json.tmp.{hex8}"
+          },
+          {
+            "dtMs": 4.407,
+            "action": "renamed_new",
+            "path": "plugins/known_marketplaces.json"
+          },
+          {
+            "dtMs": 4.867,
+            "action": "removed",
+            "path": "plugins/known_marketplaces.json.lock"
+          },
+          {
+            "dtMs": 8.961,
+            "action": "added",
+            "path": "settings.json.lock"
+          },
+          {
+            "dtMs": 14.984,
+            "action": "removed",
+            "path": "settings.json.lock"
+          }
+        ]
+      }
+    },
+    {
+      "name": "add-rewrite-array",
+      "userSettings": "[]",
+      "argv": [
+        "plugin",
+        "marketplace",
+        "add",
+        "./market"
+      ],
+      "expect": {
+        "stdoutUtf8": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/0/stdoutUtf8",
+        "warning": {
+          "stream": "stdout",
+          "line": 2,
+          "length": 351,
+          "prefix": "‼ {profileDir}\\settings.json does not load (it is not a JSON object)",
+          "guidance": {
+            "offset": [
+              131,
+              351
+            ],
+            "length": 220,
+            "markers": [
+              "Claude Code"
+            ]
+          }
+        },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "files": {
+          "profile": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/afterPrep/profile/0 with {ws}\\market in both paths",
+          "userSettings": "[]\n",
+          "bytesChanged": true,
+          "mtimeChanged": true
+        },
+        "watchEvents": [
+          {
+            "dtMs": 0,
+            "action": "added",
+            "path": "plugins/known_marketplaces.json.lock"
+          },
+          {
+            "dtMs": 6.19,
+            "action": "added",
+            "path": "plugins/known_marketplaces.json.tmp.{hex8}"
+          },
+          {
+            "dtMs": 6.335,
+            "action": "modified",
+            "path": "plugins/known_marketplaces.json.tmp.{hex8}"
+          },
+          {
+            "dtMs": 7.298,
+            "action": "renamed_old",
+            "path": "plugins/known_marketplaces.json.tmp.{hex8}"
+          },
+          {
+            "dtMs": 7.298,
+            "action": "renamed_new",
+            "path": "plugins/known_marketplaces.json"
+          },
+          {
+            "dtMs": 7.817,
+            "action": "removed",
+            "path": "plugins/known_marketplaces.json.lock"
+          },
+          {
+            "dtMs": 14.812,
+            "action": "added",
+            "path": "settings.json.lock"
+          },
+          {
+            "dtMs": 37.951,
+            "action": "added",
+            "path": "settings.json.tmp.{pid}.{hex12}"
+          },
+          {
+            "dtMs": 40.778,
+            "action": "modified",
+            "path": "settings.json.tmp.{pid}.{hex12}"
+          },
+          {
+            "dtMs": 45.17,
+            "action": "modified",
+            "path": "settings.json.tmp.{pid}.{hex12}"
+          },
+          {
+            "dtMs": 49.339,
+            "action": "removed",
+            "path": "settings.json"
+          },
+          {
+            "dtMs": 49.416,
+            "action": "renamed_old",
+            "path": "settings.json.tmp.{pid}.{hex12}"
+          },
+          {
+            "dtMs": 49.416,
+            "action": "renamed_new",
+            "path": "settings.json"
+          },
+          {
+            "dtMs": 73.306,
+            "action": "removed",
+            "path": "settings.json.lock"
+          }
+        ]
+      }
+    },
+    {
+      "name": "add-rewrite-num42",
+      "userSettings": "42",
+      "argv": [
+        "plugin",
+        "marketplace",
+        "add",
+        "./market"
+      ],
+      "expect": {
+        "stdoutUtf8": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/0/stdoutUtf8",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "files": {
+          "profile": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/afterPrep/profile/0 with {ws}\\market in both paths",
+          "userSettings": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+          "bytesChanged": true,
+          "mtimeChanged": true
+        },
+        "watchEvents": [
+          {
+            "dtMs": 0,
+            "action": "added",
+            "path": "plugins/known_marketplaces.json.lock"
+          },
+          {
+            "dtMs": 4.275,
+            "action": "added",
+            "path": "plugins/known_marketplaces.json.tmp.{hex8}"
+          },
+          {
+            "dtMs": 4.366,
+            "action": "modified",
+            "path": "plugins/known_marketplaces.json.tmp.{hex8}"
+          },
+          {
+            "dtMs": 4.955,
+            "action": "renamed_old",
+            "path": "plugins/known_marketplaces.json.tmp.{hex8}"
+          },
+          {
+            "dtMs": 4.955,
+            "action": "renamed_new",
+            "path": "plugins/known_marketplaces.json"
+          },
+          {
+            "dtMs": 5.384,
+            "action": "removed",
+            "path": "plugins/known_marketplaces.json.lock"
+          },
+          {
+            "dtMs": 10.269,
+            "action": "added",
+            "path": "settings.json.lock"
+          },
+          {
+            "dtMs": 17.193,
+            "action": "added",
+            "path": "settings.json.tmp.{pid}.{hex12}"
+          },
+          {
+            "dtMs": 18.769,
+            "action": "modified",
+            "path": "settings.json.tmp.{pid}.{hex12}"
+          },
+          {
+            "dtMs": 21.351,
+            "action": "modified",
+            "path": "settings.json.tmp.{pid}.{hex12}"
+          },
+          {
+            "dtMs": 23.158,
+            "action": "removed",
+            "path": "settings.json"
+          },
+          {
+            "dtMs": 23.195,
+            "action": "renamed_old",
+            "path": "settings.json.tmp.{pid}.{hex12}"
+          },
+          {
+            "dtMs": 23.195,
+            "action": "renamed_new",
+            "path": "settings.json"
+          },
+          {
+            "dtMs": 33.211,
+            "action": "removed",
+            "path": "settings.json.lock"
+          }
+        ]
+      }
+    },
+    {
+      "name": "add-rewrite-ekm-array",
+      "userSettings": "{\"extraKnownMarketplaces\":[]}",
+      "argv": [
+        "plugin",
+        "marketplace",
+        "add",
+        "./market"
+      ],
+      "expect": {
+        "stdoutUtf8": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/0/stdoutUtf8",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "files": {
+          "profile": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/afterPrep/profile/0 with {ws}\\market in both paths",
+          "userSettings": "{\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}\n",
+          "bytesChanged": true,
+          "mtimeChanged": true
+        },
+        "watchEvents": [
+          {
+            "dtMs": 0,
+            "action": "added",
+            "path": "plugins/known_marketplaces.json.lock"
+          },
+          {
+            "dtMs": 5.157,
+            "action": "added",
+            "path": "plugins/known_marketplaces.json.tmp.{hex8}"
+          },
+          {
+            "dtMs": 5.283,
+            "action": "modified",
+            "path": "plugins/known_marketplaces.json.tmp.{hex8}"
+          },
+          {
+            "dtMs": 5.815,
+            "action": "renamed_old",
+            "path": "plugins/known_marketplaces.json.tmp.{hex8}"
+          },
+          {
+            "dtMs": 5.815,
+            "action": "renamed_new",
+            "path": "plugins/known_marketplaces.json"
+          },
+          {
+            "dtMs": 6.217,
+            "action": "removed",
+            "path": "plugins/known_marketplaces.json.lock"
+          },
+          {
+            "dtMs": 10.419,
+            "action": "added",
+            "path": "settings.json.lock"
+          },
+          {
+            "dtMs": 17.145,
+            "action": "added",
+            "path": "settings.json.tmp.{pid}.{hex12}"
+          },
+          {
+            "dtMs": 18.438,
+            "action": "modified",
+            "path": "settings.json.tmp.{pid}.{hex12}"
+          },
+          {
+            "dtMs": 21.142,
+            "action": "modified",
+            "path": "settings.json.tmp.{pid}.{hex12}"
+          },
+          {
+            "dtMs": 23.557,
+            "action": "removed",
+            "path": "settings.json"
+          },
+          {
+            "dtMs": 23.602,
+            "action": "renamed_old",
+            "path": "settings.json.tmp.{pid}.{hex12}"
+          },
+          {
+            "dtMs": 23.602,
+            "action": "renamed_new",
+            "path": "settings.json"
+          },
+          {
+            "dtMs": 35.598,
+            "action": "removed",
+            "path": "settings.json.lock"
+          }
+        ]
+      }
+    },
+    {
+      "name": "add-rewrite-second",
+      "contributions": "market and a copy at second/",
+      "userSettings": "{\n  \"disableAutoMode\": \"disable\"\n}",
+      "launches": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./market"
+          ],
+          "stdoutUtf8": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/0/stdoutUtf8",
+          "stderrUtf8": "",
+          "exitCode": 0,
+          "files": {
+            "sourcePath": "{ws}\\market",
+            "installLocation": "{ws}\\market",
+            "lastUpdated": "{isoTime1}",
+            "settingsSourcePath": "{ws}\\market",
+            "userSettingsKeys": [
+              "disableAutoMode",
+              "extraKnownMarketplaces"
+            ],
+            "settingsBytesChanged": true,
+            "settingsMtimeChanged": true,
+            "knownBytesChanged": true,
+            "knownMtimeChanged": true
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "./second"
+          ],
+          "stdoutUtf8": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/0/stdoutUtf8",
+          "stderrUtf8": "",
+          "exitCode": 0,
+          "stdout": [
+            {
+              "line": 2,
+              "length": 234,
+              "text": "  Marketplace 'c10-market' was already added from dir:{ws}\\market and now points at dir:{ws}\\second.",
+              "oldPath": [
+                54,
+                132
+              ],
+              "newPath": [
+                155,
+                233
+              ]
+            },
+            {
+              "line": 3,
+              "length": 107,
+              "omitted": {
+                "length": 107,
+                "markers": [
+                  "update"
+                ]
+              }
+            }
+          ],
+          "files": {
+            "sourcePath": "{ws}\\second",
+            "installLocation": "{ws}\\second",
+            "lastUpdated": "{isoTime2}",
+            "settingsSourcePath": "{ws}\\second",
+            "userSettingsKeys": [
+              "extraKnownMarketplaces",
+              "disableAutoMode"
+            ],
+            "settingsBytesChanged": true,
+            "settingsMtimeChanged": true,
+            "knownBytesChanged": true,
+            "knownMtimeChanged": true
+          }
+        },
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "{ws}\\second\\"
+          ],
+          "stdoutUtf8": "Adding marketplace…√ Marketplace 'c10-market' already on disk — declared in user settings\n",
+          "alreadyOnDisk": {
+            "line": 1,
+            "length": 89,
+            "offset": [
+              46,
+              61
+            ]
+          },
+          "stderrUtf8": "",
+          "exitCode": 0,
+          "files": {
+            "sourcePath": "{ws}\\second",
+            "installLocation": "{ws}\\second",
+            "lastUpdated": "{isoTime2}",
+            "settingsSourcePath": "{ws}\\second",
+            "userSettingsKeys": [
+              "extraKnownMarketplaces",
+              "disableAutoMode"
+            ],
+            "settingsBytesChanged": false,
+            "settingsMtimeChanged": true,
+            "knownBytesChanged": false,
+            "knownMtimeChanged": false
+          }
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "writeOrder": "In all four watched adds, plugins/known_marketplaces.json was renamed into place and its lock removed before settings.json.lock appeared. Only the broken JSON case ended without a settings rename.",
+    "requests": [],
+    "network": "no non-loopback endpoint observed",
+    "processes": "no leftover process recorded"
+  },
+  "identity": {
+    "substitutions": {
+      "pluginFiles": ".claude-plugin/ becomes .ryuzi-plugin/ in manifest paths (ADR 0046)",
+      "profile": "CLAUDE_CONFIG_DIR, .claude.json and CLAUDE_CODE_DISABLE_CLAUDE_MDS (ADR 0004)"
+    },
+    "undecided": {
+      "settingsWarning": "Claude Code in the warning on stdout line 2"
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {profileDir} its profile subdirectory and {ws} its ws subdirectory, with backslashes. {wsFwd} uses forward slashes. Backslashes in JSON file contents are escaped.",
+    "{dummyKey} replaces the API key, {mockPort} and {proxyPort} the loopback ports and {sshStub} the shell and SSH stub paths in GIT_SSH_COMMAND.",
+    "stdoutUtf8 gives line 1 when further lines are listed separately.",
+    "Line numbers start at 1. Lengths and half-open offsets count characters before path substitution, excluding LF. Each nonempty stream ends in LF. References use zero-based array indices.",
+    "{isoTime1} and {isoTime2} are distinct lastUpdated values. Reuse indicates equality. The paths under source and installLocation belong to c10-market in known_marketplaces.json. settingsSourcePath is extraKnownMarketplaces.c10-market.source.path.",
+    "Watcher paths are relative to the profile. {pid}, {hex8} and {hex12} replace the process ID and hex suffixes. dtMs is elapsed time in milliseconds from the first matching event, rounded to three decimals. Only events on the two files and their locks and temporary files are shown."
+  ],
+  "coverage": "F10. marketplace-add-rewrites had 5 variants with one run each. No cross-run comparison. Event order and delays describe the four observed writes. There are no timing bounds or observations of competing writers."
+}

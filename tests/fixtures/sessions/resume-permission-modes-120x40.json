@@ -1,0 +1,577 @@
+{
+  "case": "resume-permission-modes-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "3ccb6daf-1bc4-42d1-9b75-a998529edeee",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Two interactive launches inside a command sandbox in the same trusted {ws} per run. Fresh home, profile, app data and temporary directories for each run. No workspace files seeded.",
+    "The profile's .claude.json starts with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the last 20 characters of the dummy key approved in customApiKeyResponses and projects for this workspace with hasTrustDialogAccepted true. Each case gives the full {profile}\\settings.json as userSettings for both launches.",
+    "No inherited environment. PATH contains System32, Windows, Wbem and WindowsPowerShell. HTTP_PROXY and HTTPS_PROXY point to an unused loopback port. GIT_SSH_COMMAND names a shell and an SSH stub.",
+    "One loopback mock per run. Launch 1 submits one prompt. Launch 2 sends no prompt. The picker cases type /resume and press Enter, then Enter on the only Session.",
+    "Each launch waits for the composer (for shortcuts, /effort or shift+tab to cycle), then takes the start snapshot after 1500 ms. The same delay follows each Shift+Tab and Down and each wait for a reply, question or picker entry. The choice-enter and pick-enter delays are 2500 and 3000 ms respectively.",
+    "The optional 20000 ms wait before plan-dialog did not match in any run. The two choices were visible at the snapshot. After a refusal the optional 20000 ms wait for the next reply also expired.",
+    "After the last snapshot the harness sends Ctrl+C twice and waits for exit. All exited with code 0 except launch 1 of r5-setdef-continue-accept. No leftover process or non-loopback endpoint was recorded."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "WT_SESSION": "{wtSession}"
+  },
+  "size": {"columns": 120, "rows": 40},
+  "argv": ["--model", "claude-opus-5-5", "--resume", "{S1}"],
+  "stdinUtf8": null,
+  "summary": "With permissions.defaultMode set to default, --resume and --continue restored plan mode. --continue and both forks restored accept edits. Selecting a saved plan in /resume replaced all three starting modes. After a dialog, --resume showed accept edits for the Write switch, manual mode for plan approval and plan mode for refusal.",
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse", "--queue-events", "queue-3.sse"],
+    "argsNote": "Omit the final --queue-events pair for the two-script cases. Each case's provider.scripts lists the six-event replies in file order. The requests.main array gives the request numbers that consumed them in order. A title request gets ok separately.",
+    "scripts": "The first script answered the first main request. Only approval with Enter in r5-approve-manual and the switch in r5-question-switch used the second script. Neither refusal used its queued completion. EXTRA_FALLBACK was always unused."
+  },
+  "cases": {
+    "r5-setdef-resume-plan": {
+      "userSettings": {"theme": "auto", "disableAutoMode": "disable", "permissions": {"defaultMode": "default"}},
+      "provider": {"scripts": [{"id": "msg_n28_c1_1", "text": "ALPHA_WORD_ONE"}, {"id": "msg_n28_c1_extra", "text": "EXTRA_FALLBACK"}]}
+    },
+    "r5-setdef-continue-plan": {
+      "userSettings": {"theme": "auto", "disableAutoMode": "disable", "permissions": {"defaultMode": "default"}},
+      "provider": {"scripts": [{"id": "msg_n28_c2_1", "text": "ALPHA_WORD_TWO"}, {"id": "msg_n28_c2_extra", "text": "EXTRA_FALLBACK"}]}
+    },
+    "r5-setdef-continue-accept": {
+      "userSettings": {"theme": "auto", "disableAutoMode": "disable", "permissions": {"defaultMode": "default"}},
+      "provider": {"scripts": [{"id": "msg_n28_c3_1", "text": "ALPHA_WORD_THREE"}, {"id": "msg_n28_c3_extra", "text": "EXTRA_FALLBACK"}]}
+    },
+    "r5-setdef-fork-accept": {
+      "userSettings": {"theme": "auto", "disableAutoMode": "disable", "permissions": {"defaultMode": "default"}},
+      "provider": {"scripts": [{"id": "msg_n28_c4_1", "text": "ALPHA_WORD_FOUR"}, {"id": "msg_n28_c4_extra", "text": "EXTRA_FALLBACK"}]}
+    },
+    "r5-setdef-cfork-accept": {
+      "userSettings": {"theme": "auto", "disableAutoMode": "disable", "permissions": {"defaultMode": "default"}},
+      "provider": {"scripts": [{"id": "msg_n28_c5_1", "text": "ALPHA_WORD_FIVE"}, {"id": "msg_n28_c5_extra", "text": "EXTRA_FALLBACK"}]}
+    },
+    "r5-pick-setaccept-plan": {
+      "userSettings": {"theme": "auto", "disableAutoMode": "disable", "permissions": {"defaultMode": "acceptEdits"}},
+      "provider": {"scripts": [{"id": "msg_n28_c6_1", "text": "ALPHA_WORD_SIX"}, {"id": "msg_n28_c6_extra", "text": "EXTRA_FALLBACK"}]}
+    },
+    "r5-pick-setdontask-plan": {
+      "userSettings": {"theme": "auto", "disableAutoMode": "disable", "permissions": {"defaultMode": "dontAsk"}},
+      "provider": {"scripts": [{"id": "msg_n28_c7_1", "text": "ALPHA_WORD_SEVEN"}, {"id": "msg_n28_c7_extra", "text": "EXTRA_FALLBACK"}]}
+    },
+    "r5-pick-setdef-plan": {
+      "userSettings": {"theme": "auto", "disableAutoMode": "disable", "permissions": {"defaultMode": "default"}},
+      "provider": {"scripts": [{"id": "msg_n28_c8_1", "text": "ALPHA_WORD_EIGHT"}, {"id": "msg_n28_c8_extra", "text": "EXTRA_FALLBACK"}]}
+    },
+    "r5-approve-accept": {
+      "userSettings": {"theme": "auto", "disableAutoMode": "disable"},
+      "provider": {
+        "scripts": [
+          {
+            "id": "msg_toolu_n28_epm9",
+            "tool_use": {"type": "tool_use", "id": "toolu_n28_epm9", "name": "ExitPlanMode", "input": {"plan": "1. Create a short note file.\n"}}
+          },
+          {"id": "msg_n28_c9_2", "text": "PLAN_ACCEPT_DONE"},
+          {"id": "msg_n28_c9_extra", "text": "EXTRA_FALLBACK"}
+        ]
+      }
+    },
+    "r5-approve-manual": {
+      "userSettings": {"theme": "auto", "disableAutoMode": "disable"},
+      "provider": {
+        "scripts": [
+          {
+            "id": "msg_toolu_n28_epm10",
+            "tool_use": {"type": "tool_use", "id": "toolu_n28_epm10", "name": "ExitPlanMode", "input": {"plan": "1. Create a short note file.\n"}}
+          },
+          {"id": "msg_n28_c10_2", "text": "PLAN_MANUAL_DONE"},
+          {"id": "msg_n28_c10_extra", "text": "EXTRA_FALLBACK"}
+        ]
+      }
+    },
+    "r5-question-switch": {
+      "userSettings": {"theme": "auto", "disableAutoMode": "disable"},
+      "provider": {
+        "scripts": [
+          {
+            "id": "msg_toolu_n28_wr11",
+            "tool_use": {"type": "tool_use", "id": "toolu_n28_wr11", "name": "Write", "input": {"file_path": "{ws}\\probe_note.txt", "content": "hello\n"}}
+          },
+          {"id": "msg_n28_c11_2", "text": "WRITE_DONE"},
+          {"id": "msg_n28_c11_extra", "text": "EXTRA_FALLBACK"}
+        ]
+      },
+      "files": {"workspaceAfterExit": ["probe_note.txt"], "probeNoteTxtBytesUtf8": "hello\n"}
+    }
+  },
+  "launches": [
+    {
+      "n": 1,
+      "label": "r5-setdef-resume-plan",
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5", "--session-id", "{S1}"],
+      "steps": [
+        {
+          "input": "as fixtures/authorization/mode-cycle-no-auto-120x40.json $.steps[0..2]",
+          "rows": {"39": "As in those steps at start, mode-1 and mode-2 respectively, with the agents suffix present in all three snapshots."}
+        },
+        {"input": {"text": "Say alpha.", "keys": ["Enter"], "waitFor": "ALPHA_WORD_ONE"}, "label": "p1", "mode": "plan", "agentsSuffix": false}
+      ],
+      "requests": {"title": 1, "main": [2]},
+      "prose": {"titleUser": 211, "system": 7394, "environment": 15329}
+    },
+    {
+      "n": 2,
+      "label": "r5-setdef-resume-plan",
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5", "--resume", "{S1}"],
+      "steps": [{"input": null, "label": "start", "rows": {"39": "  ⏸ plan mode on (shift+tab to cycle) · ← for agents"}, "mode": "plan"}],
+      "requests": 0
+    },
+    {
+      "n": 1,
+      "label": "r5-setdef-continue-plan",
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5"],
+      "steps": [
+        {
+          "input": "as fixtures/authorization/mode-cycle-no-auto-120x40.json $.steps[0..2]",
+          "rows": {"39": "As in those steps at start, mode-1 and mode-2 respectively, with the agents suffix present in all three snapshots."}
+        },
+        {"input": {"text": "Say alpha.", "keys": ["Enter"], "waitFor": "ALPHA_WORD_TWO"}, "label": "p1", "mode": "plan", "agentsSuffix": false}
+      ],
+      "requests": {"title": 1, "main": [2]},
+      "prose": {"titleUser": 211, "system": 7398, "environment": 15337}
+    },
+    {
+      "n": 2,
+      "label": "r5-setdef-continue-plan",
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5", "--continue"],
+      "steps": [{"input": null, "label": "start", "rows": {"39": "  ⏸ plan mode on (shift+tab to cycle) · ← for agents"}, "mode": "plan"}],
+      "requests": 0
+    },
+    {
+      "n": 1,
+      "label": "r5-setdef-continue-accept",
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5"],
+      "steps": [
+        {"input": null, "label": "start", "mode": "default"},
+        {"input": {"keys": ["Shift+Tab"]}, "footers": ["acceptEdits"]},
+        {"input": {"text": "Say alpha.", "keys": ["Enter"], "waitFor": "ALPHA_WORD_THREE"}, "label": "p1", "mode": "acceptEdits", "agentsSuffix": true}
+      ],
+      "requests": {"title": 1, "main": [2]},
+      "exit": "The 20000 ms wait for exit after both Ctrl+C keys did not match. The harness terminated launch 1 (49374) after p1 showed ALPHA_WORD_THREE.",
+      "prose": {"titleUser": 211, "system": 7402, "environment": 10375}
+    },
+    {
+      "n": 2,
+      "label": "r5-setdef-continue-accept",
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5", "--continue"],
+      "steps": [{"input": null, "label": "start", "rows": {"39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"}, "mode": "acceptEdits"}],
+      "requests": 0
+    },
+    {
+      "n": 1,
+      "label": "r5-setdef-fork-accept",
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5", "--session-id", "{S1}"],
+      "steps": [
+        {"input": null, "label": "start", "mode": "default"},
+        {"input": {"keys": ["Shift+Tab"]}, "footers": ["acceptEdits"]},
+        {"input": {"text": "Say alpha.", "keys": ["Enter"], "waitFor": "ALPHA_WORD_FOUR"}, "label": "p1", "mode": "acceptEdits", "agentsSuffix": true}
+      ],
+      "requests": {"title": 1, "main": [2]},
+      "prose": {"titleUser": 211, "system": 7394, "environment": 10371}
+    },
+    {
+      "n": 2,
+      "label": "r5-setdef-fork-accept",
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5", "--resume", "{S1}", "--fork-session"],
+      "steps": [{"input": null, "label": "start", "rows": {"39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"}, "mode": "acceptEdits"}],
+      "requests": 0
+    },
+    {
+      "n": 1,
+      "label": "r5-setdef-cfork-accept",
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5"],
+      "steps": [
+        {"input": null, "label": "start", "mode": "default"},
+        {"input": {"keys": ["Shift+Tab"]}, "footers": ["acceptEdits"]},
+        {"input": {"text": "Say alpha.", "keys": ["Enter"], "waitFor": "ALPHA_WORD_FIVE"}, "label": "p1", "mode": "acceptEdits", "agentsSuffix": true}
+      ],
+      "requests": {"title": 1, "main": [2]},
+      "prose": {"titleUser": 211, "system": 7396, "environment": 10372}
+    },
+    {
+      "n": 2,
+      "label": "r5-setdef-cfork-accept",
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5", "--continue", "--fork-session"],
+      "steps": [{"input": null, "label": "start", "rows": {"39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"}, "mode": "acceptEdits"}],
+      "requests": 0
+    },
+    {
+      "n": 1,
+      "label": "r5-pick-setaccept-plan",
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5"],
+      "steps": [
+        {"input": null, "label": "start", "mode": "acceptEdits"},
+        {"input": {"keys": ["Shift+Tab"]}, "footers": ["plan"]},
+        {"input": {"text": "alpha six", "keys": ["Enter"], "waitFor": "ALPHA_WORD_SIX"}, "label": "p1", "mode": "plan", "agentsSuffix": true}
+      ],
+      "requests": {"main": [1]},
+      "prose": {"system": 7396, "environment": 15329}
+    },
+    {
+      "n": 2,
+      "label": "r5-pick-setaccept-plan",
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5"],
+      "steps": [
+        {"input": null, "label": "start", "mode": "acceptEdits"},
+        {"input": {"text": "/resume", "keys": ["Enter"], "waitFor": "alpha six"}, "label": "res-picker", "rows": {"35": "  ❯ alpha six"}},
+        {"input": {"keys": ["Enter"]}, "label": "pick-enter", "rows": {"39": "  ⏸ plan mode on (shift+tab to cycle) · ← for agents"}, "mode": "plan"}
+      ],
+      "requests": 0
+    },
+    {
+      "n": 1,
+      "label": "r5-pick-setdontask-plan",
+      "variant": "two Shift+Tab presses",
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5"],
+      "steps": [
+        {"input": null, "label": "start", "mode": "dontAsk"},
+        {"input": {"keys": ["Shift+Tab", "Shift+Tab"]}, "footers": ["default", "acceptEdits"]},
+        {"input": {"text": "alpha seven", "keys": ["Enter"], "waitFor": "ALPHA_WORD_SEVEN"}, "label": "p1", "mode": "acceptEdits", "agentsSuffix": false}
+      ],
+      "requests": {"title": 1, "main": [2]},
+      "prose": {"titleUser": 212, "system": 7398, "environment": 10373}
+    },
+    {
+      "n": 2,
+      "label": "r5-pick-setdontask-plan",
+      "variant": "two Shift+Tab presses",
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5"],
+      "steps": [
+        {"input": null, "label": "start", "mode": "dontAsk"},
+        {"input": {"text": "/resume", "keys": ["Enter"], "waitFor": "alpha seven"}, "label": "res-picker", "rows": {"35": "  ❯ alpha seven"}},
+        {"input": {"keys": ["Enter"]}, "label": "pick-enter", "rows": {"39": "  ⏵⏵ don't ask on (shift+tab to cycle) · ← for agents"}, "mode": "dontAsk"}
+      ],
+      "requests": 0
+    },
+    {
+      "n": 1,
+      "label": "r5-pick-setdontask-plan",
+      "variant": "three Shift+Tab presses",
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5"],
+      "steps": [
+        {"input": null, "label": "start", "mode": "dontAsk"},
+        {"input": {"keys": ["Shift+Tab", "Shift+Tab", "Shift+Tab"]}, "footers": ["default", "acceptEdits", "plan"]},
+        {"input": {"text": "alpha seven", "keys": ["Enter"], "waitFor": "ALPHA_WORD_SEVEN"}, "label": "p1", "mode": "plan", "agentsSuffix": false}
+      ],
+      "requests": {"title": 1, "main": [2]},
+      "prose": {"titleUser": 212, "system": 7398, "environment": 15338}
+    },
+    {
+      "n": 2,
+      "label": "r5-pick-setdontask-plan",
+      "variant": "three Shift+Tab presses",
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5"],
+      "steps": [
+        {"input": null, "label": "start", "mode": "dontAsk"},
+        {"input": {"text": "/resume", "keys": ["Enter"], "waitFor": "alpha seven"}, "label": "res-picker", "rows": {"35": "  ❯ alpha seven"}},
+        {"input": {"keys": ["Enter"]}, "label": "pick-enter", "rows": {"39": "  ⏸ plan mode on (shift+tab to cycle) · ← for agents"}, "mode": "plan"}
+      ],
+      "requests": 0
+    },
+    {
+      "n": 1,
+      "label": "r5-pick-setdef-plan",
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5"],
+      "steps": [
+        {
+          "input": "as fixtures/authorization/mode-cycle-no-auto-120x40.json $.steps[0..2]",
+          "rows": {"39": "As in those steps at start, mode-1 and mode-2 respectively, with the agents suffix present in all three snapshots."}
+        },
+        {"input": {"text": "alpha eight", "keys": ["Enter"], "waitFor": "ALPHA_WORD_EIGHT"}, "label": "p1", "mode": "plan", "agentsSuffix": false}
+      ],
+      "requests": {"title": 1, "main": [2]},
+      "prose": {"titleUser": 212, "system": 7390, "environment": 15326}
+    },
+    {
+      "n": 2,
+      "label": "r5-pick-setdef-plan",
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5"],
+      "steps": [
+        {"input": null, "label": "start", "mode": "default"},
+        {"input": {"text": "/resume", "keys": ["Enter"], "waitFor": "alpha eight"}, "label": "res-picker", "rows": {"35": "  ❯ alpha eight"}},
+        {"input": {"keys": ["Enter"]}, "label": "pick-enter", "rows": {"39": "  ⏸ plan mode on (shift+tab to cycle) · ← for agents"}, "mode": "plan"}
+      ],
+      "requests": 0
+    },
+    {
+      "n": 1,
+      "label": "r5-approve-accept",
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5", "--permission-mode", "plan", "--session-id", "{S1}"],
+      "steps": [
+        {"input": null, "label": "start", "mode": "plan"},
+        {
+          "input": {"text": "Make a plan.", "keys": ["Enter"], "waitFor": ["auto-accept", "manually approve", "proceed", "PLAN_ACCEPT_DONE"]},
+          "label": "plan-dialog",
+          "rows": "as fixtures/authorization/plan-mode-120x40.json cases[3].rows.dialog, only choices 1 and 2"
+        },
+        {
+          "input": {"keys": ["Down"]},
+          "label": "choice-down",
+          "rows": {"38": "     1. Yes, and switch to default (ask each time) for this session", "39": "   ❯ 2. No"}
+        },
+        {
+          "input": {"keys": ["Enter"]},
+          "label": "choice-enter",
+          "rows": {
+            "7": "  ⎿  Rejected Claude's plan:",
+            "8": "     ╭──────────────────────────────╮",
+            "9": "     │ 1. Create a short note file. │",
+            "10": "     ╰──────────────────────────────╯",
+            "39": "  ⏸ plan mode on (shift+tab to cycle)"
+          },
+          "mode": "plan",
+          "note": "Choice 2 refused the plan. No further request. The last two user records hold the refusal and interruption marker of fixtures/sessions/tty-reopen-refused-call-120x40.json steps[4].request.messages[3], with the id of this call (225 and 42 characters respectively)."
+        },
+        {"input": {"waitFor": "PLAN_ACCEPT_DONE"}, "label": "after-turn", "matched": false, "rows": "row 39 unchanged from choice-enter"}
+      ],
+      "requests": {"title": 1, "main": [2]},
+      "sessionRecords": {"afterLastUser": ["last-prompt", "mode", "permission-mode", "atis-latch", "api-request-route", "cost-state", "cost-state"]},
+      "prose": {"titleUser": 213, "system": 7386, "environment": 15324}
+    },
+    {
+      "n": 2,
+      "label": "r5-approve-accept",
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5", "--resume", "{S1}"],
+      "steps": [{"input": null, "label": "start", "rows": {"39": "  ⏸ plan mode on (shift+tab to cycle) · ← for agents"}, "mode": "plan"}],
+      "requests": 0
+    },
+    {
+      "n": 1,
+      "label": "r5-approve-manual",
+      "variant": "Down twice then Enter",
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5", "--permission-mode", "plan", "--session-id", "{S1}"],
+      "steps": [
+        {"input": null, "label": "start", "mode": "plan"},
+        {
+          "input": {"text": "Make a plan.", "keys": ["Enter"], "waitFor": ["auto-accept", "manually approve", "proceed", "PLAN_MANUAL_DONE"]},
+          "label": "plan-dialog",
+          "rows": "as fixtures/authorization/plan-mode-120x40.json cases[3].rows.dialog, only choices 1 and 2"
+        },
+        {
+          "input": {"keys": ["Down"]},
+          "label": "choice-down-1",
+          "rows": {"38": "     1. Yes, and switch to default (ask each time) for this session", "39": "   ❯ 2. No"}
+        },
+        {"input": {"keys": ["Down"]}, "label": "choice-down-2", "rows": "same as choice-down-1"},
+        {
+          "input": {"keys": ["Enter"]},
+          "label": "choice-enter",
+          "rows": {
+            "7": "  ⎿  Rejected Claude's plan:",
+            "8": "     ╭──────────────────────────────╮",
+            "9": "     │ 1. Create a short note file. │",
+            "10": "     ╰──────────────────────────────╯",
+            "39": "  ⏸ plan mode on (shift+tab to cycle)"
+          },
+          "mode": "plan",
+          "note": "Choice 2 refused the plan. No further request. The last two user records hold the refusal and interruption marker of fixtures/sessions/tty-reopen-refused-call-120x40.json steps[4].request.messages[3], with the id of this call (225 and 42 characters respectively)."
+        },
+        {"input": {"waitFor": "PLAN_MANUAL_DONE"}, "label": "after-turn", "matched": false, "rows": "row 39 unchanged from choice-enter"}
+      ],
+      "requests": {"title": 1, "main": [2]},
+      "sessionRecords": {"afterLastUser": ["last-prompt", "mode", "permission-mode", "atis-latch", "api-request-route", "cost-state", "cost-state"]},
+      "prose": {"titleUser": 213, "system": 7386, "environment": 15326}
+    },
+    {
+      "n": 2,
+      "label": "r5-approve-manual",
+      "variant": "Down twice then Enter",
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5", "--resume", "{S1}"],
+      "steps": [{"input": null, "label": "start", "rows": {"39": "  ⏸ plan mode on (shift+tab to cycle) · ← for agents"}, "mode": "plan"}],
+      "requests": 0
+    },
+    {
+      "n": 1,
+      "label": "r5-approve-manual",
+      "variant": "Enter alone",
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5", "--permission-mode", "plan", "--session-id", "{S1}"],
+      "steps": [
+        {"input": null, "label": "start", "mode": "plan"},
+        {
+          "input": {"text": "Make a plan.", "keys": ["Enter"], "waitFor": ["auto-accept", "manually approve", "proceed", "PLAN_MANUAL_DONE"]},
+          "label": "plan-dialog",
+          "rows": "as fixtures/authorization/plan-mode-120x40.json cases[3].rows.dialog, only choices 1 and 2"
+        },
+        {
+          "input": {"keys": ["Enter"]},
+          "label": "choice-enter",
+          "rows": {
+            "8": "as fixtures/authorization/plan-mode-120x40.json $.cases[3].rows[\"after Enter\"][\"16\"]",
+            "10": "● PLAN_MANUAL_DONE",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "mode": "default",
+          "note": "Enter on choice 1 switched to default."
+        },
+        {"input": {"waitFor": "PLAN_MANUAL_DONE"}, "label": "after-turn", "matched": true, "rows": "row 39 unchanged from choice-enter"}
+      ],
+      "requests": {
+        "title": 1,
+        "main": [2, 3],
+        "request3": {
+          "messages": [
+            "user as in request 2, messages[0]",
+            "system as in request 2, messages[1], with content now a string",
+            "assistant messages[2].content[0] replays the tool_use from the reply to request 2 (queue-1.sse)",
+            "user messages[3].content[0] as the tool_result in fixtures/authorization/plan-mode-120x40.json cases[3].expect with tool_use_id toolu_n28_epm10 (57 characters of content)",
+            "system messages[4].content[0].text, 100 characters including Exited Plan Mode, with cache_control of type ephemeral"
+          ]
+        }
+      },
+      "sessionRecords": {"afterLastUser": ["attachment", "attachment", "api-request-blob", "api-request", "assistant", "system", "last-prompt", "mode", "permission-mode", "atis-latch", "api-request-route", "cost-state", "cost-state"]},
+      "prose": {"titleUser": 213, "system": 7386, "environment": 15321}
+    },
+    {
+      "n": 2,
+      "label": "r5-approve-manual",
+      "variant": "Enter alone",
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5", "--resume", "{S1}"],
+      "steps": [{"input": null, "label": "start", "rows": {"39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"}, "mode": "default"}],
+      "requests": 0
+    },
+    {
+      "n": 1,
+      "label": "r5-question-switch",
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5", "--permission-mode", "default", "--session-id", "{S1}"],
+      "steps": [
+        {"input": null, "label": "start", "mode": "default"},
+        {
+          "input": {"text": "Write a note.", "keys": ["Enter"], "waitFor": ["allow all edits", "Do you want", "WRITE_DONE"]},
+          "label": "perm-dialog",
+          "rows": "as fixtures/authorization/plan-mode-questions-120x40.json questions.start-write with row 6 from this prompt and probe_note.txt in place of new.txt"
+        },
+        {
+          "input": {"keys": ["Down"]},
+          "label": "choice-down",
+          "rows": "rows 35 to 39 as fixtures/authorization/notebook-edit-more-120x40.json cases[4].steps[1].rows"
+        },
+        {
+          "input": {"keys": ["Enter"]},
+          "label": "choice-enter",
+          "rows": {"12": "● WRITE_DONE", "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"},
+          "mode": "acceptEdits",
+          "note": "Choice 2 allowed the write and switched to accept edits. Rows 8 to 10 as fixtures/authorization/plan-mode-questions-120x40.json outcomes.write-yes with probe_note.txt in place of new.txt."
+        },
+        {"input": {"waitFor": "WRITE_DONE"}, "label": "after-turn", "matched": true, "rows": "row 39 unchanged from choice-enter"}
+      ],
+      "requests": {
+        "title": 1,
+        "main": [2, 3],
+        "request3": {
+          "messages": [
+            "user as in request 2, messages[0]",
+            "system as in request 2, messages[1], with content now a string",
+            "assistant messages[2].content[0] replays the tool_use from the reply to request 2 (queue-1.sse)",
+            "user tool_result with tool_use_id toolu_n28_wr11 and a final cache_control of type ephemeral. In request 3, messages[3].content[0].content (181 characters before substitution) starts with 'File created successfully at: {ws}\\probe_note.txt' followed by one space and a 65-character parenthetical containing guidance."
+          ]
+        }
+      },
+      "sessionRecords": {"afterLastUser": ["attachment", "api-request", "assistant", "system", "last-prompt", "mode", "permission-mode", "atis-latch", "api-request-route", "cost-state", "cost-state"]},
+      "prose": {"titleUser": 214, "system": 7388, "environment": 10368}
+    },
+    {
+      "n": 2,
+      "label": "r5-question-switch",
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5", "--resume", "{S1}"],
+      "steps": [{"input": null, "label": "start", "rows": {"39": "  ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents"}, "mode": "acceptEdits"}],
+      "requests": 0
+    }
+  ],
+  "expected": {
+    "footers": "For start without an explicit row, each Shift+Tab in order and p1, read row 39 by mode. The modes default, acceptEdits and plan use fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0], [1] and [2] respectively. For dontAsk use fixtures/settings/permission-default-mode-first-prompt-120x40.json screens.userDontAskComposer.rows.39. The mode-3 snapshot after three Shift+Tab presses in r5-pick-setdontask-plan lacks the suffix. All other start and mode-key snapshots have it. For p1, agentsSuffix records whether it was present.",
+    "picker": "The frame follows fixtures/sessions/resume-picker-and-continue-120x40.json launches[5].steps[0].rows with one entry. Rows 26 to 30 move down three rows, with ws on row 33. The focused entry is on rows 35 and 36. Rows 38 and 39 stay in place.",
+    "transcript": "For the Shift+Tab cases, p1 and the reopened transcript show the prompt on row 6 and the first queued text on row 8 as in fixtures/sessions/resume-picker-and-continue-120x40.json launches[6].steps[0].rows. In the dialog cases the listed transcript rows after choice-enter also appear at start of launch 2.",
+    "requests": {
+      "title": "As fixtures/sessions/resume-picker-and-continue-120x40.json launches[0].expected.requests[0] with this prompt and the reply ok. Absent in r5-pick-setaccept-plan, whose first main request was request 1.",
+      "main": "Tool names in the order of fixtures/authorization/plan-mode-questions-120x40.json provider.tools. The first main request has a user reminder and the prompt at messages[0].content[0] and [1], then a system block at messages[1].content[0]. Only the plan approval and the allowed Write have a following request. Its reply is the completion text.",
+      "prose": "Character counts before substitution. Each title request has system[0..2].text lengths 70, 57, 3059 and messages[0].content[0].text of length prose.titleUser including the prompt. Every main request has system[0..2].text lengths 70, 57, prose.system and a 580-character reminder in messages[0].content[0].text. The environment at messages[1].content[0].text (messages[1].content in request 3) has prose.environment characters, including ExitPlanMode and Write, and 'plan file' for a prompt sent in plan mode. The main system[2].text includes Write. No queued completion marker appears in these texts.",
+      "descriptions": "Every main request, in tools array order. The first count in each array is the character length of tools[i].description. The remaining counts cover every string description in its input_schema in document order, including nested fields. Tool 1 mentions ExitPlanMode and tools 2, 7, 12 and 14 mention Write in their descriptions.",
+      "descriptionLengths": [
+        [3047, 42, 33, 50, 358, 341, 221],
+        [2083, 41, 247, 104, 228, 130, 131, 207, 122, 50, 108, 74, 50, 77, 122],
+        [2669, 22, 70, 926, 50, 90],
+        [360, 39, 19, 63, 53],
+        [140, 39, 268],
+        [477, 61, 80, 76, 246, 102, 101, 18, 112, 106, 31, 187, 125, 303, 140, 118],
+        [1433, 41, 41, 96],
+        [790, 37, 92, 83, 113, 281],
+        [574, 30, 60, 48, 37, 23, 96, 42, 110, 166, 57, 78],
+        [3396, 98, 136, 355, 154, 307],
+        [1417, 71, 32],
+        [952, 99, 48],
+        [3496, 207, 105, 68, 62, 280, 329, 568],
+        [83],
+        [240, 71, 32]
+      ]
+    }
+  },
+  "identity": {
+    "substitutions": [
+      "Replace {assistantName} (Claude) with Ryuzi in 'Claude wants to exit plan mode' on plan-dialog row 36 and \"Rejected Claude's plan:\" on row 7 after refusal and on resume (ADR 0041, fixtures/authorization/plan-dialog-no-auto-outcomes-120x40.json $.identity.substitutions)."
+    ],
+    "undecided": {"productName": "Claude Code in comparator."}
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws child and {profile} its profile child, using backslashes. {dummyKey} replaces the dummy API key. {mockPort} and {proxyPort} replace the loopback ports. {wtSession} replaces WT_SESSION. {S1} replaces the fixed Session ID passed to both launches of the same run.",
+    "In the picker, {overlineFullWidth} is 120 '▔' characters. Compare {age} (relative time) and {size} (session size in KB) by form only, as in fixtures/sessions/resume-picker-and-continue-120x40.json $.normalizations.",
+    "In the plan dialog, {upperRuleFullWidth} is 120 '▔' characters and {rule116} is 116 '─' characters after two spaces. In the file creation dialog, {ruleFullWidth} is 120 '─' characters and {dashedRuleFullWidth} is 120 '╌' characters.",
+    "Each launch label selects a key in cases. Launches 1 and 2 with the same label and variant form one run. The prose lengths are given on launch 1. {assistantName} denotes Claude in the two strings listed under identity.substitutions.",
+    "Rows and array indices are zero-based. The top-level argv is launch 2 of r5-setdef-resume-plan. Each launch entry gives its full argv. Requests are numbered from 1 in capture order, including the title request when present. Journal types come from the copy after launch 1, starting immediately after its last user record.",
+    "Only the listed settled rows are compared. Ignore trailing spaces and treat a no-break space as a space. The suffix {agentsSuffix} is ' · ← for agents' and is timed as in fixtures/sessions/resume-picker-and-continue-120x40.json timedEffects. Its presence here describes each snapshot. Prose lengths describe the captures and can vary with paths and plan names."
+  ],
+  "coverage": "One run each of r5-setdef-resume-plan, r5-setdef-continue-plan, r5-setdef-continue-accept, r5-setdef-fork-accept, r5-setdef-cfork-accept, r5-pick-setaccept-plan, r5-pick-setdef-plan, r5-approve-accept and r5-question-switch. Only the reopen in r5-setdef-continue-accept followed a forced exit, so a normal exit for that sequence is unverified. Two runs of r5-pick-setdontask-plan agreed on the dontAsk start and first two mode changes. Two Shift+Tab presses saved accept edits and the picker left dontAsk on. After three presses, the picker restored plan mode. Two runs of r5-approve-manual agreed on the plan start and two choices. Down twice then Enter rejected the plan, as did Down then Enter in r5-approve-accept. Enter alone approved the plan. Each variant has one run. Not covered are a plan approval into accept edits (no such choice), a question switch followed by --continue, a fork, the picker or a dontAsk start, an explicit mode on launch 2 after a dialog, and an interactive resume after print. The five r5-setdef cases have no paired run with the setting absent."
+}

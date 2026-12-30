@@ -1,0 +1,214 @@
+{
+  "case": "notice-exact-wrap-120x40",
+  "family": "F03",
+  "status": "characterized",
+  "evidenceId": "4317399f-1c9b-498e-a999-0a49319c8598",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set, alternate screen buffer",
+  "conditions": [
+    "Measured on 2026-12-15 inside a command sandbox. The run has its own home, profile, app data, temporary directory and trusted workspace {workspace}. Two fullscreen launches share those directories. The workspace has no seeded files.",
+    "Comparator version 2.1.337 (SHA-256 prefix 22c67de30d21ccd5). The profile starts with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key approved and hasTrustDialogAccepted true for the workspace in .claude.json. User settings.json holds {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}.",
+    "No inherited environment. SystemDrive={systemDrive}, SystemRoot and windir are {systemRoot}, ComSpec={systemRoot}\\system32\\cmd.exe. PATH contains {systemRoot}\\system32, {systemRoot}, {systemRoot}\\System32\\Wbem and {systemRoot}\\System32\\WindowsPowerShell\\v1.0\\ in that order. PATHEXT=.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC.",
+    "OS=Windows_NT, PROCESSOR_ARCHITECTURE=AMD64, NUMBER_OF_PROCESSORS={processorCount}. HOME and USERPROFILE are {runDir}. HOMEDRIVE and HOMEPATH are its drive and path. APPDATA={runDir}\\AppData\\Roaming, LOCALAPPDATA={runDir}\\AppData\\Local, TEMP and TMP are {runDir}\\temp, CLAUDE_CONFIG_DIR={profileDir}.",
+    "DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, NO_COLOR=1, WT_SESSION={wtSession}, CLAUDE_CODE_NO_FLICKER=1.",
+    "GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND='{gitShell}' '{sshStub}'. HTTP_PROXY and HTTPS_PROXY point to the dead proxy at http://127.0.0.1:{proxyPort}, NO_PROXY=127.0.0.1,localhost.",
+    "ANTHROPIC_API_KEY={dummyKey}, ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}. The loopback mock had an empty reply queue and a fixed title reply of ok. No request reached it. Its command line was not captured.",
+    "Win32 input mode, one write per text input. The start snapshot follows a wait for the composer and a 1500 ms pause. Each Enter is followed by an optional wait of up to 20000 ms for the Args notice. Both waits matched."
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "contributions": {},
+  "summary": "Wrapping the Args notice for /nosuch with 110 or 109 cells on its first row.",
+  "observed": {
+    "refusal": "In both snapshots row 6 is 26 cells wide with no indent. Row 7 is blank.",
+    "firstRow": "The 27-cell prefix and the first three words occupy row 8 from column 0. With word lengths 38, 40 and 3 the row spans 110 cells. Shortening the first word to 37 gives 109 cells.",
+    "continuation": "Whether row 8 spans 110 or 109 cells, the break follows CCC. Both 54-letter words fit together on row 9 and DDDD goes to row 10. For indentation see fixtures/discovery/alias-tab-capitals-and-wide-notices-120x40.json#/observed/wide and fixtures/discovery/slash-args-row-120x40.json#/observed/spacesAndLength.",
+    "history": "In the final history.jsonl the first display contains 38 consecutive As and the second contains 37. Each sessionId links its entry to a distinct projects/{projectKey}/{sessionId}.jsonl. See fixtures/discovery/slash-near-miss-and-history-120x40.json#/observed/history for submitted arguments and fixtures/sessions/resume-picker-and-continue-120x40.json#/launches/0/expected/files/added/0 for the line format.",
+    "sessionRecords": "Each session file has mode (normal), permission-mode (default), two system records, cost-state, last-prompt and cost-state, in order. Both system records are informational warnings. The first has a null parentUuid and the refusal on row 6 without the leading ∷ and space. The second has the first as parent and the full Args notice in one content string, without the leading ∷ and space or display wrapping. Its uuid is the last-prompt leafUuid.",
+    "recordKeys": {
+      "mode": [
+        "type",
+        "mode",
+        "sessionId"
+      ],
+      "permission-mode": [
+        "type",
+        "permissionMode",
+        "sessionId"
+      ],
+      "system": [
+        "parentUuid",
+        "isSidechain",
+        "type",
+        "subtype",
+        "content",
+        "isMeta",
+        "timestamp",
+        "uuid",
+        "level",
+        "userType",
+        "entrypoint",
+        "cwd",
+        "sessionId",
+        "version",
+        "gitBranch"
+      ],
+      "cost-state": [
+        "type",
+        "sessionId",
+        "totalCostUSD",
+        "totalAPIDuration",
+        "totalAPIDurationWithoutRetries",
+        "totalToolDuration",
+        "totalLinesAdded",
+        "totalLinesRemoved",
+        "totalDuration",
+        "startTime",
+        "modelUsage",
+        "hasUnknownModelCost"
+      ],
+      "last-prompt": [
+        "type",
+        "leafUuid",
+        "sessionId"
+      ]
+    },
+    "exit": "Both main screens after exit match fixtures/discovery/mention-keys-120x40.json#/launches/0/steps/33/mainScreenAfterExit with claude as the command and the respective session ID."
+  },
+  "launches": [
+    {
+      "name": "launch 1 – exact-notice",
+      "startRows": {
+        "rowRange": [
+          4,
+          39
+        ],
+        "35": "{effort}",
+        "36": "{ruleFullWidth}",
+        "37": "{emptyDraft}",
+        "38": "{ruleFullWidth}",
+        "39": "{startFooter}"
+      },
+      "startDrawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "steps": [
+        {
+          "label": "exact-notice",
+          "input": {
+            "text": "/nosuch AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB CCC EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF DDDD",
+            "then": [
+              "Enter"
+            ],
+            "readAfterMs": 1500
+          },
+          "draft": "",
+          "selected": null,
+          "rowsChanged": {
+            "6": "{refusal}",
+            "8": "∷ Args from unknown skill: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB CCC",
+            "9": "  EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+            "10": "  DDDD"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          }
+        }
+      ],
+      "files": {},
+      "timedFiles": [],
+      "timedTemp": [],
+      "historyAfterLaunch": null,
+      "mockRequests": [],
+      "proxyEvents": [],
+      "exitStatus": 0
+    },
+    {
+      "name": "launch 2 – short-notice",
+      "startRows": {
+        "rowRange": [
+          4,
+          39
+        ],
+        "35": "{effort}",
+        "36": "{ruleFullWidth}",
+        "37": "{emptyDraft}",
+        "38": "{ruleFullWidth}",
+        "39": "{startFooter}"
+      },
+      "startDrawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "steps": [
+        {
+          "label": "short-notice",
+          "input": {
+            "text": "/nosuch AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB CCC EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF DDDD",
+            "then": [
+              "Enter"
+            ],
+            "readAfterMs": 1500
+          },
+          "draft": "",
+          "selected": null,
+          "rowsChanged": {
+            "6": "{refusal}",
+            "8": "∷ Args from unknown skill: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB CCC",
+            "9": "  EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+            "10": "  DDDD"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          }
+        }
+      ],
+      "files": {},
+      "timedFiles": [],
+      "timedTemp": [],
+      "historyAfterLaunch": [
+        "/nosuch AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB CCC EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF DDDD",
+        "/nosuch AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB CCC EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF DDDD"
+      ],
+      "mockRequests": [],
+      "proxyEvents": [],
+      "exitStatus": 0
+    }
+  ],
+  "normalizations": [
+    "{runDir} is the run directory, {profileDir} its profile subdirectory and {workspace} its ws subdirectory. These paths use backslashes.",
+    "{systemDrive} and {systemRoot} replace the Windows drive and directory. {processorCount} replaces the processor count. {gitShell} and {sshStub} replace the shell and SSH stub paths in GIT_SSH_COMMAND.",
+    "{dummyKey} replaces the API key, {wtSession} the WT_SESSION value, {mockPort} the loopback mock port and {proxyPort} the dead proxy port.",
+    "Rows, columns and character indices are zero-based. Cell ranges include both ends. startRows covers rows 4–39. Unlisted rows in that range are blank. rowsChanged lists changes since the preceding named snapshot, ignoring frames between snapshots. drawnCursor is the inverse cell. The prompt separator is U+00A0.",
+    "{effort}, {ruleFullWidth} and {startFooter} are respectively rows 35, 36 and 39 of fixtures/authorization/mode-cycle-no-auto-120x40.json#/steps/0/rows. {emptyDraft} is fixtures/discovery/unknown-command.json#/steps/1/rows/37.",
+    "{refusal} is fixtures/discovery/alias-tab-capitals-and-wide-notices-120x40.json#/launches/2/steps/1/rowsChanged/6.",
+    "readAfterMs gives the scripted pause before the snapshot or next input. The notice pause starts after the wait matched.",
+    "The files field lists only changes captured per launch. Neither launch has a filesystem snapshot. historyAfterLaunch is null for the unmeasured state after launch 1. The array after launch 2 lists the final display fields in file order. {projectKey} is the workspace directory key and {sessionId} the session identifier for each submission.",
+    "timedFiles and timedTemp are empty because no timed filesystem changes were captured. proxyEvents lists proxy connections seen in the network samples. No endpoints were observed.",
+    "The resume command follows ADR 0003. The profile file .claude.json follows ADR 0004. Comparator environment names are recorded as captured. Their equivalents remain undecided."
+  ],
+  "coverage": "One run of notice-exact-wrap with two launches in the same profile. Rows 6, 9 and 10 agreed. Row 8 differed by one A. Both launches exited with status 0 and made no requests. No independent repeat or other terminal size was measured. No step failed or process remained after exit."
+}

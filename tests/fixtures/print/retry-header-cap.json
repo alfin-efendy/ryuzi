@@ -1,0 +1,313 @@
+{
+  "case": "print-retry-header-cap",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "ff983944-77fb-4fa0-a892-effd605bcc98",
+  "platform": "Windows",
+  "host": "none: print with stdout and stderr captured separately",
+  "comparator": "Claude Code 2.1.337, pinned binary",
+  "conditions": [
+    "Print mode in the Antigravity command sandbox on Windows. Each run used a fresh home with its own profile, app data, temporary directory and trusted workspace. The prompt was an argument. No keys were sent.",
+    "The user settings in {profile}\\settings.json were {\"disableAutoMode\":\"disable\"}. The workspace started empty.",
+    "The offline harness used a dummy API key, a loopback Provider and a dead loopback proxy. GIT_SSH_COMMAND pointed to the harness stub. The environment omitted ANTHROPIC_AUTH_TOKEN and ANTHROPIC_MODEL.",
+    "The mock consumed one queued script per POST /v1/messages?beta=true for claude-opus-5-5 in order. No other model or title request was logged. The replay arguments set the title reply to ok as specified by the harness task.",
+    "Each variant lists its environment override or unset variable alongside argv."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0"
+  },
+  "argv": "see variants",
+  "stdinUtf8": "",
+  "provider": {
+    "tool": "MEASURED/spec/pymock_c05a.py",
+    "args": "the variant's providerArgs",
+    "scriptPlaceholder": "{script:NAME} is the path of the queue file with the contents given by scripts[NAME]."
+  },
+  "scripts": {
+    "retry-cap-unset-1": "@header retry-after: 61\n@status 529\n{\"type\": \"error\", \"error\": {\"type\": \"overloaded_error\", \"message\": \"RETRY_CAP_ERROR\"}}",
+    "retry-cap-unset-2": "@text msg_rcu_2\nRETRY_CAP_REPLY",
+    "retry-cap-50000-2": "@text msg_rc5_2\nRETRY_CAP_REPLY"
+  },
+  "scriptFormat": "@header sets a response header. @status gives the HTTP status followed by a JSON body. @text gives the message ID and the following line gives its text. The mock sends six events for a streaming request and a JSON message otherwise.",
+  "expected": {
+    "summary": "With CLAUDE_CODE_OVERLOADED_RETRY_MAX_DELAY_MS unset, the turn ended after the 529. With 50000 and the same retry-after header of 61 seconds, the next request followed 68187 ms after the response. This run is an exception to fixtures/print/retry-after-529-500.json expected.tooLong. Three countdown records announced one retry as in fixtures/print/retry-after-http-date-and-sixty.json expected.longWaitRecords.",
+    "tools": "Order as in fixtures/context/tool-search-switches-print.json cases[2].observed.launches[0].requests[0].tools.",
+    "toolDescriptionLengths": "as in fixtures/print/bad-request-output.json expected.toolDescriptionLengths",
+    "requests": "In every variant with a retry the request body was byte-identical across attempts.",
+    "apiRetry": "Record keys as in fixtures/print/retry-before-stream.json variants[1].expected.records[1].template. Each record here gives the values for one announcement."
+  },
+  "variants": [
+    {
+      "variant": "retry-cap-unset",
+      "argv": [
+        "-p",
+        "RETRY_CAP_INPUT",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "unset": [
+        "CLAUDE_CODE_OVERLOADED_RETRY_MAX_DELAY_MS"
+      ],
+      "runs": [
+        "run-1"
+      ],
+      "expected": {
+        "stdoutFraming": "as in fixtures/print/stream-json-two-deltas.json expected.stdoutFraming",
+        "records": "Order and error fields as in fixtures/print/retry-after-529-long-and-short.json variants[1].expected.records. Here records[1].template.message.content[0].text and records[2].template.result both carry the error text described below.",
+        "result": {
+          "length": 167,
+          "prefix": "API Error: 529 RETRY_CAP_ERROR.",
+          "guidanceLength": 135,
+          "guidance": "Same suffix as fixtures/print/retry-after-529-long-and-short.json variants[1].expected.records[1].template.message.content[0].text after the first sentence, with this run’s {mockPort}."
+        },
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "unusedScripts": [
+          "{script:retry-cap-unset-2}"
+        ],
+        "requests": "Request count and status as in fixtures/print/retry-after-529-long-and-short.json variants[1].expected. The recorded request and response fields match variants[1].expected.requests[0] here apart from the times below.",
+        "observedRequestMs": 3216,
+        "observedResponseMs": 3220,
+        "observedElapsedMs": 4
+      },
+      "providerArgs": [
+        "--port",
+        "{mockPort}",
+        "--log",
+        "{mockLog}",
+        "--reply",
+        "ok",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:retry-cap-unset-1}",
+        "--queue-events",
+        "{script:retry-cap-unset-2}"
+      ],
+      "stdinUtf8": ""
+    },
+    {
+      "variant": "retry-cap-50000",
+      "argv": [
+        "-p",
+        "RETRY_CAP_INPUT",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "comparatorEnvironment": {
+        "CLAUDE_CODE_OVERLOADED_RETRY_MAX_DELAY_MS": "50000"
+      },
+      "runs": [
+        "run-1"
+      ],
+      "expected": {
+        "stdoutFraming": "as in fixtures/print/stream-json-two-deltas.json expected.stdoutFraming",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "Record type as in fixtures/print/stream-json-two-deltas.json expected.records[0]"
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "attempt": 1,
+              "max_retries": 10,
+              "retry_delay_ms": 68173,
+              "error_status": 529,
+              "error": "overloaded"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "attempt": 1,
+              "max_retries": 10,
+              "retry_delay_ms": 38173,
+              "error_status": 529,
+              "error": "overloaded"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "attempt": 1,
+              "max_retries": 10,
+              "retry_delay_ms": 8173,
+              "error_status": 529,
+              "error": "overloaded"
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "message": {
+                "id": "msg_rc5_2",
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "RETRY_CAP_REPLY"
+                  }
+                ],
+                "stop_reason": null
+              },
+              "request_id": "req_mock_000002"
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "RETRY_CAP_REPLY",
+              "resultLength": 15
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "requests": [
+          {
+            "seq": 1,
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "maxTokens": 128000,
+            "system": [
+              74,
+              62,
+              7125
+            ],
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": {
+                      "length": 580
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": "RETRY_CAP_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": {
+                      "length": 9266
+                    },
+                    "cache_control": {
+                      "type": "ephemeral"
+                    }
+                  }
+                ]
+              }
+            ],
+            "observedRequestMs": 1686,
+            "observedResponseMs": 1689,
+            "observedElapsedMs": 3,
+            "response": {
+              "status": 529,
+              "eventsWritten": 0,
+              "completed": true,
+              "headers": [
+                [
+                  "retry-after",
+                  "61"
+                ]
+              ]
+            }
+          },
+          {
+            "seq": 2,
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "maxTokens": 128000,
+            "messages": "as in request 1",
+            "observedRequestMs": 69876,
+            "observedResponseMs": 69881,
+            "observedElapsedMs": 5,
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true,
+              "reset": false
+            }
+          }
+        ],
+        "observedGapsMs": [
+          68187
+        ]
+      },
+      "providerArgs": [
+        "--port",
+        "{mockPort}",
+        "--log",
+        "{mockLog}",
+        "--reply",
+        "ok",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:retry-cap-unset-1}",
+        "--queue-events",
+        "{script:retry-cap-50000-2}"
+      ],
+      "stdinUtf8": ""
+    }
+  ],
+  "files": {
+    "workspace": "no entries",
+    "profile": "Entries as in fixtures/print/retry-before-stream.json variants[0].expected.entriesAfterExit.profile plus settings.json with the user settings. The profile also held .last-cleanup in retry-cap-50000."
+  },
+  "identity": {
+    "undecided": {
+      "comparator": "Claude Code is the measured product. The environment variable names and configuration paths belong to the comparator.",
+      "model": "claude-opus-5-5 is the model ID supplied to the comparator.",
+      "errorText": "The omitted error guidance names the inference gateway.",
+      "apiRetry": "The comparator assigns the recorded error categories."
+    }
+  },
+  "normalizations": [
+    "{home} is the fresh home directory and {profile} its configuration directory.",
+    "{dummyKey} replaces the dummy credential. {mockPort} and {proxyPort} are the loopback Provider and dead proxy ports. {mockLog} is the request log path. {script:NAME} denotes the queue file named by NAME.",
+    "Requests are numbered from 1. Message, block, tool and stdout record indexes start at 0. Templates show selected fields in record order. The result fields describe the final stdout object.",
+    "Lengths count Unicode characters before substitutions. System and environment lengths can depend on the run paths. Request 1 system lists the lengths of system[].text in order. Text lengths in messages stand for omitted prose. The omitted prompts, reminders and tool descriptions contain no case markers. Later requests retain the same system blocks.",
+    "Tool description lengths follow the referenced tools array by index. Each properties entry gives the length of the description at that path under input_schema.properties.",
+    "Times, durations and retry_delay_ms are single observations in milliseconds. They vary between runs and are not compared exactly. Request and response times use the mock’s elapsed clock. Gaps run from one response to the next request.",
+    "Message IDs beginning with msg_ come from the queue. The mock numbers req_mock_ request IDs from 1 with six digits.",
+    "For errors with guidance, length covers the entire text. guidanceLength excludes the space after the functional prefix."
+  ],
+  "coverage": "One run per variant in a separate fresh profile. No repeat runs for comparison. Other header values, settings and the exact cutoff were not measured."
+}

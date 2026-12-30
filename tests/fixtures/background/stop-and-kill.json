@@ -1,0 +1,75 @@
+{
+  "case": "stop-and-kill",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "84768e7b-f228-4a37-bd27-e5a576bb8a64",
+  "platform": "Windows",
+  "host": "piped: stdin a pipe closed at once, stdout and stderr pipes, the process in a hidden console of its own",
+  "conditions": [
+    "the conditions of bg-launch-piped.json",
+    "`stop` ran on the first session 3 s after its Turn ended; `kill` on a second session ('Say hello again.') 2 s after its Turn ended; the attach scenario stopped a session after three Turns and again after attach had woken it"
+  ],
+  "argv": ["stop", "{short}"],
+  "stdinUtf8": "",
+  "summary": "`stop` and its alias `kill` print 'stopped {short}' and exit 0; the session's process tree ends a few tens of milliseconds after the command has exited. The job and the conversation are kept: the session is listed by `agents --json --all` as stopped, `attach` wakes it with its conversation and `--resume` lists it. When no session is left the transient background service exits after 5 s idle.",
+  "expected": {
+    "stop": {
+      "exitCode": 0,
+      "stdoutUtf8": "stopped {short}\n",
+      "stderrUtf8": "",
+      "processes": "the session process, the headless conhost and the pty host end after the command has exited: by their exit times (GetProcessTimes on handles opened before the command, compared with the command process's exit time) the session process ended 23.4 to 26.8 ms, the conhost 26.2 to 30.2 ms and the pty host 57.1 to 64.9 ms after it, for `stop` and `kill` alike (observed, not compared); daemon.log's 'bg settled {short} (killed)' follows",
+      "processesRemeasuredIn": "eb299348-f9d1-4bbb-a806-89131061385e",
+      "profile": [
+        "jobs/{short}/state.json becomes {state 'stopped', detail 'stopped', tempo 'idle', firstTerminalAt, lastTerminalAt, ...}; jobs/{short}/ is kept",
+        "sessions/{pid}.json and its .key are removed",
+        "projects/{projectKey}/{S}.jsonl is kept; the exiting session appends cost-state records",
+        "daemon.log: 'bg settled {short} (killed)'"
+      ],
+      "service": "with no session left the service exits 5 s after the last session settled: daemon.log has 'bg settled {short} (killed)', then 'idle 5s with no clients — exiting' 5.001 and 5.002 s later and 'shutting down (cause=idle_exit, ...)'. The `logs` and `agents --json` commands run in between do not delay it. The service process was gone 5.070 and 5.086 s after `stop` returned (tracker, 15 ms polling; observed, not compared), and it removed daemon.lock, daemon.status.json and daemon/pty-pids/{short}.pid. The next --bg starts a new service and prints 'Starting background service…' again",
+      "serviceRemeasuredIn": "bea29665-78fd-4a57-b699-55dc46a91286"
+    },
+    "kill": { "argv": ["kill", "{short}"], "exitCode": 0, "stdoutUtf8": "stopped {short}\n", "stderrUtf8": "", "effect": "the same as stop" },
+    "stopAgain": {
+      "argv": ["stop", "{short}"],
+      "when": "the session is already stopped, with or without a running service",
+      "exitCode": 0,
+      "stdoutUtf8": "stopped {short}\n",
+      "stderrUtf8": "",
+      "effect": "no process is started"
+    },
+    "afterStop": {
+      "agentsJson": "[]\n",
+      "agentsJsonAll": "one entry {id, cwd, kind 'background', startedAt (the job's createdAt), sessionId, name, state 'stopped'}",
+      "logs": "exit 1, 'Couldn't read logs for {short} — session not found — it may have already ended' while the service runs; '... — connect ENOENT \\\\.\\pipe\\cc-daemon-*-control' after it exited (logs-piped.json)",
+      "attach": "wakes the session: 'Waking session {short}…', a new worker running `--resume {transcriptPath}` at the client's size, and the full conversation; no request is sent (attach-120x40.json, launch 3)",
+      "resumePicker": "`claude --resume` lists it as '{name}' with '{ago} · bg · HEAD · {size}' (attach-120x40.json, launch 4)"
+    }
+  },
+  "negativePaths": [
+    { "argv": ["stop", "abc12345"], "alsoArgv": ["kill", "abc12345"], "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "No session matching 'abc12345'. Run 'claude agents' to list running sessions.\n" },
+    { "argv": ["stop"], "alsoArgv": ["kill"], "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "Usage: claude stop <id>\n" },
+    { "argv": ["stop", "abc12345"], "environment": "CLAUDE_CODE_DISABLE_AGENT_VIEW=1", "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "'stop' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n" }
+  ],
+  "static": "The stop handler, its 'couldn't confirm {short} was stopped' failure and its worktree lines ('worktree kept at', 'run 'claude rm {short}' to remove the worktree and session') are in chunk-06334fgv.js; the service's idle exit in chunk-ff125bag.js.",
+  "normalizations": [
+    "{short}, {S}, {pid}, {projectKey}, {name}, {ago} and {size} are substituted. Times are not compared.",
+    "Transcript record counts are not compared; that the file remains and that attach shows the conversation are."
+  ],
+  "remeasure": [
+    {
+      "evidenceId": "bea29665-78fd-4a57-b699-55dc46a91286",
+      "cases": ["the lifecycle scenario: `stop` of the only session, then `logs`, `agents --json` and `agents --json --all`, then the service's exit, taken from the process tracker"],
+      "conditions": ["the conditions of this fixture, in fresh probe roots, two runs, after an independent verification of commit 3dc956215c45cf94858f0e96236f39533e089f8c measured the exit 5.05 s after the last kill and rejected '4.26 and 4.51 s after `stop` returned'"],
+      "observed": "the idle line follows the settle line by 5.001 and 5.002 s; the process was gone 5.070 and 5.086 s after `stop` returned and 4.134 and 4.225 s after the later `agents --json --all` returned. Every command's exit status, stdout and stderr was the same in both runs and in the original run-1, and so were the profile effects listed under stop",
+      "correction": "the earlier version gave 4.26 and 4.51 s as the time after `stop` returned; those were measured from the end of the later `agents --json --all` with 0.25 s polling. The service exits 5 s after the last session settles"
+    },
+    {
+      "evidenceId": "eb299348-f9d1-4bbb-a806-89131061385e",
+      "cases": ["a stoptiming scenario: `stop` of an idle session, then `kill` of a second idle session, each 2 s after its Turn ended, with handles to the pty host, conhost and session process opened before the command and their exit times read after it"],
+      "conditions": ["the conditions of this fixture, in fresh probe roots, two runs, after the first re-measurement's tracker saw the worker processes gone 19 to 94 ms after the command's exit, against 'last seen between 111 ms before and 19 ms after'"],
+      "observed": "in both runs every worker process ended after the command process: session process 23.4 to 26.8 ms, conhost 26.2 to 30.2 ms, pty host 57.1 to 64.9 ms. Both runs agree on every command's exit status, stdout and stderr (9 commands, 0 differences after the id substitutions)",
+      "correction": "the earlier version said the commands end the process tree before they return and gave last-seen times from 15 ms polling; the tree ends after the command exits"
+    }
+  ],
+  "coverage": "Two lifecycle and two attach runs agreed. Stop of a session with a worktree is in bg-worktree-permission.json, and `--bg --resume` of a stopped session in bg-resume.json. Not covered: stop during a held Turn (rm-piped.json covers removal during one), a stop that cannot be confirmed, and a session started by another service."
+}

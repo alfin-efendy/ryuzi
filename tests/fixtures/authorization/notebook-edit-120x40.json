@@ -1,0 +1,166 @@
+{
+  "case": "notebook-edit-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "b8fe8784-28b5-4b13-abf6-81ead79bac70",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["--permission-mode", "default"],
+  "stdinUtf8": null,
+  "conditions": [
+    "the conditions of authorization/edit-write-remaining-120x40.json (refusing logger on 127.0.0.1:19130, git egress guard, seeded onboarding and trust, settings.json {\"theme\": \"auto\"}, no permission rule)",
+    "before the launch the workspace holds nb.ipynb, the two-cell notebook of authorization/notebook-edit-print.json (code cell c1 'print('one')', markdown cell c2 '# Two', nbformat 4.5, written with one-space indent), and bad.ipynb '{ not json\\n'",
+    "the mock (tools/mock-provider) answers the claude-opus-5-5 requests in order with: Read {ws}\\nb.ipynb (toolu_c08_090451); NotebookEdit replace {\"notebook_path\": \"{ws}\\\\nb.ipynb\", \"cell_id\": \"c1\", \"new_source\": \"print('replaced')\"} (toolu_c08_090452); the same again (toolu_c08_090453); insert {\"cell_id\": \"c1\", \"new_source\": \"print('inserted')\", \"cell_type\": \"code\", \"edit_mode\": \"insert\"} (toolu_c08_090454); delete {\"cell_id\": \"c2\", \"new_source\": \"\", \"edit_mode\": \"delete\"} (toolu_c08_090455); replace of cell 'nope' (toolu_c08_090456); replace of cell c1 in {ws}\\bad.ipynb (toolu_c08_090457); text 'Notebook done.'"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "…", "--queue-events", "queue-8.sse"]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "Edit the notebook.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "6": "❯ Edit the notebook.",
+        "8": "  Read 1 file",
+        "10": "● Edit Notebook(nb.ipynb@c1)",
+        "24": "{ruleFullWidth}",
+        "25": " Edit notebook",
+        "26": " {ws}\\nb.ipynb",
+        "27": " Replace cell contents for cell c1",
+        "29": "{dashedRuleFullWidth}",
+        "30": "  1 -print('one')",
+        "31": "  1 +print('replaced')",
+        "32": "{dashedRuleFullWidth}",
+        "34": " Do you want to make this edit to nb.ipynb?",
+        "35": " ❯ 1. Yes",
+        "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+        "37": "   3. No",
+        "39": " Esc to cancel · Tab to amend"
+      },
+      "drawnCursor": null,
+      "note": "NotebookEdit prompts in the default mode (print mode denies it: authorization/notebook-edit-print.json). The call row names the file and cell ('nb.ipynb@c1'); the header row names the notebook by its absolute path ({ws}\\nb.ipynb, 55 characters here, one row), the next the operation, then a diff of the cell source"
+    },
+    {
+      "input": {
+        "keys": ["Down", "Down", "Up", "Up"]
+      },
+      "rows": {
+        "35": " ❯ 1. Yes",
+        "39": " Esc to cancel · Tab to amend"
+      },
+      "note": "focus 2 (hint ' Esc to cancel'), 3 (' ❯ 3. No', full hint), 2, 1"
+    },
+    {
+      "input": {
+        "keys": ["Esc"]
+      },
+      "rows": {
+        "10": "● Edit Notebook(nb.ipynb@c1)",
+        "11": "  ⎿  Rejected replace cell in nb.ipynb at cell c1",
+        "13": "      1 print('replaced')",
+        "35": "",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      },
+      "note": "the next prompt carries the STOP denial of authorization/edit-write-remaining-120x40.json for toolu_c08_090452, '[Request interrupted by user for tool use]\\n' and 'Try again.'; the notebook is unchanged"
+    },
+    {
+      "input": {
+        "text": "Try again.",
+        "keys": ["Enter", "Enter"]
+      },
+      "rows": {
+        "17": "● Edit Notebook(nb.ipynb@c1)",
+        "18": "  ⎿  Updated cell c1:",
+        "19": "        1 print('replaced')",
+        "21": "● Edit Notebook(nb.ipynb@c1)",
+        "25": "{ruleFullWidth}",
+        "26": " Edit notebook",
+        "27": " {ws}\\nb.ipynb",
+        "28": " Insert new cell for cell c1 (code)",
+        "30": "{dashedRuleFullWidth}",
+        "31": "  1 print('inserted')",
+        "32": "{dashedRuleFullWidth}",
+        "34": " Do you want to insert this cell into nb.ipynb?",
+        "35": " ❯ 1. Yes",
+        "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+        "37": "   3. No",
+        "39": " Esc to cancel · Tab to amend"
+      },
+      "note": "Yes runs the replace (result 'Updated cell c1 with print('replaced')'); the insert call then prompts with its own header and question"
+    },
+    {
+      "input": {
+        "keys": ["Down", "Enter"]
+      },
+      "rows": {
+        "8": "● Edit Notebook(nb.ipynb@c1)",
+        "9": "  ⎿  Rejected replace cell in nb.ipynb at cell c1",
+        "11": "      1 print('replaced')",
+        "13": "❯ Try again.",
+        "15": "● Edit Notebook(nb.ipynb@c1)",
+        "16": "  ⎿  Updated cell c1:",
+        "17": "        1 print('replaced')",
+        "19": "● Edit Notebook(nb.ipynb@c1)",
+        "20": "  ⎿  Updated cell {cellId8}:",
+        "21": "        1 print('inserted')",
+        "23": "● Edit Notebook(nb.ipynb@c2)",
+        "24": "  ⎿  Updated cell c2:",
+        "26": "● Edit Notebook(nb.ipynb@nope)",
+        "27": "  ⎿  Couldn't edit notebook",
+        "29": "● Edit Notebook(bad.ipynb@c1)",
+        "30": "  ⎿  Couldn't edit notebook",
+        "32": "● Notebook done.",
+        "34": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "35": "",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ accept edits on (shift+tab to cycle){agentsSuffix}"
+      },
+      "note": "choice 2 runs the insert and switches to acceptEdits, so the delete runs without a prompt; the transcript draws the inserted cell under its new ID and the delete as 'Updated cell c2:' with no lines. The missing cell and the unread notebook fail before any prompt ('Couldn't edit notebook'); results in expected.toolResults"
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C", "Ctrl+C"]
+      },
+      "exitCode": 0
+    }
+  ],
+  "expected": {
+    "rule": "Interactively NotebookEdit prompts in the default mode with a cell diff, and choice 2 switches to acceptEdits for the later notebook edits. Failures found by the input check (a missing cell ID, a notebook not read) come without a prompt",
+    "toolResults": {
+      "replace": "Updated cell c1 with print('replaced')",
+      "insert": "Inserted cell {cellId8} with print('inserted')",
+      "delete": "Deleted cell c2",
+      "missingCell": "<tool_use_error>Cell with ID \"nope\" not found in notebook.</tool_use_error> (is_error true)",
+      "unreadNotebook": "<tool_use_error>File has not been read yet. Read it first before writing to it.</tool_use_error> (is_error true)"
+    },
+    "notebookAfter": "the cells c1 (code, source 'print('replaced')' as a string) and {cellId8} (code, keys in the order cell_type, id, source, metadata, execution_count, outputs; source 'print('inserted')'), with c2 removed and the notebook metadata kept: the file content of authorization/notebook-edit-print.json's acceptEdits case",
+    "providerRequests": "ten: two titles (claude-haiku-5-5) and eight to claude-opus-5-5, each offering the 15 tool names of authorization/bash-prompt-deny-120x40.json",
+    "loopbackOnly": "no comparator process held a connection to a non-loopback address in any run; the refusing logger recorded nothing from the probes; the git stub logged nothing",
+    "files": {
+      "workspace": "nb.ipynb rewritten as notebookAfter; bad.ipynb unchanged; no new entry",
+      "profile": "the session files of authorization/edit-write-remaining-120x40.json plus file-history/{sessionId}/{pathHash16}@v1 (the notebook's backup)",
+      "credentialManager": "no target added or removed"
+    },
+    "processesLeft": "none: 1 s after the comparator exited, no process of its Windows process tree was running"
+  },
+  "identity": {
+    "substitutions": [],
+    "undecided": {}
+  },
+  "normalizations": [
+    "Placeholders as in authorization/bash-prompt-amend-120x40.json; {ws} is the workspace, 46 characters here; {cellId8} is the inserted cell's random eight-hex-digit ID; {sessionId} and {pathHash16} as in authorization/write-over-and-edit-failures-120x40.json.",
+    "Timed rows as in authorization/bash-prompt-amend-120x40.json: {agentsSuffix} on every composer footer; every composer frame listed follows a prompt, so its row 35 is ''.",
+    "Rows not listed are blank or unchanged. Frames are compared after the screen settled."
+  ],
+  "coverage": "Three runs of w9-e4-notebook, in separate fresh profiles, agreed on every settled frame, exit status, every request's model, tool names, roles and tool_results, and every directory entry, after replacing the inserted cell's ID. Not covered: No (choice 3) and Tab on the notebook prompt, the prompts for insert and delete in the default mode without choice 2 (the delete ran in acceptEdits), and an invalid notebook that was read first (print mode: authorization/notebook-edit-print.json)."
+}

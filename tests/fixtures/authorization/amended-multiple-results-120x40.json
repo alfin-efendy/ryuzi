@@ -1,0 +1,213 @@
+{
+  "case": "amended-multiple-results-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "abd9cf84-5d33-4946-b1c3-9432bdaf59f4",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "size": {"columns": 120, "rows": 40},
+  "argv": ["--permission-mode", "default", "--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "conditions": [
+    "Fresh home, profile, app data and temporary directories per run. Trusted workspace, dummy key, loopback mock, dead HTTP and HTTPS proxy, telemetry off, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, file-only Git protocol and an SSH stub. Run-1 was inside a command sandbox. Run-2 of amr was outside it.",
+    "Onboarding completed, WT_SESSION set and automatic marketplace installation disabled. Wait for the composer before typing. Exit with Ctrl+C twice.",
+    "The profile settings.json contains {\"theme\": \"auto\", \"disableAutoMode\": \"disable\", \"permissions\": {\"allow\": [\"Read(read.txt)\"]}}.",
+    "Seed {ws}\\read.txt with READ_ATTACHMENT\\n. The first reply contains all three calls in one assistant message.",
+    "The mock arguments reproduce the recorded queue. The mock command line was not captured. Title requests get ok without consuming a script, as in settings/webfetch-read-ask-prompt-120x40.json titleRequest.rule.",
+    "amr has a home path of 53 characters."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse"
+    ],
+    "scripts": [
+      {
+        "id": "msg_amr_bundle",
+        "content": [
+          {"type": "tool_use", "id": "toolu_amr_1", "name": "Bash", "input": {"command": "mkdir amend-dir", "description": "AMEND_FIRST"}},
+          {"type": "tool_use", "id": "toolu_amr_2", "name": "Read", "input": {"file_path": "{ws}\\read.txt"}},
+          {"type": "tool_use", "id": "toolu_amr_3", "name": "Write", "input": {"file_path": "{ws}\\last.txt", "content": "LAST_BODY\n"}}
+        ],
+        "request": 2,
+        "replayedIn": {"request": 3, "message": 2}
+      },
+      {"text": "AMEND_DONE", "request": 3},
+      {"text": "AMEND_DONE_2", "unused": true}
+    ]
+  },
+  "steps": [
+    {
+      "label": "FIRST_ASK",
+      "input": {"text": "AMEND_BUNDLE", "keys": ["Enter"]},
+      "rows": {
+        "6": "❯ AMEND_BUNDLE",
+        "8": "{blink}Reading 1 file, running 1 shell command…",
+        "9": "  ⎿  $ mkdir amend-dir",
+        "11": "● Write(last.txt)",
+        "28": " AMEND_FIRST",
+        "31": " mkdir amend-dir"
+      },
+      "cursor": {"row": 8, "col": 1, "visible": false},
+      "drawnCursor": null,
+      "note": "Rows 26, 27, 30, 32, 34, 35, 36, 37, 39 as in authorization/plan-mode-questions-120x40.json questions.bash."
+    },
+    {
+      "label": "tab-amend",
+      "input": {"keys": ["Tab"]},
+      "cursor": {"row": 8, "col": 1, "visible": false},
+      "drawnCursor": {"row": 35, "column": 11},
+      "note": "Yes input as in authorization/bash-prompt-amend-120x40.json cases[1].rows[\"after Tab\"], here on row 35."
+    },
+    {
+      "label": "AMEND_INPUT",
+      "input": {"text": "AMEND_WORDS"},
+      "rows": {"35": " ❯ 1. Yes, AMEND_WORDS"},
+      "cursor": {"row": 8, "col": 1, "visible": false},
+      "drawnCursor": {"row": 35, "column": 22}
+    },
+    {
+      "label": "LAST_ASK",
+      "input": {"keys": ["Enter"]},
+      "rows": {
+        "8": "  Read 1 file, ran 1 shell command",
+        "10": "● Write(last.txt)",
+        "12": "❯ AMEND_WORDS",
+        "28": " last.txt",
+        "31": "  1 LAST_BODY",
+        "34": " Do you want to create last.txt?"
+      },
+      "cursor": {"row": 13, "col": 119, "visible": false},
+      "drawnCursor": null,
+      "note": "Rows 26, 27, 30, 32, 35, 36, 37, 39 as in authorization/plan-mode-questions-120x40.json questions.start-write."
+    },
+    {
+      "label": "AMEND_END",
+      "input": {"keys": ["Enter"]},
+      "rows": {
+        "11": "  ⎿  Wrote 1 line to last.txt",
+        "12": "      1 LAST_BODY",
+        "14": "❯ AMEND_WORDS",
+        "16": "● AMEND_DONE",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "cursor": {"row": 39, "col": 119, "visible": false},
+      "drawnCursor": {"row": 37, "column": 2}
+    }
+  ],
+  "expected": {
+    "rule": "For the amended approval, see authorization/bash-prompt-amend-120x40.json cases[1].expect. Read runs without a question and Write still asks. In the next request (3), messages[3].content[0..3] contains the Bash, Read and Write results in order, then AMEND_WORDS. Only the Read result contains READ_ATTACHMENT.",
+    "toolsOffered": "authorization/plan-mode-questions-120x40.json provider.tools",
+    "title": "✳ Claude Code",
+    "order": "Request 2 gets the three tool_use blocks in a single reply. Request 3 replays them at messages[2].content[0..2] and carries the results and amendment at messages[3].content[0..3].",
+    "requests": 3,
+    "titleRequests": [{"request": 1, "characters": 213, "markers": ["AMEND_BUNDLE"]}],
+    "prose": {"system": [70, 57, 7360], "environment": 10354},
+    "toolResults": [
+      {
+        "request": 3,
+        "message": 3,
+        "role": "user",
+        "block": 0,
+        "tool_use_id": "toolu_amr_1",
+        "type": "tool_result",
+        "content": "{shell}",
+        "is_error": false,
+        "characters": 31
+      },
+      {
+        "request": 3,
+        "message": 3,
+        "role": "user",
+        "block": 1,
+        "tool_use_id": "toolu_amr_2",
+        "type": "tool_result",
+        "content": "1\tREAD_ATTACHMENT\n2\t",
+        "characters": 20
+      },
+      {
+        "request": 3,
+        "message": 3,
+        "role": "user",
+        "block": 2,
+        "tool_use_id": "toolu_amr_3",
+        "type": "tool_result",
+        "content": "{created}",
+        "characters": 161,
+        "fileStateNote": true,
+        "noteCharacters": 65
+      }
+    ],
+    "followingBlocks": [
+      {
+        "request": 3,
+        "message": 3,
+        "role": "user",
+        "block": 3,
+        "type": "text",
+        "text": "AMEND_WORDS",
+        "cache_control": {"type": "ephemeral"},
+        "characters": 11
+      }
+    ],
+    "transcript": [
+      {"line": 1, "type": "permission-mode", "permissionMode": "default"},
+      {"line": 6, "type": "user", "permissionMode": "default"},
+      {"line": 25, "type": "permission-mode", "permissionMode": "default"},
+      {
+        "line": 30,
+        "type": "user",
+        "tool_use_id": "toolu_amr_1",
+        "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "once", "reasonCode": "unknown"},
+        "note": "message.content[1] holds the text AMEND_WORDS immediately after the Bash result."
+      },
+      {
+        "line": 32,
+        "type": "user",
+        "tool_use_id": "toolu_amr_2",
+        "permissionDecision": {"decision": "accept", "source": "config", "reasonType": "mode"}
+      },
+      {
+        "line": 34,
+        "type": "user",
+        "tool_use_id": "toolu_amr_3",
+        "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "once", "reasonCode": "unknown"}
+      },
+      {"line": 42, "type": "permission-mode", "permissionMode": "default"}
+    ],
+    "readAttachment": "No separate read or file attachment in the transcript. No READ_ATTACHMENT outside messages[3].content[1] in request 3.",
+    "filesAfterExit": {"amend-dir/": "empty", "last.txt": "LAST_BODY\n", "read.txt": "READ_ATTACHMENT\n"},
+    "exitCode": 0,
+    "texts": {
+      "shell": "authorization/plan-mode-questions-120x40.json toolResults.toolu_plan_b1",
+      "created": "authorization/plan-mode-questions-120x40.json toolResults.toolu_plan_w1 with the queued file_path"
+    }
+  },
+  "identity": {
+    "substitutions": [],
+    "undecided": {"title": "Claude Code in the window title.", "feedbackPlaceholders": "Claude in the Yes amendment input."},
+    "prose": {
+      "main": "For each main request, prose.system counts characters of system[].text in order. messages[0].content[0].text is a 580-character attribution reminder. prose.environment counts messages[1].content[0].text on the first main request and messages[1].content as a string thereafter. No case markers in these texts or tool descriptions.",
+      "toolDescriptionCharacters": [3047, 2083, 2669, 360, 140, 477, 1433, 790, 574, 3396, 1417, 952, 3496, 83, 240],
+      "title": "titleRequests gives lengths and markers of messages[0].content[0].text. Title requests offer no tools. Their system blocks hold no case markers.",
+      "titleSystemCharacters": [70, 57, 3059]
+    }
+  },
+  "normalizations": [
+    "{home} is the absolute run directory (HOME and USERPROFILE). {ws} is {home}\\ws. Files without a directory are in {ws}. File strings give the exact UTF-8 contents.",
+    "Selected settled rows and cursors are zero-based. Nonbreaking spaces are spaces. The inverse cell is drawnCursor. Omit unchanged rows, the header and timed completion lines. {blink} is the blinking bullet and space or two spaces. Full-width rules and the agents suffix follow authorization/bash-prompt-amend-120x40.json normalizations. Rewrap folder labels for the actual path length.",
+    "Count requests from 1, including titles. Each script names the request it answers. The next main request replays that reply, if there is a next request. Message, block and transcript line indices start at 0. toolResults and followingBlocks give the first appearance. Omitted is_error and cache_control members are absent on that block.",
+    "Lengths count Unicode code points before path replacement. Braced result and text references use expected.texts. Fixture paths are relative to fixtures/. Tool description lengths follow the order of expected.toolsOffered."
+  ],
+  "coverage": "Two runs of amr agreed on the choices, feedback, decisions, block order, Read result and last.txt. Use run-2 outside the command sandbox for the shell result and directory. No separate Read attachment was observed."
+}

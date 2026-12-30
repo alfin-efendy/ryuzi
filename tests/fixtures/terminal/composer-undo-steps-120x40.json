@@ -1,0 +1,73 @@
+{
+  "case": "composer-undo-steps-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "06dbb2b1-156c-464a-bf2e-a9aa8cf50a15",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set",
+  "conditions": [
+    "Pin 22c67de30d21ccd5. Each launch has a fresh home, onboarded profile, app data and temporary directory. The trusted workspace {ws} starts empty. User settings in {profile}/settings.json are {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}.",
+    "Fullscreen with a loopback mock Provider, dead loopback proxy and telemetry off. No non-loopback connections or leftover processes recorded. One run inside a command sandbox.",
+    "HOME and USERPROFILE point to {home}, CLAUDE_CONFIG_DIR to {profile}, TEMP and TMP to {temp}, APPDATA to {home}\\AppData\\Roaming and LOCALAPPDATA to {home}\\AppData\\Local. WT_SESSION={wtSession} and NO_COLOR=1.",
+    "ANTHROPIC_API_KEY={dummyKey} and ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}. HTTP_PROXY and HTTPS_PROXY point to http://127.0.0.1:{proxyPort} with NO_PROXY=127.0.0.1,localhost.",
+    "DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND='{sh}' '{sshStub}'.",
+    "After the composer appeared, a 1500 ms wait preceded the start snapshot. Initial footer as in fixtures/selection/model-command-result-rows-120x40.json cases[0].steps[0].rows.39. Keys use win32-input-mode records. After the last snapshot send Ctrl+C twice and wait for exit.",
+    "Three text writes with 1100 ms waits between them, then a 600 ms wait after the third. The measured gaps between writes were 1529 and 1534 ms. Each subsequent editing key had a 1000 ms wait."
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse"]
+  },
+  "scripts": [{ "id": "msg_c2_un_1", "text": "UNDO_UNUSED", "request": null }],
+  "steps": [
+    { "input": { "text": "aaa" } },
+    { "input": { "text": " bbb" } },
+    {
+      "input": { "text": " ccc" },
+      "rows": { "37": "❯ aaa bbb ccc" },
+      "drawnCursor": { "row": 37, "column": 13 }
+    },
+    {
+      "input": { "keys": ["Ctrl+_"] },
+      "rows": { "37": "❯ aaa bbb" },
+      "drawnCursor": { "row": 37, "column": 9 }
+    },
+    {
+      "input": { "keys": ["Ctrl+_"] },
+      "rows": { "37": "❯ aaa" },
+      "drawnCursor": { "row": 37, "column": 5 }
+    },
+    {
+      "input": { "keys": ["Ctrl+_"] },
+      "rows": { "37": "❯" },
+      "drawnCursor": { "row": 37, "column": 2 },
+      "note": "The empty composer shows the footer of fixtures/authorization/turn-keys-120x40.json cases[0].steps[1].rows.39."
+    },
+    { "input": { "keys": ["Ctrl+Y"] }, "rows": { "37": "❯" }, "drawnCursor": { "row": 37, "column": 2 } },
+    {
+      "input": { "keys": ["Ctrl+Shift+_"] },
+      "rows": { "37": "❯" },
+      "drawnCursor": { "row": 37, "column": 2 }
+    }
+  ],
+  "expected": {
+    "providerRequests": 0,
+    "rule": "Each Ctrl+_ removed one of the three paused writes, last first. Neither of the next two keys restored text.",
+    "exitCode": 0,
+    "files": { "workspace": "No entries.", "profile": "No history.jsonl or projects/ directory." }
+  },
+  "identity": {
+    "undecided": {
+      "header": "Claude Code v2.1.337 and Opus 5.5 in the opening header. The model ID in argv and provider.args is the captured value."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws subdirectory, {profile} its profile subdirectory and {temp} its temp subdirectory. {dummyKey}, {mockPort}, {proxyPort} and {wtSession} replace the API key, loopback ports and terminal identifier. {sh} and {sshStub} stand for the shell and the probe’s SSH stub, both with forward slashes.",
+    "Rows, columns, messages and blocks start at zero. Requests start at one. Only the named rows are compared. U+00A0 is a space and trailing spaces are trimmed. drawnCursor is the inverse cell. {padToN} pads to column N and {ruleFullWidth} is 120 horizontal strokes.",
+    "scripts lists the queued text replies in file order. A null request means the reply was unused. Waits are configured pauses unless identified as capture times."
+  ],
+  "coverage": "c2-undo-steps — One run. Only these three writes and pauses. No minimum pause for an undo step or general redo binding was established."
+}

@@ -1,0 +1,696 @@
+{
+  "case": "task-list-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "3c6dd954-327b-4588-8ebd-11083827d89b",
+  "platform": "Windows",
+  "host": "conhost through ConPTY (conpty-capture), WT_SESSION set, 120 columns by 40 rows, alternate screen",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "summary": "During the Turn the list sits below the spinner. Starting Task one changes its square and puts its activeForm in the spinner. After the Turn the list has a progress count. Ctrl+T hides the three rows and changes the footer.",
+  "conditions": [
+    "Inside a command sandbox with the offline harness. Each run has its own home, trusted workspace, profile, application data and temporary directory. The Windows PATH contains System32, Windows, Wbem and WindowsPowerShell. GIT_SSH_COMMAND points to a probe stub.",
+    "The mock Provider and the dead HTTP and HTTPS proxy are on loopback. Telemetry, nonessential traffic, automatic updates and CLAUDE.md discovery are disabled.",
+    "The profile's .claude.json has hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters approved in customApiKeyResponses, no rejected keys and projects[{wsFwd}].hasTrustDialogAccepted true. No permission rules.",
+    "Wait for the composer, pause 1500 ms and take the start snapshot. After the last snapshot send Ctrl+C twice and wait for exit.",
+    "The title request (claude-haiku-5-5) comes first. The mock is configured to reply 'ok' to it. Only main requests (claude-opus-5-5) use the queue. The provider arguments describe replay with each run's queue files. Run-1 uses its own providerArgs in place of provider.args.",
+    "Only run-1 asks to inspect the tools. In run-2 and run-3 the mock delays the second TaskCreate, the TaskUpdate and the final TK-DONE reply by 4000 ms each. CLAUDE_CODE_ENABLE_TASKS is unset."
+  ],
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitSh}' '{sshStub}'",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "WT_SESSION": "{wtSession}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "CLAUDE_CODE_ENABLE_TODO_TOOLS": "true"
+  },
+  "userSettings": {
+    "theme": "auto",
+    "disableAutoMode": "disable"
+  },
+  "contributions": {
+    ".claude/skills/probe-skill/SKILL.md": "---\nname: probe-skill\ndescription: PROBE_SKILL_DESC\n---\nPROBE_SKILL_BODY first line\nArguments: $ARGUMENTS\n"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--permission-mode",
+    "default",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse",
+      "--queue-events",
+      "queue-4.sse",
+      "--queue-events",
+      "queue-5.sse",
+      "--queue-events",
+      "queue-6.sse"
+    ]
+  },
+  "variants": [
+    {
+      "case": "tk-list",
+      "runs": [
+        "run-1"
+      ],
+      "providerArgs": [
+        "--reply",
+        "ok",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "queue-1.sse",
+        "--queue-events",
+        "queue-2.sse"
+      ],
+      "steps": "Type 'Inspect task tools.', Enter, wait for TK-SCHEMA-DONE, pause 1500 ms and snapshot tk-schema.",
+      "providerRequests": 3,
+      "titleRequest": {
+        "model": "claude-haiku-5-5",
+        "system": [
+          70,
+          57,
+          3059
+        ],
+        "tools": [],
+        "userTextCharacters": 220,
+        "markers": [
+          "Inspect task tools."
+        ]
+      },
+      "states": [
+        {
+          "steps": [
+            "tk-schema"
+          ],
+          "rows": {
+            "6": "❯ Inspect task tools.",
+            "8": "● TK-SCHEMA-DONE",
+            "10": "✻ Sautéed for 0s · done {clock}",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        }
+      ]
+    },
+    {
+      "case": "tk-list",
+      "runs": [
+        "run-2"
+      ],
+      "steps": "Type 'Create two tasks and start the first.', Enter, pause 2000 ms, snapshot tk-after-create-1, pause 4000 ms, snapshot tk-after-create-2, pause 4000 ms, snapshot tk-after-update-1. Wait for TK-DONE, pause 1000 ms, snapshot tk-turn-end, press Ctrl+T, pause 1500 ms and snapshot tk-ctrl-t.",
+      "providerRequests": 6,
+      "titleRequest": {
+        "model": "claude-haiku-5-5",
+        "system": [
+          70,
+          57,
+          3059
+        ],
+        "tools": [],
+        "userTextCharacters": 238,
+        "markers": [
+          "Create two tasks and start the first."
+        ]
+      },
+      "states": [
+        {
+          "steps": [
+            "submit-tk"
+          ],
+          "rows": {
+            "6": "❯ Create two tasks and start the first.",
+            "33": "✽ Infusing… (1s · ↓ 10 tokens)",
+            "34": "  ⎿ \u00a0◻ Task one",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "39": "  ⏸ manual mode on · esc to interrupt · ctrl+t to hide tasks · ← for agents"
+          }
+        },
+        {
+          "steps": [
+            "sleep-tk-1"
+          ],
+          "rows": {
+            "6": "❯ Create two tasks and start the first.",
+            "33": "✽ Infusing… (3s · ↓ 10 tokens)",
+            "34": "  ⎿ \u00a0◻ Task one",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "39": "  ⏸ manual mode on · esc to interrupt · ctrl+t to hide tasks · ← for agents"
+          }
+        },
+        {
+          "steps": [
+            "tk-after-create-1"
+          ],
+          "rows": {
+            "6": "❯ Create two tasks and start the first.",
+            "32": "✽ Infusing… (5s · ↓ 15 tokens)",
+            "33": "  ⎿ \u00a0◻ Task one",
+            "34": "     ◻ Task two",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "39": "  ⏸ manual mode on · esc to interrupt · ctrl+t to hide tasks · ← for agents"
+          }
+        },
+        {
+          "steps": [
+            "sleep-tk-2"
+          ],
+          "rows": {
+            "6": "❯ Create two tasks and start the first.",
+            "32": "✻ Working on task one… (9s · ↓ 20 tokens)",
+            "33": "  ⎿ \u00a0◼ Task one",
+            "34": "     ◻ Task two",
+            "39": "  ⏸ manual mode on · esc to interrupt · ctrl+t to hide tasks"
+          }
+        },
+        {
+          "steps": [
+            "tk-after-create-2",
+            "tk-after-update-1",
+            "tk-turn-end"
+          ],
+          "rows": {
+            "6": "❯ Create two tasks and start the first.",
+            "8": "● TK-DONE",
+            "10": "✻ Brewed for 12s · done {clock}",
+            "32": "  0/2 tasks done · 1 in progress",
+            "33": "  ◼ Task one",
+            "34": "  ◻ Task two",
+            "39": "  ⏸ manual mode on · ctrl+t to hide tasks"
+          }
+        },
+        {
+          "steps": [
+            "tk-ctrl-t"
+          ],
+          "blankRows": [
+            32,
+            33,
+            34
+          ],
+          "rows": {
+            "6": "❯ Create two tasks and start the first.",
+            "8": "● TK-DONE",
+            "10": "✻ Brewed for 12s · done {clock}",
+            "39": "  ⏸ manual mode on · ctrl+t to show tasks"
+          }
+        }
+      ]
+    },
+    {
+      "case": "tk-list",
+      "runs": [
+        "run-3"
+      ],
+      "steps": "Type 'Create two tasks and start the first.', Enter, pause 500 ms, snapshot tk-after-create-1, pause 2000 ms, snapshot tk-after-create-2, pause 2000 ms, snapshot tk-after-update-1. Wait for TK-DONE, pause 1000 ms, snapshot tk-turn-end, press Ctrl+T, pause 1500 ms and snapshot tk-ctrl-t.",
+      "providerRequests": 6,
+      "titleRequest": {
+        "model": "claude-haiku-5-5",
+        "system": [
+          70,
+          57,
+          3059
+        ],
+        "tools": [],
+        "userTextCharacters": 238,
+        "markers": [
+          "Create two tasks and start the first."
+        ]
+      },
+      "states": [
+        {
+          "steps": [
+            "submit-tk"
+          ],
+          "settledBy": "max",
+          "rows": {
+            "6": "❯ Create two tasks and start the first.",
+            "33": "· Reticulating… (4s · ↓ 10 tokens)",
+            "34": "  ⎿ \u00a0◻ Task one",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "39": "  ⏸ manual mode on · esc to interrupt · ctrl+t to hide tasks · ← for agents"
+          }
+        },
+        {
+          "steps": [
+            "sleep-tk-1"
+          ],
+          "rows": {
+            "6": "❯ Create two tasks and start the first.",
+            "32": "✶ Reticulating… (4s · ↓ 15 tokens)",
+            "33": "  ⎿ \u00a0◻ Task one",
+            "34": "     ◻ Task two",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "39": "  ⏸ manual mode on · esc to interrupt · ctrl+t to hide tasks · ← for agents"
+          }
+        },
+        {
+          "steps": [
+            "tk-after-create-1"
+          ],
+          "settledBy": "max",
+          "rows": {
+            "6": "❯ Create two tasks and start the first.",
+            "32": "✻ Working on task one… (8s · ↓ 20 tokens)",
+            "33": "  ⎿ \u00a0◼ Task one",
+            "34": "     ◻ Task two",
+            "39": "  ⏸ manual mode on · esc to interrupt · ctrl+t to hide tasks"
+          }
+        },
+        {
+          "steps": [
+            "sleep-tk-2"
+          ],
+          "rows": {
+            "6": "❯ Create two tasks and start the first.",
+            "32": "✻ Working on task one… (10s · ↓ 20 tokens)",
+            "33": "  ⎿ \u00a0◼ Task one",
+            "34": "     ◻ Task two",
+            "39": "  ⏸ manual mode on · esc to interrupt · ctrl+t to hide tasks"
+          }
+        },
+        {
+          "steps": [
+            "tk-after-create-2",
+            "tk-after-update-1",
+            "tk-turn-end"
+          ],
+          "rows": {
+            "6": "❯ Create two tasks and start the first.",
+            "8": "● TK-DONE",
+            "10": "✻ Brewed for 12s · done {clock}",
+            "32": "  0/2 tasks done · 1 in progress",
+            "33": "  ◼ Task one",
+            "34": "  ◻ Task two",
+            "39": "  ⏸ manual mode on · ctrl+t to hide tasks"
+          }
+        },
+        {
+          "steps": [
+            "tk-ctrl-t"
+          ],
+          "blankRows": [
+            32,
+            33,
+            34
+          ],
+          "rows": {
+            "6": "❯ Create two tasks and start the first.",
+            "8": "● TK-DONE",
+            "10": "✻ Brewed for 12s · done {clock}",
+            "39": "  ⏸ manual mode on · ctrl+t to show tasks"
+          }
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "start": {
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "37": "❯\u00a0",
+        "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+      }
+    },
+    "requestModel": "claude-opus-5-5",
+    "toolsOffered": [
+      "Agent",
+      "AskUserQuestion",
+      "Bash",
+      "Edit",
+      "Glob",
+      "Grep",
+      "ListAgents",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Skill",
+      "ToolSearch",
+      "Workflow",
+      "DeferredToolPlaceholder",
+      "Write"
+    ],
+    "toolsOfferedNote": "toolsOffered gives main request 1. From main request 2 onward toolsAfterSearch gives the order, with the selected definitions marked defer_loading. The original tools and their description lengths match fixtures/extensions/skill-tool-and-slash-120x40.json.",
+    "toolsAfterSearch": [
+      "Agent",
+      "AskUserQuestion",
+      "Bash",
+      "Edit",
+      "Glob",
+      "Grep",
+      "ListAgents",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Skill",
+      "TaskCreate",
+      "TaskGet",
+      "TaskList",
+      "TaskUpdate",
+      "ToolSearch",
+      "Workflow",
+      "DeferredToolPlaceholder",
+      "Write"
+    ],
+    "definitions": [
+      {
+        "name": "ToolSearch",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string"
+            },
+            "max_results": {
+              "default": 5,
+              "type": "number"
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "TaskCreate, TaskGet, TaskList and TaskUpdate as in fixtures/selection/task-tools-offer-by-model.json $.cases[6].observed.definitions"
+    ],
+    "descriptionLengths": {
+      "TaskCreate": {
+        "descriptionCharacters": 2146,
+        "properties": {
+          "subject": "string (26)",
+          "description": "string (21)",
+          "activeForm": "string (81)",
+          "metadata": "object (40)"
+        }
+      },
+      "TaskGet": {
+        "descriptionCharacters": 732,
+        "properties": {
+          "taskId": "string (30)"
+        }
+      },
+      "TaskList": {
+        "descriptionCharacters": 998,
+        "properties": {}
+      },
+      "TaskUpdate": {
+        "descriptionCharacters": 2243,
+        "properties": {
+          "taskId": "string (28)",
+          "subject": "string (24)",
+          "description": "string (28)",
+          "activeForm": "string (81)",
+          "status": "anyOf (23) with string enum pending, in_progress, completed and string const deleted",
+          "addBlocks": "array (30)",
+          "addBlockedBy": "array (29)",
+          "owner": "string (22)",
+          "metadata": "object (69)"
+        }
+      }
+    },
+    "prose": {
+      "system": [
+        70,
+        57,
+        7372
+      ],
+      "environmentCharacters": 10431,
+      "withWorkspacePlaceholder": 10373,
+      "markers": [
+        "TaskCreate",
+        "TaskGet",
+        "TaskList",
+        "TaskUpdate",
+        "probe-skill",
+        "PROBE_SKILL_DESC"
+      ]
+    },
+    "request": "The title request has three system text lengths in block order and one user text at messages[0].content[0]. In every main request, system gives the lengths of system[0..2].text in order. The user text at messages[0].content[0] is the attribution reminder (580 characters). The environment is the system text at messages[1].content[0] in request 1 and the same string at messages[1].content thereafter. The markers in prose refer to the environment. Neither the reminder nor the three system blocks contains either PROBE_SKILL marker. The second text of the first user message is the typed prompt. Each entry under descriptionLengths gives the length of that tool's description and each input_schema.properties key with its JSON type and, in parentheses, the length of its description where present. Dotted paths follow nested properties. Tool descriptions and property descriptions carry no PROBE_SKILL markers.",
+    "secondRequestNewMessages": [
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool_use",
+            "id": "toolu_tk_1",
+            "name": "ToolSearch",
+            "input": {
+              "query": "select:TaskCreate,TaskUpdate,TaskList,TaskGet"
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "tool_result",
+            "tool_use_id": "toolu_tk_1",
+            "content": "The tool_reference blocks from fixtures/selection/task-tools-offer-by-model.json $.cases[6].observed.launches[0].requests[1].newMessages[2].content[0], here in the order TaskCreate, TaskUpdate, TaskList, TaskGet"
+          },
+          {
+            "type": "text",
+            "text": "Tool loaded."
+          }
+        ]
+      }
+    ],
+    "thirdRequestNewMessages": [
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool_use",
+            "id": "toolu_tk_2",
+            "name": "TaskCreate",
+            "input": {
+              "subject": "Task one",
+              "description": "First task description",
+              "activeForm": "Working on task one"
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "tool_use_id": "toolu_tk_2",
+            "type": "tool_result",
+            "content": "Task #1 created successfully: Task one"
+          }
+        ]
+      }
+    ],
+    "fourthRequestNewMessages": [
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool_use",
+            "id": "toolu_tk_3",
+            "name": "TaskCreate",
+            "input": {
+              "subject": "Task two",
+              "description": "Second task description",
+              "activeForm": "Working on task two"
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "tool_use_id": "toolu_tk_3",
+            "type": "tool_result",
+            "content": "Task #2 created successfully: Task two"
+          }
+        ]
+      }
+    ],
+    "fifthRequestNewMessages": [
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool_use",
+            "id": "toolu_tk_4",
+            "name": "TaskUpdate",
+            "input": {
+              "taskId": "1",
+              "status": "in_progress"
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "tool_use_id": "toolu_tk_4",
+            "type": "tool_result",
+            "content": "Updated task #1 status"
+          }
+        ]
+      }
+    ],
+    "messagesNote": "Each pair first appears in the named main request and remains in later requests. The pairs start at messages[2], messages[4], messages[6] and messages[8] respectively. Run-1 ends after request 2 with TK-SCHEMA-DONE. Requests 3 to 5 and the final TK-DONE apply only to runs 2 and 3, whose queued LATER reply is unused.",
+    "journal": {
+      "userRecordKeys": "parentUuid, isSidechain, promptId, type, message, uuid, timestamp, toolUseResult, sourceToolAssistantUUID, toolResultScreened, permissionDecision, session_id, userType, entrypoint, cwd, sessionId, version, gitBranch",
+      "permissionDecision": {
+        "decision": "accept",
+        "source": "config"
+      },
+      "toolUseResults": [
+        {
+          "matches": [
+            "TaskCreate",
+            "TaskUpdate",
+            "TaskList",
+            "TaskGet"
+          ],
+          "query": "select:TaskCreate,TaskUpdate,TaskList,TaskGet",
+          "total_deferred_tools": 17
+        },
+        {
+          "task": {
+            "id": "1",
+            "subject": "Task one",
+            "description": "First task description"
+          }
+        },
+        {
+          "task": {
+            "id": "2",
+            "subject": "Task two",
+            "description": "Second task description"
+          }
+        },
+        {
+          "success": true,
+          "taskId": "1",
+          "updatedFields": [
+            "status"
+          ],
+          "statusChange": {
+            "from": "pending",
+            "to": "in_progress"
+          }
+        }
+      ]
+    },
+    "captureStderr": "",
+    "stepFailures": [],
+    "exitCode": 0,
+    "entriesAfterExit": {
+      "workspace": "the contributed SKILL.md unchanged, no other files",
+      "profile": [
+        ".claude.json",
+        "backups/",
+        "backups/.claude.json.backup.{epochMs}",
+        "history.jsonl",
+        "projects/",
+        "projects/{projectKey}/",
+        "projects/{projectKey}/{sessionId}.jsonl",
+        "projects/{projectKey}/memory/",
+        "sessions/",
+        "settings.json"
+      ],
+      "temporary directory": [
+        "claude/"
+      ]
+    },
+    "network": "no non-loopback endpoint observed",
+    "processes": "none left",
+    "additionalEntriesAfterExit": {
+      "runs": [
+        "run-2",
+        "run-3"
+      ],
+      "profile": [
+        "tasks/",
+        "tasks/{sessionId}/",
+        "tasks/{sessionId}/.lock",
+        "tasks/{sessionId}/1.json",
+        "tasks/{sessionId}/2.json"
+      ],
+      "files": {
+        "tasks/{sessionId}/1.json": {
+          "id": "1",
+          "subject": "Task one",
+          "description": "First task description",
+          "activeForm": "Working on task one",
+          "status": "in_progress",
+          "blocks": [],
+          "blockedBy": []
+        },
+        "tasks/{sessionId}/2.json": {
+          "id": "2",
+          "subject": "Task two",
+          "description": "Second task description",
+          "activeForm": "Working on task two",
+          "status": "pending",
+          "blocks": [],
+          "blockedBy": []
+        }
+      }
+    }
+  },
+  "identity": {
+    "substitutions": {
+      "projectSkillsPath": ".claude/skills/ as in fixtures/extensions/skill-front-matter-print.json (ADR 0005)",
+      "header": "Row 1 names Claude Code and shows its version. Row 2 names Opus 5.5."
+    },
+    "undecided": {
+      "profile": "The .claude.json name, claude/ temporary directory, CLAUDE.md and CLAUDE_ environment variables are recorded as measured.",
+      "models": "claude-opus-5-5 and claude-haiku-5-5 are the captured Model IDs."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory. {ws} is {home}\\ws and {wsFwd} uses forward slashes. {profile} is {home}\\profile. {gitSh} and {sshStub} stand for the Git shell and the harness SSH stub.",
+    "{dummyKey} replaces the API key, {mockPort} the mock port and {proxyPort} the unused proxy port. {wtSession} replaces the WT_SESSION value.",
+    "{projectKey} is the profile directory name derived from the workspace path. {sessionId} replaces the session UUID and {epochMs} the backup timestamp. The backup is transient (ADR 0015).",
+    "Requests are numbered from 1 within the main Model's requests, so main request 1 is wire request 2. Message, block and tool indices start at 0. Lengths count Unicode characters before path substitution unless marked otherwise. Cache controls are omitted. The original tool_use IDs come from the scripted replies.",
+    "Rows use the capture's zero-based indices, with leading spaces and U+00A0 preserved. {clock} replaces the time of day. Spinner glyphs, random verbs, durations and the timed effort and agents hints are observations.",
+    "The steps of a state have the same listed rows. A state includes every nonempty row between the header and the composer, plus the footer. Step labels identify records, even when the captured screen has advanced beyond the label. A max outcome means that the capture reached its time limit.",
+    "The main requests add assistant and user messages in pairs. Only the listed transcript fields are compared. Only the first toolUseResult applies to run-1. The first task row during the Turn has U+0020 then U+00A0 after ⎿."
+  ],
+  "coverage": "Three runs of tk-list agreed on the search result and four input schemas. Run-1 inspected schemas only. Runs 2 and 3 agreed on both creations, the update, task rows in each phase, the active form, the Ctrl+T change, exit status and normalized task files. Spinner frames, times and which steps showed each phase varied. Not covered: completed or deleted tasks on screen, TaskList or TaskGet results, or pressing Ctrl+T again to show the list."
+}

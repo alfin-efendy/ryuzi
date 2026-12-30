@@ -1,0 +1,159 @@
+{
+  "case": "file-watch-probe-timing",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "5dd60c80-e921-425a-8a0b-8f4c0601fb25",
+  "remeasurement": {
+    "evidenceId": "5868bc6d-a978-4942-8227-790fd6b1db28",
+    "why": "the independent check 828c1901-42f5-4e6d-820f-fa1980b488b0 at 15ec71fc4e2aa2cf19fac49f66553f5795df9d5b found that the earlier version of this fixture stated the lifetime seen in the slowed runs (306-369 ms) as the time of the removal, and named exits 438-801 ms after the creation as the only timing-dependent window. In 5dd60c80 fswatch/stdin-text run-12 the probe was still present at an exit 437.8 ms after its creation, and the check's own runs with replies at 40 ms per event found it removed at exits 383.9-397.4 ms after the creation",
+    "conditions": "the conditions below, with a harness derived from the first capture's (its own probe root, the node's assigned proxy port and its own serial-lock label) and the same mock; 52 runs in six interleaved rounds. Replies slowed to 25-40 ms per event place the exit 270-440 ms after the probe's creation",
+    "cases": [
+      {
+        "name": "stdin text",
+        "mock": "default",
+        "runs": 12,
+        "observed": { "exitMs": "466-714", "probeCreatedMs": "359-601", "rewriteAfterProbeCreatedMs": "3.5-7.8", "exitAfterProbeCreatedMs": "106.6-139.8", "probeAfterExit": "present in 12 of 12" }
+      },
+      {
+        "name": "JSON result",
+        "mock": "default",
+        "runs": 4,
+        "observed": { "exitMs": "502-849", "probeCreatedMs": "370-675", "rewriteAfterProbeCreatedMs": "3.5-7.2", "exitAfterProbeCreatedMs": "116.5-173.7", "probeAfterExit": "present in 4 of 4" }
+      },
+      {
+        "name": "stdin text, --tick-ms 25",
+        "runs": 6,
+        "observed": { "exitMs": "634-760", "rewriteAfterProbeCreatedMs": "3.2-7.1", "exitAfterProbeCreatedMs": "270.5-309.2", "probeAfterExit": "present in 6 of 6" }
+      },
+      {
+        "name": "stdin text, --tick-ms 30",
+        "runs": 6,
+        "observed": { "exitMs": "676-853", "rewriteAfterProbeCreatedMs": "3.8-6.0", "exitAfterProbeCreatedMs": "314.0-375.0", "probeAfterExit": "present in 4 (exits 314.0-325.2 ms after the creation); absent in 2 (332.1 and 375.0 ms), removed 307.6-309.7 ms after the creation" }
+      },
+      {
+        "name": "stdin text, --tick-ms 35",
+        "runs": 6,
+        "observed": { "exitMs": "725-1180", "rewriteAfterProbeCreatedMs": "4.1-106.8", "exitAfterProbeCreatedMs": "350.1-437.4", "probeAfterExit": "absent in 5 (350.1-381.9 ms), removed 306.9-313.1 ms after the creation; present in 1 (437.4 ms), run-5, whose rewrite came 106.8 ms after the creation" }
+      },
+      {
+        "name": "stdin text, --tick-ms 40",
+        "runs": 6,
+        "observed": { "exitMs": "780-996", "rewriteAfterProbeCreatedMs": "3.7-7.3", "exitAfterProbeCreatedMs": "375.8-440.4", "probeLifetimeMs": "305.7-384.6", "probeAfterExit": "absent in 6 of 6" }
+      },
+      {
+        "name": "stdin text, --tick-ms 60",
+        "runs": 4,
+        "observed": { "exitMs": "878-1055", "rewriteAfterProbeCreatedMs": "3.5-4.8", "exitAfterProbeCreatedMs": "521.3-651.3", "probeLifetimeMs": "305.4-308.3", "probeAfterExit": "absent in 4 of 4" }
+      },
+      {
+        "name": "stdin text, --tick-ms 100",
+        "runs": 4,
+        "observed": { "exitMs": "1195-1290", "rewriteAfterProbeCreatedMs": "4.1-48.3", "exitAfterProbeCreatedMs": "802.2-855.6", "probeLifetimeMs": "307.9-360.2", "probeAfterExit": "absent in 4 of 4" }
+      },
+      {
+        "name": "stdin text, --tick-ms 300",
+        "runs": 4,
+        "observed": { "exitMs": "2570-3533", "rewriteAfterProbeCreatedMs": "4.2-9.5", "exitAfterProbeCreatedMs": "2201.8-2240.8", "probeLifetimeMs": "307.8-321.4", "probeAfterExit": "absent in 4 of 4" }
+      }
+    ],
+    "result": "every run exited 0 with empty stderr, one request and 'Mock reply.' and LF (the JSON result for the JSON case), and left the profile entries of fixtures/print/stdin-text.json and claude/ in the temporary directory, with the probe's two entries in 27 runs and without them in 25. Every run agreed with the rule in expected.fileWatchProbe. The probe was created 28.5-101.4 ms before the request in 50 runs; two runs give no usable request time (see normalizations)"
+  },
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "the conditions of fixtures/print/stdin-text.json: fresh profile, workspace, home and temporary directories per run under a probe root on another drive, the home directory being the workspace's parent and also holding the profile, app data and temporary directories; no directory from the workspace up to the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; environment built from scratch with a PATH of the Windows system folders only, which hold no git; telemetry, nonessential traffic and updates disabled; color disabled",
+    "dummy API key; ANTHROPIC_BASE_URL at the loopback recording mock (tools/mock-provider) replying 'Mock reply.'; no ANTHROPIC_MODEL, so the comparator's default model; project instruction-file discovery disabled (CLAUDE_CODE_DISABLE_CLAUDE_MDS=1)",
+    "git egress guard set although no git is on PATH: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a stub that logs its arguments and exits 255; the stub logged nothing",
+    "HTTPS_PROXY and HTTP_PROXY at a refusing logger on the node's assigned loopback port; NO_PROXY=127.0.0.1,localhost. The logger recorded no connection in any run, and a 25 ms sample of the TCP table showed only the loopback connection to the mock",
+    "a ReadDirectoryChangesW watch on the run's temporary directory and its subtree, opened before the process was created; each record is stamped when the watch call returns, so records of one batch share a stamp",
+    "the process shares the harness's console and starts suspended inside a job object; every run created one process and left none; the runs held the machine-wide serial lock",
+    "times count from the harness's process-creation call and include start-up; they are observed minimum-maximum values, not compared bounds"
+  ],
+  "cases": [
+    {
+      "name": "stdin text",
+      "argv": ["-p"],
+      "stdinUtf8": "Reply with one line.\n",
+      "mock": "default: the reply's events are written at once",
+      "runs": 30,
+      "observed": {
+        "exitMs": "460-975",
+        "probeCreatedMs": "354-537",
+        "probeCreatedBeforeRequestMs": "31-281",
+        "rewriteAfterProbeCreatedMs": "3.3-100.4",
+        "exitAfterProbeCreatedMs": "103-438",
+        "probeAfterExit": "present in 30 of 30"
+      }
+    },
+    {
+      "name": "JSON result",
+      "argv": ["-p", "Reply with one line.", "--output-format", "json"],
+      "stdinUtf8": "",
+      "mock": "default",
+      "runs": 8,
+      "observed": {
+        "exitMs": "469-594",
+        "probeCreatedMs": "371-449",
+        "rewriteAfterProbeCreatedMs": "4.1-93.7",
+        "exitAfterProbeCreatedMs": "99-150",
+        "probeAfterExit": "present in 8 of 8"
+      }
+    },
+    {
+      "name": "stdin text, a slower reply",
+      "argv": ["-p"],
+      "stdinUtf8": "Reply with one line.\n",
+      "mock": "--tick-ms 100: each of the reply's events 100 ms after the one before",
+      "runs": 8,
+      "observed": {
+        "exitMs": "1178-1468",
+        "probeCreatedMs": "371-632",
+        "probeRemovedMs": "681-953",
+        "probeLifetimeMs": "307-359",
+        "exitAfterProbeCreatedMs": "801-860",
+        "probeAfterExit": "absent in 8 of 8"
+      }
+    },
+    {
+      "name": "stdin text, a much slower reply",
+      "argv": ["-p"],
+      "stdinUtf8": "Reply with one line.\n",
+      "mock": "--tick-ms 300",
+      "runs": 8,
+      "observed": {
+        "exitMs": "2547-2677",
+        "probeCreatedMs": "351-459",
+        "probeRemovedMs": "657-818",
+        "probeLifetimeMs": "306-369",
+        "exitAfterProbeCreatedMs": "2196-2224",
+        "probeAfterExit": "absent in 8 of 8"
+      }
+    }
+  ],
+  "expected": {
+    "everyCase": {
+      "stdoutUtf8": "'Mock reply.' and LF, or for the JSON case the result of fixtures/print/json-result.json",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "providerRequests": 1
+    },
+    "persistentTemporaryEntries": ["claude/"],
+    "fileWatchProbe": {
+      "entries": ["claude/fswatch-probe-{hex12}/", "claude/fswatch-probe-{hex12}/probe"],
+      "created": "once the input has been read, when the session's settings watcher starts, and before the first request: 31-281 ms before it in the 30 quick runs of 5dd60c80 and 28.5-101.4 ms before it in 50 runs of 5868bc6d. Runs that end before a session starts (the parser and start-up refusals, the no-input and whitespace errors, the stdin size limit) leave no probe in any fixture; by static reading they never start the watcher",
+      "events": "the directory, then its file 'probe' with one write, then one rewrite of the file, 3.2-106.8 ms after the directory's creation over the 106 runs of both captures (3.2-11.9 ms in all but four, whose rewrite came 48.3, 93.7, 100.4 and 106.8 ms after it); nothing else until the removal",
+      "removed": "by the probe itself, the directory and its file together. By static reading the removal comes at least 300 ms after the rewrite (a 100 ms wait, then a 200 ms wait before the watch closes), and later when the process's event loop is busy, because the rewrite, both waits and the removal run on it. Observed in the 41 runs that lived past the removal: 301.6-377.3 ms after the rewrite and 305.4-384.6 ms after the creation (5dd60c80: 305.6-369.2 ms in the 16 slowed runs; 5868bc6d: 305.4-384.6 ms in 25 runs). These lifetimes are observations, not a bound",
+      "afterExit": "present after exit when the process exits before that removal, absent otherwise; nothing at exit waits for the probe. By the time from the probe's creation to the exit, over the 106 runs of both captures: below 300 ms, present in all 57 runs (98.5-299.1 ms), as the static reading requires. From 300 ms to less than 440.4 ms, present in 8 runs and absent in 12: present at 303.9-325.2 ms in 6 runs, and at 437.4 and 437.8 ms in the two runs whose rewrite came 106.8 and 100.4 ms after the creation (5868bc6d stdin-text-tick35 run-5 and 5dd60c80 fswatch/stdin-text run-12); absent at 332.1-405.2 ms. At 440.4 ms or more, absent in all 29 runs (440.4-2240.8 ms). So from 300 ms after the creation onward the outcome depends on timing, and no exit time guarantees that the probe is gone, because a busier event loop delays the removal further",
+      "compare": "not compared (ADR 0015): after exit, the temporary directory holds claude/ and, depending on timing, the probe's two entries, and nothing else"
+    }
+  },
+  "staticReading": "In native mode the settings watcher starts a file-watch probe when it starts. The probe creates claude/fswatch-probe-{12 hex digits}/ under the temporary root, creates the file probe in it holding '0', and watches that file. It then rewrites the file at once and waits 100 ms, and repeats the rewrite and the wait until the watch has reported an event or 1500 ms have passed (the default budget, which the settings watcher uses). Then it waits 200 ms, closes the watch and removes the directory with its file. So the removal comes at least 300 ms after the first rewrite, and every step waits for the process's event loop. Nothing at exit waits for the probe, so a process that exits first leaves both entries. One rewrite in every run means the watch reported the first rewrite; a watch that stayed silent would keep the probe at least 1700 ms after the first rewrite (rewrites until the 1500 ms budget runs out, then the 200 ms wait; not measured).",
+  "forRyuzi": "Ryuzi runs no file-watch probe and leaves only an empty ryuzi/ in the temporary directory (ADR 0019); the comparator's probe is transient and not compared (ADR 0015). Fixtures that cite fixtures/print/stdin-text.json expected.entriesAfterExit take the probe under this rule, and the tests drop entries named fswatch-probe-.",
+  "identity": "The probe's directory name is the comparator's own; the comparison drops it.",
+  "normalizations": [
+    "{hex12} is 12 random lowercase hex digits, new in every run.",
+    "probeCreatedMs is the stamp of the directory's record; probeRemovedMs the stamp of its removal record; probeLifetimeMs their difference. The rewrite is the probe file's second 'modified' record (the first is the write of '0'). The watch stamps a batch when its call returns, so a stamp can trail the change by a few ms.",
+    "probeCreatedBeforeRequestMs takes the request's time from the mock's own log clock plus the harness's stamp of the mock's start, so it is early by the mock's start-up time. In 5868bc6d stdin-text run-3 and json-result run-4 the mock's clock started late (its response preceded the first stdout bytes by 190 and 188 ms, against 35-71 ms in every other quick run), so those two runs give no value."
+  ],
+  "coverage": "Four invocations in 5dd60c80 (54 runs) and the quick stdin-text and JSON cases again, with replies slowed to 25, 30, 35, 40, 60, 100 and 300 ms per event, in 5868bc6d (52 runs); every run exited 0 with one request and agreed with the rule above. The JSON case and the slowed replies show that the outcome follows the time from the probe's creation to the exit, not the output format. The independent check 828c1901 found the same outcomes with its own harness and mock: present at exits 105.3-142.1 ms (12 quick runs) and 113.6-150.3 ms (4 JSON runs) after the creation, absent at 383.9-397.4 ms (40 ms per event), 518.0-533.1 ms (60 ms per event) and later, with lifetimes of 305.3-359.6 ms. Not covered: a watch that stays silent or is refused, polling mode, an interactive session (the F09 fixtures time the probe after the composer's first frame), a machine under heavier load than these runs, and other machines."
+}

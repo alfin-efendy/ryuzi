@@ -1,0 +1,85 @@
+{
+  "case": "print-session-continue",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "db244beb-e0a8-444e-9c2c-d1dffcad53f5",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "the conditions of print-create.json, with a second empty workspace ws-b beside ws-a",
+    "four steps in one profile, one after another; each step starts its own loopback mock answering with that step's reply ('Reply one.' to 'Reply four.'; 12 input and 5 output tokens each)",
+    "every step passes --output-format json"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["-c", "-p", "Second prompt.", "--output-format", "json"],
+  "stdinUtf8": "",
+  "steps": [
+    {
+      "n": 1,
+      "workingDirectory": "ws-a",
+      "argv": ["-p", "First prompt.", "--output-format", "json"],
+      "expected": "print-create.json: session S1 in projects/{keyA}/S1.jsonl with 24 records"
+    },
+    {
+      "n": 2,
+      "workingDirectory": "ws-a",
+      "argv": ["-c", "-p", "Second prompt.", "--output-format", "json"],
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "sessionId": "S1: the JSON result, the request header and metadata name the session continued",
+        "result": "'Reply two.', num_turns 1, usage 12 input and 5 output tokens (this turn only), total_cost_usd 0.00029600000000000004 (the session's total so far)",
+        "requestMessages": "[user: reminder block, 'First prompt.'], [system], [assistant: 'Reply one.'], [user: 'Second prompt.']. The new user message has a single text block and no reminder block",
+        "sessionFile": "S1.jsonl is appended in place; no other session file is created. 10 records are added: queue-operation enqueue (content 'Second prompt.'), queue-operation dequeue, api-request-route, user (parent: the leaf named by the previous last-prompt record), api-request, assistant ('Reply two.', parent: that user), last-prompt {lastPrompt 'Second prompt.', leafUuid: that assistant}, mode {mode: 'normal'}, api-request-route, cost-state. No api-request-shape or api-request-blob record is added",
+        "otherFiles": "no file is added to the profile"
+      }
+    },
+    {
+      "n": 3,
+      "workingDirectory": "ws-b",
+      "argv": ["-c", "-p", "Third prompt.", "--output-format", "json"],
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "sessionId": "S2, a fresh UUID v4: with no session for ws-b, -c starts a new session without notice",
+        "result": "'Reply three.', total_cost_usd 0.00014800000000000002",
+        "requestMessages": "[user: reminder block, 'Third prompt.'], [system]: no history",
+        "sessionFile": "projects/{keyB}/S2.jsonl added with the 24 records of print-create.json; projects/{keyB}/memory/ added; S1.jsonl unchanged byte for byte"
+      }
+    },
+    {
+      "n": 4,
+      "workingDirectory": "ws-a",
+      "argv": ["-c", "-p", "Fourth prompt.", "--output-format", "json"],
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "sessionId": "S1: -c picks the session of the working directory, not the most recent session of the profile (S2)",
+        "result": "'Reply four.', total_cost_usd 0.00044400000000000006",
+        "requestMessages": "[user: reminder, 'First prompt.'], [system], [assistant: 'Reply one.'], [user: 'Second prompt.'], [assistant: 'Reply two.'], [user: 'Fourth prompt.']",
+        "sessionFile": "S1.jsonl gains 9 records: those of step 2 without the mode record. The new user's parent is step 2's assistant. S2.jsonl unchanged"
+      }
+    }
+  ],
+  "expected": {
+    "summary": "-c (--continue) in print mode continues the newest session of the working directory's project: same session ID, records appended to the same file, the full history sent, and a cumulative total_cost_usd. With no session for the directory it silently starts a new one",
+    "profileAfterRun": [
+      ".claude.json", "backups/.claude.json.backup.{epochMs}", "plugins/store/cc-plugin-agents-md_builtin-{hash}.json",
+      "projects/{keyA}/S1.jsonl (43 records)", "projects/{keyA}/memory/", "projects/{keyB}/S2.jsonl (24 records)", "projects/{keyB}/memory/", "sessions/ (empty)"
+    ],
+    "workspacesAfterRun": "ws-a and ws-b unchanged (empty)"
+  },
+  "negativePath": "-c with no earlier session for the directory is not an error in print mode (step 3). Interactive --continue with none exits 1 (resume-picker-and-continue-120x40.json)",
+  "normalizations": [
+    "S1 and S2 stand for the per-run session UUIDs; {keyA} and {keyB} are the project keys of ws-a and ws-b (print-create.json).",
+    "Record field values other than those listed are not compared. The plugins store file may be rewritten by any step and is not compared.",
+    "transientFiles of print-create.json (file-watch probes in the temporary directory) are observed, not compared (ADR 0015)."
+  ],
+  "timing": "the -c steps exited 416 to 464 ms after launch (observed, not compared; evidenceId)",
+  "coverage": "Two runs in separate fresh profiles (continue/run-1 and run-2 of evidenceId) agreed on every step's exit code, streams after normalization, request messages, record types and order, sessionId values, parentUuid chains and file changes. Which of several sessions in one directory -c picks is shown only through print-fork.json step 3 (the newest file). Text output, stream-json, -c after interactive sessions and sessions in a git repository were not measured."
+}

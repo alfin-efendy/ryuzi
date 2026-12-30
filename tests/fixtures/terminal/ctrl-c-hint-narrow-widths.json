@@ -1,0 +1,32 @@
+{
+  "case": "ctrl-c-hint-narrow-widths",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "97906d6f-ee55-4f0f-abbf-e732fd5c80fc",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the probe directories, environment and seeded onboarding of fixtures/terminal/editor-ide-name-hint-120x40.json: trusted workspace, default fullscreen renderer, no arguments, the loopback logger as proxy and base URL (it logged no connection), the git egress variables set with a stub that logged nothing",
+    "41 cases, one per width from 20 to 60 columns at 24 rows (cw-20 to cw-60), two runs each in fresh profiles (r01 and r02 of evidenceId), without the serial lock",
+    "steps: wait for the prompt '❯', 1.5 s, snapshot ('idle'); Ctrl+C on the empty draft, 0.2 s, snapshot ('hint'); 1.1 s, snapshot ('after', past the 800 ms hint window); Ctrl+C twice to exit"
+  ],
+  "size": { "columns": "20 to 60", "rows": 24 },
+  "argv": [],
+  "stdinUtf8": null,
+  "expected": {
+    "hint": "Ctrl+C on the empty draft replaces the footer row below the lower rule with '  Press Ctrl-C again to exit' (two cells of padding, then the text). The text is wrapped at spaces to columns − 4 cells:",
+    "rowsByWidth": [
+      { "columns": "20-21", "rows": ["  Press Ctrl-C", "  again to exit"] },
+      { "columns": "22-24", "rows": ["  Press Ctrl-C again", "  to exit"] },
+      { "columns": "25-29", "rows": ["  Press Ctrl-C again to", "  exit"] },
+      { "columns": "30-60", "rows": ["  Press Ctrl-C again to exit"] }
+    ],
+    "frame": "the frame's rows end at the screen's last row: with the one-row hint the upper and lower rules stay on rows 20 and 22, as with the idle footer; with a two-row hint they move up one row to 19 and 21, the hint taking rows 22 and 23. Once the hint ends, the one-row footer returns and the rules go back to rows 20 and 22",
+    "negativePath": "at 30 columns and wider the hint takes one row; at every width the idle footer '  ⏵⏵ auto mode on …' is one row, cut to the width (fixtures/terminal/widths-below-40.json and fixtures/terminal/composer-narrow-widths.json)"
+  },
+  "staticReading": "the hint is a dim text element 'Press {key} again to exit' in the composer footer, which has two cells of left padding and no wrap setting, so the renderer's default word wrap applies. The measured break width, columns − 4, is two cells narrower than the padding alone gives; which other part of the footer takes the last two cells was not traced",
+  "normalizations": [
+    "Trailing spaces are ignored. Rows are 0-based. Only the rows below the lower rule and the rules' row numbers are compared; the header and notice rows above the frame wrap with the width and are not part of this fixture."
+  ],
+  "coverage": "Two runs per width agreed on every snapshot. Not covered: widths below 20 and above 60, rows other than 24, a draft in the composer when Ctrl+C is pressed, Ctrl+D's hint (same text with 'Ctrl-D', static reading), the classic renderer."
+}

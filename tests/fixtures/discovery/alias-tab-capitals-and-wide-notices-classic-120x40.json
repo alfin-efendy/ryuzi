@@ -1,0 +1,1378 @@
+{
+ "case": "alias-tab-capitals-and-wide-notices-classic-120x40",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "1ca81cb8-f3e9-4886-a334-a3dd9ed7ddf8",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "fresh profile, home, app data, temporary and workspace directories for each run, all in one run directory under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH (System32, Windows, Wbem, WindowsPowerShell) without git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; NO_PROXY=127.0.0.1,localhost; HTTPS_PROXY and HTTP_PROXY at a refusing loopback logger on the node's assigned proxy port (measured: 127.0.0.1:19150), which answers every connection with 403; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok')",
+  "git egress guard in every launch, although git is not on PATH: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a stub that logs its arguments in the run directory and exits 255; the stub logged nothing in any run",
+  "seeded onboarding: before launch 1 the probe wrote the profile's .claude.json (hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters in customApiKeyResponses.approved, and hasTrustDialogAccepted true for the workspace, keyed by the path with forward slashes) and settings.json ({\"theme\": \"auto\"}, \"tui\": \"default\"). No onboarding screen or trust dialog was shown",
+  "launch 1 of every run is the seeded profile's first start: the composer, 8 s idle, then Ctrl+C twice. In it the comparator tried the official plugin marketplace through the proxy (CONNECT downloads.claude.ai:443), which the logger refused; git is not on PATH, so it recorded the attempt in .claude.json with fail reason git_unavailable and a next retry 7,200,000 ms after it. The measured launches are relaunches into that profile within that time; none opened a proxy connection (fixtures/discovery/warmup-marketplace-record-120x40.json gives the precondition)",
+  "API key profile without a claude.ai account; default model and effort; ANTHROPIC_API_KEY held a dummy key beginning 'sk-ant-api03-', sent as x-api-key with no Authorization header; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset",
+  "keys are win32-input-mode records; typed text is sent in one write",
+  "a probe watcher polled the profile's top level, sessions/ and backups/ and the temporary directory's claude/ tree about once a millisecond in every launch (as in evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc); a load monitor sampled CPU use, and other probe nodes ran on the machine at the same time",
+  "the workspace is not a git repository and holds README.md, notes.txt, alpha.txt, alpine/one.txt and docs/guide.md",
+  "the mock answers every request with a streamed 'ok'",
+  "the terminal is 120x40 from launch 1 on; the classic renderer (settings.json tui \"default\") in every launch",
+  "launch 2 types the alias filters /reset, /new, /settings, /bg, /quit, /ios, /android, /plugins, /marketplace, /name, /continue, /share, /checkpoint, /undo, /cost, /stats, /allowed-tools, /peers, /bashes, /rese, /qu, /sett, /pee, /chec, /allowed, /bash, /marke, /cos, /che, each with Tab",
+  "launch 4 types a 164-character draft with arguments (/nosuch and words), a 116-character name (/x×110-tail), a 143-character near miss with arguments (/hlep and words) and a 235-character name (/y×230-end), each submitted with Enter (Esc first for the two names), then '/' and Esc"
+ ],
+ "size": {"columns": 120, "rows": 40},
+ "argv": [],
+ "stdinUtf8": null,
+ "contributions": {},
+ "summary": "Tab on alias filters, names in other capitals with Enter, and notices and no-match rows wider than the screen, in the classic renderer",
+ "observed": {
+  "aliasTab": "the same selections and drafts after Tab as the default renderer in all 87 readings of launch 2",
+  "capitals": "the same selections, notices and suggestions as the default renderer; the list and the no-match row sit below the composer's lower rule, and the composer moves down as notices are added above it",
+  "wide": "the same wrapping as the default renderer: composer at cell 118, notices in a 110-cell column, a name over 200 characters cut with '…', the no-match row hard-wrapped at cell 118. Unselected descriptions in the '/' list are cut to one row with '…'",
+  "layout": "when the no-match row under a three-row composer reaches the screen's bottom, the screen scrolls and the header leaves it; the next Enter draws the frame again from the top, header first, with every notice. '/' lists 19 entries and '↓ 59 more' below the composer and scrolls the screen; Esc draws the frame again from the top"
+ },
+ "staticReading": "The menu filter lowercases the query; the lookup that runs a typed name (by name, display name or alias) is exact and case-sensitive, and the near-miss suggestion compares case-sensitively within two edits, so '/Help' and '/Hlep' are within two edits of 'help' and '/HELP' and '/HLEP' are not. Notice names are cut at 200 characters.",
+ "launches": [
+  {
+   "name": "launch 2: alias filters with Tab",
+   "startRows": {
+    "rowRange": [0, 39],
+    "0": "{logo} {productName} v{version}",
+    "1": "{logo} {activeModelLabel} · {billingLabel}",
+    "2": "{logo} {workspace}",
+    "5": "{ruleFullWidth}",
+    "6": "❯",
+    "7": "{ruleFullWidth}",
+    "8": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 6, "column": 2},
+   "steps": [
+    {
+     "label": "a-reset",
+     "input": {"text": "/reset", "readAfterMs": 700},
+     "draft": "/reset",
+     "selected": "/clear (reset)",
+     "rowsChanged": {
+      "6": "❯ /reset",
+      "8": "  ❯ /clear (reset)              Start a new session with empty context; loops carry over, and the old one stays in",
+      "9": "                                /resume",
+      "10": "    /deep-research              [dynamic workflow] {bundledSkillDescription '/deep-research' line 1}",
+      "11": "                                                   {bundledSkillDescription '/deep-research' line 2}"
+     },
+     "drawnCursor": {"row": 6, "column": 8}
+    },
+    {
+     "label": "a-resett",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/reset  [name]",
+     "selected": null,
+     "rowsChanged": {"6": "❯ /reset  [name]", "8": "  ⏵⏵ auto mode on (shift+tab to cycle)", "9": "", "10": "", "11": ""},
+     "drawnCursor": {"row": 6, "column": 9}
+    },
+    {
+     "label": "a-new",
+     "input": {"text": "/new", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/new",
+     "selected": "/clear (new)",
+     "rowsChanged": {
+      "6": "❯ /new",
+      "8": "  ❯ /clear (new)                Start a new session with empty context; loops carry over, and the old one stays in",
+      "9": "                                /resume",
+      "10": "    /fork                       Copy this conversation into a new background session and keep working here",
+      "11": "    /cd                         Move this session to a new working directory",
+      "12": "    /init                       Initialize a new {instructionsFile} file with codebase documentation"
+     },
+     "drawnCursor": {"row": 6, "column": 6}
+    },
+    {
+     "label": "a-newt",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/new  [name]",
+     "selected": null,
+     "rowsChanged": {
+      "6": "❯ /new  [name]",
+      "8": "  ⏵⏵ auto mode on (shift+tab to cycle)",
+      "9": "",
+      "10": "",
+      "11": "",
+      "12": ""
+     },
+     "drawnCursor": {"row": 6, "column": 7}
+    },
+    {
+     "label": "a-settings",
+     "input": {"text": "/settings", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/settings",
+     "selected": "/config (settings)",
+     "rowsChanged": {
+      "6": "❯ /settings",
+      "8": "  ❯ /config (settings)          Open settings",
+      "9": "    /update-config              {bundledSkillDescription '/update-config' line 1}",
+      "10": "    /fewer-permission-prompts   {bundledSkillDescription '/fewer-permission-prompts' line 1}",
+      "11": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "12": "                                {bundledSkillDescription '/doctor' line 2}",
+      "13": "    /memory                     Edit {instructionsFile} files and memory settings"
+     },
+     "drawnCursor": {"row": 6, "column": 11}
+    },
+    {
+     "label": "a-settingst",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/settings  [key=value]",
+     "selected": null,
+     "rowsChanged": {
+      "6": "❯ /settings  [key=value]",
+      "8": "    autoCompact=             true | false",
+      "9": "    autoConnectIde=          true | false",
+      "10": "    autoScroll=              true | false",
+      "11": "    checkpoints=             true | false",
+      "12": "    copyFullResponse=        true | false",
+      "13": "    copyOnSelect=            true | false",
+      "14": "    defaultToAgentsView=     true | false",
+      "15": "    editor=                  normal | vim",
+      "16": "    externalEditorContext=   true | false",
+      "17": "    gitignore=               true | false",
+      "18": "    idleCompaction=          true | false",
+      "19": "    language=                Any language name or ISO code (e.g. 'ja'); use 'default' for English."
+     },
+     "drawnCursor": {"row": 6, "column": 12}
+    },
+    {
+     "label": "a-bg",
+     "input": {"text": "/bg", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/bg",
+     "selected": "/background (bg)",
+     "rowsChanged": {
+      "6": "❯ /bg",
+      "8": "  ❯ /background (bg)            Send this session to the background and free the terminal",
+      "9": "",
+      "10": "",
+      "11": "",
+      "12": "",
+      "13": "",
+      "14": "",
+      "15": "",
+      "16": "",
+      "17": "",
+      "18": "",
+      "19": ""
+     },
+     "drawnCursor": {"row": 6, "column": 5}
+    },
+    {
+     "label": "a-bgt",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/bg  [prompt]",
+     "selected": null,
+     "rowsChanged": {"6": "❯ /bg  [prompt]", "8": "  ⏵⏵ auto mode on (shift+tab to cycle)"},
+     "drawnCursor": {"row": 6, "column": 6}
+    },
+    {
+     "label": "a-quit",
+     "input": {"text": "/quit", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/quit",
+     "selected": "/exit (quit)",
+     "rowsChanged": {"6": "❯ /quit", "8": "  ❯ /exit (quit)                Exit the CLI"},
+     "drawnCursor": {"row": 6, "column": 7}
+    },
+    {
+     "label": "a-quitt",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/quit",
+     "selected": null,
+     "rowsChanged": {"8": "  ⏵⏵ auto mode on (shift+tab to cycle)"},
+     "drawnCursor": {"row": 6, "column": 8}
+    },
+    {
+     "label": "a-ios",
+     "input": {"text": "/ios", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/ios",
+     "selected": "/mobile (ios)",
+     "rowsChanged": {
+      "6": "❯ /ios",
+      "8": "  ❯ /mobile (ios)               Show QR code to download the {assistantName} mobile app"
+     },
+     "drawnCursor": {"row": 6, "column": 6}
+    },
+    {
+     "label": "a-iost",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/ios",
+     "selected": null,
+     "rowsChanged": {"8": "  ⏵⏵ auto mode on (shift+tab to cycle)"},
+     "drawnCursor": {"row": 6, "column": 7}
+    },
+    {
+     "label": "a-android",
+     "input": {"text": "/android", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/android",
+     "selected": "/mobile (android)",
+     "rowsChanged": {
+      "6": "❯ /android",
+      "8": "  ❯ /mobile (android)           Show QR code to download the {assistantName} mobile app"
+     },
+     "drawnCursor": {"row": 6, "column": 10}
+    },
+    {
+     "label": "a-androidt",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/android",
+     "selected": null,
+     "rowsChanged": {"8": "  ⏵⏵ auto mode on (shift+tab to cycle)"},
+     "drawnCursor": {"row": 6, "column": 11}
+    },
+    {
+     "label": "a-plugins",
+     "input": {"text": "/plugins", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/plugins",
+     "selected": "/plugin (plugins)",
+     "rowsChanged": {
+      "6": "❯ /plugins",
+      "8": "  ❯ /plugin (plugins)           Manage {productName} plugins",
+      "9": "    /reload-plugins             Activate pending plugin changes in the current session",
+      "10": "    /plugin-authoring           {bundledSkillDescription '/plugin-authoring' line 1}",
+      "11": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "12": "                                {bundledSkillDescription '/doctor' line 2}"
+     },
+     "drawnCursor": {"row": 6, "column": 10}
+    },
+    {
+     "label": "a-pluginst",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/plugins",
+     "selected": null,
+     "rowsChanged": {
+      "8": "    list          List installed plugins",
+      "9": "    enable        Turn on an installed plugin",
+      "10": "    disable       Turn off an installed plugin",
+      "11": "    install       Install a plugin from a marketplace",
+      "12": "    uninstall     Remove an installed plugin",
+      "13": "    marketplace   Manage plugin marketplaces",
+      "14": "    directory     Search the Anthropic Directory in Discover"
+     },
+     "drawnCursor": {"row": 6, "column": 11}
+    },
+    {
+     "label": "a-marketplace",
+     "input": {"text": "/marketplace", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/marketplace",
+     "selected": "/plugin (marketplace)",
+     "rowsChanged": {
+      "6": "❯ /marketplace",
+      "8": "  ❯ /plugin (marketplace)       Manage {productName} plugins",
+      "9": "",
+      "10": "",
+      "11": "",
+      "12": "",
+      "13": "",
+      "14": ""
+     },
+     "drawnCursor": {"row": 6, "column": 14}
+    },
+    {
+     "label": "a-marketplacet",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/marketplace",
+     "selected": null,
+     "rowsChanged": {
+      "8": "    list          List installed plugins",
+      "9": "    enable        Turn on an installed plugin",
+      "10": "    disable       Turn off an installed plugin",
+      "11": "    install       Install a plugin from a marketplace",
+      "12": "    uninstall     Remove an installed plugin",
+      "13": "    marketplace   Manage plugin marketplaces",
+      "14": "    directory     Search the Anthropic Directory in Discover"
+     },
+     "drawnCursor": {"row": 6, "column": 15}
+    },
+    {
+     "label": "a-name",
+     "input": {"text": "/name", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/name",
+     "selected": "/rename (name)",
+     "rowsChanged": {
+      "6": "❯ /name",
+      "8": "  ❯ /rename (name)              Rename the current conversation",
+      "9": "    /claude-api                 {bundledSkillDescription '/claude-api' line 1}",
+      "10": "",
+      "11": "",
+      "12": "",
+      "13": "",
+      "14": ""
+     },
+     "drawnCursor": {"row": 6, "column": 7}
+    },
+    {
+     "label": "a-namet",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/name  [name]",
+     "selected": null,
+     "rowsChanged": {"6": "❯ /name  [name]", "8": "  ⏵⏵ auto mode on (shift+tab to cycle)", "9": ""},
+     "drawnCursor": {"row": 6, "column": 8}
+    },
+    {
+     "label": "a-continue",
+     "input": {"text": "/continue", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/continue",
+     "selected": "/resume (continue)",
+     "rowsChanged": {"6": "❯ /continue", "8": "  ❯ /resume (continue)          Resume a previous session"},
+     "drawnCursor": {"row": 6, "column": 11}
+    },
+    {
+     "label": "a-continuet",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/continue  [session ID or search term]",
+     "selected": null,
+     "rowsChanged": {"6": "❯ /continue  [session ID or search term]", "8": "  ⏵⏵ auto mode on (shift+tab to cycle)"},
+     "drawnCursor": {"row": 6, "column": 12}
+    },
+    {
+     "label": "a-share",
+     "input": {"text": "/share", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/share",
+     "selected": "/bug (share)",
+     "rowsChanged": {
+      "6": "❯ /share",
+      "8": "  ❯ /bug (share)                Report a bug or share your session",
+      "9": "    /dataviz                    {bundledSkillDescription '/dataviz' line 1}"
+     },
+     "drawnCursor": {"row": 6, "column": 8}
+    },
+    {
+     "label": "a-sharet",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/share  [report]",
+     "selected": null,
+     "rowsChanged": {"6": "❯ /share  [report]", "8": "  ⏵⏵ auto mode on (shift+tab to cycle)", "9": ""},
+     "drawnCursor": {"row": 6, "column": 9}
+    },
+    {
+     "label": "a-checkpoint",
+     "input": {"text": "/checkpoint", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/checkpoint",
+     "selected": "/rewind (checkpoint)",
+     "rowsChanged": {
+      "6": "❯ /checkpoint",
+      "8": "  ❯ /rewind (checkpoint)        Restore earlier code, conversation, or both"
+     },
+     "drawnCursor": {"row": 6, "column": 13}
+    },
+    {
+     "label": "a-checkpointt",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/checkpoint",
+     "selected": null,
+     "rowsChanged": {"8": "  ⏵⏵ auto mode on (shift+tab to cycle)"},
+     "drawnCursor": {"row": 6, "column": 14}
+    },
+    {
+     "label": "a-undo",
+     "input": {"text": "/undo", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/undo",
+     "selected": "/rewind (undo)",
+     "rowsChanged": {"6": "❯ /undo", "8": "  ❯ /rewind (undo)              Restore earlier code, conversation, or both"},
+     "drawnCursor": {"row": 6, "column": 7}
+    },
+    {
+     "label": "a-undot",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/undo",
+     "selected": null,
+     "rowsChanged": {"8": "  ⏵⏵ auto mode on (shift+tab to cycle)"},
+     "drawnCursor": {"row": 6, "column": 8}
+    },
+    {
+     "label": "a-cost",
+     "input": {"text": "/cost", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/cost",
+     "selected": "/usage (cost)",
+     "rowsChanged": {
+      "6": "❯ /cost",
+      "8": "  ❯ /usage (cost)               Show session cost, plan usage, and activity stats",
+      "9": "    /context                    Show what fills the context",
+      "10": "    /resume                     Resume a previous session",
+      "11": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "12": "                                {bundledSkillDescription '/doctor' line 2}"
+     },
+     "drawnCursor": {"row": 6, "column": 7}
+    },
+    {
+     "label": "a-costt",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/cost",
+     "selected": null,
+     "rowsChanged": {"8": "  ⏵⏵ auto mode on (shift+tab to cycle)", "9": "", "10": "", "11": "", "12": ""},
+     "drawnCursor": {"row": 6, "column": 8}
+    },
+    {
+     "label": "a-stats",
+     "input": {"text": "/stats", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/stats",
+     "selected": "/usage (stats)",
+     "rowsChanged": {
+      "6": "❯ /stats",
+      "8": "  ❯ /usage (stats)              Show session cost, plan usage, and activity stats",
+      "9": "    /status                     Show version, account, model, MCP servers, and setup warnings",
+      "10": "    /statusline                 Set up the status line"
+     },
+     "drawnCursor": {"row": 6, "column": 8}
+    },
+    {
+     "label": "a-statst",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/stats",
+     "selected": null,
+     "rowsChanged": {"8": "  ⏵⏵ auto mode on (shift+tab to cycle)", "9": "", "10": ""},
+     "drawnCursor": {"row": 6, "column": 9}
+    },
+    {
+     "label": "a-allowed-tools",
+     "input": {"text": "/allowed-tools", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/allowed-tools",
+     "selected": "…rmissions (allowed-tools)",
+     "rowsChanged": {
+      "6": "❯ /allowed-tools",
+      "8": "  ❯ …rmissions (allowed-tools)  Manage allow and deny tool permission rules"
+     },
+     "drawnCursor": {"row": 6, "column": 16}
+    },
+    {
+     "label": "a-allowed-toolst",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/allowed-tools",
+     "selected": null,
+     "rowsChanged": {"8": "  ⏵⏵ auto mode on (shift+tab to cycle)"},
+     "drawnCursor": {"row": 6, "column": 17}
+    },
+    {
+     "label": "a-peers",
+     "input": {"text": "/peers", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/peers",
+     "selected": "/list-agents (peers)",
+     "rowsChanged": {
+      "6": "❯ /peers",
+      "8": "  ❯ /list-agents (peers)        List subagents, teammates, and other {assistantName} sessions you can message"
+     },
+     "drawnCursor": {"row": 6, "column": 8}
+    },
+    {
+     "label": "a-peerst",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/peers",
+     "selected": null,
+     "rowsChanged": {"8": "  ⏵⏵ auto mode on (shift+tab to cycle)"},
+     "drawnCursor": {"row": 6, "column": 9}
+    },
+    {
+     "label": "a-bashes",
+     "input": {"text": "/bashes", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/bashes",
+     "selected": "/tasks (bashes)",
+     "rowsChanged": {"6": "❯ /bashes", "8": "  ❯ /tasks (bashes)             View and manage this session's background work"},
+     "drawnCursor": {"row": 6, "column": 9}
+    },
+    {
+     "label": "a-bashest",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/bashes",
+     "selected": null,
+     "rowsChanged": {"8": "  ⏵⏵ auto mode on (shift+tab to cycle)"},
+     "drawnCursor": {"row": 6, "column": 10}
+    },
+    {
+     "label": "a-rese",
+     "input": {"text": "/rese", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/rese",
+     "selected": "/clear (reset)",
+     "rowsChanged": {
+      "6": "❯ /rese",
+      "8": "  ❯ /clear (reset)              Start a new session with empty context; loops carry over, and the old one stays in",
+      "9": "                                /resume",
+      "10": "    /deep-research              [dynamic workflow] {bundledSkillDescription '/deep-research' line 1}",
+      "11": "                                                   {bundledSkillDescription '/deep-research' line 2}",
+      "12": "    /release-notes              View release notes",
+      "13": "    /resume                     Resume a previous session",
+      "14": "    /batch                      {bundledSkillDescription '/batch' line 1}"
+     },
+     "drawnCursor": {"row": 6, "column": 7}
+    },
+    {
+     "label": "a-reset.2",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/reset  [name]",
+     "selected": null,
+     "rowsChanged": {
+      "6": "❯ /reset  [name]",
+      "8": "  ⏵⏵ auto mode on (shift+tab to cycle)",
+      "9": "",
+      "10": "",
+      "11": "",
+      "12": "",
+      "13": "",
+      "14": ""
+     },
+     "drawnCursor": {"row": 6, "column": 9}
+    },
+    {
+     "label": "a-qu",
+     "input": {"text": "/qu", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/qu",
+     "selected": "/exit (quit)",
+     "rowsChanged": {
+      "6": "❯ /qu",
+      "8": "  ❯ /exit (quit)                Exit the CLI",
+      "9": "    /simplify                   {bundledSkillDescription '/simplify' line 1}",
+      "10": "    /claude-api                 {bundledSkillDescription '/claude-api' line 1}",
+      "11": "    /workflow-authoring         {bundledSkillDescription '/workflow-authoring' line 1}",
+      "12": "    /btw                        Ask a side question without interrupting {assistantName}"
+     },
+     "drawnCursor": {"row": 6, "column": 5}
+    },
+    {
+     "label": "a-qut",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/quit",
+     "selected": null,
+     "rowsChanged": {"6": "❯ /quit", "8": "  ⏵⏵ auto mode on (shift+tab to cycle)", "9": "", "10": "", "11": "", "12": ""},
+     "drawnCursor": {"row": 6, "column": 8}
+    },
+    {
+     "label": "a-sett",
+     "input": {"text": "/sett", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/sett",
+     "selected": "/config (settings)",
+     "rowsChanged": {
+      "6": "❯ /sett",
+      "8": "  ❯ /config (settings)          Open settings",
+      "9": "    /auto-mode-setup            Teach auto mode about your environment",
+      "10": "    /terminal-setup             Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)",
+      "11": "    /clear                      Start a new session with empty context; loops carry over, and the old one stays in",
+      "12": "                                /resume",
+      "13": "    /update-config              {bundledSkillDescription '/update-config' line 1}",
+      "14": "    /fewer-permission-prompts   {bundledSkillDescription '/fewer-permission-prompts' line 1}",
+      "15": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "16": "                                {bundledSkillDescription '/doctor' line 2}",
+      "17": "    /memory                     Edit {instructionsFile} files and memory settings"
+     },
+     "drawnCursor": {"row": 6, "column": 7}
+    },
+    {
+     "label": "a-settt",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/settings  [key=value]",
+     "selected": null,
+     "rowsChanged": {
+      "6": "❯ /settings  [key=value]",
+      "8": "    autoCompact=             true | false",
+      "9": "    autoConnectIde=          true | false",
+      "10": "    autoScroll=              true | false",
+      "11": "    checkpoints=             true | false",
+      "12": "    copyFullResponse=        true | false",
+      "13": "    copyOnSelect=            true | false",
+      "14": "    defaultToAgentsView=     true | false",
+      "15": "    editor=                  normal | vim",
+      "16": "    externalEditorContext=   true | false",
+      "17": "    gitignore=               true | false",
+      "18": "    idleCompaction=          true | false",
+      "19": "    language=                Any language name or ISO code (e.g. 'ja'); use 'default' for English."
+     },
+     "drawnCursor": {"row": 6, "column": 12}
+    },
+    {
+     "label": "a-pee",
+     "input": {"text": "/pee", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/pee",
+     "selected": "/list-agents (peers)",
+     "rowsChanged": {
+      "6": "❯ /pee",
+      "8": "  ❯ /list-agents (peers)        List subagents, teammates, and other {assistantName} sessions you can message",
+      "9": "",
+      "10": "",
+      "11": "",
+      "12": "",
+      "13": "",
+      "14": "",
+      "15": "",
+      "16": "",
+      "17": "",
+      "18": "",
+      "19": ""
+     },
+     "drawnCursor": {"row": 6, "column": 6}
+    },
+    {
+     "label": "a-peet",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/peers",
+     "selected": null,
+     "rowsChanged": {"6": "❯ /peers", "8": "  ⏵⏵ auto mode on (shift+tab to cycle)"},
+     "drawnCursor": {"row": 6, "column": 9}
+    },
+    {
+     "label": "a-chec",
+     "input": {"text": "/chec", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/chec",
+     "selected": "/doctor (checkup)",
+     "rowsChanged": {
+      "6": "❯ /chec",
+      "8": "  ❯ /doctor (checkup)           {bundledSkillDescription '/doctor' line 1}",
+      "9": "                                {bundledSkillDescription '/doctor' line 2}",
+      "10": "    /rewind (checkpoint)        Restore earlier code, conversation, or both",
+      "11": "    /stickers                   Check {productName} sticker availability",
+      "12": "    /terminal-setup             Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)",
+      "13": "    /goal                       Set a goal {assistantName} checks before stopping"
+     },
+     "drawnCursor": {"row": 6, "column": 7}
+    },
+    {
+     "label": "a-chect",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/checkup  {bundledSkillArgumentHint '/doctor'}",
+     "selected": null,
+     "rowsChanged": {
+      "6": "❯ /checkup  {bundledSkillArgumentHint '/doctor'}",
+      "8": "  ⏵⏵ auto mode on (shift+tab to cycle)",
+      "9": "",
+      "10": "",
+      "11": "",
+      "12": "",
+      "13": ""
+     },
+     "drawnCursor": {"row": 6, "column": 11}
+    },
+    {
+     "label": "a-allowed",
+     "input": {"text": "/allowed", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/allowed",
+     "selected": "…rmissions (allowed-tools)",
+     "rowsChanged": {"6": "❯ /allowed", "8": "  ❯ …rmissions (allowed-tools)  Manage allow and deny tool permission rules"},
+     "drawnCursor": {"row": 6, "column": 10}
+    },
+    {
+     "label": "a-allowedt",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/allowed-tools",
+     "selected": null,
+     "rowsChanged": {"6": "❯ /allowed-tools", "8": "  ⏵⏵ auto mode on (shift+tab to cycle)"},
+     "drawnCursor": {"row": 6, "column": 17}
+    },
+    {
+     "label": "a-bash",
+     "input": {"text": "/bash", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/bash",
+     "selected": "/tasks (bashes)",
+     "rowsChanged": {
+      "6": "❯ /bash",
+      "8": "  ❯ /tasks (bashes)             View and manage this session's background work",
+      "9": "    /fewer-permission-prompts   {bundledSkillDescription '/fewer-permission-prompts' line 1}"
+     },
+     "drawnCursor": {"row": 6, "column": 7}
+    },
+    {
+     "label": "a-basht",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/bashes",
+     "selected": null,
+     "rowsChanged": {"6": "❯ /bashes", "8": "  ⏵⏵ auto mode on (shift+tab to cycle)", "9": ""},
+     "drawnCursor": {"row": 6, "column": 10}
+    },
+    {
+     "label": "a-marke",
+     "input": {"text": "/marke", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/marke",
+     "selected": "/plugin (marketplace)",
+     "rowsChanged": {"6": "❯ /marke", "8": "  ❯ /plugin (marketplace)       Manage {productName} plugins"},
+     "drawnCursor": {"row": 6, "column": 8}
+    },
+    {
+     "label": "a-market",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/marketplace",
+     "selected": null,
+     "rowsChanged": {
+      "6": "❯ /marketplace",
+      "8": "    list          List installed plugins",
+      "9": "    enable        Turn on an installed plugin",
+      "10": "    disable       Turn off an installed plugin",
+      "11": "    install       Install a plugin from a marketplace",
+      "12": "    uninstall     Remove an installed plugin",
+      "13": "    marketplace   Manage plugin marketplaces",
+      "14": "    directory     Search the Anthropic Directory in Discover"
+     },
+     "drawnCursor": {"row": 6, "column": 15}
+    },
+    {
+     "label": "a-cos",
+     "input": {"text": "/cos", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/cos",
+     "selected": "/usage (cost)",
+     "rowsChanged": {
+      "6": "❯ /cos",
+      "8": "  ❯ /usage (cost)               Show session cost, plan usage, and activity stats",
+      "9": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "10": "                                {bundledSkillDescription '/doctor' line 2}",
+      "11": "",
+      "12": "",
+      "13": "",
+      "14": ""
+     },
+     "drawnCursor": {"row": 6, "column": 6}
+    },
+    {
+     "label": "a-cost.2",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/cost",
+     "selected": null,
+     "rowsChanged": {"6": "❯ /cost", "8": "  ⏵⏵ auto mode on (shift+tab to cycle)", "9": "", "10": ""},
+     "drawnCursor": {"row": 6, "column": 8}
+    },
+    {
+     "label": "a-che",
+     "input": {"text": "/che", "afterDraft": "", "readAfterMs": 700},
+     "draft": "/che",
+     "selected": "/doctor (checkup)",
+     "rowsChanged": {
+      "6": "❯ /che",
+      "8": "  ❯ /doctor (checkup)           {bundledSkillDescription '/doctor' line 1}",
+      "9": "                                {bundledSkillDescription '/doctor' line 2}",
+      "10": "    /rewind (checkpoint)        Restore earlier code, conversation, or both",
+      "11": "    /stickers                   Check {productName} sticker availability",
+      "12": "    /terminal-setup             Check terminal setup (Shift+Enter already works in Windows Terminal 1.25 or later)",
+      "13": "    /goal                       Set a goal {assistantName} checks before stopping"
+     },
+     "drawnCursor": {"row": 6, "column": 6}
+    },
+    {
+     "label": "a-chet",
+     "input": {"keys": ["Tab"], "readAfterMs": 600},
+     "draft": "/checkup  {bundledSkillArgumentHint '/doctor'}",
+     "selected": null,
+     "rowsChanged": {
+      "6": "❯ /checkup  {bundledSkillArgumentHint '/doctor'}",
+      "8": "  ⏵⏵ auto mode on (shift+tab to cycle)",
+      "9": "",
+      "10": "",
+      "11": "",
+      "12": "",
+      "13": ""
+     },
+     "drawnCursor": {"row": 6, "column": 11}
+    }
+   ],
+   "files": {},
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": null,
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  },
+  {
+   "name": "launch 3: other capitals",
+   "startRows": {
+    "rowRange": [0, 39],
+    "0": "{logo} {productName} v{version}",
+    "1": "{logo} {activeModelLabel} · {billingLabel}",
+    "2": "{logo} {workspace}",
+    "5": "{ruleFullWidth}",
+    "6": "❯",
+    "7": "{ruleFullWidth}",
+    "8": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 6, "column": 2},
+   "steps": [
+    {
+     "label": "c1",
+     "input": {"text": "/HE", "readAfterMs": 1000},
+     "draft": "/HE",
+     "selected": "/help",
+     "rowsChanged": {
+      "6": "❯ /HE",
+      "8": "  ❯ /help                       Show help and available commands",
+      "9": "    /theme                      Change the theme",
+      "10": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "11": "                                {bundledSkillDescription '/doctor' line 2}",
+      "12": "    /rewind                     Restore earlier code, conversation, or both",
+      "13": "    /tasks                      View and manage this session's background work",
+      "14": "    /dataviz                    {bundledSkillDescription '/dataviz' line 1}",
+      "15": "    /debug                      {bundledSkillDescription '/debug' line 1}",
+      "16": "    /fork                       Copy this conversation into a new background session and keep working here",
+      "17": "    /subtask                    Send a subagent off with your full context; its result comes back here",
+      "18": "    /team-onboarding            Help teammates ramp on {productName} with a guide from your usage"
+     },
+     "drawnCursor": {"row": 6, "column": 5}
+    },
+    {
+     "label": "c2",
+     "input": {"text": "/Hlep", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/Hlep",
+     "selected": null,
+     "rowsChanged": {
+      "6": "❯ /Hlep",
+      "8": "  No commands match \"/Hlep\"",
+      "9": "",
+      "10": "",
+      "11": "",
+      "12": "",
+      "13": "",
+      "14": "",
+      "15": "",
+      "16": "",
+      "17": "",
+      "18": ""
+     },
+     "drawnCursor": {"row": 6, "column": 7}
+    },
+    {
+     "label": "c3",
+     "input": {"keys": ["Enter"], "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "5": "∷ Unknown command: /Hlep. Did you mean /help?",
+      "6": "",
+      "8": "❯",
+      "9": "{ruleFullWidth}",
+      "10": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 8, "column": 2}
+    },
+    {
+     "label": "c4",
+     "input": {"text": "/HLEP", "readAfterMs": 1000},
+     "draft": "/HLEP",
+     "selected": null,
+     "rowsChanged": {"8": "❯ /HLEP", "10": "  No commands match \"/HLEP\""},
+     "drawnCursor": {"row": 8, "column": 7}
+    },
+    {
+     "label": "c5",
+     "input": {"keys": ["Enter"], "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "7": "∷ Unknown command: /HLEP",
+      "8": "",
+      "10": "❯",
+      "11": "{ruleFullWidth}",
+      "12": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 10, "column": 2}
+    },
+    {
+     "label": "c6",
+     "input": {"text": "/Clera", "readAfterMs": 1000},
+     "draft": "/Clera",
+     "selected": null,
+     "rowsChanged": {
+      "10": "❯ /Clera",
+      "12": "    /clear                      Start a new session with empty context; loops carry over, and the old one stays in",
+      "13": "                                /resume"
+     },
+     "drawnCursor": {"row": 10, "column": 8}
+    },
+    {
+     "label": "c7",
+     "input": {"keys": ["Esc"]},
+     "draft": "/Clera",
+     "selected": null,
+     "rowsChanged": {"12": "  ⏵⏵ auto mode on (shift+tab to cycle)", "13": ""},
+     "drawnCursor": {"row": 10, "column": 8}
+    },
+    {
+     "label": "c8",
+     "input": {"keys": ["Enter"], "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "9": "∷ Unknown command: /Clera. Did you mean /clear?",
+      "10": "",
+      "12": "❯",
+      "13": "{ruleFullWidth}",
+      "14": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 12, "column": 2}
+    },
+    {
+     "label": "c9",
+     "input": {"text": "/HELP", "readAfterMs": 1000},
+     "draft": "/HELP",
+     "selected": "/help",
+     "rowsChanged": {
+      "12": "❯ /HELP",
+      "14": "  ❯ /help                       Show help and available commands",
+      "15": "    /debug                      {bundledSkillDescription '/debug' line 1}",
+      "16": "    /team-onboarding            Help teammates ramp on {productName} with a guide from your usage"
+     },
+     "drawnCursor": {"row": 12, "column": 7}
+    },
+    {
+     "label": "c10",
+     "input": {"keys": ["Esc"]},
+     "draft": "/HELP",
+     "selected": null,
+     "rowsChanged": {"14": "  ⏵⏵ auto mode on (shift+tab to cycle)", "15": "", "16": ""},
+     "drawnCursor": {"row": 12, "column": 7}
+    },
+    {
+     "label": "c11",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "11": "∷ Unknown command: /HELP",
+      "12": "",
+      "14": "❯",
+      "15": "{ruleFullWidth}",
+      "16": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 14, "column": 2}
+    },
+    {
+     "label": "c11e",
+     "input": {"keys": ["Esc"], "readAfterMs": 1000},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 14, "column": 2}
+    },
+    {
+     "label": "c12",
+     "input": {"text": "/EXIT", "readAfterMs": 1000},
+     "draft": "/EXIT",
+     "selected": "/exit",
+     "rowsChanged": {
+      "14": "❯ /EXIT",
+      "16": "  ❯ /exit                       Exit the CLI",
+      "17": "    /context                    Show what fills the context"
+     },
+     "drawnCursor": {"row": 14, "column": 7}
+    },
+    {
+     "label": "c13",
+     "input": {"keys": ["Esc"]},
+     "draft": "/EXIT",
+     "selected": null,
+     "rowsChanged": {"16": "  ⏵⏵ auto mode on (shift+tab to cycle)", "17": ""},
+     "drawnCursor": {"row": 14, "column": 7}
+    },
+    {
+     "label": "c15",
+     "input": {"text": "/Help", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/Help",
+     "selected": "/help",
+     "rowsChanged": {
+      "14": "❯ /Help",
+      "16": "  ❯ /help                       Show help and available commands",
+      "17": "    /debug                      {bundledSkillDescription '/debug' line 1}",
+      "18": "    /team-onboarding            Help teammates ramp on {productName} with a guide from your usage"
+     },
+     "drawnCursor": {"row": 14, "column": 7}
+    },
+    {
+     "label": "c16",
+     "input": {"keys": ["Esc"]},
+     "draft": "/Help",
+     "selected": null,
+     "rowsChanged": {"16": "  ⏵⏵ auto mode on (shift+tab to cycle)", "17": "", "18": ""},
+     "drawnCursor": {"row": 14, "column": 7}
+    },
+    {
+     "label": "c17",
+     "input": {"keys": ["Enter"], "readAfterMs": 1500},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "13": "∷ Unknown command: /Help. Did you mean /help?",
+      "14": "",
+      "16": "❯",
+      "17": "{ruleFullWidth}",
+      "18": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 16, "column": 2}
+    },
+    {
+     "label": "c17e",
+     "input": {"keys": ["Esc"], "readAfterMs": 1000},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 16, "column": 2}
+    }
+   ],
+   "files": {
+    "profile": [
+     "added history.jsonl",
+     "added projects",
+     "added projects/{projectKey}",
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": ["/Hlep", "/HLEP", "/Clera", "/HELP", "/Help"],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  },
+  {
+   "name": "launch 4: wide notices and no-match rows",
+   "startRows": {
+    "rowRange": [0, 39],
+    "0": "{logo} {productName} v{version}",
+    "1": "{logo} {activeModelLabel} · {billingLabel}",
+    "2": "{logo} {workspace}",
+    "5": "{ruleFullWidth}",
+    "6": "❯",
+    "7": "{ruleFullWidth}",
+    "8": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 6, "column": 2},
+   "steps": [
+    {
+     "label": "l1",
+     "input": {
+      "text": "/nosuch this is a fairly long argument list that keeps going well past the right edge of the screen and then keeps on going for a good while longer so that it wraps",
+      "readAfterMs": 800
+     },
+     "draft": "/nosuch this is a fairly long argument list that keeps going well past the right edge of the screen and then keeps",
+     "selected": null,
+     "rowsChanged": {
+      "6": "❯ /nosuch this is a fairly long argument list that keeps going well past the right edge of the screen and then keeps",
+      "7": "  on going for a good while longer so that it wraps",
+      "8": "{ruleFullWidth}",
+      "9": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 7, "column": 51}
+    },
+    {
+     "label": "l2",
+     "input": {"keys": ["Enter"], "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "5": "∷ Unknown command: /nosuch",
+      "6": "",
+      "7": "∷ Args from unknown skill: this is a fairly long argument list that keeps going well past the right edge of the",
+      "8": "  screen and then keeps on going for a good while longer so that it wraps",
+      "9": "",
+      "10": "{ruleFullWidth}",
+      "11": "❯",
+      "12": "{ruleFullWidth}",
+      "13": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 11, "column": 2}
+    },
+    {
+     "label": "l3",
+     "input": {
+      "text": "/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-tail",
+      "readAfterMs": 1000
+     },
+     "draft": "/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-tail",
+     "selected": null,
+     "rowsChanged": {
+      "11": "❯ /xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-tail",
+      "13": "  No commands match \"/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "14": "  xxxxxxxxxxxxxx-tail\""
+     },
+     "drawnCursor": {"row": 11, "column": 118}
+    },
+    {
+     "label": "l4",
+     "input": {"keys": ["Esc"]},
+     "draft": "/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-tail",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 11, "column": 118}
+    },
+    {
+     "label": "l5",
+     "input": {"keys": ["Enter"], "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "10": "∷ Unknown command: /xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "11": "  xxxxxxxxxxxxxxxxxx-tail",
+      "12": "",
+      "13": "{ruleFullWidth}",
+      "14": "❯",
+      "15": "{ruleFullWidth}",
+      "16": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 14, "column": 2}
+    },
+    {
+     "label": "l6",
+     "input": {
+      "text": "/hlep with some words after a near miss so that the suggestion and the arguments both run long enough to wrap at one hundred and twenty columns",
+      "readAfterMs": 800
+     },
+     "draft": "/hlep with some words after a near miss so that the suggestion and the arguments both run long enough to wrap at one",
+     "selected": null,
+     "rowsChanged": {
+      "14": "❯ /hlep with some words after a near miss so that the suggestion and the arguments both run long enough to wrap at one",
+      "15": "  hundred and twenty columns",
+      "16": "{ruleFullWidth}",
+      "17": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 15, "column": 28}
+    },
+    {
+     "label": "l7",
+     "input": {"keys": ["Enter"], "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "13": "∷ Unknown command: /hlep. Did you mean /help?",
+      "14": "",
+      "15": "∷ Args from unknown skill: with some words after a near miss so that the suggestion and the arguments both run",
+      "16": "  long enough to wrap at one hundred and twenty columns",
+      "17": "",
+      "18": "{ruleFullWidth}",
+      "19": "❯",
+      "20": "{ruleFullWidth}",
+      "21": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 19, "column": 2}
+    },
+    {
+     "label": "l8",
+     "input": {
+      "text": "/yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy-end",
+      "readAfterMs": 1000
+     },
+     "draft": "/yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+     "selected": null,
+     "rowsChanged": {
+      "0": "",
+      "1": "∷ Args from unknown skill: this is a fairly long argument list that keeps going well past the right edge of the",
+      "2": "  screen and then keeps on going for a good while longer so that it wraps",
+      "4": "∷ Unknown command: /xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "5": "  xxxxxxxxxxxxxxxxxx-tail",
+      "7": "∷ Unknown command: /hlep. Did you mean /help?",
+      "8": "",
+      "9": "∷ Args from unknown skill: with some words after a near miss so that the suggestion and the arguments both run",
+      "10": "  long enough to wrap at one hundred and twenty columns",
+      "11": "",
+      "12": "{ruleFullWidth}",
+      "13": "❯ /yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+      "14": "  yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy-",
+      "15": "  end",
+      "16": "{ruleFullWidth}",
+      "17": "  No commands match \"/yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+      "18": "  yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+      "19": "  yyyyyyyyyyyyyyyyyy-end\"",
+      "20": "",
+      "21": ""
+     },
+     "drawnCursor": {"row": 15, "column": 5}
+    },
+    {
+     "label": "l9",
+     "input": {"keys": ["Esc"]},
+     "draft": "/yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+     "selected": null,
+     "rowsChanged": {},
+     "drawnCursor": {"row": 15, "column": 5}
+    },
+    {
+     "label": "l10",
+     "input": {"keys": ["Enter"], "readAfterMs": 1200},
+     "draft": "",
+     "selected": null,
+     "rowsChanged": {
+      "0": "{logo} {productName} v{version}",
+      "1": "{logo} {activeModelLabel} · {billingLabel}",
+      "2": "{logo} {workspace}",
+      "4": "",
+      "5": "∷ Unknown command: /nosuch",
+      "7": "∷ Args from unknown skill: this is a fairly long argument list that keeps going well past the right edge of the",
+      "8": "  screen and then keeps on going for a good while longer so that it wraps",
+      "9": "",
+      "10": "∷ Unknown command: /xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "11": "  xxxxxxxxxxxxxxxxxx-tail",
+      "12": "",
+      "13": "∷ Unknown command: /hlep. Did you mean /help?",
+      "14": "",
+      "15": "∷ Args from unknown skill: with some words after a near miss so that the suggestion and the arguments both run",
+      "16": "  long enough to wrap at one hundred and twenty columns",
+      "17": "",
+      "18": "∷ Unknown command: /yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+      "19": "  yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy…",
+      "21": "{ruleFullWidth}",
+      "22": "❯",
+      "23": "{ruleFullWidth}",
+      "24": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 22, "column": 2}
+    },
+    {
+     "label": "l11",
+     "input": {"text": "/", "readAfterMs": 1000},
+     "draft": "/",
+     "selected": "/add-dir",
+     "rowsChanged": {
+      "0": "∷ Unknown command: /nosuch",
+      "1": "",
+      "2": "∷ Args from unknown skill: this is a fairly long argument list that keeps going well past the right edge of the",
+      "3": "  screen and then keeps on going for a good while longer so that it wraps",
+      "5": "∷ Unknown command: /xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "6": "  xxxxxxxxxxxxxxxxxx-tail",
+      "7": "",
+      "8": "∷ Unknown command: /hlep. Did you mean /help?",
+      "10": "∷ Args from unknown skill: with some words after a near miss so that the suggestion and the arguments both run",
+      "11": "  long enough to wrap at one hundred and twenty columns",
+      "13": "∷ Unknown command: /yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+      "14": "  yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy…",
+      "15": "",
+      "16": "{ruleFullWidth}",
+      "17": "❯ /",
+      "18": "{ruleFullWidth}",
+      "19": "  ❯ /add-dir                    Add a working directory",
+      "20": "    /auto-mode-setup            Teach auto mode about your environment",
+      "21": "    /autocompact                Set how full the context gets before auto-summarizing",
+      "22": "    /background                 Send this session to the background and free the terminal",
+      "23": "    /branch                     Create a branch of the current conversation at this point",
+      "24": "    /btw                        Ask a side question without interrupting {assistantName}",
+      "25": "    /bug                        Report a bug or share your session",
+      "26": "    /cd                         Move this session to a new working directory",
+      "27": "    /clear                      Start a new session with empty context; loops carry over, and the old one stays in /r…",
+      "28": "    /color                      Set the prompt bar color for this session",
+      "29": "    /compact                    Free up context by summarizing the conversation so far",
+      "30": "    /config                     Open settings",
+      "31": "    /context                    Show what fills the context",
+      "32": "    /copy                       Copy the last response to clipboard (/copy 2 for the one before)",
+      "33": "    /diff                       Toggle the diff panel showing uncommitted changes",
+      "34": "    /effort                     Set the model's effort level",
+      "35": "    /exit                       Exit the CLI",
+      "36": "    /export                     Export this session to a file or clipboard",
+      "37": "    /fast                       Toggle fast mode ({activeModelLabel})",
+      "38": "    ↓ 59 more"
+     },
+     "drawnCursor": {"row": 17, "column": 3}
+    },
+    {
+     "label": "l12",
+     "input": {"keys": ["Esc"]},
+     "draft": "/",
+     "selected": null,
+     "rowsChanged": {
+      "0": "{logo} {productName} v{version}",
+      "1": "{logo} {activeModelLabel} · {billingLabel}",
+      "2": "{logo} {workspace}",
+      "3": "",
+      "5": "∷ Unknown command: /nosuch",
+      "6": "",
+      "7": "∷ Args from unknown skill: this is a fairly long argument list that keeps going well past the right edge of the",
+      "8": "  screen and then keeps on going for a good while longer so that it wraps",
+      "10": "∷ Unknown command: /xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "11": "  xxxxxxxxxxxxxxxxxx-tail",
+      "13": "∷ Unknown command: /hlep. Did you mean /help?",
+      "14": "",
+      "15": "∷ Args from unknown skill: with some words after a near miss so that the suggestion and the arguments both run",
+      "16": "  long enough to wrap at one hundred and twenty columns",
+      "17": "",
+      "18": "∷ Unknown command: /yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+      "19": "  yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy…",
+      "20": "",
+      "21": "{ruleFullWidth}",
+      "22": "❯ /",
+      "23": "{ruleFullWidth}",
+      "24": "  ⏵⏵ auto mode on (shift+tab to cycle)",
+      "25": "",
+      "26": "",
+      "27": "",
+      "28": "",
+      "29": "",
+      "30": "",
+      "31": "",
+      "32": "",
+      "33": "",
+      "34": "",
+      "35": "",
+      "36": "",
+      "37": "",
+      "38": ""
+     },
+     "drawnCursor": {"row": 22, "column": 3}
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": [
+    "/Hlep",
+    "/HLEP",
+    "/Clera",
+    "/HELP",
+    "/Help",
+    "/nosuch this is a fairly long argument list that keeps going well past the right edge of the screen and then keeps on going for a good while longer so that it wraps",
+    "/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-tail",
+    "/hlep with some words after a near miss so that the suggestion and the arguments both run long enough to wrap at one hundred and twenty columns",
+    "/yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy-end"
+   ],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  }
+ ],
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/slash-menu-120x40.json: in built-in descriptions {productName} stands for the product name, {assistantName} for the assistant's name, {activeModelLabel} for the active model's label and {instructionsFile} for the instructions file's name (ADR 0001); in this fixture every occurrence of the assistant's name in a description is {assistantName}, as in fixtures/discovery/menu-and-mention-list-40x20.json, and 'Anthropic' is recorded as shown. {productName[0:k]}… is the product name cut after k characters with '…'. {bundledSkillDescription '/name' line k} stands for the k-th row of a bundled skill's description and ' cut' marks a row that ends with '…'; that text is not copied. {ruleFullWidth} is a rule of '─' across the whole width. {workspace} is the launch folder and {runDir} the run directory, both with backslashes; {workspace[0:n]}… is the launch folder cut after n characters with '…', as in fixtures/terminal/classic-header-path.json. {logo}, {version}, {activeModelLabel} and {billingLabel} in header rows follow fixtures/terminal/relaunch-trusted-workspace.json.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), as in fixtures/terminal/composer-editing-120x40.json; prompt echoes in the transcript use an ordinary space. drawnCursor is the single inverse cell the comparator draws as its cursor.",
+  "Step inputs: text is typed in one write at the cursor. keys are sent in order, gapMs apart when given; repeat n sends the key n times, one press at a time once the screen has settled (200 ms of quiet). A reading is taken readAfterMs (500 when not given) after the output that followed the input settled: 400 ms of quiet, or 1500 ms for an Enter that submits. An input {} is a reading with no other input, readAfterMs after the previous reading.",
+  "afterDraft \"\" means the driver first deleted the previous draft with End, then Backspace presses (at least two more than its length) and checked that the composer was empty in both runs before typing; clearDraft marks a reading after such a deletion with no other input.",
+  "startRows gives the whole screen at the composer before the launch's first step, with startDrawnCursor. Each step's rowsChanged lists the rows of the whole screen that differ from the previous reading (from startRows for the first step), after the substitutions; '' marks a row that became blank, and unlisted rows are unchanged. rowsChangedAfterEachPress does the same after each press of a repeat.",
+  "The effort notice, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json; the effort notice row is listed only when a list row or notice holds it, and footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch added, modified or removed, read from the step snapshots and the watcher; timedTemp lists the file-watch probe claude/fswatch-probe-{hex12}/ and its file probe. Both are timed effects, observed but not compared (ADR 0015); sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid}, {hash} and {hex12} and gives the order of the writes.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
+  "proxyEvents lists the connections the refusing logger received during the launch; empty means none. They depend on launch 1 having recorded the marketplace attempt (conditions).",
+  "historyAfterLaunch gives the display field of every line of the profile's history.jsonl after the launch, oldest first, read from the copies conpty-capture keeps; null means the file did not exist.",
+  "A step's draft and selected are read from its rows: draft is the text after the composer's prompt on its first row (null when no composer is drawn), including an argument hint drawn after the typed text (the drawn cursor marks where the typed text ends), selected the label of the list entry drawn with '  ❯ ' (null when none).",
+  "The classic renderer's status row is listed without the effort notice drawn at its right end (a timed effect, as the effort notice row above)."
+ ],
+ "coverage": "Two runs, each in its own fresh run directory (aclcl-1 and aclcl-2 of this evidence), agreed on every listed row, drawn cursor, history line, exit status, file change, mock request and proxy event of every listed launch after the normalizations."
+}

@@ -1,0 +1,89 @@
+{
+  "case": "print-input-checks-before-provider-settings",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "688e9c9a-9895-4b48-ab76-c287d23bc7b4",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "the conditions of fixtures/print/input-and-value-errors.json: fresh profile, workspace, home and temporary directories per run under a probe root on another drive than the account's home, the home directory being the workspace's parent; no directory from the probe root up to the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; project instruction-file discovery disabled; the loopback recording mock (tools/mock-provider) running in every case; environment built from scratch with TEMP and TMP naming the same per-run directory; telemetry, nonessential traffic and updates disabled; color disabled",
+    "no --model, no settings file and, unless a case says otherwise, no ANTHROPIC_MODEL. Each case is repeated with ANTHROPIC_MODEL=claude-opus-5-5 as a control",
+    "unless a case says otherwise, ANTHROPIC_API_KEY holds a dummy key and ANTHROPIC_BASE_URL names the mock over http",
+    "HTTPS_PROXY and HTTP_PROXY at a refusing logger on the node's assigned loopback port; NO_PROXY=127.0.0.1,localhost. The logger recorded no connection in any run",
+    "piped stdin, stdout and stderr; stdin is written as each case states, then closed",
+    "the process shares the harness's console and starts suspended inside a job object, so every process that joins its job is counted"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "cases": [
+    {
+      "argv": ["-p"],
+      "stdinUtf8": "",
+      "environment": { "ANTHROPIC_API_KEY": "" },
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "exitCode": 1,
+        "entries": "initialized"
+      },
+      "note": "the no-input error of fixtures/print/no-input.json comes before the empty key is used"
+    },
+    {
+      "argv": ["-p", ""],
+      "stdinUtf8": "",
+      "environment": { "ANTHROPIC_API_KEY": "" },
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "exitCode": 1,
+        "entries": "initialized"
+      },
+      "note": "an empty prompt argument counts as no argument, as in input-and-value-errors.json"
+    },
+    {
+      "argv": ["-p"],
+      "stdinUtf8": " \t \r\n\t\r\n  \r\n",
+      "environment": { "ANTHROPIC_BASE_URL": "https://127.0.0.1:{mockPort}" },
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "Error: Input contained only whitespace. Provide a prompt with text through stdin or as a prompt argument when using --print\n",
+        "exitCode": 1,
+        "entries": "initialized"
+      },
+      "note": "the whitespace-only error of fixtures/print/whitespace-only-input.json comes before the https base URL is used; the mock serves http only"
+    },
+    {
+      "argv": ["-p", "--output-format", "stream-json"],
+      "stdinUtf8": "Reply with one line.\n",
+      "environment": { "ANTHROPIC_BASE_URL": "https://127.0.0.1:{mockPort}" },
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "Error: When using --print, --output-format=stream-json requires --verbose\n",
+        "exitCode": 1,
+        "entries": "initialized"
+      },
+      "note": "the stream-json requirement of input-and-value-errors.json comes before the https base URL is used"
+    }
+  ],
+  "controls": {
+    "environment": { "ANTHROPIC_MODEL": "claude-opus-5-5" },
+    "result": "each of the four cases again with a model set: the same stdout, stderr, exit status and entries in every run"
+  },
+  "expected": {
+    "providerRequests": 0,
+    "processes": { "created": 1, "runningAfterExit": 0 },
+    "entriesInitialized": "fixtures/print/input-and-value-errors.json expected.entriesInitialized: .claude.json, backups/ with one backup, and sessions/ in the profile; claude/ in the temporary directory; the workspace, home, local app data and roaming app data stay empty",
+    "credentialStore": "no Windows Credential Manager target added or removed"
+  },
+  "order": "The comparator checks its input (no input, whitespace only) and the stream-json output requirement before it uses the key or the base URL, and it has no model check: with no model it would answer with its built-in default. Whether a model is set does not change these four results.",
+  "staticReading": "The three messages are written by the bundle's print action, each followed at once by its exit: one check on blank input gives the no-input message for empty input and the whitespace message otherwise, and the stream-json requirement follows it. No session file was written in any run.",
+  "adr0020": "Ryuzi's own order adds ADR 0020's model check after these input checks and before the Provider settings (an earlier clearance file). That check has no comparator counterpart, so it is not part of this fixture.",
+  "normalizations": [
+    "{mockPort} and {dummyKey} are per run; {ms} in a backup file name is a millisecond timestamp.",
+    "Profile entries are the comparator's own layout under its configuration directory; they are recorded, not prescribed. claude/ is compared as Ryuzi's empty ryuzi/ (ADR 0019)."
+  ],
+  "coverage": "Four argument lists and settings with no model, and the same four with a model, twice each in fresh profiles; the runs agreed on stdout, stderr, exit status, directory listings, provider and proxy logs. These are the cases an earlier ticket's differential 8072996c-b690-481a-8cd6-658132f34b57 cites (o01 to o04); its comparator side had the same stderr and status. Not covered: ANTHROPIC_BASE_URL unset (it would aim at the comparator's non-loopback default), and the comparator's own messages for an empty key or an https base URL once an input is given."
+}

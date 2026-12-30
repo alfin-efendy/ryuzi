@@ -1,0 +1,458 @@
+{
+  "case": "exit-leave-running-120x40",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "72fde5e0-deb6-4ac5-902c-51ad1f1d479f",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "conditions": [
+    "The comparator is Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5.",
+    "Run 1 was inside a command sandbox. Run 2 was a manual rerun outside it with the same offline harness, loopback mock Provider and dead proxy. Launches, requests and files below are from run 2.",
+    "Fresh home, profile, AppData and temporary directories per run. All launches in a run share {ws}, {profile} and the Provider queue. Each sets inheritEnv to [] and PATH to Windows system directories only.",
+    "In {profile}, .claude.json sets hasCompletedOnboarding to true, lastOnboardingVersion to 2.1.337, customApiKeyResponses.approved to the last 20 key characters in a one-element array and projects[{ws}].hasTrustDialogAccepted to true using forward slashes. User settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The workspace starts with .claude/settings.local.json holding {\"permissions\":{\"allow\":[\"Bash(*)\"]}}.",
+    "Launch 1 waits up to 90000 ms for “for shortcuts”, “/effort” or “shift+tab to cycle”, sleeps 1500 ms and takes the start snapshot. It matches fixtures/context/tool-search-120x40.json cases[0].observed.launches[0].steps[0].rows with the prompt spacing of fixtures/background/attach-120x40.json launches[0].steps[0].rows[37].",
+    "Provider args describe the queue in fixture notation. Title requests get ok. Scripts are in numeric queue order. Each request number identifies the request assigned to that script."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "WT_SESSION": "{dummyGuid}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{temp}",
+    "TMP": "{temp}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "summary": "Down focuses the two-task count. The first Ctrl+C stops the agent. The second opens a dialog listing only the shell. Enter confirms the default stop choice. The same Session reopens with two unfinished notices and no running tasks.",
+  "launches": [
+    {
+      "n": 1,
+      "label": "run-2",
+      "provider": {
+        "tool": "pymock.py",
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse",
+          "--queue-events",
+          "queue-3.sse",
+          "--queue-events",
+          "queue-4.sse"
+        ],
+        "scripts": [
+          {
+            "id": "msg_ex-shell",
+            "toolUse": {
+              "id": "ex-shell",
+              "name": "Bash",
+              "input": {
+                "command": "sleep 25; echo SHELL_LATE",
+                "run_in_background": true,
+                "description": "Held shell"
+              }
+            },
+            "request": 2
+          },
+          {
+            "id": "msg_ex-agent",
+            "toolUse": {
+              "id": "ex-agent",
+              "name": "Agent",
+              "input": {
+                "description": "Held agent",
+                "prompt": "EXIT_CHILD",
+                "subagent_type": "general-purpose",
+                "run_in_background": true
+              }
+            },
+            "request": 3
+          },
+          { "id": "msg_ex_idle", "text": "EXIT_IDLE", "request": 4 },
+          {
+            "id": "msg_ex_child",
+            "delayMs": 20000,
+            "text": "AGENT_LATE",
+            "request": 5,
+            "note": "The mock logged the delay. No response was recorded for this request."
+          }
+        ]
+      },
+      "steps": [
+        {
+          "label": "idle",
+          "input": [
+            { "text": "EXIT_ACTIVE" },
+            { "keys": ["Enter"] },
+            { "waitFor": "EXIT_IDLE", "timeoutMs": 25000, "required": false },
+            { "sleepMs": 1500 }
+          ],
+          "rows": {
+            "6": "❯ EXIT_ACTIVE",
+            "10": "● Agent(Held agent)",
+            "13": "● EXIT_IDLE",
+            "36": "  ⏸ manual mode on · 2 background tasks · ← for agents · ↓ to manage",
+            "39": "  ◯ general-purpose  Held agent{pad85}3s"
+          },
+          "note": "Row 8 matches fixtures/authorization/bash-process-control-120x40.json steps[1].rows[8]. Rows 11, 15, 34 and 38 match fixtures/background/subagent-navigation-120x40.json launches[0].steps[0].rows[9,13,34,38] respectively. Rows 32, 33 and 35 match start rows 35, 36 and 38. The footer counts both tasks while the list shows main and the agent."
+        },
+        {
+          "label": "exit-active",
+          "input": [
+            { "keys": ["Down"] },
+            { "sleepMs": 1200 }
+          ],
+          "rows": {
+            "36": "  ⏸ manual mode on · 2 background tasks · enter to view tasks",
+            "39": "  ◯ general-purpose  Held agent{pad85}6s"
+          },
+          "note": "Row 32 clears. Row 38 still shows main without a selection arrow. Down focuses the task count."
+        },
+        {
+          "label": "close-view",
+          "input": [
+            { "keys": ["Escape"] },
+            { "sleepMs": 800 }
+          ],
+          "rows": {
+            "36": "  ⏸ manual mode on · 2 background tasks · ↓ to manage",
+            "39": "  ◯ general-purpose  Held agent{pad85}8s"
+          },
+          "note": "The composer stays visible. No task panel opened."
+        },
+        {
+          "label": "exit-dialog-ctrlc-1",
+          "input": [
+            { "keys": ["Ctrl+C"] }
+          ],
+          "rows": { "39": "  ◯ general-purpose  Held agent{pad75}stopped · 8s" },
+          "note": "Row 17 matches fixtures/background/subagent-navigation-120x40.json launches[0].steps[4].rows[15]. Row 36 matches fixtures/authorization/bash-process-control-120x40.json steps[8].rows[39]. The first Ctrl+C stops the agent."
+        },
+        {
+          "label": "exit-dialog",
+          "input": [
+            { "keys": ["Ctrl+C"] },
+            { "sleepMs": 1500 }
+          ],
+          "rows": { "33": "  shell · Held shell" },
+          "note": "The second Ctrl+C arrived 476 ms after the first. It opened the dialog with only the shell listed. Rows 29–31, 35–37 and 39 match fixtures/authorization/bash-process-control-120x40.json steps[9].rows with choice 1 focused. Rows 32, 34 and 38 are blank. Rows 15 and 17 remain visible."
+        },
+        {
+          "label": "exit-choice",
+          "input": [
+            { "keys": ["Enter"] },
+            { "sleepMs": 1500 }
+          ],
+          "rows": { "2": "claude --model claude-opus-5-5 --resume {sessionId}" },
+          "note": "The confirmed choice and row 1 match fixtures/authorization/bash-process-control-120x40.json steps[12].note. Only the resume command on row 2 differs. All other rows are blank."
+        },
+        {
+          "label": "wait-exit",
+          "input": [
+            { "waitExit": true, "timeoutMs": 20000 }
+          ],
+          "note": "The exit-choice rows remain. The exit code matches fixtures/authorization/bash-process-control-120x40.json steps[12].note."
+        }
+      ],
+      "requests": "Requests 1–5."
+    },
+    {
+      "n": 2,
+      "label": "agents",
+      "argv": ["agents", "--json", "--all"],
+      "steps": [
+        {
+          "label": "wait-agents",
+          "input": [
+            { "waitExit": true, "timeoutMs": 20000 }
+          ],
+          "note": "Only row 0 is populated. It shows the empty array from fixtures/background/agents-list-piped.json expected.noSession.stdoutUtf8.",
+          "exitCode": 0
+        }
+      ],
+      "requests": "No requests."
+    },
+    {
+      "n": 3,
+      "label": "continue",
+      "argv": ["--continue", "--model", "claude-opus-5-5"],
+      "steps": [
+        {
+          "label": "start",
+          "input": [
+            {
+              "waitFor": ["for shortcuts", "/effort", "shift+tab to cycle"],
+              "timeoutMs": 90000,
+              "required": true
+            },
+            { "sleepMs": 1500 }
+          ],
+          "rows": { "21": "● Background shell command didn't finish before the previous session ended" },
+          "note": "Rows 6–13 repeat launch 1 at idle. Row 15 matches fixtures/background/subagent-navigation-120x40.json launches[1].steps[9].rows[13]. Row 17 repeats exit-dialog-ctrlc-1. Row 19 matches fixtures/background/subagent-background-120x40.json launches[1].steps[15].rows[15] with Held agent for BG task. The header and composer match launch 1 at start."
+        },
+        {
+          "label": "resume-tasks",
+          "input": [
+            { "text": "/tasks" },
+            { "sleepMs": 500 },
+            { "keys": ["Enter"] },
+            { "sleepMs": 1500 }
+          ],
+          "rows": {
+            "35": "  No tasks currently running",
+            "37": "  ❯ Earlier in this session (1)",
+            "39": "  Enter to show · Esc to close"
+          },
+          "note": "Rows 32 and 33 match fixtures/background/subagent-tasks-120x40.json launches[0].steps[3].rows[31] and [32]. Rows 34, 36 and 38 are blank. The only selection is the earlier work."
+        },
+        {
+          "label": "stop-item-1",
+          "input": [
+            { "keys": ["x"] },
+            { "sleepMs": 1500 }
+          ],
+          "note": "Same rows as resume-tasks."
+        },
+        {
+          "label": "select-next",
+          "input": [
+            { "keys": ["Down"] },
+            { "sleepMs": 800 }
+          ],
+          "note": "Same rows as resume-tasks."
+        },
+        {
+          "label": "stop-item-2",
+          "input": [
+            { "keys": ["x"] },
+            { "sleepMs": 1500 }
+          ],
+          "note": "Same rows as resume-tasks."
+        },
+        {
+          "label": "tasks-close",
+          "input": [
+            { "keys": ["Escape"] },
+            { "sleepMs": 800 }
+          ],
+          "note": "The panel closes. Rows 36–38 match start. Row 39 matches fixtures/context/tool-search-120x40.json cases[0].observed.launches[0].steps[3].rows[39]."
+        },
+        {
+          "label": "wait-exit",
+          "input": [
+            { "keys": ["Ctrl+C"] },
+            { "keys": ["Ctrl+C"] },
+            { "waitExit": true, "timeoutMs": 20000 }
+          ],
+          "note": "After the first Ctrl+C row 39 matches fixtures/authorization/bash-process-control-120x40.json steps[8].rows[39]. The second restores the same two resume rows as exit-choice, including {sessionId}.",
+          "exitCode": 0
+        }
+      ],
+      "requests": "No requests."
+    }
+  ],
+  "expected": {
+    "requests": {
+      "titles": "Request 1 matches fixtures/background/bg-launch-piped.json expected.requests[1] for model, streaming and absence of tools. Its system[0..2] lengths are 70, 57, 3059. The 212 characters in messages[0].content[0].text begin with a 32-character <session> section containing EXIT_ACTIVE, followed by 180 more characters.",
+      "main": "Requests 2–4 stream claude-opus-5-5 with the tool order of fixtures/authorization/plan-mode-questions-120x40.json provider.tools.",
+      "subagentTools": "fixtures/background/nested-agents-120x40.json expected.requests.subagentTools",
+      "prose": {
+        "main": "Main system[0..2] lengths are 70, 57, 7390. messages[1] has 10369 characters.",
+        "subagent": "Request 5 streams claude-opus-5-5. The system[0..2] lengths are 91, 62, 3096. messages[1].content[0] has 7600 characters.",
+        "initial": "Requests 2–5 have a 580-character reminder at messages[0].content[0]. The system message at index 1 has one text block in requests 2 and 5 and string content in the other main requests.",
+        "descriptions": "fixtures/background/nested-agents-120x40.json expected.descriptionLengths for each offered tool, including input schema descriptions."
+      },
+      "order": "Request 2 opens the main Turn with EXIT_ACTIVE at message 0 block 1. Requests 3 and 4 replay the Bash call from reply 2 at message 2 block 0 and its result at message 3 block 0. Request 4 adds the Agent call from reply 3 at message 4 block 0 and its result at message 5 block 0. Request 5 is the sub-agent with EXIT_CHILD at message 0 block 1. No request replays EXIT_IDLE.",
+      "session": "X-Claude-Code-Session-Id and session_id in metadata.user_id agree. Requests 1–5 use {sessionId} and x-app cli. Request 5 also has x-claude-code-agent-id {agentId}.",
+      "markers": "SHELL_LATE occurs only in messages[2].content[0].input.command of requests 3 and 4. AGENT_LATE is absent from all request bodies."
+    },
+    "toolResults": [
+      {
+        "request": 3,
+        "message": 3,
+        "block": 0,
+        "tool_use_id": "ex-shell",
+        "type": "tool_result",
+        "content": {
+          "reference": "fixtures/authorization/bash-process-control-120x40.json expected.toolResults.startedInBackground.content through the period after {taskId}.output only",
+          "length": 466,
+          "guidanceLength": 229
+        },
+        "is_error": false
+      },
+      {
+        "request": 4,
+        "message": 5,
+        "block": 0,
+        "tool_use_id": "ex-agent",
+        "type": "tool_result",
+        "content": [
+          {
+            "type": "text",
+            "length": 1106,
+            "reference": "fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json cases[2].expect.toolResult",
+            "guidanceLength": 1071
+          }
+        ]
+      }
+    ],
+    "files": {
+      "workspace": "Only the seeded .claude/settings.local.json.",
+      "profile": "fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json cases[2].expect.files under {sessionId}. The sub-agent .meta.json matches fixtures/background/subagent-navigation-120x40.json expected.files.metadata.run1 with the following values.",
+      "metadata": { "description": "Held agent", "toolUseId": "ex-agent", "stoppedByUser": true },
+      "temp": "The agent output file is empty. Shell output paths follow fixtures/authorization/bash-failures-120x40.json expected.files.temporaryDirectory[5].",
+      "output": "The {taskId} file matches fixtures/background/shell-no-output-and-stop-120x40.json expected.files[\"{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output\"]. There is no {profile}/jobs directory and {profile}/sessions is empty.",
+      "markers": "SHELL_LATE occurs in the Bash tool_use input.command on line 21 of {profile}/projects/{projectKey}/{sessionId}.jsonl only. AGENT_LATE is absent from the captured profile, workspace and temporary files. No task output contains a late marker."
+    },
+    "journals": {
+      "main": {
+        "path": "{profile}/projects/{projectKey}/{sessionId}.jsonl",
+        "selected": [
+          {
+            "line": 27,
+            "type": "user",
+            "contentAsIn": "request 3 messages[3]",
+            "toolUseResult": {
+              "stdout": "",
+              "stderr": "",
+              "interrupted": false,
+              "isImage": false,
+              "noOutputExpected": false,
+              "backgroundTaskId": "{taskId}",
+              "backgroundOutputPath": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output"
+            },
+            "sandboxed": false,
+            "toolResultScreened": false,
+            "permissionDecision": { "decision": "accept", "source": "config", "reasonType": "rule", "ruleSource": "localSettings" }
+          },
+          {
+            "line": 32,
+            "type": "user",
+            "contentAsIn": "request 4 messages[5]",
+            "reference": "fixtures/background/subagent-bash-120x40.json expected.journals.main.selected[3] with description and prompt from launches[0].provider.scripts[1].toolUse.input and outputFile under {sessionId}."
+          },
+          { "line": 39, "type": "assistant", "text": "EXIT_IDLE" },
+          {
+            "line": 41,
+            "type": "queue-operation",
+            "operation": "enqueue",
+            "content": "Background agent \"Held agent\" was stopped by the user."
+          },
+          {
+            "line": 42,
+            "type": "system",
+            "subtype": "agents_killed",
+            "keys": ["parentUuid", "isSidechain", "type", "subtype", "timestamp", "uuid", "isMeta", "userType", "entrypoint", "cwd", "sessionId", "version", "gitBranch"]
+          },
+          {
+            "line": 44,
+            "type": "queue-operation",
+            "operation": "enqueue",
+            "content": {
+              "reference": "fixtures/background/shell-no-output-and-stop-120x40.json expected.files.queueOperations[0].content with tool-use-id ex-shell and the summary below.",
+              "length": 377,
+              "status": "killed",
+              "summary": "Background command \"Held shell\" was stopped"
+            }
+          },
+          {
+            "line": 53,
+            "type": "user",
+            "queueTranscriptOnly": true,
+            "rowSource": "recorded",
+            "content": {
+              "length": 765,
+              "task-id": "{agentId}",
+              "status": "stopped",
+              "summary": "As on launch 3 start row 19 without the bullet.",
+              "noteLength": 359
+            }
+          },
+          {
+            "line": 54,
+            "type": "user",
+            "queueTranscriptOnly": true,
+            "rowSource": "harness",
+            "content": {
+              "length": 554,
+              "task-id": "{taskId}",
+              "tool-use-id": "ex-shell",
+              "status": "stopped",
+              "summary": "As on launch 3 start row 21 without the bullet.",
+              "noteLength": 318
+            }
+          }
+        ],
+        "queue": "Lines 48 and 49 enqueue the agent and shell notifications recorded at lines 53 and 54. Lines 50 and 51 dequeue them. Only the agent notice includes output-file.",
+        "queueKeys": "fixtures/background/shell-no-output-and-stop-120x40.json expected.files.queueOperations[0].keys for enqueue. Dequeue omits content.",
+        "notificationKeys": [
+          "parentUuid",
+          "isSidechain",
+          "promptId",
+          "type",
+          "message",
+          "uuid",
+          "timestamp",
+          "permissionMode",
+          "origin",
+          "promptSource",
+          "sentAtMs",
+          "rowSource",
+          "queueSkipAttachments",
+          "queueTranscriptOnly",
+          "userType",
+          "entrypoint",
+          "cwd",
+          "sessionId",
+          "version",
+          "gitBranch"
+        ]
+      },
+      "subagent": "The journal begins with EXIT_CHILD and ends at line 14 with a user record whose message.content[0].text matches fixtures/print/interrupt-before-first-event.json expected.records[1].message.content[0].text."
+    },
+    "processes": {
+      "leftoverProcesses": [],
+      "note": "The harness list was empty on every launch. The last two bash.exe entries end at 16.86 s in the launch 1 timeline. The client exit is recorded at 17000 ms."
+    },
+    "bashInput": "fixtures/background/shell-turn-footer-120x40.json expected.bashInput",
+    "agentInput": "fixtures/background/nested-agents-120x40.json expected.agentInput.properties, required and additionalProperties. The scripted Agent input includes run_in_background true although the offered schema omits it.",
+    "identity": {
+      "undecided": {
+        "product": "Claude Code in the conditions and referenced header row 1, Opus 5.5 in row 2. Model IDs are recorded as sent.",
+        "command": "claude in exit-choice row 2 and the matching resume row on launch 3.",
+        "settings": ".claude.json, .claude in the local settings path and claude in the task paths.",
+        "provider": "ANTHROPIC_ and CLAUDE_ environment names, X-Claude-Code-Session-Id and x-claude-code-agent-id."
+      }
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws subdirectory, {profile} its profile and {temp} its temp directory. {mockPort} and {proxyPort} are loopback ports, {dummyKey} the dummy credential, {dummyGuid} the WT_SESSION value and {sshStub} the Git SSH stub command.",
+    "Requests count from 1 across the run, including auxiliary requests. Message, block and screen row indices start at 0. Journal lines count from 1. Lengths count Unicode characters before substitution. Tool results omit cache_control and give the first request carrying each result. Guidance lengths exclude the space after the functional text.",
+    "Rows are selected from settled snapshots with trailing ordinary spaces removed. U+00A0 is retained. {padN} stands for N ordinary spaces. Timers and key intervals are observations. Intervals use the input timestamps. {clock} in the referenced row replaces the displayed time.",
+    "{ruleFullWidth} is 120 copies of ─ and {overlineFullWidth} is 120 copies of ▔.",
+    "{sessionId} is the original Session UUID, {projectKey} the workspace directory name under projects, {hex16} the temporary path component, {taskId} the shell ID and {agentId} the sub-agent ID."
+  ],
+  "coverage": "Two runs of exit-leave-running. Run 1 inside a command sandbox and run 2 outside it agree on settings, launch arguments, submitted prompt and all four queued replies. Only the single outside run measures the live shell and exit choice. Run 1 added a 450 ms sleep between the two Ctrl+C inputs. The first launch in run 1 ended with exit.code 49374 and exit.terminatedByHarness true. In run 2 the first launch confirmed choice 1 and exited normally. No handoff occurred here. Neither x press had a running target. Stopping live work from a second client, subsequent marker delivery and later process lifetime remain unmeasured."
+}

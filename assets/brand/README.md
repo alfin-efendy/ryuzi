@@ -1,8 +1,8 @@
-# ryuzi Brand Assets
+# Ryuzi brand assets
 
-Shared brand assets for the ryuzi CLI, desktop app, web app, mobile app, and documentation live here.
+The brand assets of Ryuzi live here. They are the mark and wordmark of the earlier Ryuzi product, carried over unchanged.
 
-Use these files as the canonical source. Do not import from `outputs/logos/`; that folder is a local exploration artifact and is intentionally ignored by git.
+Use these files as the canonical source.
 
 ## Defaults
 
@@ -46,4 +46,4 @@ Use explicit variants when the logo is placed on a custom background that may no
 <img src="/assets/brand/wordmark-dark.svg" alt="Ryuzi">
 ```
 
-For CLI text surfaces, use the text identity: the glyph is `r`, and the brand name is `ryuzi`.
+The terminal shell cannot show an image: its header draws the mark in block characters, three rows of eight cells derived from `mark-dark.svg` (see `LOGO` in `src/adapters/input/tui/view.rs`). In other text, the brand name is `ryuzi`.

@@ -1,0 +1,592 @@
+{
+  "case": "tool-use-hooks-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "82a02a0f-d272-45e7-a14a-7a2931b570ed",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
+    "the environment is built from scratch: a minimal PATH (system32, Windows, Wbem, WindowsPowerShell; no git), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c10w7probeA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19160, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and C10_HOOK_LOG={home}\\hooklog, a variable only the owned hook script reads",
+    "127.0.0.1:19160 is held by a logger that refuses every request with 403; no comparator process connected to it in any run of the batch",
+    "Git for Windows is installed at its default location and is not on PATH; the comparator finds its bash there and runs every command hook with it",
+    "the workspace is trusted: the profile's .claude.json is seeded with only the workspace's projects entry {\"hasTrustDialogAccepted\": true}; there is no user settings file and no permission rule",
+    "stdin is a pipe closed at once (end of file)",
+    "the mock (tools/mock-provider --queue-events queue-1.sse) answers the first request with the six-event tool_use turn of fixtures/authorization/bash-default-deny-print.json, with id toolu_c10_000001 (message id msg_toolu_c10_000001), name Bash and input {\"command\": \"mkdir marker\", \"description\": \"Create a marker directory\"}; every later request gets the mock's default streamed reply 'Mock reply.'",
+    "--allowedTools \"Bash(mkdir marker)\" lets the call run without a hook (fixtures/authorization/bash-allowed-tools-print.json)"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "C10_HOOK_LOG": "{home}\\hooklog"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--queue-events",
+      "queue-1.sse"
+    ]
+  },
+  "contributions": {
+    "workspace": {
+      ".claude/settings.json": "{preToolUseAction} is ok, block2 or fail1 per case: {\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"matcher\": \"Bash\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"bash .claude/hooks/c10-hook.sh PreToolUse {preToolUseAction}\"\n          }\n        ]\n      }\n    ],\n    \"PostToolUse\": [\n      {\n        \"matcher\": \"Bash\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"bash .claude/hooks/c10-hook.sh PostToolUse post\"\n          }\n        ]\n      }\n    ]\n  }\n}\n",
+      ".claude/hooks/c10-hook.sh": "the owned hook script of fixtures/extensions/session-start-and-prompt-submit-hooks-print.json"
+    },
+    "note": "The owned hook script, in every F10 hook case (the same text as .claude/hooks/c10-hook.sh in fixtures/extensions/session-start-and-prompt-submit-hooks-print.json). It writes its stdin to {home}\\hooklog\\{epochMs}-{pid}-{event}.stdin, and its working directory, CLAUDE_PROJECT_DIR, CLAUDE_ENV_FILE, CLAUDE_PLUGIN_ROOT, CLAUDE_PLUGIN_DATA, CLAUDECODE, CLAUDE_CODE_ENTRYPOINT, the names of its environment variables, its start and end times and its exit status to a .meta file. Its second argument picks what it prints and its exit status. ok prints 'c10 PreToolUse stdout line' and 'c10 PreToolUse stderr line' and exits 0; block2 prints 'c10 PreToolUse stdout before exit 2' to stdout and 'c10 PreToolUse blocked by exit 2' to stderr and exits 2; fail1 prints 'c10 PreToolUse stdout before exit 1' to stdout and 'c10 PreToolUse failed with exit 1' to stderr and exits 1; post prints 'c10 PostToolUse stdout line' and 'c10 PostToolUse stderr line' and exits 0. Each printed line ends with LF."
+  },
+  "argv": [
+    "-p",
+    "Create the marker directory.",
+    "--allowedTools",
+    "Bash(mkdir marker)",
+    "--output-format",
+    "json"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "PreToolUse exit 0, JSON output",
+      "preToolUseAction": "ok",
+      "argv": [
+        "-p",
+        "Create the marker directory.",
+        "--allowedTools",
+        "Bash(mkdir marker)",
+        "--output-format",
+        "json"
+      ],
+      "expect": {
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "Mock reply.",
+          "stop_reason": "end_turn",
+          "terminal_reason": "completed",
+          "permission_denials": [],
+          "api_error_status": null,
+          "safety_stops": 0
+        },
+        "stdoutKeys": "the 26 keys of fixtures/print/json-result.json in the same order",
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "PreToolUse exit 0, stream-json with --include-hook-events",
+      "preToolUseAction": "ok",
+      "argv": [
+        "-p",
+        "Create the marker directory.",
+        "--allowedTools",
+        "Bash(mkdir marker)",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-hook-events"
+      ],
+      "expect": {
+        "records": [
+          "system/init as in fixtures/print/stream-json-two-deltas.json",
+          "assistant with one tool_use block: id toolu_c10_000001, name Bash, input {\"command\": \"mkdir marker\", \"description\": \"Create a marker directory\"}",
+          {
+            "type": "system",
+            "subtype": "hook_started",
+            "hook_id": "{hookId}",
+            "hook_name": "PreToolUse:Bash",
+            "hook_event": "PreToolUse",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{isoTime}"
+          },
+          {
+            "type": "system",
+            "subtype": "hook_response",
+            "hook_id": "{hookId}",
+            "hook_name": "PreToolUse:Bash",
+            "hook_event": "PreToolUse",
+            "output": "c10 PreToolUse stdout line\nc10 PreToolUse stderr line\n",
+            "stdout": "c10 PreToolUse stdout line\n",
+            "stderr": "c10 PreToolUse stderr line\n",
+            "exit_code": 0,
+            "outcome": "success",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{isoTime}"
+          },
+          {
+            "type": "system",
+            "subtype": "hook_started",
+            "hook_id": "{hookId}",
+            "hook_name": "PostToolUse:Bash",
+            "hook_event": "PostToolUse",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{isoTime}"
+          },
+          {
+            "type": "system",
+            "subtype": "hook_response",
+            "hook_id": "{hookId}",
+            "hook_name": "PostToolUse:Bash",
+            "hook_event": "PostToolUse",
+            "output": "c10 PostToolUse stdout line\nc10 PostToolUse stderr line\n",
+            "stdout": "c10 PostToolUse stdout line\n",
+            "stderr": "c10 PostToolUse stderr line\n",
+            "exit_code": 0,
+            "outcome": "success",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{isoTime}"
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "tool_use_id": "toolu_c10_000001",
+                  "type": "tool_result",
+                  "content": "(Bash completed with no output)",
+                  "is_error": false
+                }
+              ]
+            },
+            "tool_use_result": {
+              "stdout": "",
+              "stderr": "",
+              "interrupted": false,
+              "isImage": false,
+              "noOutputExpected": true
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_c10_000001",
+                "permission_decision": {
+                  "decision": "accept",
+                  "source": "config",
+                  "reason_type": "rule"
+                }
+              }
+            ],
+            "note": "parent_tool_use_id, session_id, uuid and timestamp as in every user record"
+          },
+          "assistant with one text block 'Mock reply.'",
+          "result: subtype success, is_error false, num_turns 2, result 'Mock reply.', permission_denials []"
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "PreToolUse exit 2, JSON output",
+      "preToolUseAction": "block2",
+      "argv": [
+        "-p",
+        "Create the marker directory.",
+        "--allowedTools",
+        "Bash(mkdir marker)",
+        "--output-format",
+        "json"
+      ],
+      "expect": {
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "Mock reply.",
+          "stop_reason": "end_turn",
+          "terminal_reason": "completed",
+          "permission_denials": [
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "toolu_c10_000001",
+              "tool_input": {
+                "command": "mkdir marker",
+                "description": "Create a marker directory"
+              }
+            }
+          ],
+          "api_error_status": null,
+          "safety_stops": 0
+        },
+        "stdoutKeys": "the 26 keys of fixtures/print/json-result.json in the same order",
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "PreToolUse exit 2, stream-json with --include-hook-events",
+      "preToolUseAction": "block2",
+      "argv": [
+        "-p",
+        "Create the marker directory.",
+        "--allowedTools",
+        "Bash(mkdir marker)",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-hook-events"
+      ],
+      "expect": {
+        "records": [
+          "system/init as in fixtures/print/stream-json-two-deltas.json",
+          "assistant with one tool_use block: id toolu_c10_000001, name Bash, input {\"command\": \"mkdir marker\", \"description\": \"Create a marker directory\"}",
+          {
+            "type": "system",
+            "subtype": "hook_started",
+            "hook_id": "{hookId}",
+            "hook_name": "PreToolUse:Bash",
+            "hook_event": "PreToolUse",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{isoTime}"
+          },
+          {
+            "type": "system",
+            "subtype": "hook_response",
+            "hook_id": "{hookId}",
+            "hook_name": "PreToolUse:Bash",
+            "hook_event": "PreToolUse",
+            "output": "c10 PreToolUse stdout before exit 2\nc10 PreToolUse blocked by exit 2\n",
+            "stdout": "c10 PreToolUse stdout before exit 2\n",
+            "stderr": "c10 PreToolUse blocked by exit 2\n",
+            "exit_code": 2,
+            "outcome": "error",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{isoTime}"
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "content": "PreToolUse:Bash hook error: [bash .claude/hooks/c10-hook.sh PreToolUse block2]: c10 PreToolUse blocked by exit 2\n",
+                  "is_error": true,
+                  "tool_use_id": "toolu_c10_000001"
+                }
+              ]
+            },
+            "tool_use_result": "Error: PreToolUse:Bash hook error: [bash .claude/hooks/c10-hook.sh PreToolUse block2]: c10 PreToolUse blocked by exit 2\n",
+            "tool_result_meta": [
+              {
+                "id": "toolu_c10_000001",
+                "non_execution_kind": "permission-rule",
+                "refused_by": "hook",
+                "permission_decision": {
+                  "decision": "reject",
+                  "source": "hook",
+                  "reason_type": "hook"
+                }
+              }
+            ],
+            "note": "parent_tool_use_id, session_id, uuid and timestamp as in every user record"
+          },
+          "assistant with one text block 'Mock reply.'",
+          "result: subtype success, is_error false, num_turns 2, result 'Mock reply.', permission_denials [{\"tool_name\": \"Bash\", \"tool_use_id\": \"toolu_c10_000001\", \"tool_input\": {\"command\": \"mkdir marker\", \"description\": \"Create a marker directory\"}}]"
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "PreToolUse exit 1, JSON output",
+      "preToolUseAction": "fail1",
+      "argv": [
+        "-p",
+        "Create the marker directory.",
+        "--allowedTools",
+        "Bash(mkdir marker)",
+        "--output-format",
+        "json"
+      ],
+      "expect": {
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "Mock reply.",
+          "stop_reason": "end_turn",
+          "terminal_reason": "completed",
+          "permission_denials": [],
+          "api_error_status": null,
+          "safety_stops": 0
+        },
+        "stdoutKeys": "the 26 keys of fixtures/print/json-result.json in the same order",
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "PreToolUse exit 1, stream-json with --include-hook-events",
+      "preToolUseAction": "fail1",
+      "argv": [
+        "-p",
+        "Create the marker directory.",
+        "--allowedTools",
+        "Bash(mkdir marker)",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-hook-events"
+      ],
+      "expect": {
+        "records": [
+          "system/init as in fixtures/print/stream-json-two-deltas.json",
+          "assistant with one tool_use block: id toolu_c10_000001, name Bash, input {\"command\": \"mkdir marker\", \"description\": \"Create a marker directory\"}",
+          {
+            "type": "system",
+            "subtype": "hook_started",
+            "hook_id": "{hookId}",
+            "hook_name": "PreToolUse:Bash",
+            "hook_event": "PreToolUse",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{isoTime}"
+          },
+          {
+            "type": "system",
+            "subtype": "hook_response",
+            "hook_id": "{hookId}",
+            "hook_name": "PreToolUse:Bash",
+            "hook_event": "PreToolUse",
+            "output": "c10 PreToolUse stdout before exit 1\nc10 PreToolUse failed with exit 1\n",
+            "stdout": "c10 PreToolUse stdout before exit 1\n",
+            "stderr": "c10 PreToolUse failed with exit 1\n",
+            "exit_code": 1,
+            "outcome": "error",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{isoTime}"
+          },
+          {
+            "type": "system",
+            "subtype": "hook_started",
+            "hook_id": "{hookId}",
+            "hook_name": "PostToolUse:Bash",
+            "hook_event": "PostToolUse",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{isoTime}"
+          },
+          {
+            "type": "system",
+            "subtype": "hook_response",
+            "hook_id": "{hookId}",
+            "hook_name": "PostToolUse:Bash",
+            "hook_event": "PostToolUse",
+            "output": "c10 PostToolUse stdout line\nc10 PostToolUse stderr line\n",
+            "stdout": "c10 PostToolUse stdout line\n",
+            "stderr": "c10 PostToolUse stderr line\n",
+            "exit_code": 0,
+            "outcome": "success",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{isoTime}"
+          },
+          {
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "tool_use_id": "toolu_c10_000001",
+                  "type": "tool_result",
+                  "content": "(Bash completed with no output)",
+                  "is_error": false
+                }
+              ]
+            },
+            "tool_use_result": {
+              "stdout": "",
+              "stderr": "",
+              "interrupted": false,
+              "isImage": false,
+              "noOutputExpected": true
+            },
+            "tool_result_meta": [
+              {
+                "id": "toolu_c10_000001",
+                "permission_decision": {
+                  "decision": "accept",
+                  "source": "config",
+                  "reason_type": "rule"
+                }
+              }
+            ],
+            "note": "parent_tool_use_id, session_id, uuid and timestamp as in every user record"
+          },
+          "assistant with one text block 'Mock reply.'",
+          "result: subtype success, is_error false, num_turns 2, result 'Mock reply.', permission_denials []"
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "providerRequests": 2,
+    "requestModel": "claude-opus-5-5 in both requests",
+    "toolsOffered": "the 14 names of fixtures/authorization/bash-default-deny-print.json in both requests",
+    "byExitStatus": {
+      "0": {
+        "bashRuns": true,
+        "workspace": "marker/ created",
+        "secondRequestToolResult": {
+          "tool_use_id": "toolu_c10_000001",
+          "type": "tool_result",
+          "content": "(Bash completed with no output)",
+          "is_error": false
+        },
+        "toolResultKeyOrder": "tool_use_id, type, content, is_error, then cache_control",
+        "postToolUseRuns": true
+      },
+      "2": {
+        "bashRuns": false,
+        "workspace": "no marker",
+        "secondRequestToolResult": {
+          "type": "tool_result",
+          "content": "PreToolUse:Bash hook error: [bash .claude/hooks/c10-hook.sh PreToolUse block2]: c10 PreToolUse blocked by exit 2\n",
+          "is_error": true,
+          "tool_use_id": "toolu_c10_000001"
+        },
+        "toolResultKeyOrder": "type, content, is_error, tool_use_id, then cache_control",
+        "toolResultForm": "'PreToolUse:{toolName} hook error: [{command}]: {hook stderr}', the stderr unchanged with its final LF; the hook's stdout is not sent",
+        "permissionDenials": "the call, as in a rule denial",
+        "postToolUseRuns": false
+      },
+      "1": {
+        "bashRuns": true,
+        "workspace": "marker/ created",
+        "secondRequestToolResult": {
+          "tool_use_id": "toolu_c10_000001",
+          "type": "tool_result",
+          "content": "(Bash completed with no output)",
+          "is_error": false
+        },
+        "toolResultKeyOrder": "tool_use_id, type, content, is_error, then cache_control",
+        "postToolUseRuns": true,
+        "note": "exit 1 does not block; nothing of the hook's stdout or stderr reaches the request, stdout or stderr of the comparator"
+      }
+    },
+    "hookRuns": [
+      {
+        "event": "PreToolUse",
+        "command": "bash .claude/hooks/c10-hook.sh PreToolUse {preToolUseAction}",
+        "when": "after the first response's tool_use and before the call runs",
+        "stdinJson": {
+          "session_id": "{sessionId}",
+          "transcript_path": "{transcriptPath}",
+          "cwd": "{ws}",
+          "prompt_id": "{promptId}",
+          "permission_mode": "default",
+          "effort": {
+            "level": "medium"
+          },
+          "hook_event_name": "PreToolUse",
+          "tool_name": "Bash",
+          "tool_input": {
+            "command": "mkdir marker",
+            "description": "Create a marker directory"
+          },
+          "tool_use_id": "toolu_c10_000001"
+        },
+        "workingDirectory": "{ws}",
+        "environment": {
+          "base": "the UserPromptSubmit hook's environment in fixtures/extensions/session-start-and-prompt-submit-hooks-print.json: the comparator's own environment, the names of hookEnvironment.addedNames (no CLAUDE_ENV_FILE) and Git Bash's names, with the values its hookRuns give",
+          "addedNames": [
+            "CLAUDE_EFFORT"
+          ],
+          "note": "CLAUDE_EFFORT is the one name the tool hooks get beyond the UserPromptSubmit hook; the SessionStart and UserPromptSubmit hooks do not get it. The owned script logs names, not this value. Static reading: a hook process gets CLAUDE_EFFORT set to the effort.level of its stdin (here medium) whenever its input carries effort, as the tool-use events' inputs do (chunk-wq7wszhr.js, chunk-apeq4vjx.js, chunk-ct0ywn12.js)"
+        }
+      },
+      {
+        "event": "PostToolUse",
+        "command": "bash .claude/hooks/c10-hook.sh PostToolUse post",
+        "when": "after the call has run; its hook_response record comes before the user record that carries the tool_result. Not run when PreToolUse exits 2",
+        "stdinJson": {
+          "session_id": "{sessionId}",
+          "transcript_path": "{transcriptPath}",
+          "cwd": "{ws}",
+          "prompt_id": "{promptId}",
+          "permission_mode": "default",
+          "effort": {
+            "level": "medium"
+          },
+          "hook_event_name": "PostToolUse",
+          "tool_name": "Bash",
+          "tool_input": {
+            "command": "mkdir marker",
+            "description": "Create a marker directory"
+          },
+          "tool_response": {
+            "stdout": "",
+            "stderr": "",
+            "interrupted": false,
+            "isImage": false,
+            "noOutputExpected": true
+          },
+          "tool_use_id": "toolu_c10_000001",
+          "duration_ms": "{durationMs}"
+        },
+        "workingDirectory": "{ws}",
+        "environment": "as for PreToolUse"
+      }
+    ],
+    "postToolUseOutput": "the PostToolUse hook's stdout and stderr (exit 0) reach neither request, nor the comparator's stdout or stderr; with --include-hook-events they appear only in its hook_response record",
+    "preToolUseOutput": "on exit 0 and exit 1 neither the hook's stdout nor its stderr reaches a request or the comparator's own streams; on exit 2 only its stderr does, inside the tool_result",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "entriesAfterExit": {
+      "workspace": "the contributions, plus marker/ when the call ran",
+      "profile": "when the call ran: [\".claude.json\", \"backups/\", \"backups/.claude.json.backup.{epochMs}\", \"plugins/\", \"plugins/store/\", \"plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json\", \"projects/\", \"projects/{projectKey}/\", \"projects/{projectKey}/{sessionId}.jsonl\", \"projects/{projectKey}/memory/\", \"session-env/\", \"session-env/{sessionId}/\", \"sessions/\", \"shell-snapshots/\", \"shell-snapshots/login-path-{hex32}.sh\"]; on exit 2: [\".claude.json\", \"backups/\", \"backups/.claude.json.backup.{epochMs}\", \"plugins/\", \"plugins/store/\", \"plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json\", \"projects/\", \"projects/{projectKey}/\", \"projects/{projectKey}/{sessionId}.jsonl\", \"projects/{projectKey}/memory/\", \"sessions/\"]",
+      "temporary directory": "when the call ran: [\"claude/\", \"claude/{hex16}/\", \"claude/{hex16}/{sessionId}/\", \"claude/{hex16}/{sessionId}/started/\", \"claude/{hex16}/{sessionId}/tasks/\"]; on exit 2: [\"claude/\", \"claude/{hex16}/\", \"claude/{hex16}/{sessionId}/\", \"claude/{hex16}/{sessionId}/started/\"]",
+      "home": [
+        "hooklog/ with one .stdin and one .meta file per hook run"
+      ]
+    },
+    "credentialManager": "no target added or removed",
+    "processes": "every process had ended when the comparator exited"
+  },
+  "remeasure": {
+    "evidenceId": "289ef147-0d16-46c6-9551-4f2f658da813",
+    "cases": [
+      "every case of this fixture",
+      "the text case of fixtures/extensions/session-start-and-prompt-submit-hooks-print.json, for the UserPromptSubmit hook's environment under the same conditions"
+    ],
+    "conditions": [
+      "the conditions, contributions, argv and queued tool_use turn of this fixture, two runs per case (run-1 and run-2), each in a fresh probe root under its own probe directory; the refusing logger held the runner's assigned port"
+    ],
+    "observed": "the runs agreed with each other and with every expectation of this fixture: stdout (the 26 keys and the listed fields, or the stream-json records), stderr, exit status, both requests' models, 14 tools, tool_result text and key order, permission_denials, the marker directory, every hook's stdin (key order and compact framing included), working directory and CLAUDECODE and CLAUDE_CODE_ENTRYPOINT values. In all 20 tool-hook runs (PreToolUse 12, PostToolUse 8) the environment names were the UserPromptSubmit hook's plus CLAUDE_EFFORT, and no hook got CLAUDE_ENV_FILE; in both runs of the text case the UserPromptSubmit hook did not get CLAUDE_EFFORT. A verifier's runs (26ea8902-daa8-4a1e-9f86-53da27a8dbf1) and the main evidence's hook logs show CLAUDE_EFFORT in the tool hooks too. No proxy connection, no non-loopback endpoint, no Credential Manager change and no process left in the job"
+  },
+  "staticReading": "a command hook's exit 2 becomes a blocking error '[{command}]: {stderr, or \"No stderr output\" when it is empty}'; other non-zero statuses become non-blocking errors (chunk-apeq4vjx.js)",
+  "identity": {
+    "substitutions": {
+      "projectSettingsPath": ".claude/settings.json becomes .ryuzi/settings.json (ADR 0005)",
+      "variables": "CLAUDE_EFFORT becomes a RYUZI_* name like the other variables given to a hook (fixtures/extensions/session-start-and-prompt-submit-hooks-print.json, ADR 0004)"
+    },
+    "undecided": {
+      "hookEventsAndSchema": "PreToolUse, PostToolUse, the matcher Bash, the stdin members (tool_name, tool_input, tool_response, tool_use_id, effort, duration_ms) and the tool_result text 'PreToolUse:Bash hook error: […]' are the comparator's hook and tool vocabulary; Ryuzi's is not decided (raised in the F10 characterization, with the F08 tool vocabulary)",
+      "toolResultText": "'(Bash completed with no output)' as in fixtures/authorization/bash-allowed-tools-print.json"
+    }
+  },
+  "normalizations": [
+    "{ws} is the workspace's absolute path with backslashes and {wsFwd} the same with forward slashes; {home} is the run directory (the workspace's parent); {profileDir} is CLAUDE_CONFIG_DIR ({home}\\profile); {dummyKey} and {mockPort} as in fixtures/print/json-result.json.",
+    "{sessionId}, {promptId}, {hookId}, {uuid} and {isoTime} vary per run and are not compared; {projectKey} is the profile's per-workspace directory as in fixtures/discovery/unknown-command.json; {hex16} as in fixtures/authorization/bash-allowed-tools-print.json.",
+    "In hook stdin, a JSON string's backslashes are escaped (\\\\ on the wire); the values are given here unescaped. {transcriptPath} is {profileDir}\\projects\\{projectKey}\\{sessionId}.jsonl.",
+    "Usage, cost, timing and ID fields of result and stream-json records are not compared; the fields listed are compared exactly, in the key order given.",
+    "The .claude.json backup (backups/.claude.json.backup.{epochMs}) and the transient claude/fswatch-probe-{hex12}/ tree in the temporary directory follow ADR 0015 and are not compared.",
+    "The hooklog directory and its files are the owned script's own output, outside the workspace; they are listed only to show which hooks ran.",
+    "The tool_result object is compared without its cache_control member.",
+    "{durationMs} is the call's run time in milliseconds and is not compared."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout (volatile fields removed), stderr, exit status, both requests' models, tool names, roles, texts and tool results, every hook's stdin (duration_ms masked), working directory and environment names, and every directory entry. Not covered: JSON output from a PreToolUse hook (permissionDecision allow, deny or ask, updatedInput), PostToolUse exit 2 or additionalContext, PostToolUseFailure, a matcher that does not match, several hooks on one event, a call denied by rules before the hook, and interactive mode."
+}

@@ -1,0 +1,167 @@
+{
+  "case": "prompt-choice-wrap-120x40-80x24",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "8d7cab73-3d44-40c8-92a8-2596c3518756",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run)",
+  "size": [{ "columns": 120, "rows": 40 }, { "columns": 80, "rows": 24 }],
+  "argv": ["--permission-mode", "default"],
+  "stdinUtf8": null,
+  "conditions": [
+    "the conditions of authorization/grant-update-request-120x40.json (fresh directories, environment, git egress guard, refusing logger on 127.0.0.1:19120, seeded onboarding and trust, settings.json {\"theme\": \"auto\"}, no permission rule, tools/mock-provider --reply ok --target-model claude-opus-5-5 with one --queue-events script per queued turn)",
+    "each case's size is given with it; every case ran with --permission-mode default, so the comparator offers auto mode and each Bash prompt has four choices",
+    "lengths are counted in characters; every character here is one cell wide"
+  ],
+  "provider": { "tool": "tools/mock-provider", "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"] },
+  "steps": [
+    { "input": { "text": "{prompt}", "keys": ["Enter"] }, "note": "the first queued turn is the case's Bash tool_use; its prompt is drawn at the bottom of the screen" },
+    { "input": { "keys": ["Down"] }, "note": "focus on choice 2; for the rule choice this focuses its input" },
+    { "input": { "keys": ["Down"] }, "note": "focus on choice 3; choice 2 is drawn as before the first Down" },
+    { "input": { "keys": ["Down", "Enter"] }, "note": "choice 4 (No): 'Did not run 1 call' / '  ⎿  $ {command}' / '  ⎿  Interrupted · What should Claude do instead?'; nothing runs" },
+    { "input": { "keys": ["Ctrl+C", "Ctrl+C"] }, "exitCode": 0 }
+  ],
+  "cases": [
+    {
+      "name": "rule choice, rule of 83 characters at 120x40 (w10-e5-rule83)",
+      "lengths": { "rule": 83, "w1": 40, "w2": 40, "probeRoot": 43 },
+      "provider": { "scripts": "Bash toolu_c08_100501 {\"command\": \"{w1} {w2} --probe\", \"description\": \"Run the long probe command\"}; prompt 'Run the probe.'" },
+      "rows": {
+        "prompt": { "25": "{ruleFullWidth}", "26": " Bash command", "27": " Run the long probe command", "29": "{dashedRuleFullWidth}", "30": " │ {w1} {w2} --probe", "31": "{dashedRuleFullWidth}", "33": " Do you want to proceed?", "34": " ❯ 1. Yes", "35": "   2. Yes, and don’t ask again for: {w1} {w2} *", "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you", "37": "   4. No", "39": " Esc to cancel · Tab to amend" },
+        "choice 2 focused": { "34": "   1. Yes", "35": " ❯ 2. Yes, and don’t ask again for: {w1} {w2} *", "39": " Esc to cancel" }
+      },
+      "drawnCursor": { "choice 2 focused": { "row": 35, "column": 119, "style": "inverse" } },
+      "expect": "the label and the rule fill columns 3 to 118 on one row; focused, the input's cursor cell is column 119, the last"
+    },
+    {
+      "name": "rule choice, 84 characters at 120x40 (w10-e5-rule84)",
+      "lengths": { "rule": 84, "w1": 40, "w2": 41, "probeRoot": 43 },
+      "rows": {
+        "prompt": { "24": "{ruleFullWidth}", "25": " Bash command", "33": " ❯ 1. Yes", "34": "   2. Yes, and don’t ask again for: {w1} {w2}", "35": "      *", "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you", "37": "   4. No", "39": " Esc to cancel · Tab to amend" },
+        "choice 2 focused": { "25": "{ruleFullWidth}", "26": " Bash command", "34": "   1. Yes", "35": " ❯ 2. Yes, and don’t ask again for: {w1} {w2} …", "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you", "37": "   4. No", "39": " Esc to cancel" }
+      },
+      "drawnCursor": { "choice 2 focused": null },
+      "expect": "unfocused, the label wraps at words within the 113-cell label column: the last word '*' goes to a second row six cells in, and the prompt starts on row 24. Focused, the input keeps one row: its 84 characters exactly fill columns 36 to 119, the last ('*') is drawn as '…' and no cursor cell is drawn; the prompt is one row shorter and starts on row 25. Back on choice 3 it is two rows again"
+    },
+    {
+      "name": "rule choice, 85 characters at 120x40 (w10-e5-rule85)",
+      "lengths": { "rule": 85, "w1": 41, "w2": 41, "probeRoot": 43 },
+      "rows": {
+        "prompt": { "24": "{ruleFullWidth}", "34": "   2. Yes, and don’t ask again for: {w1} {w2}", "35": "      *" },
+        "choice 2 focused": { "34": " ❯ 2. Yes, and don’t ask again for: {w1} {w2}", "35": "{padTo36}*" }
+      },
+      "drawnCursor": { "choice 2 focused": { "row": 35, "column": 37, "style": "inverse" } },
+      "expect": "focused, the input wraps in its own column (columns 36 to 119, 84 cells) at words: '*' is on the second row in column 36, with the cursor cell after it; the prompt keeps its two rows and stays at row 24"
+    },
+    {
+      "name": "rule choice, 100 characters at 120x40 (w10-e5-rule100)",
+      "lengths": { "rule": 100, "w1": 48, "w2": 49, "probeRoot": 44 },
+      "rows": {
+        "prompt": { "24": "{ruleFullWidth}", "29": " │ {w1} {w2} --probe", "34": "   2. Yes, and don’t ask again for: {w1}", "35": "      {w2} *" },
+        "choice 2 focused": { "34": " ❯ 2. Yes, and don’t ask again for: {w1}", "35": "{padTo36}{w2} *" }
+      },
+      "drawnCursor": { "choice 2 focused": { "row": 35, "column": 87, "style": "inverse" } },
+      "expect": "unfocused, the label wraps at words six cells in; focused, the input wraps at words in its column from 36, so the second row starts in column 36"
+    },
+    {
+      "name": "rule choice, 44 characters at 80x24 (w10-e5-rule44-80)",
+      "size": { "columns": 80, "rows": 24 },
+      "lengths": { "rule": 44, "w1": 20, "w2": 21, "probeRoot": 46 },
+      "rows": {
+        "prompt": { "0": " ▐▛███▛█   Claude Code v2.1.337", "5": "❯ Run the probe.", "7": "{blink}Running the long probe command", "8": "  ⎿  $ {w1} {w2} --probe", "10": "{ruleFullWidth}", "11": " Bash command", "12": " Run the long probe command", "13": "{dashedRuleFullWidth}", "14": " {w1} {w2} --probe", "15": "{dashedRuleFullWidth}", "16": " Do you want to proceed?", "17": " ❯ 1. Yes", "18": "   2. Yes, and don’t ask again for: {w1} {w2}", "19": "      *", "20": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you", "21": "   4. No", "23": " Esc to cancel · Tab to amend" },
+        "choice 2 focused": { "1": " ▐▛███▛█   Claude Code v2.1.337", "11": "{ruleFullWidth}", "18": "   1. Yes", "19": " ❯ 2. Yes, and don’t ask again for: {w1} {w2} …", "20": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you", "21": "   4. No", "23": " Esc to cancel" }
+      },
+      "drawnCursor": { "choice 2 focused": null },
+      "expect": "the 120x40 rule84 layout at 80 columns: the label column is 73 cells and the input column 44 (columns 36 to 79). A rule of exactly 44 characters wraps '*' unfocused and is cut to one row ending in '…' focused, with no cursor cell; the whole screen moves down one row while choice 2 has focus"
+    },
+    {
+      "name": "rule choice, 100 characters at 80x24 (w10-e5-rule100-80)",
+      "size": { "columns": 80, "rows": 24 },
+      "lengths": { "rule": 100, "w1": 48, "w2": 49, "probeRoot": 47 },
+      "rows": {
+        "prompt": { "2": "❯ Run the probe.", "4": "{blink}Running the long probe command", "5": "  ⎿  $ {w1}", "6": "     {w2} --probe", "8": "{ruleFullWidth}", "9": " Bash command", "10": " Run the long probe command", "11": "{dashedRuleFullWidth}", "12": " │ {w1}", "13": " │ {w2} --probe", "14": "{dashedRuleFullWidth}", "15": " Do you want to proceed?", "16": " ❯ 1. Yes", "17": "   2. Yes, and don’t ask again for:", "18": "      {w1}", "19": "      {w2} *", "20": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you", "21": "   4. No", "23": " Esc to cancel · Tab to amend" },
+        "choice 2 focused": { "16": "   1. Yes", "17": " ❯ 2. Yes, and don’t ask again for: c08wrap-{a36}", "18": "{padTo36}{a4} sub-{b35}", "19": "{padTo36}{b10} *", "23": " Esc to cancel" }
+      },
+      "drawnCursor": { "choice 2 focused": { "row": 19, "column": 48, "style": "inverse" } },
+      "expect": "unfocused, each word that does not fit after the one before goes to the next row six cells in, so the label's words are alone on the first row. Focused, the input fills its 44-cell column: a word longer than the column is broken at the column's edge, and the next word continues on the same row and is broken in turn. The cursor cell follows '*' on the third row"
+    },
+    {
+      "name": "folder choice, folder of 114 characters at 120x40 (w10-e5-folder114)",
+      "lengths": { "folder": 114, "probeRoot": 30, "d": 80 },
+      "provider": { "scripts": "Bash toolu_c08_100511 {\"command\": \"mkdir -p {d}/marker\", \"description\": \"Create a marker in the long folder\"} where {d} is the given number of 'd' characters and the folder {ws}\\{d} exists; prompt 'Make the marker.'" },
+      "rows": {
+        "prompt": { "24": "{ruleFullWidth}", "29": " │ mkdir -p {d}/marker", "33": " ❯ 1. Yes", "34": "   2. Yes, and always allow access to {folder:0-81}", "35": "      {folder:81-} from this project", "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you", "37": "   4. No" },
+        "choice 2 focused": { "33": "   1. Yes", "34": " ❯ 2. Yes, and always allow access to {folder:0-81}", "35": "      {folder:81-} from this project" }
+      },
+      "drawnCursor": { "choice 2 focused": null },
+      "expect": "the folder is not moved to a row of its own: it starts on the first row after 'Yes, and always allow access to ', is broken where the 113-cell label column ends (after its 81st character, in column 118), and continues six cells in on the second row, followed by ' from this project'. The choice is not an input: focus moves only the pointer"
+    },
+    {
+      "name": "folder choice, 160 characters (w10-e5-folder160)",
+      "lengths": { "folder": 160, "probeRoot": 30, "d": 126 },
+      "rows": {
+        "prompt": { "23": "{ruleFullWidth}", "28": " │ mkdir -p {d:0-107}", "29": " │ {d:107-}/marker", "34": "   2. Yes, and always allow access to {folder:0-81}", "35": "      {folder:81-} from this project" }
+      },
+      "expect": "the same two rows; the second row holds the folder's last 79 characters and ' from this project', ending in column 102"
+    },
+    {
+      "name": "folder choice, 161 characters (w10-e5-folder161)",
+      "lengths": { "folder": 161, "probeRoot": 30, "d": 127 },
+      "rows": {
+        "prompt": { "24": "{ruleFullWidth}", "29": " │ mkdir -p {d:0-107}", "30": " │ {d:107-}/marker", "34": " ❯ 1. Yes", "35": "   2. Yes, and don’t ask again for: mkdir *", "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you", "37": "   4. No" },
+        "choice 2 focused": { "35": " ❯ 2. Yes, and don’t ask again for: mkdir *" }
+      },
+      "drawnCursor": { "choice 2 focused": { "row": 35, "column": 43, "style": "inverse" } },
+      "expect": "a folder longer than 160 characters drops the folder choice; choice 2 is the rule input with 'mkdir *' instead"
+    },
+    {
+      "name": "Bash prompt at 80x24, probe root of 30 characters (w10-e5-bash80-L30)",
+      "size": { "columns": 80, "rows": 24 },
+      "lengths": { "probeRoot": 30, "ws": 33 },
+      "provider": { "scripts": "Bash toolu_c08_100521 {\"command\": \"mkdir marker\", \"description\": \"Create a marker directory\"}; prompt 'Create the marker directory.'; after Esc a second prompt" },
+      "keys": "Down, Down, Down, Up, Up, Up, Esc",
+      "rows": {
+        "prompt": { "5": "❯ Create the marker directory.", "7": "{blink}Creating a marker directory", "8": "  ⎿  $ mkdir marker", "10": "{ruleFullWidth}", "11": " Bash command", "12": " Create a marker directory", "13": "{dashedRuleFullWidth}", "14": " mkdir marker", "15": "{dashedRuleFullWidth}", "16": " Do you want to proceed?", "17": " ❯ 1. Yes", "18": "   2. Yes, and always allow access to {ws} from", "19": "      this project", "20": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you", "21": "   4. No", "23": " Esc to cancel · Tab to amend" },
+        "after Esc": { "8": "  Did not run 1 call", "9": "  ⎿  $ mkdir marker", "10": "  ⎿  Interrupted · What should Claude do instead?", "20": "{ruleFullWidth}", "21": "❯ ", "22": "{ruleFullWidth}", "23": "  ⏸ manual mode on · ? for shortcuts" }
+      },
+      "expect": "at 80x24 the prompt has no blank row between the description and the command's top rule or between its bottom rule and the question (120x40 has both). Choice 2 wraps at words within the 73-cell label column, six cells in. Choice 3 (75 cells) fits on one row. Down and Up move the focus 2, 3, 4 and then 3, 2, 1; the hint is ' Esc to cancel · Tab to amend' on choices 1 and 4 and ' Esc to cancel' on 2 and 3. Esc denies, and the next prompt's request carries the STOP rejection and '[Request interrupted by user for tool use]\\n' before the prompt"
+    },
+    {
+      "name": "the same, probe root of 36 characters (w10-e5-bash80-L36)",
+      "size": { "columns": 80, "rows": 24 },
+      "lengths": { "probeRoot": 36, "ws": 39 },
+      "rows": { "prompt": { "18": "   2. Yes, and always allow access to {ws}", "19": "      from this project" } }
+    },
+    {
+      "name": "the same, probe root of 44 characters (w10-e5-bash80-L44)",
+      "size": { "columns": 80, "rows": 24 },
+      "lengths": { "probeRoot": 44, "ws": 47 },
+      "rows": { "prompt": { "18": "   2. Yes, and always allow access to", "19": "      {ws} from this project" } }
+    }
+  ],
+  "expected": {
+    "rule": "A choice's label wraps at words within the label column, which starts six cells in and ends one cell before the screen's edge (columns 6 to 118 at 120 columns, 113 cells; 6 to 78 at 80, 73 cells); continuation rows start six cells in, and a folder longer than the column is broken at its edge. The rule choice is an input: focused, its text is laid out in a column that starts after 'Yes, and don’t ask again for: ' (column 36) and runs to the screen's edge (84 cells at 120 columns, 44 at 80), wrapped there, with an inverse cursor cell after the text. When the text exactly fills that column it is kept to one row whose last cell is '…', with no cursor cell",
+    "lengthRules": {
+      "ruleRow": "unfocused, the rule choice keeps one row while the rule has at most 83 characters at 120 columns (measured 83: one row; 84: two) and, by the same column, at most 43 at 80 (measured 44: two rows; 43 was not measured)",
+      "folderCap": "the folder choice is offered for a folder of at most 160 characters (measured 160: offered; 161: replaced by the rule input 'mkdir *'). chunk-kjvk014p.js drops the label when its folders and rules joined by ' and ' are wider than 160 cells",
+      "bashAt80": "choice 2 for the workspace {ws} (the probe root plus '\\ws') at 80 columns: ' from' stays on the first row while 32 + length(ws) + 5 ≤ 73 (ws of 33: yes); 'from this project' moves to the second row while 32 + length(ws) ≤ 73 (ws of 39); beyond that the folder starts the second row (ws of 47). This rule agrees with the three lengths measured; the lengths where the layout changes (36|37 and 41|42) were not measured"
+    },
+    "requests": "each case sends a title request and the request that gets the Bash turn; choosing No sends nothing. In the 80x24 Bash cases the second prompt sends another title request and a main request with the rejection, the interruption text and the prompt",
+    "files": { "workspace": "the probe's own folder in the folder cases and nothing else; no settings file is written", "credentialManager": "no target added or removed (41 before and after every run)" },
+    "loopbackOnly": "no comparator process held a connection to a non-loopback address in any run; the refusing logger recorded nothing from the probes; the git stub logged nothing"
+  },
+  "identity": {
+    "decided": {
+      "noChoice3": "ADR 0025: Ryuzi offers no auto mode, so its Bash prompt has no choice 3; the wrap rules are the comparator's and apply to the choices Ryuzi draws"
+    },
+    "undecided": {}
+  },
+  "normalizations": [
+    "{prompt}, {command}: the case's prompt and command. {w1} and {w2} are the rule's two words: w1 is 'c08wrap-' followed by 'a' characters and w2 'sub-' followed by 'b' characters, of the lengths given; the rule is '{w1} {w2} *'. {aN} and {bN} are N of those letters.",
+    "{folder} is {ws}\\{d}, where {d} is the given number of 'd' characters; {folder:i-j} is its characters i to j-1 (j omitted: to the end). {d:i-j} likewise.",
+    "{padToN} is the spaces that put the next character in column N (0-based). {ruleFullWidth} and {dashedRuleFullWidth} are the screen's width of '─' and '╌'. {blink} is the transcript's blinking marker ('● ' or two spaces).",
+    "Rows not listed are blank or as in the step before. The terminal cursor stays hidden; 'drawnCursor' is the inverse cell the comparator draws itself."
+  ],
+  "coverage": "Two runs of each case in separate fresh profiles agreed on every settled frame, the exit status (0), every request's model, tool names, roles and tool_results, the message bodies, and every directory entry. The title request and the first main request are sent together and reached the mock in either order, so each model's requests were compared in their own order. Run 1 of w10-e5-bash80-L36 listed the probe's own proxy logger (two python.exe and a conhost.exe, started 42 minutes before the run) among the processes left: a short-lived bash.exe of the comparator had been given the PID of the logger's long-dead parent, and the watcher could not read that bash.exe's start time. No comparator process was left, and the logger is excluded from the comparison. Not covered: typing in the rule input when it wraps, a rule input that exactly fills two rows, folder choices in other prompts (Read, Write), and the 80x24 Edit and Write prompts."
+}

@@ -1,0 +1,285 @@
+{
+  "case": "plugin-install-entry-refusals-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "b0c917cd-d508-495b-a651-26391a0b2b7b",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped, stdin closed at once",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Offline in a command sandbox on 2026-12-15. HOME and USERPROFILE are {home}, APPDATA and LOCALAPPDATA are under AppData, and TEMP and TMP share {home}\\temp. Each variant has a fresh home, profile, workspace, AppData and temporary directory. Launches within a variant share them and start in {ws}. No -p, --model or keystrokes.",
+    "The .claude.json backup contains only projects[{wsFwd}].hasTrustDialogAccepted true. PATH contains system32, Windows, Wbem and WindowsPowerShell. Both proxy variables point at the dead loopback proxy.",
+    "provider.args lists case-supplied options. The mock process command line was not captured. The specified reply applies only to title requests. No requests were recorded.",
+    "Seed JSON uses two-space indentation, LF and no final newline unless given as literal bytes. Case settings and contributions override the defaults. No other settings or plugin records are seeded.",
+    "Each entry replaces plugins[0] in the marketplace manifest. metadata, when present, is a root member. The plugin manifests all name c10-plugin."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [],
+    "reply": "ok",
+    "queue": []
+  },
+  "contributions": {
+    "market": "as in fixtures/extensions/plugin-marketplace-project-install-bytes-print.json#/contributions/market",
+    "known": "as in fixtures/extensions/plugin-cache-name-forms-print.json#/contributions/known",
+    "market/plugins/bare/.claude-plugin/plugin.json": "same as market/plugins/c10-plugin/.claude-plugin/plugin.json"
+  },
+  "argv": [
+    "plugin",
+    "install",
+    "bad name@c10-market",
+    "--scope",
+    "user"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "entry-bad-name",
+      "contributions": {
+        "entry": {
+          "name": "bad name",
+          "source": "./plugins/c10-plugin"
+        }
+      },
+      "argv": [
+        "plugin",
+        "install",
+        "bad name@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "Installing plugin \"bad name@c10-market\"...\n",
+        "stderr": {
+          "line": 1,
+          "length": 194,
+          "prefix": "× Failed to install plugin \"bad name@c10-market\": Plugin \"bad name\" not found in marketplace \"c10-market\".",
+          "omitted": {
+            "offset": [
+              106,
+              194
+            ],
+            "length": 88,
+            "markers": [
+              "claude plugin marketplace update"
+            ]
+          },
+          "update": [
+            175,
+            181
+          ]
+        },
+        "exitCode": 1,
+        "files": {
+          "enabledPlugins": "absent",
+          "installedPlugins": "absent",
+          "cache": "absent"
+        }
+      }
+    },
+    {
+      "name": "entry-no-source",
+      "contributions": {
+        "entry": {
+          "name": "c10-plugin"
+        }
+      },
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...\n",
+        "stderrUtf8": "× Failed to install plugin \"c10-plugin@c10-market\": This plugin's marketplace entry is invalid: source: Invalid input\n",
+        "stderr": {
+          "line": 1,
+          "length": 117
+        },
+        "exitCode": 1,
+        "files": {
+          "enabledPlugins": {},
+          "installedPlugins": "absent",
+          "cache": "empty"
+        }
+      }
+    },
+    {
+      "name": "entry-no-dotslash",
+      "contributions": {
+        "entry": {
+          "name": "c10-plugin",
+          "source": "plugins/c10-plugin"
+        }
+      },
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...\n",
+        "stderrUtf8": "× Failed to install plugin \"c10-plugin@c10-market\": This plugin's marketplace entry is invalid: source: Invalid string: must start with \"./\"\n",
+        "stderr": {
+          "line": 1,
+          "length": 140
+        },
+        "exitCode": 1,
+        "files": {
+          "enabledPlugins": {},
+          "installedPlugins": "absent",
+          "cache": "empty"
+        }
+      }
+    },
+    {
+      "name": "entry-bare-no-root",
+      "contributions": {
+        "entry": {
+          "name": "c10-plugin",
+          "source": "bare"
+        }
+      },
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...\n",
+        "stderr": {
+          "line": 1,
+          "length": 314,
+          "prefix": "× Failed to install plugin \"c10-plugin@c10-market\": This plugin's marketplace entry is invalid: Bare source names resolve under metadata.pluginRoot, which this marketplace does not set",
+          "omitted": {
+            "offset": [
+              184,
+              314
+            ],
+            "length": 130,
+            "markers": [
+              "metadata.pluginRoot"
+            ]
+          }
+        },
+        "exitCode": 1,
+        "files": {
+          "enabledPlugins": {},
+          "installedPlugins": "absent",
+          "cache": "empty"
+        }
+      }
+    },
+    {
+      "name": "entry-bare-with-root",
+      "contributions": {
+        "entry": {
+          "name": "c10-plugin",
+          "source": "bare"
+        },
+        "metadata": {
+          "pluginRoot": "./plugins"
+        }
+      },
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/1/stdoutUtf8",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "files": {
+          "enabledPlugins": {
+            "c10-plugin@c10-market": true
+          },
+          "installedPlugins": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/afterPrep/profile/1 with version and cache leaf 1.0.0",
+          "cache": "plugins/cache/c10-market/c10-plugin/1.0.0/.claude-plugin/plugin.json"
+        }
+      }
+    },
+    {
+      "name": "entry-outside",
+      "contributions": {
+        "entry": {
+          "name": "c10-plugin",
+          "source": "./../outside-plugin"
+        },
+        "outside-plugin/.claude-plugin/plugin.json": "same as market/plugins/c10-plugin/.claude-plugin/plugin.json"
+      },
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...\n",
+        "stderr": {
+          "line": 1,
+          "length": 406,
+          "prefix": "× Failed to install plugin \"c10-plugin@c10-market\": Cannot install c10-plugin@c10-market: its marketplace entry path does not stay inside the marketplace directory",
+          "omitted": {
+            "offset": [
+              163,
+              406
+            ],
+            "length": 243
+          }
+        },
+        "exitCode": 1,
+        "files": {
+          "enabledPlugins": {},
+          "installedPlugins": "absent",
+          "cache": "absent"
+        }
+      }
+    }
+  ],
+  "expected": {
+    "requests": [],
+    "network": "no non-loopback endpoint observed",
+    "processes": "no leftover process recorded"
+  },
+  "identity": {
+    "substitutions": {
+      "pluginFiles": ".claude-plugin/ becomes .ryuzi-plugin/ in manifest paths (ADR 0046)",
+      "profile": "CLAUDE_CONFIG_DIR, .claude.json and CLAUDE_CODE_DISABLE_CLAUDE_MDS (ADR 0004)"
+    },
+    "undecided": {
+      "advice": "claude plugin marketplace update in entry-bad-name"
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {profileDir} its profile subdirectory and {ws} its ws subdirectory, with backslashes. {wsFwd} uses forward slashes. Backslashes in JSON file contents are escaped.",
+    "{dummyKey} replaces the API key, {mockPort} and {proxyPort} the loopback ports and {sshStub} the shell and SSH stub paths in GIT_SSH_COMMAND.",
+    "Line numbers start at 1. Lengths and half-open offsets count characters before path substitution, excluding LF. Each nonempty stream ends in LF. References use zero-based array indices."
+  ],
+  "coverage": "F10. install-entry-refusals had 6 variants with one run each. No cross-run comparison. Only these directory entries were supplied. No other paths, links or fetched marketplaces were measured."
+}

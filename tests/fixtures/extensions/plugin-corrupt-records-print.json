@@ -1,0 +1,280 @@
+{
+  "case": "plugin-corrupt-records-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "b0c917cd-d508-495b-a651-26391a0b2b7b",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped, stdin closed at once",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Offline in a command sandbox on 2026-12-15. HOME and USERPROFILE are {home}, APPDATA and LOCALAPPDATA are under AppData, and TEMP and TMP share {home}\\temp. Each variant has a fresh home, profile, workspace, AppData and temporary directory. Launches within a variant share them and start in {ws}. No -p, --model or keystrokes.",
+    "The .claude.json backup contains only projects[{wsFwd}].hasTrustDialogAccepted true. PATH contains system32, Windows, Wbem and WindowsPowerShell. Both proxy variables point at the dead loopback proxy.",
+    "provider.args lists case-supplied options. The mock process command line was not captured. The specified reply applies only to title requests. No requests were recorded.",
+    "Seed JSON uses two-space indentation, LF and no final newline unless given as literal bytes. Case settings and contributions override the defaults. No other settings or plugin records are seeded.",
+    "The installed variants start with the known marketplace. In the known variants the literal bytes replace known_marketplaces.json. Only install starts with extraKnownMarketplaces.",
+    "Each literalUtf8 value is the entire file without a trailing newline."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [],
+    "reply": "ok",
+    "queue": []
+  },
+  "contributions": {
+    "market": "as in fixtures/extensions/plugin-marketplace-project-install-bytes-print.json#/contributions/market",
+    "known": "as in fixtures/extensions/plugin-cache-name-forms-print.json#/contributions/known"
+  },
+  "argv": [
+    "plugin",
+    "install",
+    "c10-plugin@c10-market",
+    "--scope",
+    "user"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "corrupt-inst-broken",
+      "contributions": {
+        "plugins/installed_plugins.json": {
+          "literalUtf8": "{broken"
+        }
+      },
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/1/stdoutUtf8",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "warning": "none",
+        "installedPlugins": {
+          "version": 2,
+          "plugins": [
+            "c10-plugin@c10-market"
+          ],
+          "record": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/afterPrep/profile/1 with version and cache leaf 1.0.0"
+        },
+        "preserved": {
+          "path": "plugins/installed_plugins.unreadable.{date}.be302461cda2.kept",
+          "utcDateMatches": true,
+          "sha256PrefixMatches": true,
+          "bytesEqual": true
+        }
+      }
+    },
+    {
+      "name": "corrupt-inst-array",
+      "contributions": {
+        "plugins/installed_plugins.json": {
+          "literalUtf8": "[]"
+        }
+      },
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/1/stdoutUtf8",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "warning": "none",
+        "installedPlugins": {
+          "version": 2,
+          "plugins": [
+            "c10-plugin@c10-market"
+          ],
+          "record": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/afterPrep/profile/1 with version and cache leaf 1.0.0"
+        },
+        "preserved": "no .kept file"
+      }
+    },
+    {
+      "name": "corrupt-inst-v2-array",
+      "contributions": {
+        "plugins/installed_plugins.json": {
+          "literalUtf8": "{\"version\":2,\"plugins\":[]}"
+        }
+      },
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/1/stdoutUtf8",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "warning": "none",
+        "installedPlugins": {
+          "version": 2,
+          "plugins": [
+            "c10-plugin@c10-market"
+          ],
+          "record": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/afterPrep/profile/1 with version and cache leaf 1.0.0"
+        },
+        "preserved": {
+          "path": "plugins/installed_plugins.unreadable.{date}.f3bbe43f97a6.kept",
+          "utcDateMatches": true,
+          "sha256PrefixMatches": true,
+          "bytesEqual": true
+        }
+      }
+    },
+    {
+      "name": "corrupt-known-broken-add",
+      "contributions": {
+        "plugins/known_marketplaces.json": {
+          "literalUtf8": "{broken"
+        }
+      },
+      "userSettings": "{\n  \"disableAutoMode\": \"disable\"\n}",
+      "argv": [
+        "plugin",
+        "marketplace",
+        "add",
+        "./market"
+      ],
+      "expect": {
+        "stdoutUtf8": "Adding marketplace…\n",
+        "stderrUtf8": "× Failed to add marketplace: Failed to load marketplace configuration: JSON Parse error: Expected '}'\n",
+        "stderr": {
+          "line": 1,
+          "length": 101
+        },
+        "exitCode": 1,
+        "files": {
+          "userSettings": "unchanged",
+          "profile": "plugins/ contains only the unchanged known_marketplaces.json, no cache/ or installed_plugins.json"
+        }
+      }
+    },
+    {
+      "name": "corrupt-known-broken-install",
+      "contributions": {
+        "plugins/known_marketplaces.json": {
+          "literalUtf8": "{broken"
+        }
+      },
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...\n",
+        "stderrUtf8": "× Failed to install plugin \"c10-plugin@c10-market\": Failed to load marketplace configuration: JSON Parse error: Expected '}'\n",
+        "stderr": {
+          "line": 1,
+          "length": 124
+        },
+        "exitCode": 1,
+        "files": {
+          "userSettings": "unchanged",
+          "profile": "plugins/ contains only the unchanged known_marketplaces.json, no cache/ or installed_plugins.json"
+        }
+      }
+    },
+    {
+      "name": "corrupt-known-array-add",
+      "contributions": {
+        "plugins/known_marketplaces.json": {
+          "literalUtf8": "[]"
+        }
+      },
+      "userSettings": "{\n  \"disableAutoMode\": \"disable\"\n}",
+      "argv": [
+        "plugin",
+        "marketplace",
+        "add",
+        "./market"
+      ],
+      "expect": {
+        "stdoutUtf8": "Adding marketplace…\n",
+        "stderrUtf8": "× Failed to add marketplace: Marketplace configuration file is corrupted: : Invalid input: expected record, received array\n",
+        "stderr": {
+          "line": 1,
+          "length": 122
+        },
+        "exitCode": 1,
+        "files": {
+          "userSettings": "unchanged",
+          "profile": "plugins/ contains only the unchanged known_marketplaces.json, no cache/ or installed_plugins.json"
+        }
+      }
+    },
+    {
+      "name": "corrupt-known-array-install",
+      "contributions": {
+        "plugins/known_marketplaces.json": {
+          "literalUtf8": "[]"
+        }
+      },
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...\n",
+        "stderrUtf8": "× Failed to install plugin \"c10-plugin@c10-market\": Marketplace configuration file is corrupted: : Invalid input: expected record, received array\n",
+        "stderr": {
+          "line": 1,
+          "length": 145
+        },
+        "exitCode": 1,
+        "files": {
+          "userSettings": "unchanged",
+          "profile": "plugins/ contains only the unchanged known_marketplaces.json, no cache/ or installed_plugins.json"
+        }
+      }
+    }
+  ],
+  "expected": {
+    "requests": [],
+    "network": "no non-loopback endpoint observed",
+    "processes": "no leftover process recorded"
+  },
+  "identity": {
+    "substitutions": {
+      "pluginFiles": ".claude-plugin/ becomes .ryuzi-plugin/ in manifest paths (ADR 0046)",
+      "profile": "CLAUDE_CONFIG_DIR, .claude.json and CLAUDE_CODE_DISABLE_CLAUDE_MDS (ADR 0004)"
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {profileDir} its profile subdirectory and {ws} its ws subdirectory, with backslashes. {wsFwd} uses forward slashes. Backslashes in JSON file contents are escaped.",
+    "{dummyKey} replaces the API key, {mockPort} and {proxyPort} the loopback ports and {sshStub} the shell and SSH stub paths in GIT_SSH_COMMAND.",
+    "Line numbers start at 1. Lengths and half-open offsets count characters before path substitution, excluding LF. Each nonempty stream ends in LF. References use zero-based array indices.",
+    "{date} is the UTC date of the before snapshot (YYYY-MM-DD). The twelve hex digits are the SHA-256 prefix of the literal input bytes."
+  ],
+  "coverage": "F10. corrupt-plugin-records had 7 variants with one run each. No cross-run comparison. Only the listed byte strings were supplied. For single launches the before snapshot and files at exit show final changes only."
+}

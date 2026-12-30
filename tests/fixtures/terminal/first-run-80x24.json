@@ -1,0 +1,154 @@
+{
+  "case": "first-run-80x24",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "d4582160-bfb4-4178-b9b8-ed7f34971cf9",
+  "earlierEvidence": {
+    "8fba28b9-c50c-40f9-98f5-4449baaf442a": "the first measurement of the untimed rows, with the same 102-character path. Only .claude, CLAUDE.md and CLAUDE.local.md were ruled out in its ancestors. The wave 3 runs (evidenceId) agree with every row it backed",
+    "d79cd721-6084-4323-ad6a-7a245e45b1b0": "the earlier timed-row runs, with a 43-character path; the wave 3 runs agree with them within the tolerance"
+  },
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "same conditions as fixtures/terminal/first-run-120x40.json except the size: in the wave 3 runs every directory of a run lies under one probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in that root or any ancestor",
+    "the workspace path is 102 characters long, so it needs two rows at 80 columns"
+  ],
+  "size": { "columns": 80, "rows": 24 },
+  "argv": [],
+  "stdinUtf8": null,
+  "keys": ["start", "Down", "Up", "Enter", "Up", "Enter", "Enter", "Down", "Enter", "Ctrl+C", "Ctrl+C"],
+  "expected": {
+    "themePicker": {
+      "buffer": "main",
+      "cursorVisible": false,
+      "rows": {
+        "0": "Welcome to {productName} v{version}",
+        "2": " Let's get started.",
+        "4": " Choose the text style that looks best with your terminal",
+        "5": " To change this later, run /theme",
+        "7": " ❯ ✔ Auto (match terminal)",
+        "8": "     Dark mode",
+        "9": "     Light mode",
+        "10": "     Dark mode (colorblind-friendly)",
+        "11": "     Light mode (colorblind-friendly)",
+        "12": "     Dark mode (ANSI colors only)",
+        "13": "     Light mode (ANSI colors only)",
+        "21": "  Syntax theme: Monokai Extended (ctrl+t to disable)"
+      },
+      "regions": ["no welcome art at this size", "rows 15-20: the code-diff preview between two dashed (╌) rules"]
+    },
+    "apiKeyDialog": {
+      "rows": {
+        "0": "Welcome to {productName} v{version}",
+        "3": "{ruleFullWidth}",
+        "4": "  Detected a custom API key in your environment",
+        "6": "  ANTHROPIC_API_KEY: sk-ant-...{keyTail20}",
+        "8": "  Do you want to use this API key?",
+        "10": "    Yes",
+        "11": "  ❯ No (recommended)",
+        "13": "  Enter to confirm · Esc to cancel"
+      }
+    },
+    "securityNotes": {
+      "rows": {
+        "0": "Welcome to {productName} v{version}",
+        "2": " Security notes:",
+        "4": " 1. {assistantName} can make mistakes.",
+        "5": "    You're responsible for {assistantName}'s actions and should always",
+        "6": "    review them, especially when running code.",
+        "8": " 2. Due to prompt injection risks, only use it with code you trust",
+        "9": "    Learn more: {securityDocsUrl}",
+        "11": " Press Enter to continue"
+      }
+    },
+    "trustDialog": {
+      "buffer": "main",
+      "cursorVisible": false,
+      "rows": {
+        "1": "{ruleFullWidth}",
+        "2": " Accessing workspace:",
+        "4": " {workspace, first 78 characters}",
+        "5": " {workspace, remaining 24 characters}",
+        "7": " Quick safety check: Is this a project you created or one you trust? (Like your",
+        "8": " own code, a well-known open source project, or work from your team). If not,",
+        "9": " take a moment to review what's in this folder first.",
+        "11": " {productName}'ll be able to read, edit, and execute files here.",
+        "13": " Security guide",
+        "15": " ❯ No, exit",
+        "16": "   Yes, I trust this folder",
+        "18": " Enter to confirm · Esc to cancel"
+      },
+      "notes": [
+        "the path breaks without regard to separators after 78 characters, so row 4 is 79 cells wide including the leading space and the last column stays blank; the continuation is indented by one column",
+        "the paragraph wraps at word boundaries within the same 79 cells: rows 7, 8 and 9 are 79, 77 and 53 cells wide",
+        "neither choice label is truncated at this width"
+      ]
+    },
+    "composer": {
+      "buffer": "alternate",
+      "cursorVisible": false,
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} {workspace, cut so that the row is 76 cells wide including a final …}",
+        "5": "▎ Auto mode is now {productName}'s default permission mode.",
+        "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks",
+        "7": "▎ each tool call for risky actions and prompt injection before executing, runs",
+        "8": "▎ the ones it assesses as lower-risk, and blocks the rest.",
+        "9": "▎ {permissionModesDocsUrl}",
+        "19": "{padTo78}◐ medium · /effort",
+        "20": "{ruleFullWidth}",
+        "21": "❯\u00a0",
+        "22": "{ruleFullWidth}",
+        "23": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+      },
+      "timedRows": "rows 19 and 23 as they stand from about 0.1 s to about 10 s after the composer's first frame; see timedEffects",
+      "drawnCursor": { "row": 21, "column": 2, "style": "inverse cell" }
+    },
+    "exit": {
+      "afterFirstCtrlC": { "23": "  Press Ctrl-C again to exit" },
+      "afterSecondCtrlC": { "exitCode": 0, "buffer": "main", "cursorVisible": true, "mainScreen": "empty, with the cursor at row 0, column 0" }
+    },
+    "files": "same profile and temp changes as first-run-120x40; the session files are transient (transientFiles)"
+  },
+  "normalizations": [
+    "Placeholders as in first-run-120x40.json. Row indices of the trust dialog after row 5 assume a workspace path that needs exactly two rows; shift them by the difference.",
+    "{padTo78} pads with spaces so that the row is 78 cells wide. The composer prompt is ❯ followed by a no-break space (U+00A0).",
+    "The run-specific part of the wrapped workspace path differs between runs and is not compared; the hidden cursor position is not compared. Timing is compared only for the rows in timedEffects, within the stated tolerance."
+  ],
+  "timedEffects": {
+    "evidenceId": "d4582160-bfb4-4178-b9b8-ed7f34971cf9",
+    "conditions": [
+      "the two wave 3 runs of evidenceId, with the 102-character path, which also back the untimed rows. The earlier evidence d79cd721 used a 43-character path; the timed rows do not depend on it",
+      "after trust is accepted, no input: a snapshot every 200 ms for 14 s, then Ctrl+C twice. The first frame came 6.7-7.1 s after the process started",
+      "times are milliseconds from the arrival of the output chunk that holds the composer's first frame, on the harness clock; an onset or expiry is the arrival of the chunk that draws or erases the text"
+    ],
+    "effortNotice": {
+      "row": 19,
+      "text": "{padTo78}◐ medium · /effort",
+      "onset": "in the composer's first frame",
+      "expiry": "erased 9957 ms after the first frame in both runs (9961 and 9959 in d79cd721); row 19 stays blank afterwards"
+    },
+    "agentsSuffix": {
+      "row": 23,
+      "onset": "the first frame's footer reads '  ⏵⏵ auto mode on'; ' (shift+tab to cycle) · ← for agents' is added 106 and 111 ms later (106 and 103 in d79cd721)",
+      "expiry": "' · ← for agents' is erased 9988 and 9989 ms after the first frame (9982 and 9984 in d79cd721), leaving '  ⏵⏵ auto mode on (shift+tab to cycle)'"
+    },
+    "bootWrite": "observed, not compared (ADR 0015): .claude.json is written once in the 200 ms snapshot interval in which both expire, within (9945, 10157] and (9931, 10145]",
+    "notTimed": "the auto mode notice in rows 5-9 stays for the whole 14 s",
+    "tolerance": "onset within 0.2 s of the first frame; expiry between 9.5 and 10.5 s after it",
+    "staticReading": "as in fixtures/terminal/first-run-120x40.json timedEffects"
+  },
+  "transientFiles": {
+    "rule": "ADR 0015: observed, not compared; only the files left after exit are compared",
+    "evidenceId": "d4582160-bfb4-4178-b9b8-ed7f34971cf9",
+    "reReadIn": "325ce115-577a-4221-b1f8-1dc7e26da03f, _ana/existing-first-run.json (wave 4 re-read of the two wave 3 runs; no new probe)",
+    "reference": "milliseconds from the arrival of the chunk holding the composer's first frame, which came 7108 and 6719 ms after start; a change seen in a snapshot is written (previous snapshot, this snapshot]",
+    "observed": {
+      "sessions/{pid}.{hash}.key": "added by the first snapshot, the theme picker's, within (-7108, -5870] and (-6719, -5874]; removed in the exit step, within (17245, 17836] and (17634, 18215]",
+      "sessions/{pid}.json": "added when trust is accepted, within (-240, 1516] and (-244, 1947]; removed in the exit step with the key file",
+      "temp claude/fswatch-probe-{hex12}/probe": "not caught by these snapshots, as at 120x40. The empty claude/ directory remains"
+    }
+  },
+  "coverage": "Wave 3 re-measured this fixture in two runs in separate fresh profiles under the probe root, each with a 102-character workspace path (evidenceId). They agreed with every listed row, drawn cursor, buffer and exit, with each other outside the interval in which the timed rows expire, and with the timed rows within the tolerance. The earlier evidence 8fba28b9 and d79cd721 agrees. Other path lengths were not run, so the 78-character break is measured for this length only. The ticket expected a truncated trust-choice label at this width, but neither run showed one."
+}

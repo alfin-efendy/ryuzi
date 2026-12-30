@@ -1,0 +1,176 @@
+{
+  "case": "mcp-untrusted-sources-print",
+  "family": "F11",
+  "status": "characterized",
+  "evidenceId": "92ccb27c-5483-4d8b-8a16-96c756963bf3",
+  "platform": "Windows",
+  "host": "none: piped stdout and stderr",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Each run takes place inside a command sandbox with a fresh home, profile, workspace, app data and temporary directory. Launches start in {ws}. The mock Provider listens on loopback. Both proxies point to an unused loopback port. Telemetry is off.",
+    "Each {profile}\\.claude.json starts with only the user server in profileClaudeJson. There is no projects member or workspace trust entry.",
+    "Project configuration is in {ws}\\.mcp.json. Only the second case seeds {ws}\\.claude\\settings.local.json with its settings object. Both pass an absolute path to --mcp-config.",
+    "The user settings are in {profile}\\settings.json. Each run has one six-event reply in {root}\\out\\queue-1.sse with output_tokens 5."
+  ],
+  "settings": { "theme": "auto", "disableAutoMode": "disable" },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--queue-events", "queue-1.sse"],
+    "argsNote": "Replay arguments for the captured queue. The mock command line was not logged.",
+    "scripts": {
+      "mcp-untrusted-sources": [
+        { "messageId": "msg_p31b_ut_1", "text": "MCP_TRUST_DONE", "request": 1 }
+      ],
+      "mcp-untrusted-sources-disabled": [
+        { "messageId": "msg_p31b_utd_1", "text": "MCP_TRUST_DONE", "request": 1 }
+      ]
+    }
+  },
+  "peer": {
+    "tool": "{root}\\peer.py",
+    "clientDescriptionCharacters": {
+      "server/discover params._meta.io.modelcontextprotocol/clientInfo.description": 31,
+      "initialize params.clientInfo.description": 31
+    },
+    "config": {
+      "mcpServers": {
+        "flagprobe": {
+          "type": "stdio",
+          "command": "{python}",
+          "args": ["-I", "{root}\\peer.py", "{root}\\peer.log", "FLAG_PEER"]
+        }
+      }
+    },
+    "configNote": "{root}\\peer-config.json.",
+    "serverInfo": { "name": "{marker}", "version": "1.0.0" },
+    "capabilities": { "tools": {} },
+    "tools": "Only echo. Its required text field (string) and the rest of the input schema match fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json $.peerTranscript.lines[6].line, result.tools[0].",
+    "protocolVersion": "2025-11-25",
+    "descriptionCharacters": [19],
+    "descriptionNote": "Length of result.tools[0].description in each tools/list reply."
+  },
+  "profileClaudeJson": {
+    "mcpServers": {
+      "userprobe": {
+        "type": "stdio",
+        "command": "{python}",
+        "args": ["-I", "{root}\\peer.py", "{root}\\peer.log", "USER_PEER"]
+      }
+    }
+  },
+  "projectMcpJson": {
+    "mcpServers": {
+      "projectprobe": {
+        "type": "stdio",
+        "command": "{python}",
+        "args": ["-I", "{root}\\peer.py", "{root}\\peer.log", "PROJECT_PEER"]
+      }
+    }
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "HOME": "{root}",
+    "USERPROFILE": "{root}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "APPDATA": "{root}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{root}\\AppData\\Local",
+    "TEMP": "{root}\\temp",
+    "TMP": "{root}\\temp",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshGuard}"
+  },
+  "argv": ["-p", "MCP_TRUST_CHECK", "--output-format", "stream-json", "--verbose", "--mcp-config", "{root}\\peer-config.json", "--model", "claude-opus-5-5"],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "mcp-untrusted-sources",
+      "expect": {
+        "sameAs": "For the project server only, fixtures/protocols/mcp-strict-and-project-servers-print.json $.cases[4].expect with proj renamed projectprobe and start marker PROJECT_PEER.",
+        "mainRequests": {
+          "requests": [1],
+          "systemCharacters": [74, 62, 7137],
+          "deferredTools": {
+            "request": 1,
+            "place": "messages[1] (system).content[0].text",
+            "characters": 9338,
+            "markers": ["mcp__flagprobe__echo", "mcp__projectprobe__echo", "mcp__userprobe__echo"]
+          }
+        }
+      }
+    },
+    {
+      "name": "mcp-untrusted-sources-disabled",
+      "settings": { "disabledMcpjsonServers": ["projectprobe"] },
+      "expect": {
+        "sameAs": "For the project server only, fixtures/protocols/mcp-strict-and-project-servers-print.json $.cases[6].expect with proj renamed projectprobe.",
+        "mainRequests": {
+          "requests": [1],
+          "systemCharacters": [74, 62, 7155],
+          "deferredTools": {
+            "request": 1,
+            "place": "messages[1] (system).content[0].text",
+            "characters": 9323,
+            "markers": ["mcp__flagprobe__echo", "mcp__userprobe__echo"]
+          }
+        }
+      }
+    }
+  ],
+  "expected": {
+    "rule": "Project server selection follows fixtures/protocols/mcp-strict-and-project-servers-print.json $.expected.rule. In both cases system/init.mcp_servers lists userprobe first and flagprobe last.",
+    "mcp_servers": [
+      { "name": "userprobe", "status": "connected", "source": "user" },
+      { "name": "flagprobe", "status": "connected", "source": "dynamic" }
+    ],
+    "started": ["USER_PEER", "FLAG_PEER"],
+    "records": "fixtures/protocols/mcp-strict-and-project-servers-print.json $.expected.records",
+    "providerRequests": 1,
+    "mainRequests": {
+      "requests": [1],
+      "toolsOffered": "fixtures/protocols/mcp-client-lifecycle-print.json $.expected.toolsOffered",
+      "reminder": "fixtures/protocols/mcp-strict-deferred-tools-print.json $.expected.mainRequests.reminder",
+      "userText": { "place": "messages[0].content[1]", "text": "MCP_TRUST_CHECK" },
+      "toolDescriptions": "fixtures/protocols/mcp-stdio-list-changed-print.json $.expected.mainRequests.toolDescriptions",
+      "note": "No mcp__ names in tools. The names in each deferred block match the MCP suffix of system/init.tools in order."
+    },
+    "peer": "Each start in {root}\\peer.log has a distinct process ID. The four received methods in order match fixtures/protocols/mcp-cli-add-stdio-scopes.json $.steps[2].peerRequests.probe3. The exchange follows fixtures/protocols/mcp-client-lifecycle-print.json $.peerTranscript.lines[0..6] with the initialization result and single tool described in $.peer.",
+    "profileAfter": "In both cases {profile}\\.claude.json retains mcpServers.userprobe unchanged. The projects key is still absent.",
+    "workspaceAfterExit": "fixtures/protocols/mcp-strict-and-project-servers-print.json $.expected.workspaceAfterExit",
+    "result": {
+      "subtype": "success",
+      "is_error": false,
+      "result": "MCP_TRUST_DONE",
+      "num_turns": 1,
+      "permission_denials": []
+    },
+    "stderrUtf8": "",
+    "exitCode": 0
+  },
+  "identity": {
+    "settled": {
+      "clientInfo": "fixtures/protocols/mcp-http-client-lifecycle-print.json $.identity.settled.clientInfo and serverDiscover",
+      "scopes": "fixtures/protocols/mcp-cli-add-list-get-remove.json $.identity.settled.projectFile and userAndLocalScopes",
+      "environment": "fixtures/protocols/mcp-cli-stdio-add-list-get-remove.json $.identity.settled.environment",
+      "localSettings": "fixtures/discovery/mcp-prompt-submit-and-resource-name-120x40.json $.identity.settled.projectFile (the .claude settings directory)"
+    },
+    "undecided": { "model": "The model argument and request 1 name claude-opus-5-5." }
+  },
+  "normalizations": [
+    "{root} is the run directory, {ws} its ws child and {profile} its profile child. Paths use backslashes.",
+    "{python} replaces the Python executable and {sshGuard} the Git SSH stub command. {dummyKey} replaces the API key, {mockPort} the mock port and {proxyPort} the unused proxy port.",
+    "{marker} is the final command argument for that process. Start markers replace process IDs in peer.log order.",
+    "The mcp_servers and started arrays give the user and dynamic additions to each referenced case. The start markers imply no launch order.",
+    "Requests count from 1. Message, block and tool indexes start at 0. systemCharacters gives the lengths of system[i].text in order. All character counts use Unicode code points before path substitution."
+  ],
+  "coverage": "One run of mcp-untrusted-sources and one of mcp-untrusted-sources-disabled. Both had one request, the same user and dynamic servers, no trust record, the same success result, empty stderr and exit 0. Every launch recorded empty leftoverProcesses and net.nonLoopback lists. These are comparator observations for an untrusted workspace (ADR 0052). No interactive trust choice was measured."
+}

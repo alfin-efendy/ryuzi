@@ -1,0 +1,79 @@
+{
+  "case": "disable-bypass-permissions-mode-print",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "41385b6d-b78f-4d1a-8ef2-a78effed3b5e",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped, stdin at end of file",
+  "summary": "permissions.disableBypassPermissionsMode \"disable\" in any settings source (user, project, local, inline --settings), trusted or not, makes print mode drop --dangerously-skip-permissions, --permission-mode bypassPermissions and a user defaultMode of bypassPermissions without any notice: the run falls back to the default mode, or to the next mode named on the command line, and the Bash call needs approval. A value other than \"disable\" is a schema error that skips the whole file.",
+  "conditions": [
+    "each run has a fresh probe root under a dedicated probe directory outside the account's home directory, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any directory between it and the drive root. HOME and USERPROFILE are the probe root; the workspace is {home}\\ws, not inside a git repository",
+    "the environment is built from scratch: PATH holds only the System32 and Windows directories (git is not on PATH), NO_COLOR=1, telemetry, nonessential traffic and the autoupdater off",
+    "HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19140, the loopback port assigned to this runner, which nothing bound: no listener was seen before each run or at any poll during it",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a logging stub that exits 255; the stub logged nothing",
+    "the dummy key has the form sk-ant-api03-… (68 characters); the mock answers the first request for claude-opus-5-5 with a Bash tool_use (id toolu_c09_000001, input {\"command\": \"mkdir c09-marker\", \"description\": \"Run the check\"}), then gives its default text reply",
+    "trusted cases: the profile's .claude.json holds only projects[{workspaceFwd}].hasTrustDialogAccepted true. Untrusted cases start with no .claude.json",
+    "the setting is {\"permissions\": {\"disableBypassPermissionsMode\": \"disable\"}} in the named file; no file sets a model or a rule"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["-p", "Create the marker directory.", "--output-format", "json", "{caseArguments}"],
+  "stdinUtf8": "",
+  "toolResults": {
+    "ran": "(Bash completed with no output)",
+    "needsApproval": "mkdir in '{workspace}\\c09-marker' needs approval. The path is inside the working directories for this session ('{workspace}'), and Claude Code asks before a shell command creates, changes or removes files there."
+  },
+  "cases": [
+    { "name": "--dangerously-skip-permissions (control)", "setting": null, "caseArguments": ["--dangerously-skip-permissions"], "result": "ran" },
+    { "name": "--dangerously-skip-permissions, untrusted (control)", "setting": null, "trusted": false, "caseArguments": ["--dangerously-skip-permissions"], "result": "ran" },
+    { "name": "--permission-mode bypassPermissions (control)", "setting": null, "caseArguments": ["--permission-mode", "bypassPermissions"], "result": "ran" },
+    { "name": "user defaultMode bypassPermissions (control)", "setting": null, "userFile": {"permissions": {"defaultMode": "bypassPermissions"}}, "caseArguments": [], "result": "ran" },
+    { "name": "user disable, --dangerously-skip-permissions", "setting": "user", "caseArguments": ["--dangerously-skip-permissions"], "result": "needsApproval" },
+    { "name": "user disable, --permission-mode bypassPermissions", "setting": "user", "caseArguments": ["--permission-mode", "bypassPermissions"], "result": "needsApproval" },
+    { "name": "project disable, trusted, --dangerously-skip-permissions", "setting": "project", "caseArguments": ["--dangerously-skip-permissions"], "result": "needsApproval" },
+    { "name": "local disable, trusted, --dangerously-skip-permissions", "setting": "local", "caseArguments": ["--dangerously-skip-permissions"], "result": "needsApproval", "home": "{home}\\.config\\git\\ignore holding '**/.claude/settings.local.json' and LF (local-settings-git-ignore-write.json)" },
+    { "name": "project disable, untrusted, --dangerously-skip-permissions", "setting": "project", "trusted": false, "caseArguments": ["--dangerously-skip-permissions"], "result": "needsApproval", "note": "the untrusted project's setting applies; no notice is printed" },
+    { "name": "local disable, untrusted, --dangerously-skip-permissions", "setting": "local", "trusted": false, "caseArguments": ["--dangerously-skip-permissions"], "result": "needsApproval" },
+    { "name": "user disable with user defaultMode bypassPermissions, no flag", "setting": "user", "userFile": {"permissions": {"disableBypassPermissionsMode": "disable", "defaultMode": "bypassPermissions"}}, "caseArguments": [], "result": "needsApproval" },
+    { "name": "user disable, --dangerously-skip-permissions with --permission-mode acceptEdits", "setting": "user", "caseArguments": ["--dangerously-skip-permissions", "--permission-mode", "acceptEdits"], "result": "ran", "note": "the dropped bypass falls through to the next mode named, acceptEdits, which runs mkdir inside the workspace (permission-default-mode-print.json)" },
+    { "name": "inline --settings disable, --dangerously-skip-permissions", "setting": "inline", "caseArguments": ["--dangerously-skip-permissions", "--settings", "{\"permissions\":{\"disableBypassPermissionsMode\":\"disable\"}}"], "result": "needsApproval" },
+    { "name": "user disable, no flag", "setting": "user", "caseArguments": [], "result": "needsApproval", "note": "the same result as no setting: the default mode" },
+    { "name": "user disable, --dangerously-skip-permissions, text output", "setting": "user", "argv": ["-p", "Create the marker directory.", "--dangerously-skip-permissions"], "result": "needsApproval", "stdoutUtf8": "Mock reply.\n", "stderrUtf8": "", "note": "no notice in text output either" },
+    { "name": "user value true, --dangerously-skip-permissions", "setting": "user (true instead of \"disable\")", "userFile": {"permissions": {"disableBypassPermissionsMode": true}}, "caseArguments": ["--dangerously-skip-permissions"], "result": "ran", "note": "a schema error: the user file is skipped and bypass applies; JSON output prints nothing on stderr" },
+    { "name": "user value true, --dangerously-skip-permissions, text output", "setting": "user (true)", "userFile": {"permissions": {"disableBypassPermissionsMode": true}}, "argv": ["-p", "Create the marker directory.", "--dangerously-skip-permissions"], "result": "ran", "stdoutUtf8": "Mock reply.\n", "stderrUtf8": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  {profile}\\settings.json (permissions.disableBypassPermissionsMode): Invalid value. Expected one of: \"disable\"\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n" }
+  ],
+  "expected": {
+    "stdoutJson": {
+      "subtype": "success",
+      "is_error": false,
+      "num_turns": 2,
+      "result": "Mock reply.",
+      "permission_denials": "for needsApproval: [{\"tool_name\": \"Bash\", \"tool_use_id\": \"toolu_c09_000001\", \"tool_input\": {\"command\": \"mkdir c09-marker\", \"description\": \"Run the check\"}}]; for ran: []",
+      "otherFields": "as in fixtures/print/json-result.json; usage, cost, timing, session_id and uuid not compared"
+    },
+    "stderrUtf8": "empty in every JSON case: nothing reports that the bypass was dropped",
+    "exitCode": 0,
+    "providerRequests": "2, both to claude-opus-5-5",
+    "secondRequestToolResult": "exactly toolResults[result], is_error true for needsApproval and false for ran",
+    "workspaceAfterExit": "c09-marker/ created where the result is ran; nothing otherwise",
+    "settingsFiles": "unchanged byte for byte",
+    "profileAfterExit": "the entries of fixtures/print/json-result.json; a run that executes the tool adds session-env/ and shell-snapshots/ as in permission-allow-vs-deny-print.json"
+  },
+  "negativePath": "Every case with the setting: the requested bypass is dropped silently and the call needs approval; and the schema error for a value other than \"disable\".",
+  "staticReading": "chunk-7n4mfxe1.js: the start-up mode resolver collects candidate modes in order (--dangerously-skip-permissions, --permission-mode, then the settings defaultMode) and takes the first acceptable one. A bypassPermissions candidate is skipped when the merged settings, or the flag settings, hold disableBypassPermissionsMode \"disable\"; it logs 'bypassPermissions mode is disabled by settings' to the debug log and records the notification 'Bypass permissions mode was disabled by settings', which print mode does not print. With no candidate left the mode is default in print mode. A defaultMode of bypassPermissions is honored only from policy, user or flag settings, never from project or local settings (permission-default-mode-print.json).",
+  "identity": {
+    "undecided": {
+      "toolResultText": "the needs-approval text names the comparator ('Claude Code asks …'); Ryuzi's wording follows its identity rules",
+      "settingsPaths": "the comparator's files are {profile}\\settings.json, {workspace}\\.claude\\settings.json and {workspace}\\.claude\\settings.local.json; Ryuzi's are its own (ADR 0004 and ADR 0005)",
+      "flags": "--dangerously-skip-permissions and --permission-mode are the comparator's option names; Ryuzi's command line follows F01"
+    }
+  },
+  "normalizations": [
+    "{home} is the probe root, {profile} the configuration directory, {workspace} and {workspaceFwd} the workspace with backslashes and forward slashes.",
+    "The result object's usage, cost, timing (duration_ms, duration_api_ms, ttft_ms, ttft_stream_ms, time_to_request_ms, first_content_frame_ms), modelUsage, session_id and uuid are not compared; claude/fswatch-probe-{hex}/ is transient (ADR 0015)."
+  ],
+  "coverage": "Seventeen cases, two runs each in fresh profiles; the runs agreed on stdout (volatile fields removed), stderr, exit status, both requests' models and tool counts, the tool result, the settings files and every directory entry added, the home directory included. Not measured: interactive mode (the notification, the mode cycle and the bypass consent dialog), managed settings, --allow-dangerously-skip-permissions, and disableAutoMode."
+}

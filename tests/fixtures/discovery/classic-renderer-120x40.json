@@ -1,0 +1,571 @@
+{
+ "case": "classic-renderer-120x40",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "19010151-b103-45d1-a9d4-d6502b8f3bac",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "the environment of fixtures/discovery/slash-menu-120x40.json: fresh profile, home, app data, temporary and workspace directories for each run, all under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH without git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; a dummy API key; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok'); a loopback responder on the mandated proxy address that answers only the two startup reachability checks and refuses everything else",
+  "every measured launch is a relaunch in a profile and workspace prepared by a first launch that completed onboarding (theme Auto, key approved) and trusted the workspace",
+  "API key profile without a claude.ai account; default model and effort",
+  "keys are win32-input-mode records; typed text is sent in one write",
+  "the workspace is not a git repository and holds README.md, notes.txt and src/lib.rs; the probe contributed no commands, skills, agents, plugins or MCP servers to the profile or the workspace, so 'contributions' is empty",
+  "launch 2 runs /tui classic; launch 3 relaunches",
+  "nothing is submitted to the model"
+ ],
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [],
+ "stdinUtf8": null,
+ "summary": "the classic renderer (/tui classic): command menu, filter, Tab and @ mention at 120x40",
+ "contributions": {},
+ "menu": {
+  "entries": 78,
+  "missing": [
+   "/scroll-speed"
+  ],
+  "windowRows": 19,
+  "indicator": "a row after the window: '↑ a more', '↓ b more' or both, two spaces apart"
+ },
+ "staticReading": "/tui classic saves tui: \"default\" in user settings and relaunches in place; it answers 'Already using the … renderer.' when nothing changes",
+ "launches": [
+  {
+   "name": "launch 2: /tui classic",
+   "steps": [
+    {
+     "input": {
+      "text": "/tui classic"
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ /tui classic",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 3000
+     },
+     "rows": {
+      "rowRange": [
+       0,
+       16
+      ],
+      "0": "{logo} {productName} v{version}",
+      "1": "{logo} {activeModelLabel} · {billingLabel}",
+      "2": "{logo} {workspace}",
+      "4": "  Switched back to the classic renderer",
+      "7": "∷ Auto mode lets {assistantName} handle permission prompts automatically — {assistantName} checks each tool call for risky actions",
+      "8": "  and prompt injection before executing. Actions {assistantName} identifies as safe are executed, while actions {assistantName}",
+      "9": "  identifies as risky are blocked and {assistantName} may try a different approach. Ideal for long-running tasks.",
+      "10": "  Sessions are slightly more expensive. {assistantName} can make mistakes that allow harmful commands to run, it's",
+      "11": "  recommended to only use in isolated environments. Shift+Tab to change mode.",
+      "13": "{ruleFullWidth}",
+      "14": "❯",
+      "15": "{ruleFullWidth}",
+      "16": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "the program restarts in place in the classic renderer: the main screen buffer, the header, 'Switched back to the classic renderer', the startup notices, then the composer right below the content instead of at the bottom of the screen. Footer rows hold the effort notice right-aligned"
+    }
+   ],
+   "files": {
+    "profile": [
+     "added history.jsonl",
+     "added projects",
+     "added projects/{projectKey}",
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl",
+     "modified settings.json"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}"
+   ],
+   "profileAfter": {
+    "settings.json": {
+     "theme": "auto",
+     "tui": "default"
+    }
+   },
+   "mockRequests": [],
+   "proxyEvents": []
+  },
+  {
+   "name": "launch 3: relaunch in the classic renderer",
+   "steps": [
+    {
+     "input": {
+      "afterStart": true
+     },
+     "rows": {
+      "rowRange": [
+       0,
+       9
+      ],
+      "0": "{logo} {productName} v{version}",
+      "1": "{logo} {activeModelLabel} · {billingLabel}",
+      "2": "{logo} {workspace}",
+      "5": "{ruleFullWidth}",
+      "6": "❯",
+      "7": "{ruleFullWidth}",
+      "8": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "a relaunch keeps the classic renderer (settings.json tui: \"default\"); the composer follows the header"
+    },
+    {
+     "input": {
+      "text": "/"
+     },
+     "rows": {
+      "rowRange": [
+       5,
+       28
+      ],
+      "5": "{ruleFullWidth}",
+      "6": "❯ /",
+      "7": "{ruleFullWidth}",
+      "8": "  ❯ /add-dir                    Add a working directory",
+      "9": "    /auto-mode-setup            Teach auto mode about your environment",
+      "10": "    /autocompact                Set how full the context gets before auto-summarizing",
+      "11": "    /background                 Send this session to the background and free the terminal",
+      "12": "    /branch                     Create a branch of the current conversation at this point",
+      "13": "    /btw                        Ask a side question without interrupting {assistantName}",
+      "14": "    /bug                        Report a bug or share your session",
+      "15": "    /cd                         Move this session to a new working directory",
+      "16": "    /clear                      Start a new session with empty context; loops carry over, and the old one stays in /r…",
+      "17": "    /color                      Set the prompt bar color for this session",
+      "18": "    /compact                    Free up context by summarizing the conversation so far",
+      "19": "    /config                     Open settings",
+      "20": "    /context                    Show what fills the context",
+      "21": "    /copy                       Copy the last response to clipboard (/copy 2 for the one before)",
+      "22": "    /diff                       Toggle the diff panel showing uncommitted changes",
+      "23": "    /effort                     Set the model's effort level",
+      "24": "    /exit                       Exit the CLI",
+      "25": "    /export                     Export this session to a file or clipboard",
+      "26": "    /fast                       Toggle fast mode ({activeModelLabel})",
+      "27": "    ↓ 59 more"
+     },
+     "drawnCursor": {
+      "row": 6,
+      "column": 3
+     },
+     "note": "the menu opens below the composer: 19 rows of entries, then an indicator row. Descriptions start at column 32; a description that does not fit is cut with '…' unless its entry is selected"
+    },
+    {
+     "input": {
+      "keys": [
+       "Up"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       5,
+       28
+      ],
+      "5": "{ruleFullWidth}",
+      "6": "❯ /",
+      "7": "{ruleFullWidth}",
+      "8": "    /code-review                {bundledSkillDescription '/code-review'}",
+      "9": "    /dataviz                    {bundledSkillDescription '/dataviz'}",
+      "10": "    /debug                      {bundledSkillDescription '/debug'}",
+      "11": "    /deep-research              [dynamic workflow] {bundledSkillDescription '/deep-research' cut}",
+      "12": "    /doctor                     {bundledSkillDescription '/doctor' cut}",
+      "13": "    /fewer-permission-prompts   {bundledSkillDescription '/fewer-permission-prompts'}",
+      "14": "    /init                       Initialize a new {instructionsFile} file with codebase documentation",
+      "15": "    /insights                   Generate a report analyzing your {productName} sessions",
+      "16": "    /loop                       {bundledSkillDescription '/loop'}",
+      "17": "    /plugin-authoring           {bundledSkillDescription '/plugin-authoring'}",
+      "18": "    /run                        {bundledSkillDescription '/run'}",
+      "19": "    /run-skill-generator        {bundledSkillDescription '/run-skill-generator'}",
+      "20": "    /security-review            {bundledSkillDescription '/security-review'}",
+      "21": "    /simplify                   {bundledSkillDescription '/simplify'}",
+      "22": "    /statusline                 Set up the status line",
+      "23": "    /team-onboarding            Help teammates ramp on {productName} with a guide from your usage",
+      "24": "    /update-config              {bundledSkillDescription '/update-config'}",
+      "25": "    /verify                     {bundledSkillDescription '/verify'}",
+      "26": "  ❯ /workflow-authoring         {bundledSkillDescription '/workflow-authoring'}",
+      "27": "    ↑ 59 more"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       5,
+       28
+      ],
+      "5": "{ruleFullWidth}",
+      "6": "❯ /",
+      "7": "{ruleFullWidth}",
+      "8": "  ❯ /add-dir                    Add a working directory",
+      "9": "    /auto-mode-setup            Teach auto mode about your environment",
+      "10": "    /autocompact                Set how full the context gets before auto-summarizing",
+      "11": "    /background                 Send this session to the background and free the terminal",
+      "12": "    /branch                     Create a branch of the current conversation at this point",
+      "13": "    /btw                        Ask a side question without interrupting {assistantName}",
+      "14": "    /bug                        Report a bug or share your session",
+      "15": "    /cd                         Move this session to a new working directory",
+      "16": "    /clear                      Start a new session with empty context; loops carry over, and the old one stays in /r…",
+      "17": "    /color                      Set the prompt bar color for this session",
+      "18": "    /compact                    Free up context by summarizing the conversation so far",
+      "19": "    /config                     Open settings",
+      "20": "    /context                    Show what fills the context",
+      "21": "    /copy                       Copy the last response to clipboard (/copy 2 for the one before)",
+      "22": "    /diff                       Toggle the diff panel showing uncommitted changes",
+      "23": "    /effort                     Set the model's effort level",
+      "24": "    /exit                       Exit the CLI",
+      "25": "    /export                     Export this session to a file or clipboard",
+      "26": "    /fast                       Toggle fast mode ({activeModelLabel})",
+      "27": "    ↓ 59 more"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "repeat": 80
+     },
+     "result": "78 entries: the 57 built-in commands of slash-menu-120x40.json except /scroll-speed, then the 21 prompt commands, in the same order. The window rule held at all 83 positions (the open menu, Up, Down and after each of the 80 presses) in both runs: top = selected - 9, clamped to [0, n - 19]; the selected entry wraps onto a second row when its description does not fit, and then one entry fewer is shown; the indicator row reads '↑ a more' and/or '↓ b more' (two spaces between), counting hidden entries"
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "afterPresses": 8
+     },
+     "rows": {
+      "rowRange": [
+       6,
+       28
+      ],
+      "6": "❯ /",
+      "7": "{ruleFullWidth}",
+      "8": "    /add-dir                    Add a working directory",
+      "9": "    /auto-mode-setup            Teach auto mode about your environment",
+      "10": "    /autocompact                Set how full the context gets before auto-summarizing",
+      "11": "    /background                 Send this session to the background and free the terminal",
+      "12": "    /branch                     Create a branch of the current conversation at this point",
+      "13": "    /btw                        Ask a side question without interrupting {assistantName}",
+      "14": "    /bug                        Report a bug or share your session",
+      "15": "    /cd                         Move this session to a new working directory",
+      "16": "  ❯ /clear                      Start a new session with empty context; loops carry over, and the old one stays in",
+      "17": "                                /resume",
+      "18": "    /color                      Set the prompt bar color for this session",
+      "19": "    /compact                    Free up context by summarizing the conversation so far",
+      "20": "    /config                     Open settings",
+      "21": "    /context                    Show what fills the context",
+      "22": "    /copy                       Copy the last response to clipboard (/copy 2 for the one before)",
+      "23": "    /diff                       Toggle the diff panel showing uncommitted changes",
+      "24": "    /effort                     Set the model's effort level",
+      "25": "    /exit                       Exit the CLI",
+      "26": "    /export                     Export this session to a file or clipboard",
+      "27": "    ↓ 60 more"
+     },
+     "selected": "/clear"
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "afterPresses": 63
+     },
+     "rows": {
+      "rowRange": [
+       6,
+       28
+      ],
+      "6": "❯ /",
+      "7": "{ruleFullWidth}",
+      "8": "    /tui                        Set the terminal UI renderer (classic | fullscreen)",
+      "9": "    /usage                      Show session cost, plan usage, and activity stats",
+      "10": "    /workflows                  Browse running and completed workflows",
+      "11": "    /batch                      {bundledSkillDescription '/batch'}",
+      "12": "    /claude-api                 {bundledSkillDescription '/claude-api'}",
+      "13": "    /code-review                {bundledSkillDescription '/code-review'}",
+      "14": "    /dataviz                    {bundledSkillDescription '/dataviz'}",
+      "15": "    /debug                      {bundledSkillDescription '/debug'}",
+      "16": "    /deep-research              [dynamic workflow] {bundledSkillDescription '/deep-research' cut}",
+      "17": "  ❯ /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "18": "                                {bundledSkillDescription '/doctor' line 2}",
+      "19": "    /fewer-permission-prompts   {bundledSkillDescription '/fewer-permission-prompts'}",
+      "20": "    /init                       Initialize a new {instructionsFile} file with codebase documentation",
+      "21": "    /insights                   Generate a report analyzing your {productName} sessions",
+      "22": "    /loop                       {bundledSkillDescription '/loop'}",
+      "23": "    /plugin-authoring           {bundledSkillDescription '/plugin-authoring'}",
+      "24": "    /run                        {bundledSkillDescription '/run'}",
+      "25": "    /run-skill-generator        {bundledSkillDescription '/run-skill-generator'}",
+      "26": "    /security-review            {bundledSkillDescription '/security-review'}",
+      "27": "    ↑ 54 more  ↓ 6 more"
+     },
+     "selected": "/doctor"
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       5,
+       9
+      ],
+      "5": "{ruleFullWidth}",
+      "6": "❯ /",
+      "7": "{ruleFullWidth}",
+      "8": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "Esc closes the menu and keeps '/'"
+    },
+    {
+     "input": {
+      "text": "/he",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       5,
+       20
+      ],
+      "5": "{ruleFullWidth}",
+      "6": "❯ /he",
+      "7": "{ruleFullWidth}",
+      "8": "  ❯ /help                       Show help and available commands",
+      "9": "    /theme                      Change the theme",
+      "10": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "11": "                                {bundledSkillDescription '/doctor' line 2}",
+      "12": "    /rewind                     Restore earlier code, conversation, or both",
+      "13": "    /tasks                      View and manage this session's background work",
+      "14": "    /dataviz                    {bundledSkillDescription '/dataviz'}",
+      "15": "    /debug                      {bundledSkillDescription '/debug'}",
+      "16": "    /fork                       Copy this conversation into a new background session and keep working here",
+      "17": "    /subtask                    Send a subagent off with your full context; its result comes back here",
+      "18": "    /team-onboarding            Help teammates ramp on {productName} with a guide from your usage"
+     },
+     "note": "the same ten matches as filter-and-help.json; with no indicator row, /doctor wraps although it is not selected"
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "repeat": 10
+     },
+     "selected": [
+      "/theme                      Change the theme",
+      "/doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "/rewind                     Restore earlier code, conversation, or both",
+      "/tasks                      View and manage this session's background work",
+      "/dataviz                    {bundledSkillDescription '/dataviz'}",
+      "/debug                      {bundledSkillDescription '/debug'}",
+      "/fork                       Copy this conversation into a new background session and keep working here",
+      "/subtask                    Send a subagent off with your full context; its result comes back here",
+      "/team-onboarding            Help teammates ramp on {productName} with a guide from your usage",
+      "/help                       Show help and available commands"
+     ],
+     "note": "the window does not move; the 10th press wraps to /help"
+    },
+    {
+     "input": {
+      "keys": [
+       "Tab"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       5,
+       9
+      ],
+      "5": "{ruleFullWidth}",
+      "6": "❯ /help  [command]",
+      "7": "{ruleFullWidth}",
+      "8": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 6,
+      "column": 8
+     }
+    },
+    {
+     "input": {
+      "text": "look at @",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       5,
+       17
+      ],
+      "5": "{ruleFullWidth}",
+      "6": "❯ look at @",
+      "7": "{ruleFullWidth}",
+      "8": "    + notes.txt",
+      "9": "    + README.md",
+      "10": "    + src\\",
+      "11": "{agentRow 'claude'}",
+      "12": "{agentRow 'claude-code-guide'}",
+      "13": "{agentRow 'Explore'}",
+      "14": "{agentRow 'general-purpose'}",
+      "15": "{agentRow 'Plan'}",
+      "16": "{agentRow 'statusline-setup'}"
+     },
+     "note": "the @ list opens below the composer with the same rows as in the fullscreen renderer; paths use backslashes outside git"
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "repeat": 10
+     },
+     "selected": [
+      "+ notes.txt",
+      "+ README.md",
+      "+ src\\",
+      "{agentRow 'claude'}",
+      "{agentRow 'claude-code-guide'}",
+      "{agentRow 'Explore'}",
+      "{agentRow 'general-purpose'}",
+      "{agentRow 'Plan'}",
+      "{agentRow 'statusline-setup'}",
+      "+ notes.txt"
+     ],
+     "note": "three files and six agents; the 10th press wraps"
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       5,
+       9
+      ],
+      "5": "{ruleFullWidth}",
+      "6": "❯ look at @",
+      "7": "{ruleFullWidth}",
+      "8": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "text": "src"
+     },
+     "rows": {
+      "rowRange": [
+       5,
+       10
+      ],
+      "5": "{ruleFullWidth}",
+      "6": "❯ look at @src",
+      "7": "{ruleFullWidth}",
+      "8": "    + src\\",
+      "9": "    + src\\lib.rs"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Tab"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       5,
+       10
+      ],
+      "5": "{ruleFullWidth}",
+      "6": "❯ look at @src\\",
+      "7": "{ruleFullWidth}",
+      "8": "    + src\\",
+      "9": "    + src\\lib.rs"
+     },
+     "drawnCursor": {
+      "row": 6,
+      "column": 15
+     },
+     "note": "Tab replaces the query with the longest common prefix of the suggestions"
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       5,
+       9
+      ],
+      "5": "{ruleFullWidth}",
+      "6": "❯ look at @src\\",
+      "7": "{ruleFullWidth}",
+      "8": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    }
+   ],
+   "files": {
+    "profile": []
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}"
+   ],
+   "mockRequests": [],
+   "proxyEvents": []
+  }
+ ],
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/slash-menu-120x40.json: {productName}, {assistantName}, {activeModelLabel} and {instructionsFile} in built-in descriptions, {ruleFullWidth}, {padTo118}, {bundledSkillDescription '/name'} for the menu description of a bundled skill or workflow (not copied; 'line k' marks the k-th row of a wrapping one) and {agentRow 'name'} for a built-in agent's mention row (the agent label, padding and a description cut to end with '…'; ' selected' when the row starts with '  ❯ '). {workspace} is the workspace path, {profileDir} the profile directory (CLAUDE_CONFIG_DIR) and {runDir} the run directory that holds both, all with backslashes.",
+  "{sessionId}, {projectKey} (the profile's per-workspace directory), {pid} and {hash} vary and are not compared, as in fixtures/discovery/filter-and-help.json. sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid} and {hash}.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a space as in fixtures/terminal/first-run-120x40.json.",
+  "Step inputs: text is typed in one write at the cursor. afterDraft \"\" means the driver first deleted the draft that the previous step left, with Backspace presses (at least one per character), and typed the text into the empty composer; in both runs the screen read before typing showed the composer empty. A text step without afterDraft is typed into the draft that the previous step left, which is empty at the start of a launch. keys are sent in order. repeat n sends the keys n times, one press at a time once the screen has settled; 'selected' lists the selection after each press, and 'result' describes all n presses. afterPresses k sends nothing more: the rows describe the screen after the k-th press of the preceding repeat. waitMs n: the screen is read about n ms after the output that followed the input settled; a step with only waitMs sends nothing and is read n ms after the previous screen. afterStart: the screen once the composer was first shown, before any input.",
+  "Row 35, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json. Row 35 is listed only when a menu row or notice holds it; footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
+  "Row numbers in launch 3 follow the classic layout: header rows 0-2, composer rules on rows 5 and 7, composer on row 6, menu from row 8. Footer rows are listed without the effort notice, which the classic renderer puts at the right end of the footer row while it lasts.",
+  "{logo}, {version} and {billingLabel} follow fixtures/terminal/relaunch-trusted-workspace.json.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch or step added, modified or removed. They are timed effects, observed but not compared (ADR 0015), and stay out of files. sessionFiles in fixtures/discovery/slash-menu-120x40.json gives their timeline: in the fullscreen renderer the key file is written before the first screen (the composer in a relaunch, the theme picker in a first launch), sessions/{pid}.json is created without a status before the composer's first frame, in first launches too, and rewritten with status idle shortly after that frame and again when the status, the name or the session ID changes, and both are removed at exit. The times sessionFiles gives are the smallest and largest values observed, not bounds. Whether a step's snapshot shows a rewrite depends on when the snapshot is taken. In the classic renderer the composer is drawn before sessions/{pid}.json is created: sessionFiles.classicRenderer in fixtures/discovery/slash-menu-120x40.json gives the times observed for launches 2 and 3 of this fixture. timedTemp lists the file-watch probe in the temporary directory: claude/fswatch-probe-{hex12}/ and its file probe, where {hex12} is 12 hexadecimal digits. Every watched process of evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc added it shortly after the composer's first frame, changed the file once or twice and removed both within the first second, before the first input, so no step lists it (sessionFiles.fswatchProbe in fixtures/discovery/slash-menu-120x40.json gives the times observed). It is observed but not compared (ADR 0015)."
+ ],
+ "coverage": "Two runs in fresh directories under a probe root outside the account's home directory (run-classic-1 of this evidence, first input 1 s after the composer was first seen, and run-classic-2, first input 12 s after, once the timed effects had expired) agreed on every captured screen row, cursor visibility, buffer, exit status, file change, mock request and proxy event of the measured launches, after the normalizations. Unverified: /tui fullscreen back again, the help panel and other dialogs in the classic renderer, scrollback after many turns, resizing, colors and Windows Terminal itself."
+}

@@ -1,0 +1,43 @@
+{
+  "case": "paste-placeholder-keys-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "08447610-07ac-4665-9cc8-438d24119783",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the probe directories, environment and seeded onboarding of fixtures/terminal/lone-esc-hold-120x40.json: trusted workspace, default fullscreen renderer, no arguments. ANTHROPIC_BASE_URL points at a loopback mock provider replying 'ok', which no step here reaches; HTTPS_PROXY and HTTP_PROXY point at a loopback logger that resets every connection and logged none",
+    "eight cases, two runs each in fresh profiles, holding the serial probe lock (r01 and r02 of evidenceId). The composer idles 2.5 s after its first frame. The paste is one bracketed paste of five lines ('pasted one' to 'pasted five', four line breaks), which becomes the placeholder '[Pasted text #1 +4 lines]' (fixtures/terminal/paste-threshold-short-screens.json)",
+    "edges (pl-bs-end, pl-del-end, pl-bs-start, pl-del-start): 'ab' typed, the paste, 0.3 s, 'cd' typed, 0.3 s; the cursor is then put at the placeholder's end (Left twice) or start (Home, Right twice); 0.3 s; the key (Backspace or Delete); snapshots 150 ms and 1 s after it; the same key again, 0.3 s, snapshot; Ctrl+C (1.2 s); Ctrl+C twice to exit",
+    "hint endings (ph-bs, ph-del, ph-esc2, ph-ctrlc): 'ab ' typed (with a trailing space), the paste, 0.3 s, snapshot; then Backspace at the placeholder's end; or Home, Right three times, 0.3 s and Delete at its start; or Esc, 0.3 s, Esc; or Ctrl+C; snapshots 150 ms, 1 s and 3 s after the key. Keys are win32-input-mode records"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "expected": {
+    "placeholder": "the placeholder is one unit for the key that would enter it: Backspace with the cursor right after it, or Delete with the cursor right before it, removes the whole placeholder; Backspace before it and Delete after it act on the neighbouring character and keep it.",
+    "edges": {
+      "draft": { "row37": "❯ ab[Pasted text #1 +4 lines]cd", "drawnCursor": 31, "footer": "  paste again to expand" },
+      "pl-bs-end": { "cursorBefore": 29, "afterKey": { "row37": "❯ abcd", "drawnCursor": 4, "footer": "  ⏵⏵ auto mode on (shift+tab to cycle)" }, "afterSecondKey": { "row37": "❯ acd", "drawnCursor": 3 } },
+      "pl-del-end": { "cursorBefore": 29, "afterKey": { "row37": "❯ ab[Pasted text #1 +4 lines]d", "drawnCursor": 29, "footer": "  paste again to expand" }, "afterSecondKey": { "row37": "❯ ab[Pasted text #1 +4 lines]", "drawnCursor": 29 } },
+      "pl-bs-start": { "cursorBefore": 4, "afterKey": { "row37": "❯ a[Pasted text #1 +4 lines]cd", "drawnCursor": 3, "footer": "  paste again to expand" }, "afterSecondKey": { "row37": "❯ [Pasted text #1 +4 lines]cd", "drawnCursor": 2 } },
+      "pl-del-start": { "cursorBefore": 4, "afterKey": { "row37": "❯ abcd", "drawnCursor": 4, "footer": "  ⏵⏵ auto mode on (shift+tab to cycle)" }, "afterSecondKey": { "row37": "❯ abd", "drawnCursor": 4 } },
+      "indicator": "row 35 shows the effort notice throughout, except that after the second key of pl-bs-end and pl-del-start (the first edit after the placeholder was removed) it shows '{padTo98}Tip: ctrl+s to stash'"
+    },
+    "hintEndings": {
+      "draft": { "row37": "❯ ab [Pasted text #1 +4 lines]", "drawnCursor": 30, "footer": "  paste again to expand" },
+      "rule": "the footer's paste hint lasts while a placeholder is in the draft and ends with it, whatever removes it; it did not return within 3 s. Wave 8 found that it also ends on its own 8008-8012 ms after the paste while the placeholder stays (fixtures/terminal/second-paste-expand-120x40.json, evidence 97906d6f-ee55-4f0f-abbf-e732fd5c80fc); every snapshot here falls within that time",
+      "ph-bs": { "afterKey": { "row37": "❯ ab ", "drawnCursor": 5, "footer": "  ⏵⏵ auto mode on (shift+tab to cycle)" }, "note": "Backspace after the placeholder removes it; the typed space stays" },
+      "ph-del": { "cursorBefore": 5, "afterKey": { "row37": "❯ ab ", "drawnCursor": 5, "footer": "  ⏵⏵ auto mode on (shift+tab to cycle)" } },
+      "ph-esc2": { "afterFirstEsc": { "row35": "{padTo100}esc again to clear", "row37": "❯ ab [Pasted text #1 +4 lines]", "footer": "  paste again to expand" }, "afterKey": { "row35": "{padTo100}◐ medium · /effort", "row37": "❯ ", "footer": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents" }, "note": "the second Esc clears the draft with its placeholder; both hints end" },
+      "ph-ctrlc": { "afterKey": { "row37": "❯ ", "footer": "  Press Ctrl-C again to exit" }, "after1s": { "footer": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents" }, "note": "Ctrl+C clears the draft; its exit hint replaces the paste hint, and when it ends the ordinary footer returns, not the paste hint. An earlier ticket cites this from evidence 8d6ecffc-73de-4892-8cc7-83bfeff0ff26 (launch l1 of its four editing cases)" }
+    },
+    "observed": "the first output after each Backspace or Delete came 3-15 ms after its write, the redraw that removes a placeholder and its hint 9-15 ms; Ctrl+C's 7 ms; the first Esc's 54-55 ms and the second's 66-67 ms (the 50 ms hold). The rows of the 150 ms snapshot stayed the same at 1 s (edges) and at 1 s and 3 s (hint endings), except the footer of ph-ctrlc, where the exit hint had ended by 1 s",
+    "negativePath": "a paste with no line break is inserted as text and shows no paste hint (fixtures/terminal/paste-threshold-short-screens.json)"
+  },
+  "staticReading": "not traced: the placeholder's deletion and the hint's lifetime were located only by observation",
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/composer-editing-120x40.json; {padToN} pads with spaces so that the text after it starts at cell N (counted from 0); the prompt ❯ is followed by U+00A0, compared as a space; trailing spaces are ignored except in the drafts given with a trailing space, where the drawn cursor column shows it. drawnCursor is the column of the one inverse cell on row 37. The snapshot compared is the one 150 ms after the key (0.3 s after the second key), and for ph-ctrlc also the one 1 s after it."
+  ],
+  "coverage": "Two runs per case agreed on every snapshot's draft, drawn cursor, indicator and footer rows. Timings are observed values (evidence _ana/p03-lat.json), not compared. Not covered: Left or Right across a placeholder (no step moved the cursor over one), word keys over a placeholder, two placeholders, the classic renderer, 'paste again' expanding the placeholder."
+}

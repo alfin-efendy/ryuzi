@@ -1,0 +1,1284 @@
+{
+ "case": "classic-renderer-80x24",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "c3ff8ec3-55f6-42c6-908e-29faab9a00b8",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "fresh profile, home, app data, temporary and workspace directories for each run, all in one run directory under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH (System32, Windows, Wbem, WindowsPowerShell), plus Git for Windows' cmd directory where a case says git is on PATH; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; NO_PROXY=127.0.0.1,localhost; HTTPS_PROXY and HTTP_PROXY at a refusing loopback logger on the node's assigned proxy port (measured: 127.0.0.1:19130), which answers every connection with 403; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok')",
+  "seeded onboarding: before launch 1 the probe wrote the profile's .claude.json (hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters in customApiKeyResponses.approved, and hasTrustDialogAccepted true for the folders a case names, keyed by the path with forward slashes) and settings.json ({\"theme\": \"auto\"}). No onboarding screen or trust dialog was shown",
+  "launch 1 of every run is the seeded profile's first start: the composer, 8 s idle, then Ctrl+C twice. In it the comparator tried the official plugin marketplace through the proxy (CONNECT downloads.claude.ai:443, and CONNECT github.com:443 when git is on PATH), which the logger refused; the attempt is recorded in .claude.json with a retry time. The measured launches are relaunches into that profile and workspace. Precondition (fixtures/discovery/warmup-marketplace-record-120x40.json, evidence 43c5b924-c44d-453c-b6a5-bc19eee4b0ef): the measured launches' empty proxyEvents hold only because launch 1 recorded the marketplace attempt in .claude.json (officialMarketplaceAutoInstallAttempted true, a next retry time after the measured launch's start) before its Ctrl+C. On an idle machine that took under 1 s from the composer's first frame; with every logical processor busy it took up to 8.6 s, past the 8 s idle, so a run that repeats this case checks the record before the measured launch instead of relying on the idle time. Without the record the measured launch makes the attempt itself and its proxyEvents are not empty; without git the attempt is the single CONNECT downloads.claude.ai:443 and the record's fail reason is git_unavailable (this fixture's rows were not re-run without the record)",
+  "API key profile without a claude.ai account; default model and effort; ANTHROPIC_API_KEY held a dummy key beginning 'sk-ant-api03-', sent as x-api-key with no Authorization header; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset",
+  "keys are win32-input-mode records; typed text is sent in one write",
+  "a probe watcher polled the profile's top level, sessions/ and backups/ and the temporary directory's claude/ tree about once a millisecond in every launch (as in evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc)",
+  "the pseudo console is 80x24 from launch 1 on",
+  "the seeded settings.json is {\"theme\": \"auto\", \"tui\": \"default\"}, so every launch starts in the classic renderer; nothing ran /tui",
+  "the workspace is not a git repository and holds the files of fixtures/discovery/mention-list-80x24.json (README.md, notes.txt, secret.log, .gitignore listing secret.log, src/lib.rs, src/app/main.rs, src/app/util.rs, docs/guide.md); git is not on PATH; the probe contributed no commands, skills, agents, plugins or MCP servers",
+  "nothing is submitted to the model"
+ ],
+ "size": {
+  "columns": 80,
+  "rows": 24
+ },
+ "argv": [],
+ "stdinUtf8": null,
+ "summary": "the command menu and the @ list in the classic renderer at 80x24: rows, the window and its indicator, wrapping and cutting of descriptions, the description column, Tab and Esc",
+ "contributions": {},
+ "menu": {
+  "entries": 78,
+  "order": [
+   "/add-dir",
+   "/auto-mode-setup",
+   "/autocompact",
+   "/background",
+   "/branch",
+   "/btw",
+   "/bug",
+   "/cd",
+   "/clear",
+   "/color",
+   "/compact",
+   "/config",
+   "/context",
+   "/copy",
+   "/diff",
+   "/effort",
+   "/exit",
+   "/export",
+   "/fast",
+   "/feedback",
+   "/focus",
+   "/fork",
+   "/goal",
+   "/help",
+   "/hooks",
+   "/ide",
+   "/keybindings",
+   "/list-agents",
+   "/login",
+   "/logout",
+   "/mcp",
+   "/memory",
+   "/mobile",
+   "/model",
+   "/output-style",
+   "/permissions",
+   "/plan",
+   "/plugin",
+   "/powerup",
+   "/radio",
+   "/recap",
+   "/release-notes",
+   "/reload-plugins",
+   "/reload-skills",
+   "/rename",
+   "/resume",
+   "/rewind",
+   "/skills",
+   "/status",
+   "/stickers",
+   "/subtask",
+   "/tasks",
+   "/terminal-setup",
+   "/theme",
+   "/tui",
+   "/usage",
+   "/workflows",
+   "/batch",
+   "/claude-api",
+   "/code-review",
+   "/dataviz",
+   "/debug",
+   "/deep-research",
+   "/doctor",
+   "/fewer-permission-prompts",
+   "/init",
+   "/insights",
+   "/loop",
+   "/plugin-authoring",
+   "/run",
+   "/run-skill-generator",
+   "/security-review",
+   "/simplify",
+   "/statusline",
+   "/team-onboarding",
+   "/update-config",
+   "/verify",
+   "/workflow-authoring"
+  ],
+  "missing": [
+   "/scroll-speed"
+  ],
+  "geometry": "below the composer: the composer's bottom rule is row 7, the menu takes rows 8-18 for entries and row 19 for the indicator, in place of the footer. The header (rows 0-2) and the composer (rows 5-7) do not move",
+  "descriptionColumn": "32, as in the fullscreen menu at both sizes and the classic menu at 120x40",
+  "rows": "an unselected entry takes one row; a description longer than cells 32-77 is cut to end at cell 77 with '…'. The selected entry's description wraps at a word boundary onto a second row at column 32; a longer one is cut at the end of the second row with '…'. Entries whose description wrapped when selected: /autocompact, /background, /branch, /btw, /clear, /compact, /copy, /diff, /focus, /fork, /list-agents, /reload-plugins, /reload-skills, /status, /subtask, /terminal-setup, /tui, /usage, /batch, /deep-research, /doctor, /fewer-permission-prompts, /init, /insights, /loop, /plugin-authoring, /run, /run-skill-generator, /security-review, /simplify, /team-onboarding, /update-config, /workflow-authoring",
+  "window": "11 rows for entries. The window's top entry is the selected index minus 5, clamped to [0, n - shown], where shown is 11, or 10 when the selected entry takes two rows (at 120x40: 19 rows and minus 9). The rule matched all 83 positions in each run",
+  "indicator": "row 19: '↑ a more' and/or '↓ b more', two spaces apart, counting the entries above and below the window; with a filter whose matches all fit there is no indicator row",
+  "wrapAround": true
+ },
+ "mentionList": "the @ list uses rows 8-19 (12 rows) with no indicator when it fits; rows start with '  ❯ ' or four spaces, then '+ ' and the path or '* ' and 'name (agent)'. Agent descriptions start at column 34 = 6 + the longest label in the list ('claude-code-guide (agent)', 25 cells) + 3 and are cut to end at cell 77, as in the fullscreen list at 80x24 (fixtures/discovery/mention-list-80x24.json)",
+ "launches": [
+  {
+   "name": "launch 2: relaunch in the classic renderer",
+   "steps": [
+    {
+     "input": {
+      "afterStart": true
+     },
+     "rows": {
+      "rowRange": [
+       0,
+       8
+      ],
+      "0": "{logo} {productName} v{version}",
+      "1": "{logo} {activeModelLabel} · {billingLabel}",
+      "2": "{logo} {workspace}",
+      "5": "{ruleFullWidth}",
+      "6": "❯",
+      "7": "{ruleFullWidth}",
+      "8": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "a relaunch keeps the classic renderer (settings.json tui: \"default\"); the composer follows the header on the main screen buffer"
+    },
+    {
+     "input": {
+      "text": "/"
+     },
+     "rows": {
+      "rowRange": [
+       5,
+       23
+      ],
+      "5": "{ruleFullWidth}",
+      "6": "❯ /",
+      "7": "{ruleFullWidth}",
+      "8": "  ❯ /add-dir                    Add a working directory",
+      "9": "    /auto-mode-setup            Teach auto mode about your environment",
+      "10": "    /autocompact                Set how full the context gets before auto-sum…",
+      "11": "    /background                 Send this session to the background and free …",
+      "12": "    /branch                     Create a branch of the current conversation a…",
+      "13": "    /btw                        Ask a side question without interrupting {assistantName cut}",
+      "14": "    /bug                        Report a bug or share your session",
+      "15": "    /cd                         Move this session to a new working directory",
+      "16": "    /clear                      Start a new session with empty context; loops…",
+      "17": "    /color                      Set the prompt bar color for this session",
+      "18": "    /compact                    Free up context by summarizing the conversati…",
+      "19": "    ↓ 67 more"
+     },
+     "drawnCursor": {
+      "row": 6,
+      "column": 3
+     },
+     "note": "the menu opens below the composer's bottom rule and replaces the footer: 11 entry rows (8-18), then the indicator row 19. An unselected description that does not fit is cut to end at cell 77 with '…'"
+    },
+    {
+     "input": {
+      "keys": [
+       "Up"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       5,
+       23
+      ],
+      "5": "{ruleFullWidth}",
+      "6": "❯ /",
+      "7": "{ruleFullWidth}",
+      "8": "    /plugin-authoring           {bundledSkillDescription '/plugin-authoring' cut}",
+      "9": "    /run                        {bundledSkillDescription '/run' cut}",
+      "10": "    /run-skill-generator        {bundledSkillDescription '/run-skill-generator' cut}",
+      "11": "    /security-review            {bundledSkillDescription '/security-review' cut}",
+      "12": "    /simplify                   {bundledSkillDescription '/simplify' cut}",
+      "13": "    /statusline                 Set up the status line",
+      "14": "    /team-onboarding            Help teammates ramp on {productName} with a gui…",
+      "15": "    /update-config              {bundledSkillDescription '/update-config' cut}",
+      "16": "    /verify                     {bundledSkillDescription '/verify'}",
+      "17": "  ❯ /workflow-authoring         {bundledSkillDescription '/workflow-authoring' line 1}",
+      "18": "                                {bundledSkillDescription '/workflow-authoring' line 2}",
+      "19": "    ↑ 68 more"
+     },
+     "note": "Up wraps to the last entry; the selected entry's description wraps onto a second row at column 32, so one entry fewer is shown"
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       5,
+       23
+      ],
+      "5": "{ruleFullWidth}",
+      "6": "❯ /",
+      "7": "{ruleFullWidth}",
+      "8": "  ❯ /add-dir                    Add a working directory",
+      "9": "    /auto-mode-setup            Teach auto mode about your environment",
+      "10": "    /autocompact                Set how full the context gets before auto-sum…",
+      "11": "    /background                 Send this session to the background and free …",
+      "12": "    /branch                     Create a branch of the current conversation a…",
+      "13": "    /btw                        Ask a side question without interrupting {assistantName cut}",
+      "14": "    /bug                        Report a bug or share your session",
+      "15": "    /cd                         Move this session to a new working directory",
+      "16": "    /clear                      Start a new session with empty context; loops…",
+      "17": "    /color                      Set the prompt bar color for this session",
+      "18": "    /compact                    Free up context by summarizing the conversati…",
+      "19": "    ↓ 67 more"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "repeat": 80
+     },
+     "positions": [
+      {
+       "selected": "/auto-mode-setup",
+       "first": "/add-dir",
+       "last": "/compact",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↓ 67 more"
+      },
+      {
+       "selected": "/autocompact",
+       "first": "/add-dir",
+       "last": "/color",
+       "shown": 10,
+       "wrapped": "/autocompact",
+       "indicator": "↓ 68 more"
+      },
+      {
+       "selected": "/background",
+       "first": "/add-dir",
+       "last": "/color",
+       "shown": 10,
+       "wrapped": "/background",
+       "indicator": "↓ 68 more"
+      },
+      {
+       "selected": "/branch",
+       "first": "/add-dir",
+       "last": "/color",
+       "shown": 10,
+       "wrapped": "/branch",
+       "indicator": "↓ 68 more"
+      },
+      {
+       "selected": "/btw",
+       "first": "/add-dir",
+       "last": "/color",
+       "shown": 10,
+       "wrapped": "/btw",
+       "indicator": "↓ 68 more"
+      },
+      {
+       "selected": "/bug",
+       "first": "/auto-mode-setup",
+       "last": "/config",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 1 more  ↓ 66 more"
+      },
+      {
+       "selected": "/cd",
+       "first": "/autocompact",
+       "last": "/context",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 2 more  ↓ 65 more"
+      },
+      {
+       "selected": "/clear",
+       "first": "/background",
+       "last": "/context",
+       "shown": 10,
+       "wrapped": "/clear",
+       "indicator": "↑ 3 more  ↓ 65 more"
+      },
+      {
+       "selected": "/color",
+       "first": "/branch",
+       "last": "/diff",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 4 more  ↓ 63 more"
+      },
+      {
+       "selected": "/compact",
+       "first": "/btw",
+       "last": "/diff",
+       "shown": 10,
+       "wrapped": "/compact",
+       "indicator": "↑ 5 more  ↓ 63 more"
+      },
+      {
+       "selected": "/config",
+       "first": "/bug",
+       "last": "/exit",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 6 more  ↓ 61 more"
+      },
+      {
+       "selected": "/context",
+       "first": "/cd",
+       "last": "/export",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 7 more  ↓ 60 more"
+      },
+      {
+       "selected": "/copy",
+       "first": "/clear",
+       "last": "/export",
+       "shown": 10,
+       "wrapped": "/copy",
+       "indicator": "↑ 8 more  ↓ 60 more"
+      },
+      {
+       "selected": "/diff",
+       "first": "/color",
+       "last": "/fast",
+       "shown": 10,
+       "wrapped": "/diff",
+       "indicator": "↑ 9 more  ↓ 59 more"
+      },
+      {
+       "selected": "/effort",
+       "first": "/compact",
+       "last": "/focus",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 10 more  ↓ 57 more"
+      },
+      {
+       "selected": "/exit",
+       "first": "/config",
+       "last": "/fork",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 11 more  ↓ 56 more"
+      },
+      {
+       "selected": "/export",
+       "first": "/context",
+       "last": "/goal",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 12 more  ↓ 55 more"
+      },
+      {
+       "selected": "/fast",
+       "first": "/copy",
+       "last": "/help",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 13 more  ↓ 54 more"
+      },
+      {
+       "selected": "/feedback",
+       "first": "/diff",
+       "last": "/hooks",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 14 more  ↓ 53 more"
+      },
+      {
+       "selected": "/focus",
+       "first": "/effort",
+       "last": "/hooks",
+       "shown": 10,
+       "wrapped": "/focus",
+       "indicator": "↑ 15 more  ↓ 53 more"
+      },
+      {
+       "selected": "/fork",
+       "first": "/exit",
+       "last": "/ide",
+       "shown": 10,
+       "wrapped": "/fork",
+       "indicator": "↑ 16 more  ↓ 52 more"
+      },
+      {
+       "selected": "/goal",
+       "first": "/export",
+       "last": "/list-agents",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 17 more  ↓ 50 more"
+      },
+      {
+       "selected": "/help",
+       "first": "/fast",
+       "last": "/login",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 18 more  ↓ 49 more"
+      },
+      {
+       "selected": "/hooks",
+       "first": "/feedback",
+       "last": "/logout",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 19 more  ↓ 48 more"
+      },
+      {
+       "selected": "/ide",
+       "first": "/focus",
+       "last": "/mcp",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 20 more  ↓ 47 more"
+      },
+      {
+       "selected": "/keybindings",
+       "first": "/fork",
+       "last": "/memory",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 21 more  ↓ 46 more"
+      },
+      {
+       "selected": "/list-agents",
+       "first": "/goal",
+       "last": "/memory",
+       "shown": 10,
+       "wrapped": "/list-agents",
+       "indicator": "↑ 22 more  ↓ 46 more"
+      },
+      {
+       "selected": "/login",
+       "first": "/help",
+       "last": "/model",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 23 more  ↓ 44 more"
+      },
+      {
+       "selected": "/logout",
+       "first": "/hooks",
+       "last": "/output-style",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 24 more  ↓ 43 more"
+      },
+      {
+       "selected": "/mcp",
+       "first": "/ide",
+       "last": "/permissions",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 25 more  ↓ 42 more"
+      },
+      {
+       "selected": "/memory",
+       "first": "/keybindings",
+       "last": "/plan",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 26 more  ↓ 41 more"
+      },
+      {
+       "selected": "/mobile",
+       "first": "/list-agents",
+       "last": "/plugin",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 27 more  ↓ 40 more"
+      },
+      {
+       "selected": "/model",
+       "first": "/login",
+       "last": "/powerup",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 28 more  ↓ 39 more"
+      },
+      {
+       "selected": "/output-style",
+       "first": "/logout",
+       "last": "/radio",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 29 more  ↓ 38 more"
+      },
+      {
+       "selected": "/permissions",
+       "first": "/mcp",
+       "last": "/recap",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 30 more  ↓ 37 more"
+      },
+      {
+       "selected": "/plan",
+       "first": "/memory",
+       "last": "/release-notes",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 31 more  ↓ 36 more"
+      },
+      {
+       "selected": "/plugin",
+       "first": "/mobile",
+       "last": "/reload-plugins",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 32 more  ↓ 35 more"
+      },
+      {
+       "selected": "/powerup",
+       "first": "/model",
+       "last": "/reload-skills",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 33 more  ↓ 34 more"
+      },
+      {
+       "selected": "/radio",
+       "first": "/output-style",
+       "last": "/rename",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 34 more  ↓ 33 more"
+      },
+      {
+       "selected": "/recap",
+       "first": "/permissions",
+       "last": "/resume",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 35 more  ↓ 32 more"
+      },
+      {
+       "selected": "/release-notes",
+       "first": "/plan",
+       "last": "/rewind",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 36 more  ↓ 31 more"
+      },
+      {
+       "selected": "/reload-plugins",
+       "first": "/plugin",
+       "last": "/rewind",
+       "shown": 10,
+       "wrapped": "/reload-plugins",
+       "indicator": "↑ 37 more  ↓ 31 more"
+      },
+      {
+       "selected": "/reload-skills",
+       "first": "/powerup",
+       "last": "/skills",
+       "shown": 10,
+       "wrapped": "/reload-skills",
+       "indicator": "↑ 38 more  ↓ 30 more"
+      },
+      {
+       "selected": "/rename",
+       "first": "/radio",
+       "last": "/stickers",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 39 more  ↓ 28 more"
+      },
+      {
+       "selected": "/resume",
+       "first": "/recap",
+       "last": "/subtask",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 40 more  ↓ 27 more"
+      },
+      {
+       "selected": "/rewind",
+       "first": "/release-notes",
+       "last": "/tasks",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 41 more  ↓ 26 more"
+      },
+      {
+       "selected": "/skills",
+       "first": "/reload-plugins",
+       "last": "/terminal-setup",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 42 more  ↓ 25 more"
+      },
+      {
+       "selected": "/status",
+       "first": "/reload-skills",
+       "last": "/terminal-setup",
+       "shown": 10,
+       "wrapped": "/status",
+       "indicator": "↑ 43 more  ↓ 25 more"
+      },
+      {
+       "selected": "/stickers",
+       "first": "/rename",
+       "last": "/tui",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 44 more  ↓ 23 more"
+      },
+      {
+       "selected": "/subtask",
+       "first": "/resume",
+       "last": "/tui",
+       "shown": 10,
+       "wrapped": "/subtask",
+       "indicator": "↑ 45 more  ↓ 23 more"
+      },
+      {
+       "selected": "/tasks",
+       "first": "/rewind",
+       "last": "/workflows",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 46 more  ↓ 21 more"
+      },
+      {
+       "selected": "/terminal-setup",
+       "first": "/skills",
+       "last": "/workflows",
+       "shown": 10,
+       "wrapped": "/terminal-setup",
+       "indicator": "↑ 47 more  ↓ 21 more"
+      },
+      {
+       "selected": "/theme",
+       "first": "/status",
+       "last": "/claude-api",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 48 more  ↓ 19 more"
+      },
+      {
+       "selected": "/tui",
+       "first": "/stickers",
+       "last": "/claude-api",
+       "shown": 10,
+       "wrapped": "/tui",
+       "indicator": "↑ 49 more  ↓ 19 more"
+      },
+      {
+       "selected": "/usage",
+       "first": "/subtask",
+       "last": "/code-review",
+       "shown": 10,
+       "wrapped": "/usage",
+       "indicator": "↑ 50 more  ↓ 18 more"
+      },
+      {
+       "selected": "/workflows",
+       "first": "/tasks",
+       "last": "/debug",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 51 more  ↓ 16 more"
+      },
+      {
+       "selected": "/batch",
+       "first": "/terminal-setup",
+       "last": "/debug",
+       "shown": 10,
+       "wrapped": "/batch",
+       "indicator": "↑ 52 more  ↓ 16 more"
+      },
+      {
+       "selected": "/claude-api",
+       "first": "/theme",
+       "last": "/doctor",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 53 more  ↓ 14 more"
+      },
+      {
+       "selected": "/code-review",
+       "first": "/tui",
+       "last": "/fewer-permission-prompts",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 54 more  ↓ 13 more"
+      },
+      {
+       "selected": "/dataviz",
+       "first": "/usage",
+       "last": "/init",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 55 more  ↓ 12 more"
+      },
+      {
+       "selected": "/debug",
+       "first": "/workflows",
+       "last": "/insights",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 56 more  ↓ 11 more"
+      },
+      {
+       "selected": "/deep-research",
+       "first": "/batch",
+       "last": "/insights",
+       "shown": 10,
+       "wrapped": "/deep-research",
+       "indicator": "↑ 57 more  ↓ 11 more"
+      },
+      {
+       "selected": "/doctor",
+       "first": "/claude-api",
+       "last": "/loop",
+       "shown": 10,
+       "wrapped": "/doctor",
+       "indicator": "↑ 58 more  ↓ 10 more"
+      },
+      {
+       "selected": "/fewer-permission-prompts",
+       "first": "/code-review",
+       "last": "/plugin-authoring",
+       "shown": 10,
+       "wrapped": "/fewer-permission-prompts",
+       "indicator": "↑ 59 more  ↓ 9 more"
+      },
+      {
+       "selected": "/init",
+       "first": "/dataviz",
+       "last": "/run",
+       "shown": 10,
+       "wrapped": "/init",
+       "indicator": "↑ 60 more  ↓ 8 more"
+      },
+      {
+       "selected": "/insights",
+       "first": "/debug",
+       "last": "/run-skill-generator",
+       "shown": 10,
+       "wrapped": "/insights",
+       "indicator": "↑ 61 more  ↓ 7 more"
+      },
+      {
+       "selected": "/loop",
+       "first": "/deep-research",
+       "last": "/security-review",
+       "shown": 10,
+       "wrapped": "/loop",
+       "indicator": "↑ 62 more  ↓ 6 more"
+      },
+      {
+       "selected": "/plugin-authoring",
+       "first": "/doctor",
+       "last": "/simplify",
+       "shown": 10,
+       "wrapped": "/plugin-authoring",
+       "indicator": "↑ 63 more  ↓ 5 more"
+      },
+      {
+       "selected": "/run",
+       "first": "/fewer-permission-prompts",
+       "last": "/statusline",
+       "shown": 10,
+       "wrapped": "/run",
+       "indicator": "↑ 64 more  ↓ 4 more"
+      },
+      {
+       "selected": "/run-skill-generator",
+       "first": "/init",
+       "last": "/team-onboarding",
+       "shown": 10,
+       "wrapped": "/run-skill-generator",
+       "indicator": "↑ 65 more  ↓ 3 more"
+      },
+      {
+       "selected": "/security-review",
+       "first": "/insights",
+       "last": "/update-config",
+       "shown": 10,
+       "wrapped": "/security-review",
+       "indicator": "↑ 66 more  ↓ 2 more"
+      },
+      {
+       "selected": "/simplify",
+       "first": "/loop",
+       "last": "/verify",
+       "shown": 10,
+       "wrapped": "/simplify",
+       "indicator": "↑ 67 more  ↓ 1 more"
+      },
+      {
+       "selected": "/statusline",
+       "first": "/loop",
+       "last": "/workflow-authoring",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 67 more"
+      },
+      {
+       "selected": "/team-onboarding",
+       "first": "/plugin-authoring",
+       "last": "/workflow-authoring",
+       "shown": 10,
+       "wrapped": "/team-onboarding",
+       "indicator": "↑ 68 more"
+      },
+      {
+       "selected": "/update-config",
+       "first": "/plugin-authoring",
+       "last": "/workflow-authoring",
+       "shown": 10,
+       "wrapped": "/update-config",
+       "indicator": "↑ 68 more"
+      },
+      {
+       "selected": "/verify",
+       "first": "/loop",
+       "last": "/workflow-authoring",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↑ 67 more"
+      },
+      {
+       "selected": "/workflow-authoring",
+       "first": "/plugin-authoring",
+       "last": "/workflow-authoring",
+       "shown": 10,
+       "wrapped": "/workflow-authoring",
+       "indicator": "↑ 68 more"
+      },
+      {
+       "selected": "/add-dir",
+       "first": "/add-dir",
+       "last": "/compact",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↓ 67 more"
+      },
+      {
+       "selected": "/auto-mode-setup",
+       "first": "/add-dir",
+       "last": "/compact",
+       "shown": 11,
+       "wrapped": null,
+       "indicator": "↓ 67 more"
+      },
+      {
+       "selected": "/autocompact",
+       "first": "/add-dir",
+       "last": "/color",
+       "shown": 10,
+       "wrapped": "/autocompact",
+       "indicator": "↓ 68 more"
+      }
+     ],
+     "result": "the 78 entries in the order of fixtures/discovery/classic-renderer-120x40.json; the 78th press wraps to /add-dir. The window rule held at all 83 positions (the open menu, Up, Down and the 80 presses) in both runs",
+     "rowsAfterSixthPress": {
+      "rowRange": [
+       8,
+       19
+      ],
+      "8": "    /auto-mode-setup            Teach auto mode about your environment",
+      "9": "    /autocompact                Set how full the context gets before auto-sum…",
+      "10": "    /background                 Send this session to the background and free …",
+      "11": "    /branch                     Create a branch of the current conversation a…",
+      "12": "    /btw                        Ask a side question without interrupting {assistantName cut}",
+      "13": "  ❯ /bug                        Report a bug or share your session",
+      "14": "    /cd                         Move this session to a new working directory",
+      "15": "    /clear                      Start a new session with empty context; loops…",
+      "16": "    /color                      Set the prompt bar color for this session",
+      "17": "    /compact                    Free up context by summarizing the conversati…",
+      "18": "    /config                     Open settings",
+      "19": "    ↑ 1 more  ↓ 66 more"
+     },
+     "rowsAfterSeventySeventhPress": {
+      "rowRange": [
+       8,
+       19
+      ],
+      "8": "    /plugin-authoring           {bundledSkillDescription '/plugin-authoring' cut}",
+      "9": "    /run                        {bundledSkillDescription '/run' cut}",
+      "10": "    /run-skill-generator        {bundledSkillDescription '/run-skill-generator' cut}",
+      "11": "    /security-review            {bundledSkillDescription '/security-review' cut}",
+      "12": "    /simplify                   {bundledSkillDescription '/simplify' cut}",
+      "13": "    /statusline                 Set up the status line",
+      "14": "    /team-onboarding            Help teammates ramp on {productName} with a gui…",
+      "15": "    /update-config              {bundledSkillDescription '/update-config' cut}",
+      "16": "    /verify                     {bundledSkillDescription '/verify'}",
+      "17": "  ❯ /workflow-authoring         {bundledSkillDescription '/workflow-authoring' line 1}",
+      "18": "                                {bundledSkillDescription '/workflow-authoring' line 2}",
+      "19": "    ↑ 68 more"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       5,
+       23
+      ],
+      "5": "{ruleFullWidth}",
+      "6": "❯ /",
+      "7": "{ruleFullWidth}",
+      "8": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "Esc closes the menu and keeps '/'; the footer returns on row 8"
+    },
+    {
+     "input": {
+      "text": "/he",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       5,
+       23
+      ],
+      "5": "{ruleFullWidth}",
+      "6": "❯ /he",
+      "7": "{ruleFullWidth}",
+      "8": "  ❯ /help                       Show help and available commands",
+      "9": "    /theme                      Change the theme",
+      "10": "    /doctor                     {bundledSkillDescription '/doctor' cut}",
+      "11": "    /rewind                     Restore earlier code, conversation, or both",
+      "12": "    /tasks                      View and manage this session's background work",
+      "13": "    /dataviz                    {bundledSkillDescription '/dataviz'}",
+      "14": "    /debug                      {bundledSkillDescription '/debug'}",
+      "15": "    /fork                       Copy this conversation into a new background …",
+      "16": "    /subtask                    Send a subagent off with your full context; i…",
+      "17": "    /team-onboarding            Help teammates ramp on {productName} with a gui…"
+     },
+     "note": "the ten matches of fixtures/discovery/filter-and-help.json in the same order; all fit, so there is no indicator row"
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "repeat": 10
+     },
+     "positions": [
+      {
+       "selected": "/theme",
+       "first": "/help",
+       "last": "/team-onboarding",
+       "shown": 10,
+       "wrapped": null,
+       "indicator": null
+      },
+      {
+       "selected": "/doctor",
+       "first": "/help",
+       "last": "/team-onboarding",
+       "shown": 10,
+       "wrapped": "/doctor",
+       "indicator": null
+      },
+      {
+       "selected": "/rewind",
+       "first": "/help",
+       "last": "/team-onboarding",
+       "shown": 10,
+       "wrapped": null,
+       "indicator": null
+      },
+      {
+       "selected": "/tasks",
+       "first": "/help",
+       "last": "/team-onboarding",
+       "shown": 10,
+       "wrapped": null,
+       "indicator": null
+      },
+      {
+       "selected": "/dataviz",
+       "first": "/help",
+       "last": "/team-onboarding",
+       "shown": 10,
+       "wrapped": null,
+       "indicator": null
+      },
+      {
+       "selected": "/debug",
+       "first": "/help",
+       "last": "/team-onboarding",
+       "shown": 10,
+       "wrapped": null,
+       "indicator": null
+      },
+      {
+       "selected": "/fork",
+       "first": "/help",
+       "last": "/team-onboarding",
+       "shown": 10,
+       "wrapped": "/fork",
+       "indicator": null
+      },
+      {
+       "selected": "/subtask",
+       "first": "/help",
+       "last": "/team-onboarding",
+       "shown": 10,
+       "wrapped": "/subtask",
+       "indicator": null
+      },
+      {
+       "selected": "/team-onboarding",
+       "first": "/help",
+       "last": "/team-onboarding",
+       "shown": 10,
+       "wrapped": "/team-onboarding",
+       "indicator": null
+      },
+      {
+       "selected": "/help",
+       "first": "/help",
+       "last": "/team-onboarding",
+       "shown": 10,
+       "wrapped": null,
+       "indicator": null
+      }
+     ],
+     "rowsAfterSecondPress": {
+      "rowRange": [
+       8,
+       19
+      ],
+      "8": "    /help                       Show help and available commands",
+      "9": "    /theme                      Change the theme",
+      "10": "  ❯ /doctor                     {bundledSkillDescription '/doctor' line 1}",
+      "11": "                                {bundledSkillDescription '/doctor' line 2 cut}",
+      "12": "    /rewind                     Restore earlier code, conversation, or both",
+      "13": "    /tasks                      View and manage this session's background work",
+      "14": "    /dataviz                    {bundledSkillDescription '/dataviz'}",
+      "15": "    /debug                      {bundledSkillDescription '/debug'}",
+      "16": "    /fork                       Copy this conversation into a new background …",
+      "17": "    /subtask                    Send a subagent off with your full context; i…",
+      "18": "    /team-onboarding            Help teammates ramp on {productName} with a gui…"
+     },
+     "note": "the selected entry's description wraps onto a second row (cut with '…' after two rows), and the rows below it move down; the 10th press wraps to /help"
+    },
+    {
+     "input": {
+      "keys": [
+       "Tab"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       5,
+       23
+      ],
+      "5": "{ruleFullWidth}",
+      "6": "❯ /help  [command]",
+      "7": "{ruleFullWidth}",
+      "8": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 6,
+      "column": 8
+     },
+     "note": "Tab completes '/help ' and shows the argument hint '[command]'; the menu closes and the footer returns"
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       5,
+       23
+      ],
+      "5": "{ruleFullWidth}",
+      "6": "❯ /help  [command]",
+      "7": "{ruleFullWidth}",
+      "8": "  ⏵⏵ auto mode on (shift+tab to cycle){padTo78}esc again to clear"
+     },
+     "rowsAbout500msLater": {
+      "rowRange": [
+       5,
+       23
+      ],
+      "5": "{ruleFullWidth}",
+      "6": "❯ /help  [command]",
+      "7": "{ruleFullWidth}",
+      "8": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "with the menu closed, Esc shows 'esc again to clear' at the right end of the footer row, ending at cell 77"
+    },
+    {
+     "input": {
+      "text": "look at @",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       5,
+       23
+      ],
+      "5": "{ruleFullWidth}",
+      "6": "❯ look at @",
+      "7": "{ruleFullWidth}",
+      "8": "    + .gitignore",
+      "9": "    + docs\\",
+      "10": "    + notes.txt",
+      "11": "    + README.md",
+      "12": "    + secret.log",
+      "13": "    + src\\",
+      "14": "{agentRow 'claude'}",
+      "15": "{agentRow 'claude-code-guide'}",
+      "16": "{agentRow 'Explore'}",
+      "17": "{agentRow 'general-purpose'}",
+      "18": "{agentRow 'Plan'}",
+      "19": "{agentRow 'statusline-setup'}"
+     },
+     "note": "the @ list in the classic renderer: six top-level entries outside git, then the six agents, on rows 8-19 with nothing selected; the agent descriptions start at column 34 and are cut to end at cell 77"
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "repeat": 13
+     },
+     "selected": [
+      "+ .gitignore",
+      "+ docs\\",
+      "+ notes.txt",
+      "+ README.md",
+      "+ secret.log",
+      "+ src\\",
+      "{agentRow 'claude'}",
+      "{agentRow 'claude-code-guide'}",
+      "{agentRow 'Explore'}",
+      "{agentRow 'general-purpose'}",
+      "{agentRow 'Plan'}",
+      "{agentRow 'statusline-setup'}",
+      "+ .gitignore"
+     ],
+     "note": "all twelve entries fit, so the list never scrolls; the 13th press wraps"
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       5,
+       23
+      ],
+      "5": "{ruleFullWidth}",
+      "6": "❯ look at @",
+      "7": "{ruleFullWidth}",
+      "8": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "text": "src"
+     },
+     "rows": {
+      "rowRange": [
+       5,
+       23
+      ],
+      "5": "{ruleFullWidth}",
+      "6": "❯ look at @src",
+      "7": "{ruleFullWidth}",
+      "8": "    + src\\",
+      "9": "    + src\\app\\",
+      "10": "    + src\\lib.rs",
+      "11": "    + {tiedFile 1}",
+      "12": "    + {tiedFile 2}"
+     },
+     "note": "'look at @src': backslash paths outside git; src\\app\\util.rs and src\\app\\main.rs tie ({tiedFile 1} and {tiedFile 2}; both runs here drew util.rs first)"
+    },
+    {
+     "input": {
+      "keys": [
+       "Tab"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       5,
+       23
+      ],
+      "5": "{ruleFullWidth}",
+      "6": "❯ look at @src\\",
+      "7": "{ruleFullWidth}",
+      "8": "    + src\\",
+      "9": "    + src\\app\\",
+      "10": "    + src\\lib.rs",
+      "11": "    + {tiedFile 1}",
+      "12": "    + {tiedFile 2}"
+     },
+     "drawnCursor": {
+      "row": 6,
+      "column": 15
+     },
+     "note": "Tab completes the common prefix '@src\\' and keeps the list open"
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       5,
+       23
+      ],
+      "5": "{ruleFullWidth}",
+      "6": "❯ look at @src\\",
+      "7": "{ruleFullWidth}",
+      "8": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    }
+   ],
+   "files": {},
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "mockRequests": [],
+   "proxyEvents": []
+  }
+ ],
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/slash-menu-80x24.json and fixtures/discovery/classic-renderer-120x40.json: {productName}, {assistantName}, {activeModelLabel} and {instructionsFile} in built-in descriptions, {ruleFullWidth}, {bundledSkillDescription '/name'} ('line k' for the k-th row of a wrapped one, 'cut' for a row that ends with '…'), {agentRow 'name'} (' selected' when the row starts with '  ❯ '), {logo}, {version}, {billingLabel} and {workspace}. A name placeholder followed by ' cut}' stands for that name cut so that the row ends at cell 77 with '…' (here '{assistantName cut}' for 'Clau…').",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), as in fixtures/terminal/composer-editing-80x24.json. drawnCursor is the single inverse cell the comparator draws as its cursor.",
+  "Step inputs: text is typed in one write at the cursor. afterDraft \"\" means the driver first deleted the draft with Backspace presses (two more than its length). A text step without afterDraft extends the draft the previous step left. repeat n sends the keys n times, one press at a time once the screen has settled. positions gives, after each press, the selected entry, the first and last entries in the window, the number shown, the entry drawn on two rows and the indicator. Rows are read about 500 ms after the output settled.",
+  "The footer suffix ' · ← for agents' and the effort notice, which in the classic renderer at 80 columns share row 8 with the footer, are timed effects (fixtures/discovery/slash-menu-120x40.json timedEffects) and are left out. {padToN} pads the row with spaces so that, with the text that follows it, the row is N cells wide (here 78: the row ends at cell 77), as {padTo78} in fixtures/discovery/slash-menu-80x24.json. File lists leave out .claude.json, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
+  "{tiedFile 1} and {tiedFile 2} stand for src\\app\\util.rs and src\\app\\main.rs in the order the list draws them, as in fixtures/discovery/mention-list-80x24.json; either order is accepted.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch added, modified or removed, read from the step snapshots and the watcher (the key file's temporary sessions/{pid}.{hash}.key.tmp.{hex8} is left out, as in the earlier fixtures); timedTemp lists the file-watch probe claude/fswatch-probe-{hex12}/ and its file probe, read from the watcher. Both are timed effects, observed but not compared (ADR 0015); sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid}, {hash} and {hex12} and gives the order of the writes.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
+  "rowsAbout500msLater gives the same rows read about 500 ms after the first reading; 'esc again to clear' had gone by then (its double-press window is a timed effect)."
+ ],
+ "coverage": "Two runs in fresh run directories (run-classic80-1 and run-classic80-2 of this evidence; first input 1.83 to 1.86 s after the composer's first frame, watcher time) agreed on every listed row, window position, selection, drawn cursor, file change and proxy event of the measured launch after the normalizations. Unverified: /tui switching at this size, help and other panels in the classic renderer, contributed commands that widen the description column, a git workspace, submitting a mention, and scrollback after turns."
+}

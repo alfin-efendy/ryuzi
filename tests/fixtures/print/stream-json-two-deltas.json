@@ -1,0 +1,350 @@
+{
+  "case": "print-stream-json-two-deltas",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "727d90c9-94e7-4dd2-bbac-a2c9ab9fa941",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "fresh profile, workspace, home and temporary directories; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
+    "project instruction-file discovery disabled (CLAUDE_CODE_DISABLE_CLAUDE_MDS=1), as in the first measurement; the probe root lies outside the account's home directory, and no directory between the workspace and the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git",
+    "dummy API key; provider base URL at the loopback recording mock (tools/mock-provider)",
+    "telemetry, nonessential traffic and updates disabled; NO_PROXY=127.0.0.1,localhost; HTTPS_PROXY and HTTP_PROXY at a loopback logger on the probe's own port, 127.0.0.1:19150, which held it with exclusive use for the whole session and reset every connection. It logged no connection during these runs, and every Provider request recorded went to the mock",
+    "system variables passed through: SystemRoot, windir, SystemDrive, ComSpec and PATHEXT only. ProgramFiles is not set, so system/init reports Windows PowerShell as powershell_path (see programFilesCheck in print/stream-json-two-deltas.json)",
+    "color disabled",
+    "stdin piped and already at EOF; stdout and stderr piped separately",
+    "the comparator runs in its own hidden console, with no terminal on its standard streams, and with Ctrl+C processing enabled as a shell would start it",
+    "the mock holds the stream: after the request arrives it releases one SSE event per tick, the first tick 1.5 s after arrival and the rest 1.2 s apart"
+  ],
+  "programFilesCheck": {
+    "evidenceId": "727d90c9-94e7-4dd2-bbac-a2c9ab9fa941",
+    "change": "ProgramFiles, ProgramW6432 and ProgramFiles(x86) passed through as well; two runs",
+    "observed": "system/init reported PowerShell 7's pwsh.exe under the Program Files directory as powershell_path instead of Windows PowerShell; PowerShell 7 is installed on the probe machine. Every other record, stderr, the exit status, the mock's log and the directory entries matched the runs above. The value therefore depends on the inherited environment and the installed shells; only the run without ProgramFiles is compared",
+    "exitAfterSpawn": "9.3-9.4 s"
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": [
+    "-p",
+    "Say hello.",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+  ],
+  "stdinUtf8": "",
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--manual-ticks",
+      "--target-model",
+      "claude-opus-5-5",
+      "--respond",
+      "reply:Hello world."
+    ],
+    "events": [
+      {
+        "index": 0,
+        "event": "message_start: id msg_mock_{seq:06}, model as requested, empty content, usage input_tokens 12 and output_tokens 1"
+      },
+      {
+        "index": 1,
+        "event": "content_block_start: index 0, empty text block"
+      },
+      {
+        "index": 2,
+        "event": "content_block_delta: index 0, text_delta 'Hello '"
+      },
+      {
+        "index": 3,
+        "event": "content_block_delta: index 0, text_delta 'world.'"
+      },
+      {
+        "index": 4,
+        "event": "content_block_stop"
+      },
+      {
+        "index": 5,
+        "event": "message_delta: stop_reason end_turn, usage output_tokens 5"
+      },
+      {
+        "index": 6,
+        "event": "message_stop"
+      }
+    ]
+  },
+  "expected": {
+    "stdoutFraming": "One compact JSON object per line (no insignificant whitespace, keys in the order of the templates), each terminated by LF. No CR, no blank line, nothing else on stdout.",
+    "records": [
+      {
+        "record": "system/init",
+        "appears": "at startup, before the first Provider event",
+        "template": {
+          "type": "system",
+          "subtype": "init",
+          "cwd": "{workspace}",
+          "session_id": "{sessionId}",
+          "tools": "{builtInInventory}",
+          "mcp_servers": [],
+          "model": "claude-opus-5-5",
+          "permissionMode": "default",
+          "slash_commands": "{builtInInventory}",
+          "terminal_slash_commands": "{builtInInventory}",
+          "apiKeySource": "ANTHROPIC_API_KEY",
+          "claude_code_version": "{packageVersion}",
+          "output_style": "default",
+          "agents": "{builtInInventory}",
+          "skills": "{builtInInventory}",
+          "plugins": "{builtInInventory}",
+          "capabilities": "{builtInInventory}",
+          "analytics_disabled": true,
+          "product_feedback_disabled": true,
+          "served_by_anthropic": false,
+          "uuid": "{uuid}",
+          "sandbox_enabled": false,
+          "memory_paths": {
+            "auto": "{profile}\\projects\\{projectKey}\\memory\\"
+          },
+          "original_cwd": "{workspace}",
+          "additional_directories": [],
+          "messaging_socket_path": "\\\\.\\pipe\\LOCAL\\cc-msg-{hex32}",
+          "fast_mode_state": "off",
+          "fast_mode_disabled_reason": "sdk_opt_in_required",
+          "per_turn_effort_active": true,
+          "ultrathink_available": false,
+          "ultrathink_typed_raises": false,
+          "view_mode": "default",
+          "powershell_path": "{windowsPowerShell}",
+          "written_at": "{isoTime}"
+        },
+        "inventoryCounts": {
+          "tools": 24,
+          "slash_commands": 44,
+          "terminal_slash_commands": 4,
+          "agents": 5,
+          "skills": 16,
+          "plugins": 4,
+          "capabilities": 25
+        }
+      },
+      {
+        "record": "assistant",
+        "appears": "after content_block_stop (event 4)",
+        "observedLatencyMs": [
+          4,
+          16
+        ],
+        "template": {
+          "type": "assistant",
+          "message": {
+            "id": "msg_mock_000001",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-opus-5-5",
+            "content": [
+              {
+                "type": "text",
+                "text": "Hello world."
+              }
+            ],
+            "stop_reason": null,
+            "stop_sequence": null,
+            "usage": {
+              "input_tokens": 12,
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "output_tokens": 1
+            },
+            "context_management": null
+          },
+          "parent_tool_use_id": null,
+          "session_id": "{sessionId}",
+          "uuid": "{uuid}",
+          "timestamp": "{isoTime}",
+          "request_id": "req_mock_000001"
+        }
+      },
+      {
+        "record": "result/success",
+        "appears": "after message_stop (event 6)",
+        "observedLatencyMs": [
+          17,
+          35
+        ],
+        "template": {
+          "duration_api_ms": "{ms}",
+          "stop_reason": "end_turn",
+          "session_id": "{sessionId}",
+          "total_cost_usd": 0.00014800000000000002,
+          "usage": {
+            "input_tokens": 12,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "output_tokens": 5,
+            "output_tokens_details": {
+              "thinking_tokens": 0
+            },
+            "server_tool_use": {
+              "web_search_requests": 0,
+              "web_fetch_requests": 0
+            },
+            "service_tier": "standard",
+            "cache_creation": {
+              "ephemeral_1h_input_tokens": 0,
+              "ephemeral_5m_input_tokens": 0
+            },
+            "inference_geo": "",
+            "iterations": [],
+            "speed": "standard",
+            "fallback_credit": null
+          },
+          "modelUsage": {
+            "claude-opus-5-5": {
+              "inputTokens": 12,
+              "outputTokens": 5,
+              "cacheReadInputTokens": 0,
+              "cacheCreationInputTokens": 0,
+              "webSearchRequests": 0,
+              "costUSD": 0.00014800000000000002,
+              "contextWindow": 1000000,
+              "maxOutputTokens": 128000,
+              "thinkingTokens": 0,
+              "cacheCreationEphemeral5mInputTokens": 0,
+              "cacheCreationEphemeral1hInputTokens": 0,
+              "canonicalModel": "claude-opus-5-5",
+              "provider": "firstParty",
+              "costBasis": "list"
+            }
+          },
+          "permission_denials": [],
+          "terminal_reason": "completed",
+          "fast_mode_state": "off",
+          "fast_mode_disabled_reason": "sdk_opt_in_required",
+          "subagent_stats": {
+            "spawned": 0,
+            "requested": {
+              "background": 0,
+              "foreground": 0,
+              "unset": 0
+            },
+            "started_in_background": 0,
+            "max_depth": 0,
+            "spawned_by_subagents": 0,
+            "completed": 0,
+            "failed": 0,
+            "killed": {
+              "parent": 0,
+              "user": 0,
+              "system": 0
+            },
+            "refused": {
+              "depth_limit": 0,
+              "concurrency_limit": 0,
+              "budget": 0
+            },
+            "by_type": {}
+          },
+          "safety_stops": 0,
+          "is_error": false,
+          "num_turns": 1,
+          "subtype": "success",
+          "api_error_status": null,
+          "result": "Hello world.",
+          "ttft_ms": "{ms}",
+          "type": "result",
+          "duration_ms": "{ms}",
+          "uuid": "{uuid}",
+          "ttft_stream_ms": "{ms}",
+          "time_to_request_ms": "{ms}",
+          "first_content_frame_ms": "{ms}",
+          "queued_turn_count": 0,
+          "result_index": 0,
+          "model_usage_since_last_result": {
+            "claude-opus-5-5": {
+              "inputTokens": 12,
+              "outputTokens": 5,
+              "cacheReadInputTokens": 0,
+              "cacheCreationInputTokens": 0,
+              "webSearchRequests": 0,
+              "costUSD": 0.00014800000000000002,
+              "contextWindow": 1000000,
+              "maxOutputTokens": 128000,
+              "thinkingTokens": 0,
+              "cacheCreationEphemeral5mInputTokens": 0,
+              "cacheCreationEphemeral1hInputTokens": 0,
+              "canonicalModel": "claude-opus-5-5",
+              "provider": "firstParty",
+              "costBasis": "list"
+            }
+          },
+          "written_at": "{isoTime}"
+        }
+      }
+    ],
+    "noStdoutAfter": [
+      "message_start (event 0)",
+      "content_block_start (event 1)",
+      "text_delta 'Hello ' (event 2)",
+      "text_delta 'world.' (event 3)",
+      "message_delta (event 5)"
+    ],
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "observedExitAfterLastEventMs": [
+      50,
+      68
+    ],
+    "providerRequests": 1,
+    "providerConnection": "the client read the stream through its terminating chunk",
+    "entriesAfterExit": {
+      "profile": [
+        ".claude.json",
+        "backups/",
+        "backups/.claude.json.backup.{epochMs}",
+        "plugins/",
+        "plugins/store/",
+        "plugins/store/cc-plugin-agents-md_builtin-{hash}.json",
+        "projects/",
+        "projects/{projectKey}/",
+        "projects/{projectKey}/memory/",
+        "projects/{projectKey}/{sessionId}.jsonl",
+        "sessions/"
+      ],
+      "temporary directory": [
+        "claude/"
+      ]
+    },
+    "timingDependentAfterExit": {
+      "profile": [
+        ".last-cleanup"
+      ]
+    },
+    "stillEmptyAfterExit": [
+      "workspace",
+      "home (excluding the probe directories inside it)",
+      "local app data",
+      "roaming app data"
+    ]
+  },
+  "identity": {
+    "undecided": {
+      "model": "claude-opus-5-5 is the comparator's built-in default for an API key; ADR 0001 forbids a built-in model list (see print/json-result.json)",
+      "result": "modelUsage, total_cost_usd, contextWindow, maxOutputTokens, canonicalModel, provider, costBasis and fast_mode_* come from the comparator's built-in model catalog and price list (see print/json-result.json)",
+      "init": "apiKeySource names the comparator's key variable; claude_code_version takes {packageVersion}; analytics_disabled, product_feedback_disabled, served_by_anthropic, fast_mode_*, ultrathink_*, per_turn_effort_active and view_mode are vendor feature state"
+    }
+  },
+  "normalizations": [
+    "{sessionId} is the session UUID v4, the same in every record of a run and in the session file name; {uuid} is a fresh UUID v4 per record; {isoTime} is a UTC ISO 8601 timestamp with milliseconds and Z; \"{ms}\" stands for a non-negative integer number of milliseconds.",
+    "{workspace} is the workspace path; {profile} the configuration directory; {projectKey} the workspace path with every character other than letters and digits replaced by '-'; {hex32} is 32 lowercase hex digits; {windowsPowerShell} is the path of Windows PowerShell, WindowsPowerShell\\v1.0\\powershell.exe under the Windows system directory; {epochMs} and {hash} as in print/stdin-text.json.",
+    "{packageVersion} is the product version (ADR 0001 substitution).",
+    "Numbers keep JavaScript's shortest round-trip formatting, e.g. 0.00014800000000000002.",
+    "msg_mock_{seq} message ids and req_mock_{seq} request ids are the mock's own values, echoed from its message_start event and request-id response header; {seq} counts the mock's requests from 1.",
+    "Profile entries are the comparator's own layout under its configuration directory; ADR 0001 gives Ryuzi its own data directory, so the layout is recorded, not prescribed.",
+    "The profile's .last-cleanup depends on how long the process runs. The comparator writes it from background housekeeping scheduled 5000 ms after start-up, on a timer that does not keep the process alive, so the file exists only if the process is still running when that housekeeping completes. It is never compared. Where these runs had it, it is listed under timingDependentAfterExit instead of entriesAfterExit. These runs exited 9.3-9.4 s after the probe started them.",
+    "{builtInInventory} replaces the comparator's built-in tool, command, skill, agent, plugin and capability lists of the system/init record. Their lengths are recorded in inventoryCounts; their contents belong to F03, F08, F10 and F11 and are not prescribed here.",
+    "Record timing is compared by the Provider event, tick or control event after which a record appears, not by absolute milliseconds. observed*Ms values are the extremes over both runs, recorded for information. Latencies after a tick are measured from the moment the driver sent the tick request to the mock, so they include that request."
+  ],
+  "coverage": "One text block of two deltas, every event on its own tick. Without --include-partial-messages no record shows a delta: the assistant record carries the whole block when the block stops, before message_delta, so its stop_reason is null and its usage shows the message_start count. Not covered: thinking, tool use, several blocks or messages, --replay-user-messages, stdin stream-json input."
+}

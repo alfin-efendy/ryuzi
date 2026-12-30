@@ -1,0 +1,158 @@
+{
+  "case": "rewind-both-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "f862d2f4-8a4f-4d93-a972-7d2765e35fdf",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after each batch)",
+  "conditions": [
+    "the conditions and mock replies of rewind-conversation-120x40.json",
+    "launch 1 of case both, with no arguments. Launches 2 and 3 of the same run reopen the session: rewind-reopen-120x40.json"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "'Restore code and conversation' on an earlier prompt does both restores at once: every file the session tracks goes back to its backup from the moment that prompt was sent (a file created later is deleted), the transcript and the next request lose that prompt and everything after it, and the composer gets the prompt's text. Nothing is written to the session file until the next prompt, whose snapshot records the restored files as new versions.",
+  "launches": [
+    {
+      "n": 1,
+      "label": "restore",
+      "workingDirectory": "ws-a",
+      "argv": [],
+      "steps": [
+        {
+          "input": "steps 1 to 3 of rewind-picker-open-cancel-120x40.json: 'Alpha topic.', 'Edit the notes.' and 'Write a new file.'",
+          "rows": "as there",
+          "files": "ws-a: notes.txt 'line one\\nline 2 edited\\nline three\\n', new.txt 'new file line 1\\nnew file line 2\\n'. file-history/{S1}/: {hashNotes}@v1 'line one\\nline two\\nline three\\n', {hashNotes}@v2 'line one\\nline 2 edited\\nline three\\n'"
+        },
+        {
+          "input": { "text": "/rewind", "keys": ["Enter", "Up", "Up"] },
+          "rows": {
+            "21": "{topRuleFullWidth}",
+            "22": "  Rewind",
+            "24": "  Restore the code and/or conversation to the point before…",
+            "26": "    Alpha topic.",
+            "27": "    No code changes",
+            "29": "  ❯ Edit the notes.",
+            "30": "    notes.txt +1 -1",
+            "32": "    Write a new file.",
+            "33": "    new.txt +2",
+            "35": "    (current)",
+            "39": "  ↑/↓ to navigate · Enter to continue · Esc to cancel"
+          }
+        },
+        {
+          "input": { "keys": ["Enter"], "waitFor": "Restore code and conversation" },
+          "rows": {
+            "20": "{topRuleFullWidth}",
+            "21": "  Rewind",
+            "23": "  Restore to the point before you sent this message:",
+            "25": "  │ Edit the notes.",
+            "26": "  │ ({age})",
+            "28": "  The conversation goes back to before this message.",
+            "29": "  The code will be restored +1 -3 in notes.txt and new.txt.",
+            "31": "  ❯ 1. Restore code and conversation",
+            "32": "    2. Restore conversation",
+            "33": "    3. Restore code",
+            "34": "    4. Summarize from here",
+            "35": "    5. Summarize up to here",
+            "36": "    6. Never mind",
+            "38": "  ⚠ Restored files go back whole, losing later changes by anyone. Bash changes to other files are not undone."
+          },
+          "note": "the preview counts what the restore will do to the files as they are on disk now: notes.txt gets 'line two' back for 'line 2 edited' (+1 -1) and new.txt loses its two lines (-2)"
+        },
+        {
+          "input": { "keys": ["Enter"] },
+          "rows": {
+            "1": "{logo} {productName} v{version}",
+            "2": "{logo} {activeModelLabel} · {billingLabel}",
+            "3": "{logo} ~\\ws-a",
+            "5-8": "the auto-mode notice",
+            "10": "❯ Alpha topic.",
+            "12": "● Alpha reply.",
+            "14": "✻ {verb} for 0s · done {clock}",
+            "15-35": "",
+            "36": "{ruleFullWidth}",
+            "37": "❯ Edit the notes.",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "note": "the panel closes without a message. The transcript ends with the first turn; the composer holds 'Edit the notes.'",
+          "files": "ws-a/notes.txt is 'line one\\nline two\\nline three\\n' again (the content of {hashNotes}@v1); ws-a/new.txt is deleted. The backups are unchanged and the session file is byte for byte the 48 records of step 1",
+          "requests": 0
+        },
+        {
+          "input": { "keys": ["Backspace x 25"], "text": "After restore.", "then": ["Enter"], "waitFor": "Echo reply." },
+          "rows": {
+            "10": "❯ Alpha topic.",
+            "12": "● Alpha reply.",
+            "14": "✻ {verb} for 0s · done {clock}",
+            "16": "❯ After restore.",
+            "18": "● Echo reply.",
+            "20": "✻ {verb} for 0s · done {clock}",
+            "37": "❯ "
+          },
+          "requests": [
+            "claude-haiku-5-5 session-title request for 'After restore.'",
+            "claude-opus-5-5 with the same session ID: [user: reminder, 'Alpha topic.'], [system], [assistant: 'Alpha reply.'], [user: 'After restore.']. No message tells the model that files were restored"
+          ],
+          "sessionFile": "6 records appended, as in rewind-conversation-120x40.json: user 'After restore.' whose parentUuid is the system turn_duration record that ends the 'Alpha topic.' turn; the last-prompt record with the nil leafUuid and \"explicit\": true; api-request; assistant 'Echo reply.'; system turn_duration; file-history-snapshot (expected.newSnapshot). The records of the two removed turns stay in the file",
+          "files": "{profile}/file-history/{S1}/{hashNotes}@v3 added, 'line one\\nline two\\nline three\\n': the restored notes.txt is backed up again as a new version although its content equals @v1"
+        },
+        {
+          "input": { "text": "/rewind", "keys": ["Enter"], "waitFor": "(current)" },
+          "rows": {
+            "24": "{topRuleFullWidth}",
+            "25": "  Rewind",
+            "27": "  Restore the code and/or conversation to the point before…",
+            "29": "    Alpha topic.",
+            "30": "    No code changes",
+            "32": "    After restore.",
+            "33": "    No code changes",
+            "35": "  ❯ (current)",
+            "39": "  ↑/↓ to navigate · Enter to continue · Esc to cancel"
+          },
+          "note": "the two removed prompts are no longer entries"
+        },
+        {
+          "input": { "keys": ["Esc", "Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0,
+          "sessionFile": "58 records: cost-state, last-prompt 'After restore.', api-request-route and cost-state are appended"
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "files": {
+      "workspace": "before the restore notes.txt (edited) and new.txt; after it and after the next prompt only notes.txt, with its original three lines",
+      "profile": "projects/{keyA}/{S1}.jsonl: 48 records before and after the restore, 54 after the next prompt, 58 after exit. file-history/{S1}/: {hashNotes}@v1 and @v2 before and after the restore, plus {hashNotes}@v3 after the next prompt; never a backup file for new.txt"
+    },
+    "newSnapshot": {
+      "type": "file-history-snapshot",
+      "messageId": "{uuid of 'After restore.'}",
+      "snapshot": {
+        "messageId": "{uuid of 'After restore.'}",
+        "trackedFileBackups": {
+          "new.txt": { "backupFileName": null, "version": 2, "backupTime": "{time}", "realParentDir": "{workspace}" },
+          "notes.txt": { "backupFileName": "{hashNotes}@v3", "version": 3, "backupTime": "{time}", "realParentDir": "{workspace}" }
+        },
+        "timestamp": "{time}"
+      },
+      "isSnapshotUpdate": false
+    },
+    "newSnapshotNote": "a tracked file that does not exist when the snapshot is taken is recorded with backupFileName null and the next version number"
+  },
+  "negativePath": "the cancel is in rewind-picker-open-cancel-120x40.json and rewind-confirmation-120x40.json; failures are in rewind-edges-120x40.json",
+  "staticReading": "Read from the bundle and not measured: the panel has a heading 'Failed to restore the conversation and code:' beside 'Failed to restore the code:' (seen in rewind-edges-120x40.json) and 'Failed to restore the conversation:', and a message 'The file backups are still being copied. Nothing was changed. Try again in a moment.'",
+  "identity": {
+    "substitute": ["{productName}", "{version}", "{logo}"],
+    "undecided": {
+      "fileHistory": "as rewind-backups-120x40.json"
+    }
+  },
+  "normalizations": [
+    "Placeholders and row conventions as in rewind-picker-open-cancel-120x40.json and rewind-conversation-120x40.json."
+  ],
+  "coverage": "Two runs in separate fresh profiles agreed on every step's rows after the normalizations, the exit status, the requests and their messages, the record sequence, the marks (workspace files, backups and their contents, session record counts before the restore, after it and after the next prompt) and the files left. Not covered: a restore to a middle prompt with both options in one session, files outside the workspace, a file in a subfolder the restore has to create again, a restore while a turn is running, and more tracked files than fit the preview line ('<file> and <n> other files' is read from the bundle)."
+}

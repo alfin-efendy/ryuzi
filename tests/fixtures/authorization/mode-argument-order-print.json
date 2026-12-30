@@ -1,0 +1,236 @@
+{
+  "case": "mode-argument-order-print",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "cd7cc116-a6c0-40cf-b002-ac31a2ef2b66",
+  "platform": "Windows",
+  "host": "none: print mode with captured stdout and stderr in a Windows console job",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Inside a command sandbox. Each launch has a fresh home, profile, AppData and temporary directory. The workspace entry in the profile’s .claude.json has hasTrustDialogAccepted true. User settings.json contains {\"disableAutoMode\":\"disable\"}.",
+    "Minimal Windows PATH without Git, a loopback mock and dead loopback HTTP_PROXY and HTTPS_PROXY. NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1.",
+    "No permission rules in settings. Each launch uses the argument order shown, with a single queued text reply.",
+    "The mock serves the six-event scripts listed for each case in order, one per main request.",
+    "mao-plan-allow-first queue-1.sse (msg_mao_1) answers request 1 with \"ORDER_DONE\"",
+    "mao-prompt-first queue-1.sse (msg_mao_2) answers request 1 with \"ORDER_DONE\"",
+    "mao-plan-only queue-1.sse (msg_mao_3) answers request 1 with \"ORDER_DONE\"",
+    "mao-allow-only queue-1.sse (msg_mao_4) answers request 1 with \"ORDER_DONE\""
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse"
+    ]
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "argv": [
+    "--permission-mode",
+    "plan",
+    "--allowedTools",
+    "Bash",
+    "-p",
+    "ORDER_PROMPT",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "mao-plan-allow-first",
+      "argv": [
+        "--permission-mode",
+        "plan",
+        "--allowedTools",
+        "Bash",
+        "-p",
+        "ORDER_PROMPT",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ],
+      "expect": {
+        "providerRequests": 1,
+        "requestShape": "Request 1 offers Bash. safeguards is absent. Plan mode occurs in messages[1].content[0].text.",
+        "textLengths": {
+          "request 1": {
+            "system": [
+              74,
+              62,
+              7135
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text": {
+              "length": 14231,
+              "marker": "Plan mode"
+            }
+          }
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 1,
+          "result": "ORDER_DONE",
+          "permission_denials": []
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "mao-prompt-first",
+      "argv": [
+        "-p",
+        "ORDER_PROMPT",
+        "--permission-mode",
+        "plan",
+        "--allowedTools",
+        "Bash",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ],
+      "expect": {
+        "providerRequests": 1,
+        "requestShape": "Request 1 offers Bash. safeguards is absent. Plan mode occurs in messages[1].content[0].text.",
+        "textLengths": {
+          "request 1": {
+            "system": [
+              74,
+              62,
+              7127
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text": {
+              "length": 14225,
+              "marker": "Plan mode"
+            }
+          }
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 1,
+          "result": "ORDER_DONE",
+          "permission_denials": []
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "mao-plan-only",
+      "argv": [
+        "--permission-mode",
+        "plan",
+        "-p",
+        "ORDER_PROMPT",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ],
+      "expect": {
+        "providerRequests": 1,
+        "requestShape": "Request 1 offers Bash. safeguards is absent. Plan mode occurs in messages[1].content[0].text.",
+        "textLengths": {
+          "request 1": {
+            "system": [
+              74,
+              62,
+              7121
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text": {
+              "length": 14214,
+              "marker": "Plan mode"
+            }
+          }
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 1,
+          "result": "ORDER_DONE",
+          "permission_denials": []
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "mao-allow-only",
+      "argv": [
+        "--allowedTools",
+        "Bash",
+        "-p",
+        "ORDER_PROMPT",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ],
+      "expect": {
+        "providerRequests": 1,
+        "requestShape": "Request 1 offers Bash. safeguards is absent. No Plan mode marker in messages[1].content[0].text.",
+        "textLengths": {
+          "request 1": {
+            "system": [
+              74,
+              62,
+              7123
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text": 9265
+          }
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 1,
+          "result": "ORDER_DONE",
+          "permission_denials": []
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "rule": "All four orders give the same successful result and offer Bash. Only the three launches with --permission-mode plan carry the Plan mode marker. Request 1 lacks safeguards in all four, so classifier_context, permission_mode and user_identity are absent.",
+    "request": "The only request has ORDER_PROMPT in messages[0].content[1].text. The queued text appears in stdout.",
+    "toolsOffered": "Each main request matches fixtures/authorization/bash-default-deny-print.json expected.toolsOffered. No request carries safeguards.",
+    "descriptionLengths": "All requests use fixtures/authorization/subagent-bash-permissions-print.json expected.descriptionLengths for the tools offered, at the paths in expected.descriptionLengthsNote."
+  },
+  "identity": {
+    "undecided": {
+      "provider": "The comparator name, model identifiers and provider environment names belong to the measured launch."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE. {ws} and {profile} are its ws and profile directories. Windows paths use backslashes. {dummyKey} is the disposable credential, {mockPort} the mock port and {sshStub} the Git shell command for the SSH stub.",
+    "Provider arguments describe replay. Requests are numbered from one. Array indices start at zero. Ignore cache_control, volatile identifiers, usage, costs and timing. Lengths count captured Unicode characters before path substitution. The system array counts system[i].text.",
+    "Relative file names are under {ws}. File contents are UTF-8 with LF shown as \\n. A trailing slash denotes a directory. Only the named targets are compared."
+  ],
+  "coverage": "One run per case inside a command sandbox. No tool was called. Approval in plan mode and launches with auto mode enabled are not covered."
+}

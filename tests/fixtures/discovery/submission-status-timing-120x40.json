@@ -1,0 +1,917 @@
+{
+ "case": "submission-status-timing-120x40",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "c3ff8ec3-55f6-42c6-908e-29faab9a00b8",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "fresh profile, home, app data, temporary and workspace directories for each run, all in one run directory under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH (System32, Windows, Wbem, WindowsPowerShell), plus Git for Windows' cmd directory where a case says git is on PATH; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; NO_PROXY=127.0.0.1,localhost; HTTPS_PROXY and HTTP_PROXY at a refusing loopback logger on the node's assigned proxy port (measured: 127.0.0.1:19130), which answers every connection with 403; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok')",
+  "seeded onboarding: before launch 1 the probe wrote the profile's .claude.json (hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters in customApiKeyResponses.approved, and hasTrustDialogAccepted true for the folders a case names, keyed by the path with forward slashes) and settings.json ({\"theme\": \"auto\"}). No onboarding screen or trust dialog was shown",
+  "launch 1 of every run is the seeded profile's first start: the composer, 8 s idle, then Ctrl+C twice. In it the comparator tried the official plugin marketplace through the proxy (CONNECT downloads.claude.ai:443, and CONNECT github.com:443 when git is on PATH), which the logger refused; the attempt is recorded in .claude.json with a retry time. The measured launches are relaunches into that profile and workspace. Precondition (fixtures/discovery/warmup-marketplace-record-120x40.json, evidence 43c5b924-c44d-453c-b6a5-bc19eee4b0ef): the measured launches' empty proxyEvents hold only because launch 1 recorded the marketplace attempt in .claude.json (officialMarketplaceAutoInstallAttempted true, a next retry time after the measured launch's start) before its Ctrl+C. On an idle machine that took under 1 s from the composer's first frame; with every logical processor busy it took up to 8.6 s, past the 8 s idle, so a run that repeats this case checks the record before the measured launch instead of relying on the idle time. Without the record the measured launch makes the attempt itself and its proxyEvents are not empty; without git the attempt is the single CONNECT downloads.claude.ai:443 and the record's fail reason is git_unavailable (this fixture's rows were not re-run without the record)",
+  "API key profile without a claude.ai account; default model and effort; ANTHROPIC_API_KEY held a dummy key beginning 'sk-ant-api03-', sent as x-api-key with no Authorization header; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset",
+  "keys are win32-input-mode records; typed text is sent in one write",
+  "a probe watcher polled the profile's top level, sessions/ and backups/ and the temporary directory's claude/ tree about once a millisecond in every launch (as in evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc)",
+  "the workspace is not a git repository and holds README.md ('# Probe workspace' and one line), .claude/agents/probe-agent.md (name probe-agent, description 'Probe agent for mention tests') and .claude/commands/probe-cmd.md (description 'Probe project command', body 'Say the word probe.'); git is not on PATH",
+  "each measured submission runs in its own relaunch (launches 2 to 5); the text was typed in one write 2.93 to 2.95 s after the composer's first frame, and Enter followed 1.63 to 1.67 s later (watcher and harness times of this evidence)",
+  "the mock answers every request with a streamed 'ok' at once; a turn therefore lasts well under a second"
+ ],
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [],
+ "stdinUtf8": null,
+ "summary": "when sessions/{pid}.json changes status for a plain prompt, /help, a project command and an agent mention: observed only (ADR 0015)",
+ "contributions": {
+  ".claude/agents/probe-agent.md": "---\nname: probe-agent\ndescription: Probe agent for mention tests\n---\nYou are the probe agent. Reply briefly.\n",
+  ".claude/commands/probe-cmd.md": "---\ndescription: Probe project command\n---\nSay the word probe.\n"
+ },
+ "statusRule": "a submission that sends a turn (a plain prompt, a project command, an agent mention) rewrites sessions/{pid}.json with status 'busy' after the Enter and with 'idle' when the turn ends; each rewrite changes status, statusUpdatedAt and updatedAt only. /help never writes 'busy': it writes status 'waiting' with waitingFor 'dialog open' when the panel opens and 'idle' (waitingFor removed) when Esc closes it. No other rewrite of the file came between the start-up 'idle' and exit in these launches, and none changed name or sessionId",
+ "decision": "ADR 0015: the session files are timed effects, observed and not compared. sessionTimeline lists, for each launch, every change of sessions/ the watcher saw, in order, with the fields of sessions/{pid}.json after it. 'after' names the event it is timed from (the composer's first frame, or the latest input write before it, as step label and key); observedMs gives the smallest and the largest time seen in the two runs (a single value when they were equal after rounding). These are observations, not bounds",
+ "comparison": "In the same evidence and read with the same tool, the 22 submissions of fixtures/discovery/mention-submit-git-changes-120x40.json and fixtures/discovery/mention-file-kinds-120x40.json (prompts with an @ file mention, each in its own relaunch, whose first input came 1.83 to 1.86 s after the composer's first frame) wrote 'busy' 36.1 to 102.8 ms after the Enter and 'idle' 159.0 to 307.7 ms after it. Here 'busy' came later in all six submissions that send a turn (see sessionTimeline). What delays it was not measured. sessionFiles in fixtures/discovery/slash-menu-120x40.json gives 35 to 65 ms for the prompts with a file mention of 5efc55bc-0612-4c5c-bad2-d1797bc287fc, and the F03 ticket records 98.5 to 104.7 ms for an agent-mention or project-command submission from the verification of 54a402e. None of these is a bound",
+ "launches": [
+  {
+   "name": "launch-2: hello there",
+   "steps": [
+    {
+     "input": {
+      "text": "hello there"
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ hello there",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 4000
+     },
+     "rows": {
+      "rowRange": [
+       4,
+       39
+      ],
+      "6": "❯ hello there",
+      "8": "● ok",
+      "10": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "a plain prompt: one turn, answered 'ok'"
+    }
+   ],
+   "files": {
+    "profile": [
+     "added history.jsonl",
+     "added projects",
+     "added projects/{projectKey}",
+     "added projects/{projectKey}/memory",
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "mockRequests": [
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-haiku-5-5",
+     "stream": true,
+     "tools": 0,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "<session>\nhello there\n</session>{titleInstruction}"
+       ]
+      }
+     ]
+    },
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-opus-5-5",
+     "stream": true,
+     "tools": 15,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "{attributionReminder}",
+        "hello there"
+       ]
+      },
+      {
+       "role": "system",
+       "content": [
+        "{environmentBlock: 'Is a git repository: false', 'Shell: bash'}"
+       ]
+      }
+     ]
+    }
+   ],
+   "proxyEvents": [],
+   "sessionTimeline": [
+    {
+     "change": "added",
+     "file": "sessions/{pid}.{hash}.key.tmp.{hex8}",
+     "after": "first frame",
+     "observedMs": [
+      -184,
+      -182
+     ]
+    },
+    {
+     "change": "added",
+     "file": "sessions/{pid}.{hash}.key",
+     "after": "first frame",
+     "observedMs": [
+      -183,
+      -180
+     ]
+    },
+    {
+     "change": "removed",
+     "file": "sessions/{pid}.{hash}.key.tmp.{hex8}",
+     "after": "first frame",
+     "observedMs": [
+      -183,
+      -180
+     ]
+    },
+    {
+     "change": "added",
+     "file": "sessions/{pid}.json",
+     "fields": {
+      "sessionId": "{sessionId 1}",
+      "name": "ws-{hex2}",
+      "nameSource": "derived"
+     },
+     "after": "first frame",
+     "observedMs": [
+      -112,
+      -106
+     ]
+    },
+    {
+     "change": "modified",
+     "file": "sessions/{pid}.json",
+     "fields": {
+      "status": "idle",
+      "sessionId": "{sessionId 1}",
+      "name": "ws-{hex2}",
+      "nameSource": "derived"
+     },
+     "changedKeys": [
+      "status",
+      "statusUpdatedAt",
+      "updatedAt"
+     ],
+     "after": "first frame",
+     "observedMs": [
+      26,
+      27
+     ]
+    },
+    {
+     "change": "modified",
+     "file": "sessions/{pid}.json",
+     "fields": {
+      "status": "busy",
+      "sessionId": "{sessionId 1}",
+      "name": "ws-{hex2}",
+      "nameSource": "derived"
+     },
+     "changedKeys": [
+      "status",
+      "statusUpdatedAt",
+      "updatedAt"
+     ],
+     "after": "p2 key:Enter",
+     "observedMs": [
+      132,
+      138
+     ]
+    },
+    {
+     "change": "modified",
+     "file": "sessions/{pid}.json",
+     "fields": {
+      "status": "idle",
+      "sessionId": "{sessionId 1}",
+      "name": "ws-{hex2}",
+      "nameSource": "derived"
+     },
+     "changedKeys": [
+      "status",
+      "statusUpdatedAt",
+      "updatedAt"
+     ],
+     "after": "p2 key:Enter",
+     "observedMs": [
+      179,
+      189
+     ]
+    },
+    {
+     "change": "removed",
+     "file": "sessions/{pid}.json",
+     "after": "q key:Ctrl+C",
+     "observedMs": [
+      8,
+      10
+     ]
+    },
+    {
+     "change": "removed",
+     "file": "sessions/{pid}.{hash}.key",
+     "after": "q key:Ctrl+C",
+     "observedMs": [
+      10,
+      11
+     ]
+    }
+   ]
+  },
+  {
+   "name": "launch-3: /help",
+   "steps": [
+    {
+     "input": {
+      "text": "/help"
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ /help",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 2000
+     },
+     "rows": {
+      "rowRange": [
+       24,
+       39
+      ],
+      "24": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+      "25": "  Help  General   Commands   Custom commands",
+      "39": "  ←/→ to switch · Esc to close",
+      "panel": "rows 26-38 hold the General tab of fixtures/terminal/help-120x40.json (not repeated here)"
+     },
+     "note": "the help panel opens; nothing is sent to the model"
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ],
+      "waitMs": 2000
+     },
+     "rows": {
+      "rowRange": [
+       4,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "the panel closes and the composer returns empty; the transcript holds nothing"
+    }
+   ],
+   "files": {
+    "profile": [
+     "modified history.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "sessionTimeline": [
+    {
+     "change": "added",
+     "file": "sessions/{pid}.{hash}.key.tmp.{hex8}",
+     "after": "first frame",
+     "observedMs": [
+      -237,
+      -201
+     ]
+    },
+    {
+     "change": "added",
+     "file": "sessions/{pid}.{hash}.key",
+     "after": "first frame",
+     "observedMs": [
+      -236,
+      -198
+     ]
+    },
+    {
+     "change": "removed",
+     "file": "sessions/{pid}.{hash}.key.tmp.{hex8}",
+     "after": "first frame",
+     "observedMs": [
+      -236,
+      -198
+     ]
+    },
+    {
+     "change": "added",
+     "file": "sessions/{pid}.json",
+     "fields": {
+      "sessionId": "{sessionId 1}",
+      "name": "ws-{hex2}",
+      "nameSource": "derived"
+     },
+     "after": "first frame",
+     "observedMs": [
+      -139,
+      -117
+     ]
+    },
+    {
+     "change": "modified",
+     "file": "sessions/{pid}.json",
+     "fields": {
+      "status": "idle",
+      "sessionId": "{sessionId 1}",
+      "name": "ws-{hex2}",
+      "nameSource": "derived"
+     },
+     "changedKeys": [
+      "status",
+      "statusUpdatedAt",
+      "updatedAt"
+     ],
+     "after": "first frame",
+     "observedMs": [
+      28,
+      30
+     ]
+    },
+    {
+     "change": "modified",
+     "file": "sessions/{pid}.json",
+     "fields": {
+      "status": "waiting",
+      "waitingFor": "dialog open",
+      "sessionId": "{sessionId 1}",
+      "name": "ws-{hex2}",
+      "nameSource": "derived"
+     },
+     "changedKeys": [
+      "status",
+      "statusUpdatedAt",
+      "updatedAt",
+      "waitingFor"
+     ],
+     "after": "h2 key:Enter",
+     "observedMs": [
+      44,
+      47
+     ]
+    },
+    {
+     "change": "modified",
+     "file": "sessions/{pid}.json",
+     "fields": {
+      "status": "idle",
+      "sessionId": "{sessionId 1}",
+      "name": "ws-{hex2}",
+      "nameSource": "derived"
+     },
+     "changedKeys": [
+      "status",
+      "statusUpdatedAt",
+      "updatedAt",
+      "waitingFor"
+     ],
+     "after": "h3 key:Esc",
+     "observedMs": [
+      70,
+      79
+     ]
+    },
+    {
+     "change": "removed",
+     "file": "sessions/{pid}.json",
+     "after": "q key:Ctrl+C",
+     "observedMs": [
+      9,
+      10
+     ]
+    },
+    {
+     "change": "removed",
+     "file": "sessions/{pid}.{hash}.key",
+     "after": "q key:Ctrl+C",
+     "observedMs": [
+      10,
+      11
+     ]
+    }
+   ]
+  },
+  {
+   "name": "launch-4: /probe-cmd",
+   "steps": [
+    {
+     "input": {
+      "text": "/probe-cmd"
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ /probe-cmd",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 4000
+     },
+     "rows": {
+      "rowRange": [
+       4,
+       39
+      ],
+      "6": "❯ /probe-cmd",
+      "8": "● ok",
+      "10": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "a project command: the transcript shows the command, the request carries the command's body after the command tags"
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "mockRequests": [
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-haiku-5-5",
+     "stream": true,
+     "tools": 0,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "<session>\n/probe-cmd\nProbe project command\n</session>{titleInstruction}"
+       ]
+      }
+     ]
+    },
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-opus-5-5",
+     "stream": true,
+     "tools": 15,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "{attributionReminder}",
+        "<command-message>probe-cmd</command-message>\n<command-name>/probe-cmd</command-name>\n",
+        "Say the word probe.\n"
+       ]
+      },
+      {
+       "role": "system",
+       "content": [
+        "{environmentBlock: 'Is a git repository: false', 'Shell: bash'}"
+       ]
+      }
+     ]
+    }
+   ],
+   "proxyEvents": [],
+   "sessionTimeline": [
+    {
+     "change": "added",
+     "file": "sessions/{pid}.{hash}.key.tmp.{hex8}",
+     "after": "first frame",
+     "observedMs": [
+      -192,
+      -169
+     ]
+    },
+    {
+     "change": "added",
+     "file": "sessions/{pid}.{hash}.key",
+     "after": "first frame",
+     "observedMs": [
+      -189,
+      -167
+     ]
+    },
+    {
+     "change": "removed",
+     "file": "sessions/{pid}.{hash}.key.tmp.{hex8}",
+     "after": "first frame",
+     "observedMs": [
+      -189,
+      -167
+     ]
+    },
+    {
+     "change": "added",
+     "file": "sessions/{pid}.json",
+     "fields": {
+      "sessionId": "{sessionId 1}",
+      "name": "ws-{hex2}",
+      "nameSource": "derived"
+     },
+     "after": "first frame",
+     "observedMs": [
+      -114,
+      -102
+     ]
+    },
+    {
+     "change": "modified",
+     "file": "sessions/{pid}.json",
+     "fields": {
+      "status": "idle",
+      "sessionId": "{sessionId 1}",
+      "name": "ws-{hex2}",
+      "nameSource": "derived"
+     },
+     "changedKeys": [
+      "status",
+      "statusUpdatedAt",
+      "updatedAt"
+     ],
+     "after": "first frame",
+     "observedMs": [
+      25,
+      27
+     ]
+    },
+    {
+     "change": "modified",
+     "file": "sessions/{pid}.json",
+     "fields": {
+      "status": "busy",
+      "sessionId": "{sessionId 1}",
+      "name": "ws-{hex2}",
+      "nameSource": "derived"
+     },
+     "changedKeys": [
+      "status",
+      "statusUpdatedAt",
+      "updatedAt"
+     ],
+     "after": "c2 key:Enter",
+     "observedMs": [
+      136,
+      157
+     ]
+    },
+    {
+     "change": "modified",
+     "file": "sessions/{pid}.json",
+     "fields": {
+      "status": "idle",
+      "sessionId": "{sessionId 1}",
+      "name": "ws-{hex2}",
+      "nameSource": "derived"
+     },
+     "changedKeys": [
+      "status",
+      "statusUpdatedAt",
+      "updatedAt"
+     ],
+     "after": "c2 key:Enter",
+     "observedMs": [
+      189,
+      216
+     ]
+    },
+    {
+     "change": "removed",
+     "file": "sessions/{pid}.json",
+     "after": "q key:Ctrl+C",
+     "observedMs": [
+      9,
+      10
+     ]
+    },
+    {
+     "change": "removed",
+     "file": "sessions/{pid}.{hash}.key",
+     "after": "q key:Ctrl+C",
+     "observedMs": [
+      10
+     ]
+    }
+   ]
+  },
+  {
+   "name": "launch-5: @\"probe-agent (agent)\" say hello",
+   "steps": [
+    {
+     "input": {
+      "text": "@\"probe-agent (agent)\" say hello"
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ @\"probe-agent (agent)\" say hello",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 4000
+     },
+     "rows": {
+      "rowRange": [
+       4,
+       39
+      ],
+      "6": "❯ @\"probe-agent (agent)\" say hello",
+      "8": "● ok",
+      "10": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "an agent mention: the request carries the agent mention reminder; the mock's 'ok' ends the turn without starting the agent"
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "mockRequests": [
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-haiku-5-5",
+     "stream": true,
+     "tools": 0,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "<session>\n@\"probe-agent (agent)\" say hello\n</session>{titleInstruction}"
+       ]
+      }
+     ]
+    },
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-opus-5-5",
+     "stream": true,
+     "tools": 15,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "{attributionReminder}",
+        "@\"probe-agent (agent)\" say hello"
+       ]
+      },
+      {
+       "role": "system",
+       "content": [
+        "{agentMentionReminder: 'probe-agent'}\n\n{environmentBlock: 'Is a git repository: false', 'Shell: bash'}"
+       ]
+      }
+     ]
+    }
+   ],
+   "proxyEvents": [],
+   "sessionTimeline": [
+    {
+     "change": "added",
+     "file": "sessions/{pid}.{hash}.key.tmp.{hex8}",
+     "after": "first frame",
+     "observedMs": [
+      -184,
+      -182
+     ]
+    },
+    {
+     "change": "added",
+     "file": "sessions/{pid}.{hash}.key",
+     "after": "first frame",
+     "observedMs": [
+      -182,
+      -180
+     ]
+    },
+    {
+     "change": "removed",
+     "file": "sessions/{pid}.{hash}.key.tmp.{hex8}",
+     "after": "first frame",
+     "observedMs": [
+      -182,
+      -180
+     ]
+    },
+    {
+     "change": "added",
+     "file": "sessions/{pid}.json",
+     "fields": {
+      "sessionId": "{sessionId 1}",
+      "name": "ws-{hex2}",
+      "nameSource": "derived"
+     },
+     "after": "first frame",
+     "observedMs": [
+      -108
+     ]
+    },
+    {
+     "change": "modified",
+     "file": "sessions/{pid}.json",
+     "fields": {
+      "status": "idle",
+      "sessionId": "{sessionId 1}",
+      "name": "ws-{hex2}",
+      "nameSource": "derived"
+     },
+     "changedKeys": [
+      "status",
+      "statusUpdatedAt",
+      "updatedAt"
+     ],
+     "after": "first frame",
+     "observedMs": [
+      35,
+      36
+     ]
+    },
+    {
+     "change": "modified",
+     "file": "sessions/{pid}.json",
+     "fields": {
+      "status": "busy",
+      "sessionId": "{sessionId 1}",
+      "name": "ws-{hex2}",
+      "nameSource": "derived"
+     },
+     "changedKeys": [
+      "status",
+      "statusUpdatedAt",
+      "updatedAt"
+     ],
+     "after": "g2 key:Enter",
+     "observedMs": [
+      134,
+      143
+     ]
+    },
+    {
+     "change": "modified",
+     "file": "sessions/{pid}.json",
+     "fields": {
+      "status": "idle",
+      "sessionId": "{sessionId 1}",
+      "name": "ws-{hex2}",
+      "nameSource": "derived"
+     },
+     "changedKeys": [
+      "status",
+      "statusUpdatedAt",
+      "updatedAt"
+     ],
+     "after": "g2 key:Enter",
+     "observedMs": [
+      181,
+      188
+     ]
+    },
+    {
+     "change": "removed",
+     "file": "sessions/{pid}.json",
+     "after": "q key:Ctrl+C",
+     "observedMs": [
+      9,
+      10
+     ]
+    },
+    {
+     "change": "removed",
+     "file": "sessions/{pid}.{hash}.key",
+     "after": "q key:Ctrl+C",
+     "observedMs": [
+      11
+     ]
+    }
+   ]
+  }
+ ],
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/slash-menu-120x40.json and fixtures/discovery/mention-submit-120x40.json: {productName}, {assistantName}, {activeModelLabel} and {instructionsFile} in built-in descriptions, {ruleFullWidth}, {padTo118}, {bundledSkillDescription '/name'} and {agentRow 'name'} for a built-in agent's mention row (' selected' when the row starts with '  ❯ '). {workspace} is the launch folder and {runDir} the run directory that holds the profile, home, temporary and workspace directories, both with backslashes. {logo}, {version} and {billingLabel} follow fixtures/terminal/relaunch-trusted-workspace.json.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), as in fixtures/terminal/composer-editing-120x40.json; prompt echoes in the transcript use an ordinary space. drawnCursor is the single inverse cell the comparator draws as its cursor.",
+  "Step inputs: text is typed in one write at the cursor. afterDraft \"\" means the driver first deleted the draft that the previous step left with Backspace presses (two more than its length) and typed the text into the empty composer. A text step without afterDraft is typed into the draft the previous step left, which is empty at the start of a launch. keys are sent in order. repeat n sends the keys n times, one press at a time once the screen has settled; 'selected' lists the selection after each press. Rows are read about 500 ms after the output that followed the input settled (400 ms of quiet), unless waitMs says otherwise.",
+  "Row 35, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json. Row 35 is listed only when a menu row or notice holds it; footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch added, modified or removed, read from the step snapshots and the watcher (the key file's temporary sessions/{pid}.{hash}.key.tmp.{hex8} is left out, as in the earlier fixtures); timedTemp lists the file-watch probe claude/fswatch-probe-{hex12}/ and its file probe, read from the watcher. Both are timed effects, observed but not compared (ADR 0015); sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid}, {hash} and {hex12} and gives the order of the writes.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
+  "In mockRequests, {titleInstruction}, {attributionReminder}, {environmentBlock} and {agentMentionReminder: 'name'} stand for comparator text that is not copied, as in fixtures/discovery/mention-submit-120x40.json and fixtures/discovery/agent-mentions-120x40.json. A project command's request carries the command tags and the command's body as in fixtures/discovery/project-commands-120x40.json.",
+  "In sessionTimeline, {sessionId n} is the n-th session ID of the launch and 'ws-{hex2}' the derived name: 'ws-' and two hexadecimal digits. Times are the watcher's detection times. A second sighting of a just-created file with the same content (the watcher read a size of 0 first) is left out, as in sessionFiles.remeasure of fixtures/discovery/slash-menu-120x40.json.",
+  "{verb}, {seconds} and {clock} in the completion line vary and are not compared."
+ ],
+ "coverage": "Two runs in fresh run directories (run-busy-1 and run-busy-2 of this evidence) agreed on every listed row, file change, mock request, proxy event and the order and fields of every session-file change, after the normalizations; the times differ and are given as observed. Unverified: a turn that lasts longer (a slow or streaming answer, tool calls, an agent that runs), an interrupted turn, a command that opens a picker, a skill, a bash ('!') command, a submission while busy, and the classic renderer."
+}

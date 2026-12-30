@@ -1,0 +1,77 @@
+{
+  "case": "print-effort-levels",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "2eb218ce-ff2c-49c0-a152-13b2819b9e38",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "the conditions of fixtures/print/input-and-value-errors.json: fresh profile, workspace, home and temporary directories per run under a probe root on another drive, the home directory being the workspace's parent; no directory from the probe root up to the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; project instruction-file discovery disabled; a dummy key and the loopback recording mock (tools/mock-provider) answering every Messages request with the streamed reply 'Mock reply.'; ANTHROPIC_MODEL=claude-opus-5-5; environment built from scratch; telemetry, nonessential traffic and updates disabled; color disabled",
+    "no settings file, so no effort setting other than the option",
+    "HTTPS_PROXY and HTTP_PROXY at a refusing logger on the node's assigned loopback port; NO_PROXY=127.0.0.1,localhost. The logger recorded no connection, and a 25 ms sample of the TCP table showed only loopback connections to the mock",
+    "piped stdin, closed at once; the prompt 'Reply with one line.' is an argument",
+    "the process shares the harness's console and starts suspended inside a job object, so every process that joins its job is counted"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "ANTHROPIC_MODEL": "claude-opus-5-5",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argvPrefix": ["-p", "Reply with one line."],
+  "cases": [
+    { "argvSuffix": ["--effort", "low"], "request": { "model": "claude-opus-5-5", "output_config": { "effort": "low" } } },
+    { "argvSuffix": ["--effort", "medium"], "request": { "model": "claude-opus-5-5", "output_config": { "effort": "medium" } } },
+    { "argvSuffix": ["--effort", "high"], "request": { "model": "claude-opus-5-5", "output_config": { "effort": "high" } } },
+    { "argvSuffix": ["--effort", "xhigh"], "request": { "model": "claude-opus-5-5", "output_config": { "effort": "xhigh" } } },
+    { "argvSuffix": ["--effort", "max"], "request": { "model": "claude-opus-5-5", "output_config": { "effort": "max" } } },
+    { "argvSuffix": ["--effort", "med"], "request": { "model": "claude-opus-5-5", "output_config": { "effort": "medium" } }, "note": "an accepted alias" },
+    { "argvSuffix": [], "request": { "model": "claude-opus-5-5", "output_config": { "effort": "medium" } }, "note": "no option: the model's default effort" },
+    {
+      "argvSuffix": ["--effort", "nope"],
+      "request": { "model": "claude-opus-5-5", "output_config": { "effort": "medium" } },
+      "stderrUtf8": "Warning: Unknown --effort value 'nope' — ignoring it and using the default effort. Valid values: low, medium, high, xhigh, max.\n",
+      "note": "an unknown value is not a parser error: the warning goes to stderr while the options are parsed (111-113 ms after the start, before the request at 386-416 ms; not compared), the default effort is sent, and the reply and exit status are those of a valid value"
+    },
+    {
+      "argvSuffix": ["--model", "claude-sonnet-4-6", "--effort", "xhigh"],
+      "request": { "model": "claude-sonnet-4-6", "max_tokens": 32000, "output_config": { "effort": "high" } },
+      "note": "this model does not take xhigh: the request carries high, with no warning on stderr"
+    },
+    {
+      "argvSuffix": ["--model", "claude-sonnet-4-6", "--effort", "max"],
+      "request": { "model": "claude-sonnet-4-6", "max_tokens": 32000, "output_config": { "effort": "max" } },
+      "note": "max is sent unchanged to this model"
+    }
+  ],
+  "expected": {
+    "stdoutUtf8": "Mock reply.\n",
+    "stderrUtf8": "empty, except the unknown-value case",
+    "exitCode": 0,
+    "providerRequests": 1,
+    "request": {
+      "claude-opus-5-5": {
+        "max_tokens": 128000,
+        "thinking": { "type": "adaptive", "display": "omitted" },
+        "anthropic-beta": "claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24"
+      },
+      "claude-sonnet-4-6": {
+        "max_tokens": 32000,
+        "thinking": { "type": "adaptive", "display": "omitted" },
+        "anthropic-beta": "claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24"
+      },
+      "constant": "Only output_config.effort changes with the option; max_tokens, thinking and the beta list follow the model"
+    },
+    "entriesAfterExit": "fixtures/print/stdin-text.json expected.entriesAfterExit, the file-watch probe under the timed rule of fixtures/print/file-watch-probe-timing.json; no settings file is written: --effort applies to this invocation only",
+    "processes": { "created": 1, "runningAfterExit": 0 },
+    "credentialStore": "no Windows Credential Manager target added or removed"
+  },
+  "staticReading": "--effort's argument parser lower-cases and trims the value, maps aliases such as med, and accepts low, medium, high, xhigh and max; any other value produces the warning above and leaves the option unset. Which levels a model takes comes from the comparator's built-in model catalog.",
+  "multiProvider": "Ryuzi maps effort per Provider and model from its own catalog or configuration (ADR 0001); the comparator's per-model capping is recorded, not prescribed. A level a Provider cannot apply must not be reported as applied (an earlier ticket).",
+  "identity": "The warning names no product. The model IDs are probe inputs from the comparator's catalog.",
+  "normalizations": [
+    "{dummyKey} and {mockPort} are per run. The dash in the warning is U+2014, encoded as UTF-8 E2 80 94.",
+    "Only the request fields listed are compared; the system prompt, tool definitions and reminders are bundled assets."
+  ],
+  "coverage": "Ten argument lists, twice each in fresh profiles; the runs agreed on stdout, stderr, exit status, every request field listed, the directory listings and the session file's record types. Not covered: an effort setting in settings.json or CLAUDE_CODE_EFFORT_LEVEL against the option, a numeric effort, and effort in an interactive session (fixtures/selection/effort-command-120x40.json)."
+}

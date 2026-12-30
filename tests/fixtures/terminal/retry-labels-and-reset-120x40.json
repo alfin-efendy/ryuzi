@@ -1,0 +1,760 @@
+{
+  "case": "retry-labels-and-reset-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "d38136c2-517b-4f53-804c-0636cd21724c",
+  "platform": "Windows",
+  "host": "conpty-capture 0.1.0 on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "conditions": [
+    "Measured 2026-12-15 inside a command sandbox. Each run has its own home, profile, temporary directory and trusted workspace. The profile is onboarded. Its settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The scenario inherits no environment variables. HOME and USERPROFILE point to the run home, CLAUDE_CONFIG_DIR to its profile, TEMP and TMP to its temp directory. The working directory is its ws subdirectory. WT_SESSION is set. HTTP_PROXY and HTTPS_PROXY point to a dead loopback proxy. NO_PROXY=127.0.0.1,localhost. NO_COLOR, DISABLE_TELEMETRY, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, DISABLE_AUTOUPDATER, CLAUDE_CODE_DISABLE_CLAUDE_MDS and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL are 1. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND uses the harness stub.",
+    "The loopback Python mock reads one queued script per main request in order. Its arguments describe the queue and routing from the case and captures. Title requests get ok. ANTHROPIC_BASE_URL points at the mock and ANTHROPIC_API_KEY holds a dummy key. The default renderer starts in manual mode. The driver waits for the composer and sleeps 1500 ms before start.",
+    "The 429 reset header was set to Unix seconds at queue preparation plus 31 hours."
+  ],
+  "provider": {
+    "tool": "pymock_c05b.py",
+    "args": [
+      "--port",
+      "{mockPort}",
+      "--log",
+      "{out}\\mock.jsonl",
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "{providerPlan}"
+    ]
+  },
+  "scripts": {
+    "retry-labels-529-queue-1": "@header retry-after: 3\n@status 529\n{\"type\": \"error\", \"error\": {\"type\": \"overloaded_error\", \"message\": \"RETRY_LABEL_ERROR\"}}",
+    "retry-labels-529-queue-4": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_rl_529\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"RETRY_LABEL_DONE\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "retry-labels-503-queue-1": "@header retry-after: 3\n@status 503\n{\"type\": \"error\", \"error\": {\"type\": \"api_error\", \"message\": \"RETRY_LABEL_ERROR\"}}",
+    "retry-labels-503-queue-4": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_rl_503\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"RETRY_LABEL_DONE\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "retry-labels-429-queue-1": "@header retry-after: 3\n@header anthropic-ratelimit-unified-status: rejected\n@header anthropic-ratelimit-unified-representative-claim: seven_day\n@header anthropic-ratelimit-unified-reset: {resetEpoch}\n@status 429\n{\"type\": \"error\", \"error\": {\"type\": \"rate_limit_error\", \"message\": \"RETRY_LABEL_LIMIT\"}}",
+    "retry-labels-429-queue-2": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_rl_429\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"RETRY_LABEL_DONE\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n"
+  },
+  "variants": [
+    {
+      "variant": "retry-labels-529",
+      "runs": [
+        "retry-labels-529/run-1"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "{script:retry-labels-529-queue-1}",
+        "--queue-events",
+        "{script:retry-labels-529-queue-1}",
+        "--queue-events",
+        "{script:retry-labels-529-queue-1}",
+        "--queue-events",
+        "{script:retry-labels-529-queue-4}"
+      ],
+      "steps": [
+        {
+          "labels": [
+            "type-rl"
+          ],
+          "input": {
+            "text": "RETRY_LABEL_INPUT",
+            "atMs": 4860
+          }
+        },
+        {
+          "labels": [
+            "submit-rl"
+          ],
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "atMs": 5282
+          }
+        },
+        {
+          "labels": [
+            "wait-1"
+          ],
+          "rows": {
+            "6": "❯ RETRY_LABEL_INPUT",
+            "34": "as in fixtures/terminal/queued-input-during-529-wait-120x40.json#/variants/0/steps/4/rows/34 with {n} = 1",
+            "39": "as in fixtures/authorization/turn-keys-120x40.json#/cases/7/held/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 27,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          },
+          "observedMs": 8042
+        },
+        {
+          "labels": [
+            "wait-2"
+          ],
+          "rows": {
+            "34": "as in fixtures/terminal/esc-during-retry-wait-120x40.json#/steps/1/rows/34 with {n} = 3"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 27,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          },
+          "observedMs": 10078
+        },
+        {
+          "labels": [
+            "wait-3"
+          ],
+          "rows": {
+            "8": "as in fixtures/terminal/error-placeholder-120x40.json#/variants/10/expected/finalRows/8",
+            "9": "as in fixtures/terminal/error-placeholder-120x40.json#/variants/10/expected/finalRows/9",
+            "34": "",
+            "35": "",
+            "37": "as in fixtures/terminal/error-placeholder-120x40.json#/variants/10/expected/finalRows/37",
+            "39": "as in fixtures/access/no-key-configured-model-launch-120x40.json#/cases/0/steps/2/rows/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 19510
+        },
+        {
+          "labels": [
+            "settled"
+          ],
+          "rows": {},
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 36851
+        },
+        {
+          "labels": [
+            "exit-1"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 36853
+          }
+        },
+        {
+          "labels": [
+            "exit-2"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 37330
+          }
+        }
+      ],
+      "expected": {
+        "providerRequests": "Count as in fixtures/terminal/error-placeholder-120x40.json#/variants/10/expected/mainRequests",
+        "titleRequests": [
+          {
+            "seq": 1,
+            "systemCharacters": [
+              70,
+              57,
+              3059
+            ],
+            "messages[0].content[0]": {
+              "characters": 218,
+              "markers": [
+                "RETRY_LABEL_INPUT"
+              ]
+            }
+          }
+        ],
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "RETRY_LABEL_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "status": 529,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": "same as main request 1",
+            "response": {
+              "status": 529,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": "same as main request 2",
+            "response": {
+              "status": 529,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          }
+        ],
+        "prose": {
+          "systemCharacters": [
+            70,
+            57,
+            7386
+          ],
+          "attributionReminderCharacters": 580,
+          "environmentCharacters": 10367,
+          "markers": []
+        },
+        "observedRequestMs": [
+          5455,
+          8672,
+          12176
+        ],
+        "observedGapsMs": [
+          3217,
+          3504
+        ],
+        "note": "Neither the third wait nor the success marker matched.",
+        "exitCode": 0
+      }
+    },
+    {
+      "variant": "retry-labels-503",
+      "runs": [
+        "retry-labels-503/run-1"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "{script:retry-labels-503-queue-1}",
+        "--queue-events",
+        "{script:retry-labels-503-queue-1}",
+        "--queue-events",
+        "{script:retry-labels-503-queue-1}",
+        "--queue-events",
+        "{script:retry-labels-503-queue-4}"
+      ],
+      "steps": [
+        {
+          "labels": [
+            "type-rl"
+          ],
+          "input": {
+            "text": "RETRY_LABEL_INPUT",
+            "atMs": 4735
+          }
+        },
+        {
+          "labels": [
+            "submit-rl"
+          ],
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "atMs": 5157
+          }
+        },
+        {
+          "labels": [
+            "wait-1"
+          ],
+          "rows": {
+            "6": "❯ RETRY_LABEL_INPUT",
+            "34": "as in fixtures/terminal/queued-input-during-529-wait-120x40.json#/variants/0/steps/4/rows/34 with {n} = 1",
+            "39": "as in fixtures/authorization/turn-keys-120x40.json#/cases/7/held/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 27,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          },
+          "observedMs": 7986
+        },
+        {
+          "labels": [
+            "wait-2"
+          ],
+          "rows": {
+            "34": "as in fixtures/terminal/esc-during-retry-wait-120x40.json#/steps/1/rows/34 with {n} = 2"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 27,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          },
+          "observedMs": 10502
+        },
+        {
+          "labels": [
+            "wait-3"
+          ],
+          "rows": {
+            "34": "✻ 503 RETRY_LABEL_ERROR · retrying in 2s · attempt 3/10",
+            "35": "",
+            "39": "as in fixtures/authorization/bash-process-control-120x40.json#/steps/0/rows/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 39,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          },
+          "observedMs": 13484
+        },
+        {
+          "labels": [
+            "settled"
+          ],
+          "rows": {
+            "8": "● RETRY_LABEL_DONE",
+            "10": "✻ Crunched for 9s · done {clock}",
+            "34": "",
+            "39": "as in fixtures/access/no-key-configured-model-launch-120x40.json#/cases/0/steps/2/rows/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 17456
+        },
+        {
+          "labels": [
+            "exit-1"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 17457
+          }
+        },
+        {
+          "labels": [
+            "exit-2"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 17947
+          }
+        }
+      ],
+      "expected": {
+        "providerRequests": 4,
+        "titleRequests": [
+          {
+            "seq": 1,
+            "systemCharacters": [
+              70,
+              57,
+              3059
+            ],
+            "messages[0].content[0]": {
+              "characters": 218,
+              "markers": [
+                "RETRY_LABEL_INPUT"
+              ]
+            }
+          }
+        ],
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "RETRY_LABEL_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "status": 503,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": "same as main request 1",
+            "response": {
+              "status": 503,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": "same as main request 2",
+            "response": {
+              "status": 503,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": "same as main request 3",
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true
+            }
+          }
+        ],
+        "prose": {
+          "systemCharacters": [
+            70,
+            57,
+            7386
+          ],
+          "attributionReminderCharacters": 580,
+          "environmentCharacters": 10367,
+          "markers": []
+        },
+        "observedRequestMs": [
+          5303,
+          8593,
+          11685,
+          15095
+        ],
+        "observedGapsMs": [
+          3291,
+          3091,
+          3411
+        ],
+        "note": "The third wait displayed the status and error marker. Request 4 succeeded.",
+        "exitCode": 0
+      }
+    },
+    {
+      "variant": "retry-labels-429",
+      "runs": [
+        "retry-labels-429/run-1"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "{script:retry-labels-429-queue-1}",
+        "--queue-events",
+        "{script:retry-labels-429-queue-2}"
+      ],
+      "steps": [
+        {
+          "labels": [
+            "type-rl"
+          ],
+          "input": {
+            "text": "RETRY_LABEL_INPUT",
+            "atMs": 5686
+          }
+        },
+        {
+          "labels": [
+            "submit-rl"
+          ],
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "atMs": 6118
+          }
+        },
+        {
+          "labels": [
+            "wait-1"
+          ],
+          "rows": {
+            "6": "❯ RETRY_LABEL_INPUT",
+            "34": "✻ Weekly limit reached · retrying in 2s ({resetTime}) · attempt 1/10",
+            "39": "as in fixtures/authorization/turn-keys-120x40.json#/cases/7/held/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 38,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          },
+          "observedMs": 8166
+        },
+        {
+          "labels": [
+            "wait-2"
+          ],
+          "rows": {
+            "8": "● RETRY_LABEL_DONE",
+            "10": "✻ Baked for 3s · done {clock}",
+            "34": "",
+            "39": "as in fixtures/terminal/model-origin-display.json#/cases/0/composer/rows/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 11794
+        },
+        {
+          "labels": [
+            "wait-3"
+          ],
+          "rows": {
+            "35": "",
+            "39": "as in fixtures/access/no-key-configured-model-launch-120x40.json#/cases/0/steps/2/rows/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 15419
+        },
+        {
+          "labels": [
+            "settled"
+          ],
+          "rows": {},
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 17751
+        },
+        {
+          "labels": [
+            "exit-1"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 17753
+          }
+        },
+        {
+          "labels": [
+            "exit-2"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 18243
+          }
+        }
+      ],
+      "expected": {
+        "providerRequests": 2,
+        "titleRequests": [
+          {
+            "seq": 1,
+            "systemCharacters": [
+              70,
+              57,
+              3059
+            ],
+            "messages[0].content[0]": {
+              "characters": 218,
+              "markers": [
+                "RETRY_LABEL_INPUT"
+              ]
+            }
+          }
+        ],
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "RETRY_LABEL_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "status": 429,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": "same as main request 1",
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true
+            }
+          }
+        ],
+        "prose": {
+          "systemCharacters": [
+            70,
+            57,
+            7386
+          ],
+          "attributionReminderCharacters": 580,
+          "environmentCharacters": 10367,
+          "markers": []
+        },
+        "observedRequestMs": [
+          6301,
+          9780
+        ],
+        "observedGapsMs": [
+          3479
+        ],
+        "note": "Only wait-1 caught a retry. The reset used a month, day and 12-hour time with lowercase meridiem. The reply was visible by wait-2.",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "initialRows": "Launch 1 starts with fixtures/terminal/no-content-block-120x40.json#/variants/0/steps/1/rows except for row 3 as in fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json#/cases/0/observed/launches/0/steps/0/rows/3 and row 39 as in fixtures/terminal/model-origin-display.json#/cases/0/composer/rows/39.",
+    "titleRequest": "Model and response as in fixtures/terminal/queued-prompt-120x40.json#/variants/0/expected/requests/0. Title requests use the separate ok reply. Their sequence numbers include all requests.",
+    "tools": "Every main request uses the order in fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json#/cases/0/observed/launches/0/requests/0/tools.",
+    "toolDescriptionCharacters": "as in fixtures/terminal/draft-escape-120x40.json#/expected/toolDescriptionCharacters",
+    "resetTime": "The reset in wait-1 showed an abbreviated month, day, comma and a 12-hour time ending in pm with no intervening space.",
+    "files": {
+      "workspace": "as in fixtures/terminal/esc-before-first-event-120x40.json#/expected/files/workspace"
+    }
+  },
+  "identity": {
+    "undecided": {
+      "header": "Claude Code in the referenced header and the title model in fixtures/terminal/stream-two-chunks-120x40.json#/identity/undecided/titleRequest."
+    }
+  },
+  "normalizations": [
+    "{out} is the run output directory. {mockPort} is the loopback mock port. {providerPlan} expands to the variant arguments. Each {script:NAME} names the corresponding scripts entry in queue order, including unused replies. The mock substitutes the requested model for {{model}}.",
+    "Requests and providerRequests count main requests only, starting at 1. Message and block indexes start at 0. observedRequestMs gives approximate arrival times from the first launch using the mock wall clock and process creation time. observedGapsMs uses consecutive arrival times on the mock monotonic clock. Times are observed milliseconds, not compared.",
+    "For each main request, prose gives character counts before normalization. systemCharacters follows system[].text in order. {attributionReminder} is messages[0].content[0].text. {environment} is messages[1].content[0].text or the later string content. Tool description counts use zero-based paths from the request root. None of these texts contains a case marker.",
+    "Input atMs is the write in the capture input log. Snapshot and step times use the capture clock. Relative key times use process creation plus capture time against mock wall times and are approximate. Step end includes settling.",
+    "Rows are zero-based changes from the initial frame or the preceding listed screen in each launch. U+00A0 and space compare alike in row references. Empty strings clear rows. Trailing spaces are ignored. References use a fixture path and JSON Pointer. drawnCursor is the inverse composer cell. cursor is the terminal cursor from the snapshot. {clock} replaces local time. For title requests systemCharacters follows system[].text and the marker list belongs to the user block. Tool cache_control is omitted.",
+    "{n} is the observed whole-second retry countdown.",
+    "{resetEpoch} replaces the reset header value. {resetTime} replaces its displayed local date and time."
+  ],
+  "coverage": "One run per status. Only the 503 reached a third wait. The 429 gives one sample of a reset more than a day ahead."
+}

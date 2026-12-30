@@ -1,0 +1,90 @@
+{
+  "case": "print-argument-and-stdin-join",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "8ea62b7c-2a5e-41ed-af41-8c56c657e11f",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "fresh profile, workspace, home and temporary directories per run under a probe root on another drive than the account's home; the home directory is the workspace's parent and also holds the profile, app data and temporary directories. No directory from the probe root up to the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git",
+    "project instruction-file discovery disabled so no directory above the probe root can contribute",
+    "dummy API key; provider base URL at the loopback recording mock (tools/mock-provider) answering every Messages request with a streamed one-line reply; ANTHROPIC_MODEL=claude-opus-5-5",
+    "environment built from scratch: system variables and a minimal PATH; TEMP and TMP name the same per-run directory; telemetry, nonessential traffic and updates disabled",
+    "HTTPS_PROXY and HTTP_PROXY at a refusing logger on the node's assigned loopback port; NO_PROXY=127.0.0.1,localhost. The logger recorded no connection in any run",
+    "color disabled",
+    "piped stdin, stdout and stderr; stdin is written as stated, then closed",
+    "the process shares the harness's console: no creation flag gives it a console of its own",
+    "the process starts suspended inside a job object, so every process that joins its job is counted"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "ANTHROPIC_MODEL": "claude-opus-5-5",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "reply": "Mock reply.",
+    "usage": { "input_tokens": 12, "output_tokens": 5 }
+  },
+  "cases": [
+    {
+      "argv": ["-p", "Reply with one line."],
+      "stdinUtf8": "Reply with one line.\n",
+      "expect": { "stdoutUtf8": "Mock reply.\n", "promptBlockUtf8": "Reply with one line.\nReply with one line.\n" },
+      "note": "a prompt argument and non-empty stdin are both sent: the argument, LF, then stdin unchanged"
+    },
+    {
+      "argv": ["-p", "Reply with one line.", "--output-format", "json"],
+      "stdinUtf8": "Reply with one line.\n",
+      "expect": {
+        "stdoutJsonTemplate": "fixtures/print/json-result.json expected.stdoutJsonTemplate",
+        "promptBlockUtf8": "Reply with one line.\nReply with one line.\n"
+      },
+      "note": "the same join with JSON output; the result is the reply alone"
+    },
+    {
+      "argv": ["-p", "Reply with one line."],
+      "stdinUtf8": "Stdin part.\n",
+      "expect": { "stdoutUtf8": "Mock reply.\n", "promptBlockUtf8": "Reply with one line.\nStdin part.\n" },
+      "note": "with different texts the order shows: the argument comes first"
+    },
+    {
+      "argv": ["-p", " \t "],
+      "stdinUtf8": "Reply with one line.\n",
+      "expect": { "stdoutUtf8": "Mock reply.\n", "promptBlockUtf8": " \t \nReply with one line.\n" },
+      "note": "a whitespace-only argument is kept, not trimmed, and joined to stdin; the joined text has non-whitespace, so it is answered (compare fixtures/print/whitespace-only-input.json, where both parts are whitespace)"
+    },
+    {
+      "argv": ["-p", "--output-format", "json"],
+      "stdinUtf8": "Reply with one line.\n",
+      "expect": {
+        "stdoutJsonTemplate": "fixtures/print/json-result.json expected.stdoutJsonTemplate",
+        "promptBlockUtf8": "Reply with one line.\n"
+      },
+      "note": "JSON output with the prompt on stdin only: stdin's trailing LF reaches the Provider, as in text output"
+    }
+  ],
+  "expected": {
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "providerRequests": 1,
+    "request": {
+      "shape": "fixtures/print/stdin-text.json expected.request: the same method and target, header names and static values in the same order, body keys in the same order, and the same stream, max_tokens, thinking, context_management, output_config and metadata.user_id keys",
+      "model": "claude-opus-5-5",
+      "stream": true,
+      "promptPlacement": "The case's promptBlockUtf8 is the last text block of the first (user) message, byte for byte; one context reminder block precedes it. The joined input is one block, not two."
+    },
+    "entriesAfterExit": "fixtures/print/stdin-text.json expected.entriesAfterExit (profile and temporary directory), the file-watch probe under the timed rule of fixtures/print/file-watch-probe-timing.json",
+    "stillEmptyAfterExit": ["workspace", "home (excluding the probe directories inside it)", "local app data", "roaming app data"],
+    "processes": { "created": 1, "runningAfterExit": 0 }
+  },
+  "staticReading": "With stdin not a terminal and a text input format, stdin is read as UTF-8 until EOF (with a stderr warning when no data arrives within 3 seconds and a 10 MiB limit, neither exercised here), and the prompt argument and the stdin text are joined as [argument, stdin] with empty parts dropped and LF between the rest. The empty-input checks then apply to the joined text: empty gives fixtures/print/no-input.json, whitespace-only gives fixtures/print/whitespace-only-input.json.",
+  "identity": "The request's identity headers and the JSON result's catalog values are recorded as undecided in fixtures/print/json-result.json identity.undecided, and ADR 0020 settles how Ryuzi reports the catalog values; both apply here unchanged.",
+  "normalizations": [
+    "JSON results follow fixtures/print/json-result.json: {ms}, {sessionId} and {uuid} as normalized there. session_id equals the request's session header and the session file name.",
+    "{mockPort}, {bodyLength} and {dummyKey} are per-run.",
+    "Profile entries are the comparator's own layout under its configuration directory; they are recorded, not prescribed. The temporary directory's file-watch probe is transient (ADR 0015) and its claude/ is compared as Ryuzi's empty ryuzi/ (ADR 0019)."
+  ],
+  "coverage": "Five joins, twice each in fresh profiles. Not covered: stdin without a final LF, CRLF in stdin, stdin that is slow to arrive (the 3-second warning), stdin over 10 MiB, and stream-json input."
+}

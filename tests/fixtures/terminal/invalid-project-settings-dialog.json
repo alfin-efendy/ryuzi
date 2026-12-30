@@ -1,0 +1,171 @@
+{
+  "case": "invalid-project-settings-dialog",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "7ff4ab91-01e6-4daf-bf74-79c27a7d43d0",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "fresh profile, home, app data and temporary directories per run; the home directory is the workspace's parent. The environment is built from scratch: minimal PATH without git, NO_COLOR=1, telemetry, nonessential traffic and the autoupdater off",
+    "the profile's .claude.json is seeded with completed onboarding for this version and the dummy key's last 20 characters approved, so no onboarding screen or startup reachability check runs. The workspace is trusted through projects[{workspaceFwd}].hasTrustDialogAccepted. User settings hold only {\"theme\": \"auto\"}",
+    "the project settings file holds the two lines {\"model\": \"claude-opus-4-6\", and an empty line: a JSON syntax error",
+    "dummy API key of the form sk-ant-api03-… (72 characters in the main evidence, 68 in evidence 8222dcf0 and d201e6e8), with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset; ANTHROPIC_BASE_URL points at the loopback recording mock (tools/mock-provider), which replies 'Mock reply.'. The key's form is a condition: it decides the model of the Fix launch's first request (see that launch's helperRequestModel)",
+    "HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:9, which must refuse connections. Before each launch nothing had listened there for 5 s, and the port was polled about every 0.3 s during the launch with no listener seen. In an independent verification (evidence 5e052fad-d460-4823-a5df-bb23cd7b0228), launch 2 did not exit within 20 s of the second Ctrl+C and was killed by the harness in a run during which, the verifier reports, another probe's responder held the port; in its rerun with the port refusing, launch 2 exited 0. That is one paired comparison, so the link is observed, not proven",
+    "the official marketplace auto-install is switched off (CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1), which the profile records as officialMarketplaceAutoInstallFailReason 'policy_blocked'",
+    "the probe root lies in a dedicated probe directory outside the account's home directory, and no directory between it and the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git. Instruction-file discovery is also disabled (CLAUDE_CODE_DISABLE_CLAUDE_MDS=1), as in the first measurements. The PATH holds only the Windows, System32, Wbem and Windows PowerShell directories (no git)",
+    "the four launches run in order in one profile and workspace; the settings file is never changed between them",
+    "runs 11 and 12 used a probe root long enough that the project settings path (136 characters) takes two dialog rows; runs 1 and 2 used a shorter root (an 85-character path, one row)",
+    "a later sweep (evidence f7ac4177-4e33-4317-a0cf-4837f9e962e4) ran all four launches under the same conditions twice with each of six project settings path lengths (85, 98, 110, 114, 115 and 136 characters), each run in a fresh profile under its own probe directory. It is the evidence for promptWrap",
+    "a wave 4 re-measurement (evidence d201e6e8-1008-429e-9f0d-8fd4468ddff7) ran the four launches in the same order twice, each run in a fresh profile under a new probe directory, with a 136-character settings path and the Settings Error dialog held 5 s before the key. HTTPS_PROXY and HTTP_PROXY pointed at 127.0.0.1:19110, a loopback port assigned to this runner that nothing bound: no listener was seen before each launch or at any poll about every 0.3 s during it. The temporary directory was listed every 10 ms on the harness's clock. It is evidence for transientTiming and agreed with the main evidence on the stated rows and cursors, exit codes, requests and net file changes",
+    "a wave 4 fix round (evidence 2228dab9-1ba9-4793-8efc-711d55904f9a) ran the four launches twice more under the conditions of d201e6e8, each run in a fresh profile under a new probe directory. It also placed each request's arrival at the mock on the harness's clock. It is evidence for transientTiming, and agreed with the main evidence on the exit codes, requests, the fix launch's settings-line and reply rows (16 and 19) and the net temporary-directory state"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "dialog": {
+    "buffer": "main",
+    "cursorVisible": false,
+    "rows": {
+      "1": "{ruleFullWidth}",
+      "2": "  Settings Error",
+      "4": "  {projectSettingsPath, first 116 characters}",
+      "5": "  {projectSettingsPath, from character 117}",
+      "6": "  └ Invalid or malformed JSON (line 2, column 1)",
+      "8": "  Files with errors are skipped entirely, not just the invalid settings.",
+      "10": "  ❯ 1. Fix with {assistantName}",
+      "11": "    2. Exit and fix manually",
+      "12": "    3. Continue without these settings",
+      "14": "  Enter to confirm · Esc to cancel"
+    },
+    "pathWrap": "the absolute path of the project settings file wraps by character: each row holds the two-space indent and at most 116 characters of the path, 118 cells in all, and a continuation row is indented like the first. The rows listed assume the path takes exactly two rows (117 to 232 characters), as in runs 11 and 12, whose row 5 held the last 20 characters. A path of at most 116 characters takes row 4 alone; every later row, and the cursor left after exit, is then one row higher, as in runs 1 and 2. The probe paths contain no spaces. A path with spaces wraps at its spaces instead, and is cut only where a run without spaces is longer than 116 characters: see settings-error-fix-prompt-wrap.json",
+    "selection": "Down moves the ❯ marker; unselected rows keep two extra leading spaces",
+    "modes": "the alternate screen is not entered while the dialog is shown; bracketed paste, focus reporting, 2031, kitty keyboard flags 5 and modifyOtherKeys 2 are set and the title is '{command}'",
+    "timing": "it is the first frame of every launch here, because onboarding and trust are already complete"
+  },
+  "launches": [
+    {
+      "name": "exit and fix manually",
+      "keys": ["Down", "Enter"],
+      "expect": {
+        "exitCode": 1,
+        "afterExit": "the dialog stays on the main screen exactly as drawn, with ❯ on option 2 and no message below it. The cursor is visible at row 15, column 0",
+        "modesAfterExit": "bracketed paste, 2031 and the kitty keyboard flags are reset, modifyOtherKeys is reset, the title is cleared and the cursor is shown. Focus reporting (1004) stays set until the console host closes",
+        "providerRequests": 0,
+        "files": {
+          "profile": ["modified .claude.json", "added backups/, backups/.claude.json.backup.{epochMs} and sessions/"],
+          "transient": ["sessions/{pid}.{hash}.key: added by the time the dialog is drawn, removed at exit"],
+          "temporary directory": ["added claude/"],
+          "workspace": "unchanged"
+        }
+      }
+    },
+    {
+      "name": "continue without these settings",
+      "keys": ["Down", "Down", "Enter"],
+      "expect": {
+        "screen": "the alternate-screen composer. Row 2 shows the built-in default model's label, not the label of the project file's model: the whole file is skipped. Rows 5 to 8 hold the auto-mode notice, shown once per profile as in first-run-120x40.json; rows 36 to 38 are the composer. Row 35 and the footer on row 39 follow timedRows",
+        "timedRows": {
+          "rule": "times count from the composer's first frame. These rows are stated from this fixture's runs (observed). F03 measures the timed effects in general (evidence 09b62de4-c66a-4917-8174-ffe4f648ad99; its fixture is not on this branch); for a launch without input, as here, its rule gives the same rows",
+          "35": "'{padTo118}◐ medium · /effort' from the first frame until about 10 s later, then blank",
+          "39": "'  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents' while the draft is empty, until about 10 s after the first frame; then '  ⏵⏵ auto mode on (shift+tab to cycle)'",
+          "observed": "all 4 runs, and both runs of the wave 4 re-measurement: both present at 0 and 0.4 s after the composer first showed, both gone at 11.9 s"
+        },
+        "then": ["Ctrl+C", "Ctrl+C"],
+        "exitCode": 0,
+        "afterExit": "main screen empty, cursor visible at row 0, column 0",
+        "providerRequests": 0,
+        "files": {
+          "profile": ["modified .claude.json on Continue, about 10 s after the composer's first frame (F03's boot write, while the process still runs) and again at exit"],
+          "transient": ["sessions/{pid}.{hash}.key: added by the time the dialog is drawn", "sessions/{pid}.json: added on Continue", "both removed at exit", "temporary directory: claude/fswatch-probe-{hex12}/ and its file probe, about 0.1 s after the composer's first frame (transientTiming)"],
+          "temporary directory": "unchanged",
+          "workspace": "unchanged; the invalid file is left as it was"
+        }
+      }
+    },
+    {
+      "name": "escape",
+      "keys": ["Esc"],
+      "expect": {
+        "exitCode": 1,
+        "afterExit": "as for 'exit and fix manually', with ❯ still on option 1",
+        "providerRequests": 0,
+        "files": {
+          "profile": "no net change",
+          "transient": ["sessions/{pid}.{hash}.key: added by the time the dialog is drawn, removed at exit"],
+          "temporary directory": "unchanged",
+          "workspace": "unchanged"
+        }
+      }
+    },
+    {
+      "name": "fix with the assistant",
+      "keys": ["Enter"],
+      "expect": {
+        "screen": "the alternate-screen composer with a prompt already submitted from row 6: a bundled instruction template, not recorded here, whose last line is '- Settings ({projectSettingsPath}): Invalid or malformed JSON', starting on row 16 and drawn as promptWrap states. The reply '● Mock reply.' and the turn summary '✻ {spinnerVerb} for 0s · done {time}' follow, each after one blank row",
+        "promptWrap": {
+          "evidenceId": "f7ac4177-4e33-4317-a0cf-4837f9e962e4",
+          "rule": "the submitted prompt is drawn after a two-cell gutter ('❯ ' on its first row, two spaces on every other row) and wraps at spaces within cells 2 to 118 (117 cells); cell 119 stays empty. A word that does not fit in the rest of the row moves whole to the next row. Only a word longer than 117 cells is cut: here it starts on the current row after the space, is cut at cell 118 and continues at cell 2 of the next row. Correction: that start holds for these lengths, but a cut word starts on a new row when that cuts it fewer times, for example for paths of 221 to 231 characters (settings-error-fix-prompt-wrap.json). In the settings line the word '({projectSettingsPath}):' is three cells longer than the path, so the path length decides the rows",
+          "rows": {
+            "85": ["  - Settings ({projectSettingsPath}): Invalid or", "  malformed JSON"],
+            "98": ["  - Settings ({projectSettingsPath}):", "  Invalid or malformed JSON"],
+            "110, 114": ["  - Settings", "  ({projectSettingsPath}):", "  Invalid or malformed JSON"],
+            "115, 136": ["  - Settings ({projectSettingsPath, first 105 characters}", "  {projectSettingsPath, from character 106}): Invalid or malformed JSON"]
+          },
+          "rowsNote": "keys are the measured path lengths in characters; the rows start at row 16. With 114 characters the word fills cells 2 to 118 exactly. When the line takes three rows, the reply and the turn summary are one row lower (rows 20 and 22 instead of 19 and 21)",
+          "observed": "two runs with each length, in fresh profiles, drew exactly the rows the rule gives. An independent verifier reported the same rows for 98- and 139-character paths",
+          "unmeasured": "not here: paths shorter than 85 characters, longer than 136 characters and containing spaces are measured in settings-error-fix-prompt-wrap.json (evidence 6b1efe10-16ae-41d3-a995-75936b38a6bb)"
+        },
+        "providerRequests": 2,
+        "requests": [
+          "a request with no tools to the helper model, which depends on the dummy key's form (helperRequestModel)",
+          "the turn's request to the built-in default model (claude-opus-5-5) with tools; its prompt names the file and the problem"
+        ],
+        "helperRequestModel": {
+          "evidenceId": "8222dcf0-1514-4100-a1d5-0f71f6554fe1",
+          "sk-ant-api03-…": "claude-haiku-5-5, as in every run of the main evidence and the sweep",
+          "sk-dummy-…": "claude-opus-5-5, the built-in default model",
+          "observed": "the four launches ran twice with each key form, in fresh profiles, with a 136-character settings path. Within each form the runs agreed; between the forms only this model differed. The wave 4 re-measurement and its fix round (sk-ant-api03-…, evidence d201e6e8-1008-429e-9f0d-8fd4468ddff7 and 2228dab9-1ba9-4793-8efc-711d55904f9a) sent claude-haiku-5-5 again. The rule, including the variables that substitute their own model, is stated in settings-error-fix-prompt-wrap.json (helperRequestModel) and measured with them in fixtures/settings/untrusted-project-values.json",
+          "correction": "the earlier version stated claude-haiku-5-5 without the key-form condition"
+        },
+        "then": ["Ctrl+C", "Ctrl+C"],
+        "exitCode": 0,
+        "afterExit": "main screen rows 1 and 2: 'Resume this session with:' and '{command} --resume {sessionId}', cursor visible at row 3, column 0",
+        "files": {
+          "profile": ["modified .claude.json, on submit and again at exit", "added history.jsonl, projects/, projects/{projectKey}/, projects/{projectKey}/{sessionId}.jsonl and projects/{projectKey}/memory/ on submit; the session file is written again at exit"],
+          "transient": ["sessions/{pid}.{hash}.key: added by the time the dialog is drawn", "sessions/{pid}.json: added on submit", "both removed at exit", "temporary directory: the file-watch probe, as in the continue launch but about 0.2 to 0.3 s after the composer's first frame, within about 0.1 s after the prompt's first request reached the provider (transientTiming)"],
+          "temporary directory": "unchanged",
+          "workspace": "unchanged: the mock replied with text only, so no edit was attempted"
+        }
+      }
+    }
+  ],
+  "transientTiming": {
+    "evidenceId": "2228dab9-1ba9-4793-8efc-711d55904f9a",
+    "entry": "claude/fswatch-probe-{hex12}/ and its file probe in the temporary directory",
+    "rule": "the probe is created only after the composer is drawn, and removed about 0.3 to 0.4 s after it appears. When the composer opens without a prompt (continue), it appears about 0.1 s after the composer's first frame. When the Fix launch submits its prompt, it appears later and less regularly: about 0.2 to 0.3 s after the composer's first frame, within about 0.1 s after the prompt's first request reached the provider. That request itself came about 0.13 to 0.21 s after the frame. The delay is not a fixed one, and its cause was not traced. The probe is never created while the Settings Error dialog is shown, however long the dialog stays, so the exit and escape launches, which never reach the composer, create none",
+    "observed": {
+      "d201e6e8-1008-429e-9f0d-8fd4468ddff7": "two runs of the four launches with the dialog held 5 s. First sighting after the composer's first frame: continue 92 and 98 ms, fix 282 and 306 ms; seen for 282 to 369 ms. Exit and escape: no sighting in 433 to 478 polls each, through the 5 s hold and the exit. No sighting during any hold. Request times were not recorded",
+      "fbd0d9bc-2c31-4eea-b3c0-798a1205f986": "an independent verifier's two runs of the four launches. Continue 76 and 94 ms; fix 232 ms both times, with the first request seen 155 ms after the composer's first frame; seen for 283 to 327 ms. Over its 22 fix launches, here and in settings-error-fix-prompt-wrap.json: 185 to 264 ms (median 219)",
+      "2228dab9-1ba9-4793-8efc-711d55904f9a": "two more runs of the four launches, with the dialog held 5 s. Continue 78 and 93 ms. Fix 225 and 226 ms, which is 63 and 67 ms after the first request reached the mock; that request came 158 and 161 ms after the composer's first frame. Seen for 295 to 340 ms. Exit and escape: no sighting in 436 to 476 polls each. With the 12 fix launches of settings-error-fix-prompt-wrap.json, 14 fix launches gave 212 to 251 ms after the composer's first frame and 7 to 101 ms after the first request",
+      "574c6ce4-2ba1-4d29-a192-7be5c1c319d0": "an independent verifier's check of the wave 4 fix round: two runs of the four launches, with the dialog held over 5 s. Continue 80 and 92 ms. Fix 207 and 266 ms, which is 13 and 99 ms after the first request; that request came 193 and 167 ms after the composer's first frame. Seen for 297 to 371 ms. Exit and escape: no sighting in 467 to 501 polls each. Over its 15 fix launches, here and in settings-error-fix-prompt-wrap.json, the first request came 130.0 to 193.3 ms after the composer's first frame (median 141), and the probe 187 to 266 ms after that frame and 13 to 111 ms after the request"
+    },
+    "measurement": "the composer's first frame is the arrival time of the output chunk that completes the composer's footer row ('auto mode on'); it arrived in the same chunk as the switch to the alternate screen (within 1 ms) in every launch here. The temporary directory was listed every 10 ms (each listing took at most 1.5 ms), on a clock aligned to the harness's start within about 2 ms, so a first sighting is up to about 12 ms after creation. In evidence 2228dab9 a request's arrival is the mock's logged time, placed on the same clock by the moment the driver read the mock's listening line, after which the mock's clock starts. As a cross-check, the mock log's size was checked at every listing; it grew 2 to 13 ms after the computed arrival, as a 10 ms poll allows. The fix launch's composer came 0.13 to 0.18 s after its Enter key in all four evidence sets",
+    "compared": "not compared: under ADR 0015 (docs/adr/0015-compare-persistent-files-not-transient-ones.md) this transient file and its timing are a deliberate difference. Only the net temporary-directory state after exit is compared, which is unchanged here",
+    "correction": "the earlier version said the probe appeared about 1.9 s after launch while the dialog was still shown, and that exit and escape showed none because they end early. An independent verifier (evidence 760e9f37-3a7d-4869-8464-cbfc64ca73eb) and the wave 4 re-measurement found it only after the composer's first frame, and none with the dialog held 5 s. The fix launch's earlier 'about 1.05 s after launch' counted from launch, not from the composer's first frame. The wave 4 version then said 'about 0.3 s' after that frame for the fix launch, from its two runs (282 and 306 ms). The verifier of evidence fbd0d9bc measured 232 ms in both of its dialog fix launches and 185 to 264 ms over 22 fix launches. The wave 4 fix round (evidence 2228dab9) measured 212 to 251 ms over 14. So the rule now gives 0.2 to 0.3 s and relates the probe to the first request. That version also said the first request came 0.14 to 0.21 s after the frame, without 'about'. The verifier of evidence 574c6ce4 measured 130.0 to 193.3 ms over 15 fix launches, so the rule now says about 0.13 to 0.21 s"
+  },
+  "identity": {
+    "undecided": {
+      "fixPrompt": "the auto-submitted text is a bundled comparator prompt; Ryuzi writes its own and keeps only the file-and-problem line",
+      "projectSettingsPath": "the comparator's file is {workspace}\\.claude\\settings.json; Ryuzi's is {workspace}\\.ryuzi\\settings.json (ADR 0005, docs/adr/0005-project-settings-under-ryuzi-directory.md)",
+      "models": "claude-haiku-5-5 and claude-opus-5-5 are the comparator's built-in choices"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/first-run-120x40.json. {assistantName} is the assistant's name ('Claude' in the comparator).",
+    "{spinnerVerb} is a randomly chosen past-tense verb (the four runs drew 'Brewed', 'Baked', 'Cogitated' and 'Worked'); {time} is the local clock time.",
+    "The hidden cursor position, byte sequences and timing are not compared.",
+    "File effects are listed for every launch in the same form: net changes per directory after exit, and transient entries seen in the snapshot taken after each step but gone at exit. {pid} is the comparator's process ID and {hash} 64 hex digits.",
+    "Under ADR 0015 (docs/adr/0015-compare-persistent-files-not-transient-ones.md) the 'transient' entries (sessions/{pid}.{hash}.key, sessions/{pid}.json while it exists only for the launch, and the file-watch probe) and the time of any write relative to the first frame are timed effects, recorded but not compared. The net changes after exit are compared, with Ryuzi's own paths (ADR 0004)."
+  ],
+  "coverage": "Two runs with each path length (85 and 136 characters in the main evidence; 85, 98, 110, 114, 115 and 136 in the promptWrap sweep; 136 again, with the dialog held 5 s, in the wave 4 re-measurement), in separate fresh profiles, agreed on every step, row, cursor, mode set, exit code, request count and file change, apart from {spinnerVerb}, {time} and the hidden cursor position. Different path lengths changed only the dialog rows, by the one-row shift that pathWrap states, and the Fix launch's settings-line rows that promptWrap states, with the reply and summary one row lower when that line takes three rows. Correction: earlier versions said that line wraps by character; it wraps at spaces, and only a word longer than the row is cut. Not measured: a schema error (wrong type) in the dialog, an invalid user or local file interactively, several invalid files, the dialog in an untrusted workspace (the bundle shows it after the trust dialog), the 'Settings Warning' variant and the edit the assistant would make with a real model."
+}

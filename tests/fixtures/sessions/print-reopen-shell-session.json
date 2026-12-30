@@ -1,0 +1,86 @@
+{
+  "case": "print-reopen-shell-session",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "6131b6f6-a0d7-462e-97e9-7bb0f575b452",
+  "platform": "Windows",
+  "host": "step 1: conpty-capture on the inbox Windows pseudo console (conhost) at 120x40 with WT_SESSION set; steps 2 and 3: none, all three standard streams piped",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after the batch)",
+  "argv": ["-c", "-p", "Print continue.", "--output-format", "json"],
+  "stdinUtf8": "",
+  "conditions": [
+    "every directory of a run (workspaces ws-a and ws-b, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor; ws-a is empty and is the working directory of every step",
+    "the profile's .claude.json is seeded with onboarding complete, the key's last 20 characters approved and ws-a and ws-b trusted; no settings.json",
+    "the environment is built from scratch as in print-create.json and interactive-forks-and-ids-120x40.json; HTTPS_PROXY and HTTP_PROXY point at the node's loopback port, where a refusing logger logged no connection; the git egress guard is set (it logged nothing)",
+    "step 1's mock: tools/mock-provider --reply 'Mock title.' --target-model claude-opus-5-5 --respond 'reply:Alpha reply.'; the session-title request (claude-haiku-5-5) gets 'Mock title.'. Steps 2 and 3 each start their own mock with --reply set to that step's reply; every Turn is answered with 12 input and 5 output tokens",
+    "no Credential Manager target was added or removed"
+  ],
+  "cases": {
+    "shell-c": "step 2 is -c -p, step 3 is --resume {S1} -p",
+    "shell-r": "step 2 is --resume {S1} -p, step 3 is -c -p"
+  },
+  "steps": [
+    {
+      "n": 1,
+      "mode": "interactive",
+      "argv": [],
+      "input": "wait for the composer, type 'Alpha topic.' and Enter, wait for 'Alpha reply.' and 3 s, then Ctrl+C twice",
+      "expected": {
+        "exitCode": 0,
+        "sessionId": "S1",
+        "sessionFile": "projects/{keyA}/S1.jsonl with 30 records; it is the only Session in the profile",
+        "requests": "a session-title request to claude-haiku-5-5 and the Turn's request to claude-opus-5-5"
+      }
+    },
+    {
+      "n": 2,
+      "mode": "print",
+      "argv": ["-c", "-p", "Print continue.", "--output-format", "json"],
+      "argvOther": ["--resume", "{S1}", "-p", "Print resume.", "--output-format", "json"],
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "sessionId": "S1: both -c and --resume {S1} continue the Session made in the shell; the request's X-Claude-Code-Session-Id is S1 and no new file is made",
+        "requestMessages": [
+          "user: [reminder block, 'Alpha topic.']",
+          "system: the shell Session's first environment block (string)",
+          "assistant: [{\"type\": \"text\", \"text\": \"Alpha reply.\"}]",
+          "user: '<prompt>' (string)",
+          "system: [{\"type\": \"text\", \"text\": \"The following deferred tools are no longer available in this session. Do not search for them — ToolSearch will return no match:\\nEnterPlanMode\\nExitPlanMode\\n\\nThis is ambient context — do not narrate it to the user unless they ask or it is directly relevant to their request.\\n\\nThe following agent types are no longer available:\\n- claude-code-guide\\n\\nThis is ambient context — do not narrate it to the user unless they ask or it is directly relevant to their request.\", \"cache_control\": {\"type\": \"ephemeral\"}}]"
+        ],
+        "note": "the history is the shell Turn as sent, then the print prompt and, as the last message, a system message for the tools and agent types the shell Session had and print mode lacks. The session-title request of step 1 is not in the history",
+        "modelUsage": {
+          "claude-haiku-5-5": "restored from the shell Session's cost-state and not used in this run: inputTokens 12, outputTokens 5, the other counts 0, 11 keys (print-reopen-model-usage.json's restoredNotUsedThisRun order)",
+          "claude-opus-5-5": "inputTokens 24, outputTokens 10, restoredAndUsedThisRun order"
+        },
+        "sessionFile": "12 records appended to S1.jsonl: queue-operation ×2, api-request-route, the user record (entrypoint 'sdk-cli'), attachments deferred_tools_delta and agent_listing_delta, api-request-blob, api-request, assistant, last-prompt, api-request-route, cost-state"
+      }
+    },
+    {
+      "n": 3,
+      "mode": "print",
+      "argv": ["--resume", "{S1}", "-p", "Print resume.", "--output-format", "json"],
+      "argvOther": ["-c", "-p", "Print continue.", "--output-format", "json"],
+      "expected": {
+        "exitCode": 0,
+        "sessionId": "S1",
+        "requestMessages": [
+          "step 2's five messages, the removal message now a plain string without the cache marker",
+          "assistant: [{\"type\": \"text\", \"text\": \"<step 2's reply>\"}]",
+          "user: [{\"type\": \"text\", \"text\": \"<prompt>\", \"cache_control\": {\"type\": \"ephemeral\"}}]"
+        ],
+        "note": "no second removal message",
+        "modelUsage": {"claude-haiku-5-5": "as step 2", "claude-opus-5-5": "inputTokens 36, outputTokens 15"},
+        "sessionFile": "9 records appended (51 in all)"
+      }
+    }
+  ],
+  "static": "not located for the choice of Session; observed, not read: print -c continues the working directory's only Session although its records carry entrypoint 'cli' (print appends 'sdk-cli'). The removal message is rendered from the deferred_tools_delta and agent_listing_delta attachments the reopen stores",
+  "decisions": "An earlier ticket's queue (ticket 27): whether print -c and --resume continue a Session made in the shell, and the request history they send",
+  "normalizations": [
+    "Substitute {S1}, {keyA}, {profile}, {mockPort}, the dummy key and the workspace path.",
+    "Compare each request message's role, content form, blocks and cache_control, and the removal message byte for byte; the reminder and the environment block's prose are not compared.",
+    "Timings are not compared: print steps exited 456 to 686 ms after launch, and the shell step 6731 to 7165 ms (set by the driver's waits), over runs 1 and 2 of evidenceId."
+  ],
+  "coverage": "Two runs of each case (shell-c and shell-r; run-1 and run-2 of evidenceId), each in a separate fresh probe root, agreed on every step's exit code, stderr, session ID, request history and modelUsage after normalization. The batch ran every end check: the pin was unchanged, no Credential Manager target was added or removed, the refusing logger and the SSH stub logged nothing, and the scan found nothing. Not covered: a shell Session that used a tool, stream-json output, and a project holding both a shell and a print Session."
+}

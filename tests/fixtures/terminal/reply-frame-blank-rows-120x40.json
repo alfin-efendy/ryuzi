@@ -1,0 +1,42 @@
+{
+  "case": "reply-frame-blank-rows-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "e28d5578-a39b-4ded-b73c-ab09b7ea57fc",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself. The comparator's own bytes are recorded by hooking its console writes (below); what the harness receives is conhost's output",
+  "conditions": [
+    "the probe directories, environment, seeded onboarding, mock provider and reply of fixtures/terminal/emoji-sequences-draft-transcript-header-120x40.json: trusted workspace, default fullscreen renderer, no arguments, the loopback logger as proxy (it logged no connection), the git egress variables set with a stub that logged nothing; WT, JP and TH as defined there",
+    "zwj-draft: that fixture's zwj-draft steps unchanged, ending with the paste WT followed by 130 'y' ('paste3'), Enter, 3 s and a snapshot ('reply'), Ctrl+C twice. Two plain runs (r01, r02 of evidenceId) and two hooked runs (h01, h02)",
+    "plain-draft, the negative path: the same draft and reply shapes in plain text, QQ in place of each emoji ('a QQ b' / 'aa QQ b' / 'QQQQ b', Ctrl+J, 'c QQ d' / 'e QQ f' / 'g QQQQ h', 'x', Ctrl+J, 'QQ' and 130 'y'; the reply 'a QQ b', 'c QQ d', 'e QQ f', 'QQ' and 130 'z'), without the wrap and Left steps. Two plain runs (r01, r02) and one hooked run (h01)",
+    "hooked runs: a probe-owned shim starts the comparator inside the pseudo console as its child, sharing the console and the environment block. It hooks kernelbase WriteConsoleW, WriteConsoleA and WriteFile, recording every write to a console handle unchanged, and after each snapshot step reads conhost's screen buffer (ReadConsoleOutputW). The comparator writes UTF-8 with WriteFile in console mode 7. Every hooked snapshot equals the plain run's, apart from the spinner verb",
+    "the bytes below are those written between the 'paste3' snapshot and the 'reply' snapshot: two synchronized-output frames (ESC[?2026h … ESC[?2026l), the frame drawn after Enter and the reply frame. Rows are attributed by the writer's own cursor moves"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "expected": {
+    "frameAfterEnter": {
+      "comparator": "the frame starts with ESC[H and reaches each row with a cursor-down (ESC[nB), placing text by CR, ESC[nC and ESC[nG. The echo rows 10–17 are written. The rows the composer no longer uses are blanked by erase in line: row 28 by ESC[11B ESC[K from cell 93, where the hint 'ctrl+g to edit in Notepad' was, and rows 29–33 and 35 each by ESC[1B ESC[K CR from cell 0. Row 34 gets the spinner, row 36 the upper rule, row 37 '❯ ' with the drawn cursor and ESC[K, row 39 '· esc to interrupt' from cell 39; the frame ends ESC[40;1H ESC[38;3H. Rows 18–27 and 38 are not written",
+      "conhostSends": "in all four zwj-draft runs: row 28 as ESC[29;94H ESC[K CR LF (the hint's cells only), rows 29–31 as one run of 360 spaces that wraps across the three rows, CR LF, row 32 as ESC[K CR LF, row 33 as 120 spaces, then the spinner on row 34 followed by spaces to the end of row 35. plain-draft's runs split the same rows differently (240 spaces, then ESC[32;3H and 118 spaces, ESC[33;3H ESC[K, …). Conhost chooses between spaces and ESC[K itself: the comparator wrote ESC[K for each of these rows"
+    },
+    "emojiRows": {
+      "rule": "a row that holds an emoji cluster, or held one before the frame, is erased from cell 0 first (ESC[K right after the move down) and then written: the echo rows 10–16 and the reply rows 19, 21, 23 and 25, and after Enter also the spinner row 34 and the rule row 36, which held 'e TH f' and WT + 'y' before. Before each cluster the comparator writes a space into the cluster's second cell, moves back to its first cell, writes the cluster, then returns with CR and an absolute column to the cell after it. A row holding WT also ends with ESC[K after its last character when it does not fill the row (rows 10–12 and 19). Other rows are written without erasing: the 'y' and 'z' continuation rows 17 and 26, the done row 28, and in plain-draft every row that gets new content",
+      "bytes": {
+        "frame after Enter, row 13": "ESC[1B ESC[K ESC[3G 'c ' ESC[6G ' ' ESC[5G JP CR ESC[7G ' d' CR",
+        "frame after Enter, row 15": "ESC[1B ESC[K ESC[3G 'g ' ESC[6G ' ' ESC[5G JP CR ESC[8G ' ' ESC[7G TH CR ESC[9G ' hx' CR",
+        "reply frame, row 21": "ESC[2B ESC[K ESC[3G 'c ' ESC[6G ' ' ESC[5G JP CR ESC[7G ' d' CR"
+      }
+    },
+    "replyFrame": {
+      "comparator": "the frame starts with ESC[H and writes rows 19, 21, 23, 25 and 26 (the reply) and row 28 ('✻ {verb} for 0s · done {time}', words placed by absolute columns), then blanks row 34, the spinner row, with ESC[6B ESC[K from cell 0, the only blank row it writes. In zwj-draft the footer row 39 loses '· esc to interrupt' by CR ESC[39C ESC[5B ESC[K, from cell 39. The frame ends ESC[40;1H ESC[38;3H. Rows 29–33 and 35–38 are not written: they already hold what the frame shows",
+      "conhostSends": "row 34 as ESC[35;1H followed by 120 spaces, the row's first cell to its last, in every run (zwj-draft r01, r02, h01, h02; plain-draft r01, r02, h01). The comparator itself sends no space for that row: conhost writes the erased row whole",
+      "rowsBelowTranscript": "in zwj-draft, after the reply the transcript ends on row 28; rows 29–35 are blank on the screen (all four runs) and in conhost's buffer (h01, h02), then the upper rule (row 36), '❯ ' (row 37), the lower rule (row 38) and the footer '  ⏵⏵ auto mode on (shift+tab to cycle)' (row 39), in all four runs. On the screen no cell of a flag or skin-tone row is left shifted: the screen's rows 10–26 equal the transcript rows of fixtures/terminal/emoji-sequences-draft-transcript-header-120x40.json in all four runs. Conhost's buffer at 'reply' (h01, h02, read with ReadConsoleOutputW) holds the same text on rows 10–26, but reads each cluster back as U+FFFD in a leading cell and a trailing cell, the flag included, which the screen shows in one cell. So the text after a flag lies one cell right of the screen, at the column the comparator's own bytes give it (emojiRows.bytes): 'd' at cell 7 in the buffer and 6 on the screen on rows 13 and 21, 'h' and 'x' at 9 and 10 against 8 and 9 on row 15. The rows holding WT or TH but no flag, and the rows without a cluster, match the screen cell for cell"
+    },
+    "negativePath": "plain-draft: the same blanking (ESC[K for each row that becomes blank after Enter, ESC[6B ESC[K for the spinner row in the reply frame) and the same 120 spaces from conhost on row 34, so neither depends on the emoji rows. Without clusters a blanked row is erased from its first changed cell: rows 31–33, whose first two cells were blank, from cell 2 (CR ESC[2C ESC[1B ESC[K). A row that gets new content is not erased first: the comparator overwrites old cells, with spaces where the new content leaves them blank (row 35 after Enter, where the effort notice replaced 'g QQQQ hx': ' ' ESC[5G '    ' ESC[10G '  ' ESC[101G '◐ …'). The reply frame writes the reply rows without ESC[K"
+  },
+  "normalizations": [
+    "Bytes are written as escape sequences (ESC[…), quoted text and the names WT, JP and TH; CR is carriage return, LF line feed. Rows and cells are 0-based; ESC[r;cH and ESC[nG count from 1. The spinner verb, the done time and the cursor column moves at a frame's end (ESC[39C or ESC[41C, which follow the footer's content) vary and are not compared. In plain-draft the footer row and row 35 show timed hints ('← for agents', the effort notice) that zwj-draft did not show at the same step; they are not compared."
+  ],
+  "coverage": "zwj-draft's four runs and plain-draft's three agreed on every compared row; the two hooked zwj runs wrote byte-identical rows. Not covered: frames other than the two after Enter, a reply longer than the screen, Windows Terminal itself, the classic renderer."
+}

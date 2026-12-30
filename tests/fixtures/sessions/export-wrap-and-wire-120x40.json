@@ -1,0 +1,151 @@
+{
+  "case": "export-wrap-and-wire-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "ea7d5592-46c5-4e74-bd1b-7a6fc6a2e56f",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (SHA-256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Offline command sandbox, fresh home, profile and temporary directory per run. The trusted workspace {ws} is {home}\\ws. The profile is {home}\\profile.",
+    "Onboarding completed for 2.1.337 and the dummy key approved in .claude.json. User settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "Minimal Windows PATH, NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1. HTTP_PROXY and HTTPS_PROXY point to a dead loopback proxy, NO_PROXY=127.0.0.1,localhost. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND points to a stub. The Provider is a loopback mock.",
+    "One launch. Create the empty sub directory in {ws} before launch. The absolute workspace path has 73 characters. The file name contains 95 consecutive lowercase x characters.",
+    "Wait for the composer on startup. The snapshots follow the indicated input and waits. No main reply remained in the queue after exit."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"],
+    "scripts": ["queue-1: msg_c06_e1 text 'EXPORT_ANSWER'", "queue-2: msg_c06_e2 text 'EXPORT_NEXT_REPLY'"],
+    "usage": "Each queue file has six events, one text block, 12 input tokens, 1 initial and 5 final output tokens, stop_reason end_turn."
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "summary": "Both the /export command and its result wrap. The next main request carries the caveat, command and absolute-path result before EXPORT_NEXT.",
+  "launches": [
+    {
+      "n": 1,
+      "label": "export-wrap-and-wire",
+      "workingDirectory": "ws",
+      "argv": ["--model", "claude-opus-5-5"],
+      "steps": [
+        {
+          "label": "e-first",
+          "input": {
+            "text": "EXPORT_FIRST",
+            "keys": ["Enter"],
+            "waitFor": "EXPORT_ANSWER"
+          },
+          "rows": { "6": "❯ EXPORT_FIRST", "8": "● EXPORT_ANSWER" },
+          "cursor": "row 39, column 119, hidden",
+          "requests": ["Request 1 for the title, request 2 m0/b1 EXPORT_FIRST answered by queue-1."]
+        },
+        {
+          "label": "export-long",
+          "input": {
+            "text": "/export sub/EXPORT_WRAP_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.txt",
+            "keys": ["Enter"],
+            "waitFor": ["exported", "Exported", "sub/EXPORT_WRAP_"]
+          },
+          "rows": {
+            "12": "❯ /export",
+            "13": "sub/EXPORT_WRAP_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.txt",
+            "14": "  ⎿  Conversation exported to {ws}\\sub\\EXPORT_WRAP_",
+            "15": "     xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.txt"
+          },
+          "cursor": "row 39, column 119, hidden",
+          "files": "{ws}\\sub\\EXPORT_WRAP_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.txt added",
+          "requests": 0,
+          "note": "Row 14 fills 120 cells. The space after ⎿ is followed by U+00A0. The continuation on row 15 begins with five spaces."
+        },
+        {
+          "label": "after-export-turn",
+          "input": {
+            "text": "EXPORT_NEXT",
+            "keys": ["Enter"],
+            "waitFor": "EXPORT_NEXT_REPLY"
+          },
+          "rows": { "17": "❯ EXPORT_NEXT", "19": "● EXPORT_NEXT_REPLY" },
+          "cursor": "row 39, column 119, hidden",
+          "note": "Rows 12 through 15 remain as in export-long. In both snapshots row 37 matches fixtures/sessions/resume-picker-and-continue-120x40.json#/launches/5/steps/3/rows/37.",
+          "requests": [
+            "Request 3 for the title of EXPORT_NEXT.",
+            {
+              "seq": 4,
+              "reply": "queue-2",
+              "requestMessages": [
+                "m0 user b1 EXPORT_FIRST, m1 system, m2 assistant b0 EXPORT_ANSWER (reply to request 2)",
+                "m3 user b0 <local-command-caveat> 218 characters, no case marker",
+                "m3/b1 <command-name>/export</command-name>\n            <command-message>export</command-message>\n            <command-args>sub/EXPORT_WRAP_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.txt</command-args>\n",
+                "m3/b2 <local-command-stdout>Conversation exported to {ws}\\sub\\EXPORT_WRAP_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.txt</local-command-stdout>\n",
+                "m3/b3 EXPORT_NEXT"
+              ],
+              "cache_control": "system[1] and system[2] have cache_control.type ephemeral. Within messages only m3/b3 has cache_control, also of type ephemeral."
+            }
+          ]
+        },
+        {
+          "input": {
+            "keys": ["Ctrl+C", "Ctrl+C"],
+            "waitExit": true
+          },
+          "exitCode": 0
+        }
+      ],
+      "exportFiles": {
+        "encoding": "As in fixtures/sessions/clear-and-export-120x40.json#/launches/0/exportFiles/encoding.",
+        "sub/EXPORT_WRAP_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.txt": {
+          "lineCount": 10,
+          "lines": { "6": "❯ EXPORT_FIRST", "8": "● EXPORT_ANSWER" },
+          "note": "One-based lines as in fixtures/sessions/clear-and-export-120x40.json#/launches/0/exportFiles/conv.txt with path ~\\ws on line 3. No EXPORT_WRAP_ or EXPORT_NEXT in the file."
+        }
+      },
+      "sessionFile": {
+        "path": "{profile}/projects/{projectKey}/{sessionId}.jsonl",
+        "recordCount": 41,
+        "order": "Records 27–30 match fixtures/sessions/clear-and-export-120x40.json#/launches/0/files/profile/1. At 28–30 message.role is user. Each message.content (217, 247 and 259 characters respectively) gains one LF in request 4 m3/b0 through b2. The next user, record 32, links to 30.",
+        "recordKeys": {
+          "28": "parentUuid, isSidechain, promptId, type, message, isMeta, rowSource, uuid, timestamp, userType, entrypoint, cwd, sessionId, version, gitBranch",
+          "29": "parentUuid, isSidechain, promptId, type, message, uuid, timestamp, rowSource, userType, entrypoint, cwd, sessionId, version, gitBranch",
+          "30": "parentUuid, isSidechain, promptId, type, message, rowSource, uuid, timestamp, userType, entrypoint, cwd, sessionId, version, gitBranch"
+        }
+      }
+    }
+  ],
+  "titleRequests": {
+    "reference": "fixtures/sessions/resume-picker-and-continue-120x40.json#/launches/0/expected/requests/0 with reply ok for both title requests. The three system lengths are character counts in block order.",
+    "system": [70, 57, 3059],
+    "user": ["Request 1 m0/b0 has 213 characters including EXPORT_FIRST.", "Request 3 m0/b0 has 212 characters including EXPORT_NEXT."]
+  },
+  "mainRequests": {
+    "requests": [2, 4],
+    "system": [70, 57, 7394],
+    "tools": "fixtures/authorization/plan-mode-questions-120x40.json#/provider/tools",
+    "descriptionLengths": "fixtures/sessions/picker-search-and-rename-120x40.json#/mainRequests/descriptionLengths",
+    "inputDescriptionLengths": "fixtures/sessions/picker-search-and-rename-120x40.json#/mainRequests/inputDescriptionLengths",
+    "note": "system counts characters per top-level block. References cover input keys and types, tools[].description lengths and description lengths in depth-first order within each tools[].input_schema. No case markers in these texts.",
+    "messages": "m0/b0 <system-reminder> 580 characters. m1 system 10371 characters, b0 with ephemeral cache_control initially and a string on request 4. Neither contains a marker.",
+    "inputKeys": "fixtures/sessions/picker-search-and-rename-120x40.json#/mainRequests/inputKeys"
+  },
+  "identity": {
+    "undecided": {
+      "comparator": "Claude Code in comparator, claude-opus-5-5 in argv and the mock configuration.",
+      "header": "Claude Code v2.1.337 on export line 1 and screen row 1. Opus 5.5 on line 2 and row 2.",
+      "caveat": "Claude Code in record 28 and request 4 m3/b0. The title requests use claude-haiku-5-5."
+    }
+  },
+  "normalizations": [
+    "Substitute {home} for the run directory, {profile} for CLAUDE_CONFIG_DIR, {ws} for the absolute workspace path with Windows backslashes, {mockPort} for the loopback port and {dummyKey} for the API key.",
+    "{projectKey} is the sanitized workspace path and {sessionId} is the generated session ID. Screen rows and cursor coordinates are zero-based. The hidden cursor is observed only.",
+    "Message, block and JSONL record indices are zero-based. The request number is the mock seq. Prose lengths count characters before substitutions. Record UUIDs are identified by their lines, preserving parentUuid and leafUuid links."
+  ],
+  "coverage": "One run of export-wrap-and-wire. No repeat comparison. Only this path and terminal width were measured. This run does not establish a general wrap threshold."
+}

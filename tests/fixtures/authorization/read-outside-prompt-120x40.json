@@ -1,0 +1,347 @@
+{
+  "case": "read-outside-prompt-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "61050dba-fb67-4eb3-b032-ca7571d4443b",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["--permission-mode", "default"],
+  "stdinUtf8": null,
+  "conditions": [
+    "the conditions of authorization/bash-prompt-amend-120x40.json (fresh directories, environment, git egress guard, refusing logger on 127.0.0.1:19110, seeded onboarding and workspace trust, settings.json {\"theme\": \"auto\"}, no permission rule)",
+    "{root}\\outside\\notes.txt holds 'outside line 1\\noutside line 2\\n' (LF). {root} is the run's root and home directory, the workspace's parent, so the file lies outside the workspace and inside the home directory; the outside folder has no trust entry",
+    "the mock (tools/mock-provider --reply ok --target-model claude-opus-5-5, one --queue-events script per queued turn) answers the first claude-opus-5-5 request with a six-event Read tool_use turn (id toolu_c08_081301, input {\"file_path\": \"{root}\\\\outside\\\\notes.txt\"}) and the next with a text turn ('Read done.' or 'Second answer.'); title requests to claude-haiku-5-5 get 'ok'",
+    "the length of {outside} is part of the condition: evidenceId's runs used 45 to 50 characters, and outsideLength lists every measured length by case. cases[2]'s notice is 62 + that length cells wide, so cases[2] gives two layouts: rows where the notice fits one row, rowsWrapped where it does not. Every other listed row held at each length measured for its case"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "Read the outside notes.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "6": "❯ Read the outside notes.",
+        "8": "{blink}Reading ~\\outside\\notes.txt",
+        "9": "  ⎿  ~\\outside\\notes.txt",
+        "27": "{ruleFullWidth}",
+        "28": " Read file",
+        "30": "{dashedRuleFullWidth}",
+        "31": " Read({outside}\\notes.txt)",
+        "32": "{dashedRuleFullWidth}",
+        "34": " Do you want to proceed?",
+        "35": " ❯ 1. Yes",
+        "36": "   2. Yes, allow reading from {rootPosix}/outside during this session",
+        "37": "   3. No",
+        "39": " Esc to cancel · Tab to amend"
+      },
+      "title": "✳ {productName}",
+      "drawnCursor": null,
+      "note": "rows 1 to 3 are the header of authorization/bash-prompt-deny-120x40.json. The progress rows name the file under '~' (the home); the prompt shows the full Windows path and choice 2 names the folder in POSIX form. There is no description row and no row between the question and the choices"
+    },
+    {
+      "input": {
+        "keys": ["Down"]
+      },
+      "rows": {
+        "35": "   1. Yes",
+        "36": " ❯ 2. Yes, allow reading from {rootPosix}/outside during this session",
+        "39": " Esc to cancel"
+      }
+    },
+    {
+      "input": {
+        "keys": ["Down"]
+      },
+      "rows": {
+        "36": "   2. Yes, allow reading from {rootPosix}/outside during this session",
+        "37": " ❯ 3. No",
+        "39": " Esc to cancel · Tab to amend"
+      }
+    },
+    {
+      "input": {
+        "keys": ["Down", "Up"]
+      },
+      "rows": {},
+      "note": "Down on the last choice does not wrap, and the next Up only undoes it (the arrow-key rule of authorization/bash-prompt-deny-120x40.json)"
+    },
+    {
+      "input": {
+        "keys": ["Up", "Up"]
+      },
+      "rows": {
+        "35": " ❯ 1. Yes",
+        "36": "   2. Yes, allow reading from {rootPosix}/outside during this session",
+        "37": "   3. No",
+        "39": " Esc to cancel · Tab to amend"
+      }
+    },
+    {
+      "input": {
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "8": "  Read 1 file",
+        "9": "",
+        "10": "● Read done.",
+        "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "27": "",
+        "28": "",
+        "30": "",
+        "31": "",
+        "32": "",
+        "34": "",
+        "35": "",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "note": "the file is read and the result request goes out at once. The transcript records permissionDecision {\"decision\": \"accept\", \"source\": \"user_temporary\", \"grantScope\": \"once\", \"reasonCode\": \"workingDir\"}"
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C", "Ctrl+C"]
+      },
+      "exitCode": 0
+    }
+  ],
+  "cases": [
+    {
+      "name": "the prompt cancelled with Esc (e13-deny)",
+      "keys": "Esc at the prompt; then submit 'Second prompt.'",
+      "rows": {
+        "after Esc": {
+          "6": "❯ Read the outside notes.",
+          "8": "  Read 1 file",
+          "9": "  ⎿  Interrupted · What should Claude do instead?",
+          "35": "",
+          "36": "{ruleFullWidth}",
+          "37": "❯ ",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+        },
+        "after the second prompt": {
+          "11": "❯ Second prompt.",
+          "13": "● Second answer.",
+          "15": "✻ {pastVerb} for {seconds}s · done {clock}"
+        }
+      },
+      "expect": "nothing is read and no request is sent at Esc (the summary row still reads 'Read 1 file'). The next prompt's request carries the STOP denial of authorization/bash-prompt-deny-120x40.json for toolu_c08_081301, '[Request interrupted by user for tool use]\\n' and 'Second prompt.'. Four requests: title, tool_use, title, second answer"
+    },
+    {
+      "name": "--add-dir, trust accepted (e13-adddir)",
+      "argv": ["--permission-mode", "default", "--add-dir", "{outside}"],
+      "rows": {
+        "dialog": {
+          "1": "{ruleFullWidth}",
+          "2": " Adding a new directory:",
+          "4": " {outside}",
+          "6": " This session hasn't worked here before. Is this a directory you created or one you trust?",
+          "7": " Claude Code'll be able to read, edit, and execute files here. Its skills, commands, and agents load and can run",
+          "8": " commands, and so can the git settings of its repository. Your answer holds for this session. Starting Claude Code in",
+          "9": " this directory and trusting it there lasts, and covers its whole repository or everything below it.",
+          "11": " Security guide",
+          "13": " ❯ No, start without it",
+          "14": "   Yes, add it",
+          "16": " Enter to confirm · Esc to exit"
+        },
+        "after Down": { "13": "   No, start without it", "14": " ❯ Yes, add it" },
+        "after the prompt": {
+          "1": " ▐▛███▛█   Claude Code v2.1.337",
+          "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          "3": " ▝▝   ▝▝   ~\\ws",
+          "6": "❯ Read the outside notes.",
+          "8": "  Read 1 file",
+          "10": "● Read done.",
+          "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+          "35": "{effortNotice}",
+          "36": "{ruleFullWidth}",
+          "37": "❯ ",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+        }
+      },
+      "dialogTitle": "claude",
+      "keys": "at the dialog: Down, Enter; then submit 'Read the outside notes.'",
+      "expect": "before the composer, a trust dialog for the added folder appears (print mode has none: authorization/read-outside-add-dir-print.json); its default is 'No, start without it'. After 'Yes, add it' the composer shows the start rows of terminal/esc-during-tool-call-120x40.json and the Read runs with no prompt; the transcript records permissionDecision {\"decision\": \"accept\", \"source\": \"config\", \"reasonType\": \"mode\"}. The requests' environment section lists ' - Additional working directories:\\n  - {outside}' after the primary working directory. The answer is not saved: the profile's .claude.json gains no entry for the folder"
+    },
+    {
+      "name": "--add-dir, trust declined (e13-adddir-no)",
+      "argv": ["--permission-mode", "default", "--add-dir", "{outside}"],
+      "keys": "Enter at the dialog (on 'No, start without it'); submit 'Read the outside notes.'; Esc at the prompt",
+      "notice": "the notice 'ℹ Started without --add-dir {outside} · use /add-dir to add a directory' is 62 + the length of {outside} cells wide. rows holds while it fits row 5: {outside} of 58 characters or fewer, measured at 45, 49, 50, 53, 54, 55, 56 and 58 (at 58 it fills all 120 cells). rowsWrapped holds at 59 and 61 characters (121 and 123 cells), where the notice breaks after 'add a' and its last word goes to row 6. Other lengths are unmeasured (outsideLength)",
+      "rows": {
+        "after Enter": {
+          "1": " ▐▛███▛█   Claude Code v2.1.337",
+          "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          "3": " ▝▝   ▝▝   ~\\ws",
+          "5": "ℹ Started without --add-dir {outside} · use /add-dir to add a directory",
+          "35": "{effortNotice}",
+          "36": "{ruleFullWidth}",
+          "37": "❯ ",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+        },
+        "the prompt": {
+          "5": "ℹ Started without --add-dir {outside} · use /add-dir to add a directory",
+          "6": "",
+          "7": "❯ Read the outside notes.",
+          "8": "",
+          "9": "{blink}Reading ~\\outside\\notes.txt",
+          "10": "  ⎿  ~\\outside\\notes.txt",
+          "27": "{ruleFullWidth}",
+          "28": " Read file",
+          "30": "{dashedRuleFullWidth}",
+          "31": " Read({outside}\\notes.txt)",
+          "32": "{dashedRuleFullWidth}",
+          "34": " Do you want to proceed?",
+          "35": " ❯ 1. Yes",
+          "36": "   2. Yes, allow reading from {rootPosix}/outside during this session",
+          "37": "   3. No",
+          "39": " Esc to cancel · Tab to amend"
+        },
+        "after Esc": {
+          "5": "ℹ Started without --add-dir {outside} · use /add-dir to add a directory",
+          "7": "❯ Read the outside notes.",
+          "9": "  Read 1 file",
+          "10": "  ⎿  Interrupted · What should Claude do instead?",
+          "35": "",
+          "36": "{ruleFullWidth}",
+          "37": "❯ ",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+        }
+      },
+      "rowsWrapped": {
+        "after Enter": {
+          "1": " ▐▛███▛█   Claude Code v2.1.337",
+          "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          "3": " ▝▝   ▝▝   ~\\ws",
+          "5": "ℹ Started without --add-dir {outside} · use /add-dir to add a",
+          "6": "  directory",
+          "35": "{effortNotice}",
+          "36": "{ruleFullWidth}",
+          "37": "❯ ",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+        },
+        "the prompt": {
+          "5": "ℹ Started without --add-dir {outside} · use /add-dir to add a",
+          "6": "  directory",
+          "7": "",
+          "8": "❯ Read the outside notes.",
+          "9": "",
+          "10": "{blink}Reading ~\\outside\\notes.txt",
+          "11": "  ⎿  ~\\outside\\notes.txt",
+          "27": "{ruleFullWidth}",
+          "28": " Read file",
+          "30": "{dashedRuleFullWidth}",
+          "31": " Read({outside}\\notes.txt)",
+          "32": "{dashedRuleFullWidth}",
+          "34": " Do you want to proceed?",
+          "35": " ❯ 1. Yes",
+          "36": "   2. Yes, allow reading from {rootPosix}/outside during this session",
+          "37": "   3. No",
+          "39": " Esc to cancel · Tab to amend"
+        },
+        "after Esc": {
+          "5": "ℹ Started without --add-dir {outside} · use /add-dir to add a",
+          "6": "  directory",
+          "8": "❯ Read the outside notes.",
+          "10": "  Read 1 file",
+          "11": "  ⎿  Interrupted · What should Claude do instead?",
+          "35": "",
+          "36": "{ruleFullWidth}",
+          "37": "❯ ",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+        }
+      },
+      "expect": "the session starts without the folder: the Read prompts as with no --add-dir, and Esc denies it with no request. The transcript rows of the steps' first frame (6, 8 and 9) sit below the notice: one row lower while the notice takes one row (rows), two rows lower when it wraps to a second row (rowsWrapped). In both layouts the prompt box keeps rows 27 to 39. Two requests: title, tool_use"
+    }
+  ],
+  "expected": {
+    "rule": "Interactively, a Read outside the working directories asks with three choices (Yes; Yes for the folder during this session; No); print mode denies it without asking (authorization/read-outside-add-dir-print.json). --add-dir in an interactive session first asks whether to trust the folder; only 'Yes, add it' makes it a working directory, and the answer holds for the session only",
+    "readToolResult": {
+      "tool_use_id": "toolu_c08_081301",
+      "type": "tool_result",
+      "content": "1\toutside line 1\n2\toutside line 2\n3\t"
+    },
+    "readToolResultNote": "the form of authorization/read-outside-add-dir-print.json; the same in e13-prompt (after Yes) and e13-adddir",
+    "providerRequests": "e13-prompt and e13-adddir: three (title, tool_use, result); every claude-opus-5-5 request offers the 15 tool names of authorization/bash-prompt-deny-120x40.json and none carries a safeguards member",
+    "files": {
+      "workspace": "no entries",
+      "outside": "notes.txt, unchanged",
+      "credentialManager": "no target added or removed"
+    },
+    "processesLeft": "none: 1 s after the comparator exited, no process of its Windows process tree was running (entries whose process ID had been reused by an unrelated process are excluded)"
+  },
+  "identity": {
+    "undecided": {
+      "trustDialog": "the add-dir dialog names the comparator's product ('Claude Code'll be able to …', 'Starting Claude Code in this directory') and links its security guide",
+      "rejectionText": "the denial texts are the comparator's provider-facing strings"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in authorization/bash-prompt-amend-120x40.json, with its timed rows rule for {effortNotice} and {agentsSuffix}: the pace is not part of this fixture, so {agentsSuffix} is written on every composer footer; a row 35 after a prompt is '', and in e13-adddir, where nothing prompts, row 35 is {effortNotice}. {root} is the run's root and home directory, {outside} is {root}\\outside, and {rootPosix} is {root} with '\\' as '/' and the drive 'D:' as '/d'.",
+    "Rows not listed are blank or unchanged from the frame before, after the placeholders are applied; {blink} in either state counts as unchanged. The frame before is the one listed before it in the same steps or case; before steps[0] it is the composer, before cases[0]'s first frame steps[0], before cases[1]'s dialog a blank screen, and before cases[2]'s first frame the add-dir dialog of cases[1]. Frames are compared after the screen settled."
+  ],
+  "timedRows": {
+    "evidenceId": "fb9dd0eb-9b39-4911-a299-35482a1b2a4f",
+    "conditions": [
+      "the conditions above, except that HTTPS_PROXY and HTTP_PROXY pointed at 127.0.0.1:19111 (the re-measuring node's assigned port, held by a logger that refuses every request; nothing connected to it) and the runs used another probe root on the same drive",
+      "e13-deny and e13-adddir-no at the fast pace: the capture settles each step after 250 ms of quiet (at most 800 ms), each key is sent as soon as its step settled, a waitFor step waits for the dialog, the question row and the reply, and each listed frame is snapshotted 300 ms after its step settled (1 s after the Esc that closes the prompt)"
+    ],
+    "observed": [
+      "e13-deny, two runs (f13-deny): the rows after Esc and after the second prompt, the four requests (the last with the STOP denial for toolu_c08_081301) and the empty workspace agreed with the case. The frame after Esc came 3.85–4.07 s after the composer's first frame and the second answer 5.30–5.51 s after it, both with ' · ← for agents' and a blank row 35; the suffix was last seen 8.61–9.17 s and gone by 9.44–9.95 s",
+      "e13-adddir-no, two runs (f13-adddir-no, {outside} 54 characters, so the notice fit row 5): the dialog, the 'Started without --add-dir' notice, the prompt (its transcript rows one row lower, the prompt box on rows 27 to 39), the two requests and the profile's projects (only the workspace) agreed with the case. The composer came with the effort notice and the suffix; the frame after Esc came 4.38–4.43 s after the composer's first frame with the suffix and a blank row 35; the suffix was last seen 9.01–9.07 s and gone by 9.79–9.85 s",
+      "the verifier's runs (evidence 265b3998-1556-40ef-8b4f-caed01e58494) drew the same: t-e13-deny RD1 at 5.25 s and t-e13-adddir-no AN3 at 6.51 s after the composer, with the suffix; t-e13-adddir AD2 (3.78 s) with the suffix and the effort notice. evidenceId's own e13-adddir runs drew both at 7.76–7.78 s in the frame after the Read; their other composer frames listed here came 9.25 s or more after the composer's first frame, without the suffix"
+    ],
+    "timing": "seconds on the harness clock from the first step record that showed the composer, which follows the composer's first frame by up to one settle; observed minimum–maximum values, not compared"
+  },
+  "promptCheck": {
+    "evidenceId": "8d3bb215-94a9-422e-ba01-040e6640fc11",
+    "conditions": [
+      "the conditions of timedRows",
+      "e13-adddir-no at the pace of evidenceId's runs and at the fast pace of timedRows, two runs each"
+    ],
+    "observed": [
+      "all four runs ({outside} 55 characters, so the notice fit row 5) drew the same 'the prompt' frame of cases[2]: the notice on row 5; '❯ Read the outside notes.' on row 7; '  Reading ~\\outside\\notes.txt' on row 9 (the blink cell off); '  ⎿  ~\\outside\\notes.txt' on row 10. The prompt box was on the steps' rows 27 to 39, with no drawn cursor and the title '✳ {productName}'. The frame after Esc, the two requests, the unchanged notes.txt and the profile's projects (only the workspace) agreed with the case",
+      "the fast runs drew the frame after Esc 4.42 s after the composer's first frame, with ' · ← for agents' and a blank row 35. The original-pace runs drew it 10.41–10.51 s after the composer's first frame, without the suffix",
+      "evidenceId's runs (61050dba, run-1 and run-2, 50 characters), timedRows' runs (fb9dd0eb, f13-adddir-no, 54 characters) drew the same rows, as did the verifier's run at commit 2af76e6 (evidence 168055b5-b0ca-4501-9ef3-866844054eb4, 56 characters). outsideLength gives the layout at other lengths"
+    ]
+  },
+  "outsideLength": {
+    "evidenceId": "dd270c56-1208-4a1c-baf2-d13137a95d93",
+    "rule": "{outside} is {root}\\outside, 8 characters longer than {root}. Four listed rows hold it: cases[2]'s notice (62 + its length cells), cases[1]'s dialog row 4 (1 + length), the prompt's row 31 (17 + length) and choice 2 on row 36 (50 + length). At the measured lengths only the notice passed 120 cells",
+    "conditions": [
+      "the conditions above, except that HTTPS_PROXY and HTTP_PROXY pointed at 127.0.0.1:19181 (this node's assigned port, held by a logger that refuses every request; nothing connected to it), the dummy key ended in '-c08w9rvprobeA', and each run's root was a fresh folder under this node's probe directory on the same drive, its name padded to give {outside} the length of the run",
+      "the pace of evidenceId's runs: wait for the composer or the add-dir dialog, then 1.5 s and a snapshot; type, Enter, wait for the question, then 1.2 s; 0.8 s after Down or Up; 0.5 s after Enter on a choice or in the dialog; 2.5 s after the reply and after Esc; Ctrl+C twice. The capture settles each step after 400 ms of quiet (at most 4 s)",
+      "the git egress guard of the conditions above: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and a GIT_SSH_COMMAND stub that logs its arguments and exits 255; it logged no line"
+    ],
+    "runs": [
+      "this evidence: the steps (e13-prompt), cases[0] (e13-deny), cases[1] (e13-adddir) and cases[2] (e13-adddir-no) at 45 and 61 characters, and cases[2] at 58 and 59 characters; two runs each, 20 runs",
+      "earlier captures, by case and {outside} length: evidenceId (61050dba) 47 for the steps and cases[1], 45 for cases[0] and 50 for cases[2]; timedRows (fb9dd0eb) 49 for cases[0] and 54 for cases[2]; promptCheck (8d3bb215) 55 for cases[2]; the verifiers' 265b3998 and 168055b5 (50 and 53 for the steps, 48 and 51 for cases[0], 50 and 53 for cases[1], 53 and 56 for cases[2]), 544caeba (cases[2] only, 45 and 61) and 1273ede4-fbdc-4c9a-92fa-0a8fa8365d2a (49 and 61 for every case, 58 and 59 for cases[2])"
+    ],
+    "observed": [
+      "the steps, cases[0] and cases[1]: at 45 and 61 characters both runs agreed with every listed row, title and drawn cursor, the requests and their models, the 15 tools with no safeguards member, the tool_results, the permission decisions, the Additional working directories line of cases[1], the files and exit status 0. Nothing in these frames moved with the length",
+      "cases[2] at 45 and 58 characters: the notice took row 5 (at 58 it filled all 120 cells) and both runs agreed with rows. At 59 and 61 characters (121 and 123 cells) the notice broke after 'add a', row 6 held '  directory', and both runs agreed with rowsWrapped: the transcript rows two rows below their place in the steps' first frame, the prompt box still on rows 27 to 39. The requests (title, tool_use), the absence of a permission decision, the empty workspace, the unchanged notes.txt and the profile's projects (only the workspace) did not change with the length",
+      "the earlier captures agree on the notice: in every earlier cases[2] run at 45 to 58 characters it took row 5 alone, and in the runs at 59 and 61 characters (544caeba, 1273ede4) it wrapped with '  directory' on row 6. Both of 544caeba's 61-character runs drew the prompt frame's transcript rows on 8, 10 and 11, and after Esc '❯ Read the outside notes.', '  Read 1 file' and the interruption on the same rows, as rowsWrapped lists"
+    ]
+  },
+  "coverage": "Two runs each of e13-prompt (the steps), e13-deny, e13-adddir and e13-adddir-no, in separate fresh profiles, agreed on every settled frame, exit status, every request's model, tool names, roles and tool_results, and every directory entry. Two more runs each of e13-deny and e13-adddir-no at the fast pace (timedRows) agreed with them apart from the timed rows. Four more runs of e13-adddir-no (promptCheck) agreed with them on the prompt frame. Twenty runs at stated {outside} lengths (outsideLength) agreed with them and give cases[2]'s wrapped layout. Not covered: choice 2 (the session grant for the folder) and a second Read after it, choice 3, Tab on the Read prompt, Esc on the add-dir dialog ('Esc to exit'), /add-dir, --add-dir with a folder that is already trusted, Read rules, and the {outside} lengths outsideLength does not list. For those, the layouts follow only from the cell counts in outsideLength.rule: rows below 59 characters, rowsWrapped from 59 to 68 (where '… to add a' still fits row 5), and from 69 characters on the notice, and from 71 choice 2, would break elsewhere."
+}

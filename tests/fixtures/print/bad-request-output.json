@@ -1,0 +1,888 @@
+{
+  "case": "print-bad-request-output",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "ff983944-77fb-4fa0-a892-effd605bcc98",
+  "platform": "Windows",
+  "host": "none: print with stdout and stderr captured separately",
+  "comparator": "Claude Code 2.1.337, pinned binary",
+  "conditions": [
+    "Print mode in the Antigravity command sandbox on Windows. Each run used a fresh home with its own profile, app data, temporary directory and trusted workspace. The prompt was an argument. No keys were sent.",
+    "The user settings in {profile}\\settings.json were {\"disableAutoMode\":\"disable\"}. The workspace started empty.",
+    "The offline harness used a dummy API key, a loopback Provider and a dead loopback proxy. GIT_SSH_COMMAND pointed to the harness stub. The environment omitted ANTHROPIC_AUTH_TOKEN and ANTHROPIC_MODEL.",
+    "The mock consumed one queued script per POST /v1/messages?beta=true for claude-opus-5-5 in order. No other model or title request was logged. The replay arguments set the title reply to ok as specified by the harness task."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0"
+  },
+  "argv": "see variants",
+  "stdinUtf8": "",
+  "provider": {
+    "tool": "MEASURED/spec/pymock_c05a.py",
+    "args": "the variant's providerArgs",
+    "scriptPlaceholder": "{script:NAME} is the path of the queue file with the contents given by scripts[NAME]."
+  },
+  "scripts": {
+    "bad-req-text-6x400-1": "@status 400\n{\"type\": \"error\", \"error\": {\"type\": \"invalid_request_error\", \"message\": \"mock-provider: invalid request\"}}",
+    "bad-req-text-recover-2": "@text msg_br_tr_2\nERROR_RECOVERED",
+    "bad-req-json-recover-2": "@text msg_br_jr_2\nERROR_RECOVERED"
+  },
+  "scriptFormat": "@status gives the HTTP status followed by a JSON body. @text gives the message ID and the following line gives its text. The mock sends six events for a streaming request and a JSON message otherwise.",
+  "expected": {
+    "summary": "Text and JSON used the same beta lists and body changes for each plan. Recovery ended the sequence at request 2. Both persistent failures reached request 6.",
+    "requestWire": [
+      {
+        "seq": 1,
+        "anthropicBeta": "as in fixtures/context/tool-search-switches-print.json cases[2].observed.launches[0].requests[0].anthropicBeta",
+        "thinking": {
+          "type": "adaptive",
+          "display": "omitted"
+        },
+        "tools": 14,
+        "toolsWithDeferLoading": 1,
+        "changedBodyFieldsFromFirst": []
+      },
+      {
+        "seq": 2,
+        "anthropicBeta": "as in fixtures/context/tool-search-switches-print.json cases[2].observed.launches[0].requests[1].anthropicBeta",
+        "thinking": {
+          "type": "adaptive",
+          "display": "omitted"
+        },
+        "tools": 14,
+        "toolsWithDeferLoading": 1,
+        "changedBodyFieldsFromFirst": []
+      },
+      {
+        "seq": 3,
+        "anthropicBeta": "as in fixtures/context/tool-search-switches-print.json cases[2].observed.launches[0].requests[1].anthropicBeta",
+        "thinking": {
+          "type": "adaptive"
+        },
+        "tools": 14,
+        "toolsWithDeferLoading": 1,
+        "changedBodyFieldsFromFirst": [
+          "thinking"
+        ]
+      },
+      {
+        "seq": 4,
+        "anthropicBeta": "as in fixtures/context/tool-search-switches-print.json cases[0].observed.launches[0].requests[0].anthropicBeta",
+        "thinking": {
+          "type": "adaptive",
+          "display": "omitted"
+        },
+        "tools": 23,
+        "toolsWithDeferLoading": 0,
+        "changedBodyFieldsFromFirst": [
+          "messages",
+          "tools"
+        ],
+        "environmentTextAppended": {
+          "length": 136,
+          "sameAs": "fixtures/print/failures-json-and-stream-json.json variants[3].expected.requestWire[3].environmentTextAppended"
+        }
+      },
+      {
+        "seq": 5,
+        "anthropicBeta": "as in fixtures/print/failures-json-and-stream-json.json variants[3].expected.requestWire[5].anthropicBeta",
+        "thinking": {
+          "type": "adaptive",
+          "display": "omitted"
+        },
+        "tools": 23,
+        "toolsWithDeferLoading": 0,
+        "changedBodyFieldsFromFirst": [
+          "messages",
+          "tools"
+        ]
+      },
+      {
+        "seq": 6,
+        "anthropicBeta": "as in fixtures/print/failures-json-and-stream-json.json variants[3].expected.requestWire[5].anthropicBeta",
+        "thinking": {
+          "type": "adaptive"
+        },
+        "tools": 23,
+        "toolsWithDeferLoading": 0,
+        "changedBodyFieldsFromFirst": [
+          "messages",
+          "tools",
+          "thinking"
+        ]
+      }
+    ],
+    "cascade": "See fixtures/print/x-should-retry.json variants[10].expected.requestShape. The ordered beta counts here were 8, 7, 7, 7, 6, 6. The value of thinking.display was the string omitted on requests 1, 2, 4 and 5. The key was absent on requests 3 and 6.",
+    "tools": "Requests 1 to 3 use fixtures/context/tool-search-switches-print.json cases[2].observed.launches[0].requests[0].tools. Requests 4 to 6 use fixtures/context/tool-search-switches-print.json cases[0].observed.launches[0].requests[0].tools. Each list is in wire order.",
+    "stdoutFraming": "Every stdout ends in exactly one LF without CR.",
+    "toolDescriptionLengths": [
+      {
+        "description": 3225,
+        "properties": {
+          "description": 42,
+          "prompt": 33,
+          "subagent_type": 50,
+          "model": 358,
+          "effort": 341,
+          "run_in_background": 286,
+          "isolation": 221
+        }
+      },
+      {
+        "description": 2741,
+        "properties": {
+          "command": 22,
+          "timeout": 70,
+          "description": 926,
+          "run_in_background": 181,
+          "dangerouslyDisableSandbox": 90
+        }
+      },
+      {
+        "description": 360,
+        "properties": {
+          "file_path": 39,
+          "old_string": 19,
+          "new_string": 63,
+          "replace_all": 53
+        }
+      },
+      {
+        "description": 140,
+        "properties": {
+          "pattern": 39,
+          "path": 268
+        }
+      },
+      {
+        "description": 477,
+        "properties": {
+          "pattern": 61,
+          "path": 80,
+          "glob": 76,
+          "output_mode": 246,
+          "-B": 102,
+          "-A": 101,
+          "-C": 18,
+          "context": 112,
+          "-n": 106,
+          "-i": 31,
+          "-o": 187,
+          "type": 125,
+          "head_limit": 303,
+          "offset": 140,
+          "multiline": 118
+        }
+      },
+      {
+        "description": 1433,
+        "properties": {
+          "channel": 41,
+          "q": 41,
+          "cursor": 96
+        }
+      },
+      {
+        "description": 790,
+        "properties": {
+          "file_path": 37,
+          "offset": 92,
+          "limit": 83,
+          "pages": 113,
+          "allow_large": 281
+        }
+      },
+      {
+        "description": 574,
+        "properties": {
+          "level": 30,
+          "findings": 60,
+          "findings.items.properties.file": 48,
+          "findings.items.properties.line": 37,
+          "findings.items.properties.summary": 23,
+          "findings.items.properties.short_summary": 96,
+          "findings.items.properties.failure_scenario": 42,
+          "findings.items.properties.category": 110,
+          "findings.items.properties.severity": 166,
+          "findings.items.properties.verdict": 57,
+          "findings.items.properties.outcome": 78
+        }
+      },
+      {
+        "description": 3396,
+        "properties": {
+          "delaySeconds": 98,
+          "reason": 136,
+          "prompt": 355,
+          "stop": 154,
+          "noop": 307
+        }
+      },
+      {
+        "description": 1417,
+        "properties": {
+          "skill": 71,
+          "args": 32
+        }
+      },
+      {
+        "description": 952,
+        "properties": {
+          "query": 99,
+          "max_results": 48
+        }
+      },
+      {
+        "description": 3496,
+        "properties": {
+          "script": 207,
+          "name": 105,
+          "description": 68,
+          "title": 62,
+          "args": 280,
+          "scriptPath": 329,
+          "resumeFromRunId": 568
+        }
+      },
+      {
+        "description": 83
+      },
+      {
+        "description": 240,
+        "properties": {
+          "file_path": 71,
+          "content": 32
+        }
+      }
+    ],
+    "expandedToolDescriptionLengths": [
+      {
+        "description": 3225,
+        "properties": {
+          "description": 42,
+          "prompt": 33,
+          "subagent_type": 50,
+          "model": 358,
+          "effort": 341,
+          "run_in_background": 286,
+          "isolation": 221
+        }
+      },
+      {
+        "description": 2741,
+        "properties": {
+          "command": 22,
+          "timeout": 70,
+          "description": 926,
+          "run_in_background": 181,
+          "dangerouslyDisableSandbox": 90
+        }
+      },
+      {
+        "description": 3716,
+        "properties": {
+          "cron": 151,
+          "prompt": 40,
+          "recurring": 225,
+          "durable": 269
+        }
+      },
+      {
+        "description": 167,
+        "properties": {
+          "id": 30
+        }
+      },
+      {
+        "description": 106
+      },
+      {
+        "description": 360,
+        "properties": {
+          "file_path": 39,
+          "old_string": 19,
+          "new_string": 63,
+          "replace_all": 53
+        }
+      },
+      {
+        "description": 3220,
+        "properties": {
+          "name": 221,
+          "path": 262
+        }
+      },
+      {
+        "description": 2149,
+        "properties": {
+          "action": 131,
+          "discard_changes": 253
+        }
+      },
+      {
+        "description": 140,
+        "properties": {
+          "pattern": 39,
+          "path": 268
+        }
+      },
+      {
+        "description": 477,
+        "properties": {
+          "pattern": 61,
+          "path": 80,
+          "glob": 76,
+          "output_mode": 246,
+          "-B": 102,
+          "-A": 101,
+          "-C": 18,
+          "context": 112,
+          "-n": 106,
+          "-i": 31,
+          "-o": 187,
+          "type": 125,
+          "head_limit": 303,
+          "offset": 140,
+          "multiline": 118
+        }
+      },
+      {
+        "description": 1433,
+        "properties": {
+          "channel": 41,
+          "q": 41,
+          "cursor": 96
+        }
+      },
+      {
+        "description": 6357,
+        "properties": {
+          "description": 85,
+          "timeout_ms": 147,
+          "command": 75,
+          "ws": 159
+        }
+      },
+      {
+        "description": 619,
+        "properties": {
+          "notebook_path": 87,
+          "cell_id": 151,
+          "new_source": 27,
+          "cell_type": 141,
+          "edit_mode": 72
+        }
+      },
+      {
+        "description": 790,
+        "properties": {
+          "file_path": 37,
+          "offset": 92,
+          "limit": 83,
+          "pages": 113,
+          "allow_large": 281
+        }
+      },
+      {
+        "description": 574,
+        "properties": {
+          "level": 30,
+          "findings": 60,
+          "findings.items.properties.file": 48,
+          "findings.items.properties.line": 37,
+          "findings.items.properties.summary": 23,
+          "findings.items.properties.short_summary": 96,
+          "findings.items.properties.failure_scenario": 42,
+          "findings.items.properties.category": 110,
+          "findings.items.properties.severity": 166,
+          "findings.items.properties.verdict": 57,
+          "findings.items.properties.outcome": 78
+        }
+      },
+      {
+        "description": 3396,
+        "properties": {
+          "delaySeconds": 98,
+          "reason": 136,
+          "prompt": 355,
+          "stop": 154,
+          "noop": 307
+        }
+      },
+      {
+        "description": 4761,
+        "properties": {
+          "to": 155,
+          "summary": 167,
+          "message": 247,
+          "notify_when_idle": 289
+        }
+      },
+      {
+        "description": 1417,
+        "properties": {
+          "skill": 71,
+          "args": 32
+        }
+      },
+      {
+        "description": 364,
+        "properties": {
+          "task_id": 126,
+          "shell_id": 31
+        }
+      },
+      {
+        "description": 469,
+        "properties": {
+          "url": 29,
+          "prompt": 40,
+          "offset": 155
+        }
+      },
+      {
+        "description": 334,
+        "properties": {
+          "query": 23,
+          "allowed_domains": 46,
+          "blocked_domains": 47
+        }
+      },
+      {
+        "description": 3496,
+        "properties": {
+          "script": 207,
+          "name": 105,
+          "description": 68,
+          "title": 62,
+          "args": 280,
+          "scriptPath": 329,
+          "resumeFromRunId": 568
+        }
+      },
+      {
+        "description": 240,
+        "properties": {
+          "file_path": 71,
+          "content": 32
+        }
+      }
+    ]
+  },
+  "variants": [
+    {
+      "variant": "bad-req-text-6x400",
+      "argv": [
+        "-p",
+        "ERROR_INPUT",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "runs": [
+        "run-1"
+      ],
+      "expected": {
+        "stdoutUtf8": "as in fixtures/print/x-should-retry.json variants[10].expected.stdoutUtf8",
+        "observedStdoutBytes": 46,
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "requestWire": "First 6 entries of the top-level expected.requestWire",
+        "requests": "Request sequence as in fixtures/print/x-should-retry.json variants[10].expected. The fields recorded for this run match variants[2].expected.requests here."
+      },
+      "providerArgs": [
+        "--port",
+        "{mockPort}",
+        "--log",
+        "{mockLog}",
+        "--reply",
+        "ok",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:bad-req-text-6x400-1}",
+        "--queue-events",
+        "{script:bad-req-text-6x400-1}",
+        "--queue-events",
+        "{script:bad-req-text-6x400-1}",
+        "--queue-events",
+        "{script:bad-req-text-6x400-1}",
+        "--queue-events",
+        "{script:bad-req-text-6x400-1}",
+        "--queue-events",
+        "{script:bad-req-text-6x400-1}"
+      ],
+      "stdinUtf8": ""
+    },
+    {
+      "variant": "bad-req-text-recover",
+      "argv": [
+        "-p",
+        "ERROR_INPUT",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "runs": [
+        "run-1"
+      ],
+      "expected": {
+        "stdoutUtf8": "ERROR_RECOVERED\n",
+        "observedStdoutBytes": 16,
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "requestWire": "First 2 entries of the top-level expected.requestWire",
+        "requests": "Request sequence as in fixtures/print/x-should-retry.json variants[6].expected. The fields recorded for this run match variants[3].expected.requests here."
+      },
+      "providerArgs": [
+        "--port",
+        "{mockPort}",
+        "--log",
+        "{mockLog}",
+        "--reply",
+        "ok",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:bad-req-text-6x400-1}",
+        "--queue-events",
+        "{script:bad-req-text-recover-2}"
+      ],
+      "stdinUtf8": ""
+    },
+    {
+      "variant": "bad-req-json-6x400",
+      "argv": [
+        "-p",
+        "ERROR_INPUT",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ],
+      "runs": [
+        "run-1"
+      ],
+      "expected": {
+        "stdoutFraming": "as in fixtures/print/json-result.json expected.stdoutFraming",
+        "result": {
+          "stop_reason": "stop_sequence",
+          "terminal_reason": "api_error",
+          "is_error": true,
+          "num_turns": 1,
+          "subtype": "success",
+          "api_error_status": 400,
+          "api_error_type": "invalid_request_error",
+          "result": {
+            "length": 45,
+            "sameAs": "fixtures/print/failures-json-and-stream-json.json variants[3].expected.records[2].template.result"
+          }
+        },
+        "observedStdoutBytes": 1265,
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "requestWire": "First 6 entries of the top-level expected.requestWire",
+        "requests": [
+          {
+            "seq": 1,
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "maxTokens": 128000,
+            "system": [
+              74,
+              62,
+              7131
+            ],
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": {
+                      "length": 580
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": "ERROR_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": {
+                      "length": 9269
+                    },
+                    "cache_control": {
+                      "type": "ephemeral"
+                    }
+                  }
+                ]
+              }
+            ],
+            "response": {
+              "status": 400,
+              "eventsWritten": 0,
+              "completed": true,
+              "headers": []
+            }
+          },
+          {
+            "seq": 2,
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "maxTokens": 128000,
+            "messages": "as in request 1",
+            "response": {
+              "status": 400,
+              "eventsWritten": 0,
+              "completed": true,
+              "headers": []
+            }
+          },
+          {
+            "seq": 3,
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "maxTokens": 128000,
+            "messages": "as in request 1",
+            "response": {
+              "status": 400,
+              "eventsWritten": 0,
+              "completed": true,
+              "headers": []
+            }
+          },
+          {
+            "seq": 4,
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "maxTokens": 128000,
+            "messages": [
+              "as in request 1, messages[0]",
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": {
+                      "length": 9405
+                    },
+                    "cache_control": {
+                      "type": "ephemeral"
+                    }
+                  }
+                ]
+              }
+            ],
+            "response": {
+              "status": 400,
+              "eventsWritten": 0,
+              "completed": true,
+              "headers": []
+            }
+          },
+          {
+            "seq": 5,
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "maxTokens": 128000,
+            "messages": "as in request 4",
+            "response": {
+              "status": 400,
+              "eventsWritten": 0,
+              "completed": true,
+              "headers": []
+            }
+          },
+          {
+            "seq": 6,
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "maxTokens": 128000,
+            "messages": "as in request 4",
+            "response": {
+              "status": 400,
+              "eventsWritten": 0,
+              "completed": true,
+              "headers": []
+            }
+          }
+        ]
+      },
+      "providerArgs": [
+        "--port",
+        "{mockPort}",
+        "--log",
+        "{mockLog}",
+        "--reply",
+        "ok",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:bad-req-text-6x400-1}",
+        "--queue-events",
+        "{script:bad-req-text-6x400-1}",
+        "--queue-events",
+        "{script:bad-req-text-6x400-1}",
+        "--queue-events",
+        "{script:bad-req-text-6x400-1}",
+        "--queue-events",
+        "{script:bad-req-text-6x400-1}",
+        "--queue-events",
+        "{script:bad-req-text-6x400-1}"
+      ],
+      "stdinUtf8": ""
+    },
+    {
+      "variant": "bad-req-json-recover",
+      "argv": [
+        "-p",
+        "ERROR_INPUT",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ],
+      "runs": [
+        "run-1"
+      ],
+      "expected": {
+        "stdoutFraming": "as in fixtures/print/json-result.json expected.stdoutFraming",
+        "result": {
+          "stop_reason": "end_turn",
+          "terminal_reason": "completed",
+          "is_error": false,
+          "num_turns": 1,
+          "subtype": "success",
+          "api_error_status": null,
+          "result": "ERROR_RECOVERED",
+          "resultLength": 15,
+          "absent": [
+            "api_error_type"
+          ]
+        },
+        "observedStdoutBytes": 1691,
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "requestWire": "First 2 entries of the top-level expected.requestWire",
+        "requests": [
+          {
+            "seq": 1,
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "maxTokens": 128000,
+            "system": [
+              74,
+              62,
+              7135
+            ],
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": {
+                      "length": 580
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": "ERROR_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": {
+                      "length": 9271
+                    },
+                    "cache_control": {
+                      "type": "ephemeral"
+                    }
+                  }
+                ]
+              }
+            ],
+            "response": {
+              "status": 400,
+              "eventsWritten": 0,
+              "completed": true,
+              "headers": []
+            }
+          },
+          {
+            "seq": 2,
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "maxTokens": 128000,
+            "messages": "as in request 1",
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true,
+              "reset": false
+            }
+          }
+        ]
+      },
+      "providerArgs": [
+        "--port",
+        "{mockPort}",
+        "--log",
+        "{mockLog}",
+        "--reply",
+        "ok",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:bad-req-text-6x400-1}",
+        "--queue-events",
+        "{script:bad-req-json-recover-2}"
+      ],
+      "stdinUtf8": ""
+    }
+  ],
+  "files": {
+    "workspace": "no entries",
+    "profile": "Entries as in fixtures/print/retry-before-stream.json variants[0].expected.entriesAfterExit.profile plus settings.json with the user settings."
+  },
+  "identity": {
+    "undecided": {
+      "comparator": "Claude Code is the measured product. The environment variable names and configuration paths belong to the comparator.",
+      "model": "claude-opus-5-5 is the model ID supplied to the comparator.",
+      "fallback": "The claude-code beta and the order of feature removal are comparator-specific. The error quotes the Provider message."
+    }
+  },
+  "normalizations": [
+    "{home} is the fresh home directory and {profile} its configuration directory.",
+    "{dummyKey} replaces the dummy credential. {mockPort} and {proxyPort} are the loopback Provider and dead proxy ports. {mockLog} is the request log path. {script:NAME} denotes the queue file named by NAME.",
+    "Requests are numbered from 1. Message, block, tool and stdout record indexes start at 0. Templates show selected fields in record order. The result fields describe the final stdout object.",
+    "Lengths count Unicode characters before substitutions. System and environment lengths can depend on the run paths. Request 1 system lists the lengths of system[].text in order. Text lengths in messages stand for omitted prose. The omitted prompts, reminders and tool descriptions contain no case markers. Later requests retain the same system blocks.",
+    "Tool description lengths follow the referenced tools array by index. Each properties entry gives the length of the description at that path under input_schema.properties. The expanded lengths apply from request 4 onward.",
+    "observedStdoutBytes counts the original bytes including LF."
+  ],
+  "coverage": "One run per variant in a separate fresh profile. No repeat runs for comparison. Other 400 error bodies and errors after streaming started were not covered."
+}

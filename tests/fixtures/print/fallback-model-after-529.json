@@ -1,0 +1,89 @@
+{
+  "case": "print-fallback-model-after-529",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "2eb218ce-ff2c-49c0-a152-13b2819b9e38",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "the conditions of fixtures/print/effort-levels.json: fresh directories per run, a dummy key, ANTHROPIC_MODEL=claude-opus-5-5, the loopback recording mock, no settings file, a refusing logger as the proxy (no connection recorded), piped stdio with stdin closed at once",
+    "the mock answers the first requests whose model is claude-opus-5-5 with HTTP 529 and no body stream, as many times as the case states (tools/mock-provider --target-model claude-opus-5-5 --respond status:529, repeated); every other request gets the streamed reply 'Mock reply.'"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "ANTHROPIC_MODEL": "claude-opus-5-5",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "cases": [
+    {
+      "name": "three 529s, then the fallback model, text",
+      "argv": ["-p", "Reply with one line.", "--fallback-model", "claude-sonnet-4-6"],
+      "mock529": 3,
+      "expect": {
+        "stdoutUtf8": "Mock reply.\n",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "requests": [
+          { "model": "claude-opus-5-5", "max_tokens": 128000, "output_config": { "effort": "medium" }, "status": 529 },
+          { "model": "claude-opus-5-5", "status": 529, "body": "byte-identical to the first" },
+          { "model": "claude-opus-5-5", "status": 529, "body": "byte-identical to the first" },
+          { "model": "claude-sonnet-4-6", "max_tokens": 32000, "output_config": { "effort": "high" }, "anthropic-beta": "the claude-sonnet-4-6 list of fixtures/print/effort-levels.json", "status": 200 }
+        ],
+        "sessionRecords": "a system/api_error record after each of the first two 529s, then a system record with subtype model_fallback, level warning, trigger overloaded, originalModel claude-opus-5-5, fallbackModel claude-sonnet-4-6 and content 'Switched to Sonnet 4.6 due to high demand for Opus 5.5 · context window 1M → 200K tokens', then the assistant reply"
+      },
+      "note": "The first two 529s are retried with the backoff rule of fixtures/print/retry-before-stream.json (waits of 507-641 ms and 1017-1233 ms after the response in the eight runs of this fixture; not compared). The third 529 is not retried on the same model: the fallback request follows 10-13 ms later, with no wait. The fallback request is built for the fallback model: its own max_tokens, default effort and beta list, and the turn's reminders as text blocks in the one user message instead of a separate system-role message. Nothing about the switch reaches stdout or stderr in text mode."
+    },
+    {
+      "name": "three 529s, then the fallback model, JSON",
+      "argv": ["-p", "Reply with one line.", "--fallback-model", "claude-sonnet-4-6", "--output-format", "json"],
+      "mock529": 3,
+      "expect": {
+        "stdoutFraming": "one JSON object on one line, then LF",
+        "stdoutJsonTemplate": "fixtures/print/json-result.json expected.stdoutJsonTemplate, same keys and order, with subtype success, is_error false, num_turns 1 and result 'Mock reply.', except total_cost_usd 0.00011100000000000001 and modelUsage keyed only by claude-sonnet-4-6 (contextWindow 200000, maxOutputTokens 32000, costUSD 0.00011100000000000001): the result reports the model that answered; the failed attempts add no usage",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "requests": "as in the text case"
+      }
+    },
+    {
+      "name": "two 529s: no fallback",
+      "argv": ["-p", "Reply with one line.", "--fallback-model", "claude-sonnet-4-6"],
+      "mock529": 2,
+      "expect": {
+        "stdoutUtf8": "Mock reply.\n",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "requests": "three, all to claude-opus-5-5: 529, 529, then 200",
+        "sessionRecords": "two system/api_error records and no model_fallback record"
+      }
+    },
+    {
+      "name": "the fallback model is the main model",
+      "argv": ["-p", "Reply with one line.", "--fallback-model", "claude-opus-5-5"],
+      "mock529": 3,
+      "expect": {
+        "stdoutUtf8Template": "API Error: Repeated 529 Overloaded errors. The API is at capacity — this is usually temporary. Try again in a moment. If it persists, check your inference gateway (127.0.0.1:{mockPort}).\n",
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "requests": "three, all to claude-opus-5-5, each answered 529",
+        "sessionRecords": "two system/api_error records, no model_fallback record, then a synthetic assistant message holding the stdout text"
+      },
+      "note": "with nothing to fall back to, the third consecutive 529 ends the turn as in fixtures/print/retry-notice-terminal-stderr.json"
+    }
+  ],
+  "expected": {
+    "proxyConnections": 0,
+    "processes": { "created": 1, "runningAfterExit": 0 },
+    "entriesAfterExit": "fixtures/print/stdin-text.json expected.entriesAfterExit, without the file-watch probe: these runs exit 2082-3020 ms after the start, and the probe had removed itself before every exit (the timed rule of fixtures/print/file-watch-probe-timing.json; in its 106 runs, every exit 440.4 ms or more after the probe's creation found it gone)",
+    "credentialStore": "no Windows Credential Manager target added or removed"
+  },
+  "staticReading": "The bundle switches to the fallback model after three consecutive 529s on the main model (its consecutive-overload limit is 3) when a different fallback model is set; --fallback-model also accepts a comma-separated list.",
+  "multiProvider": "An earlier ticket requires that Ryuzi report a fallback instead of rerouting silently, and that it not offer an unsupported option as applied. The comparator's switch is silent on stdout and stderr in print mode and visible only in the session file and the JSON result's modelUsage. Its model names and the context-window text come from its built-in catalog; Ryuzi's fallback, if any, goes to a Provider and model of its own catalog (ADR 0001).",
+  "identity": "'Sonnet 4.6' and 'Opus 5.5' in the session record are the comparator's catalog display names. 'check your inference gateway' names no product.",
+  "normalizations": [
+    "{dummyKey} and {mockPort} are per run; JSON timing fields, session_id and uuid as in fixtures/print/json-result.json. The dash in the error text is U+2014.",
+    "Exit times (2082-3020 ms for the fallback cases, 2090-2220 ms with two 529s, 2103-2104 ms with the same model) are observations, not compared."
+  ],
+  "coverage": "Four cases, twice each in fresh profiles; the runs agreed on stdout after the normalizations, stderr, exit status, every request's model, max_tokens, thinking, output_config and anthropic-beta, the mock's response statuses, the directory listings and the session file's record types. Not covered: a 529 on the fallback model, other errors (500, 429, connection errors) as triggers, a comma-separated fallback list, stream-json records for the switch, and an interactive session."
+}

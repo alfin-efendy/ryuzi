@@ -1,0 +1,614 @@
+{
+  "case": "plugin-marketplace-schema-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "b0c917cd-d508-495b-a651-26391a0b2b7b",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped, stdin closed at once",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Offline in a command sandbox on 2026-12-15. HOME and USERPROFILE are {home}, APPDATA and LOCALAPPDATA are under AppData, and TEMP and TMP share {home}\\temp. Each variant has a fresh home, profile, workspace, AppData and temporary directory. Launches within a variant share them and start in {ws}. No -p, --model or keystrokes.",
+    "The .claude.json backup contains only projects[{wsFwd}].hasTrustDialogAccepted true. PATH contains system32, Windows, Wbem and WindowsPowerShell. Both proxy variables point at the dead loopback proxy.",
+    "provider.args lists case-supplied options. The mock process command line was not captured. The specified reply applies only to title requests. No requests were recorded.",
+    "Seed JSON uses two-space indentation, LF and no final newline unless given as literal bytes. Case settings and contributions override the defaults. No other settings or plugin records are seeded.",
+    "Each change applies to market/.claude-plugin/marketplace.json. The multi-issue case replaces the manifest. The others change only its name."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [],
+    "reply": "ok",
+    "queue": []
+  },
+  "contributions": {
+    "market": "as in fixtures/extensions/plugin-marketplace-project-install-bytes-print.json#/contributions/market",
+    "userSettings": "{\n  \"disableAutoMode\": \"disable\"\n}"
+  },
+  "argv": [
+    "plugin",
+    "marketplace",
+    "add",
+    "./market"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "schema-multi-issue",
+      "contributions": {
+        "manifest": {
+          "name": 7,
+          "owner": {},
+          "plugins": {}
+        }
+      },
+      "argv": [
+        "plugin",
+        "marketplace",
+        "add",
+        "./market"
+      ],
+      "expect": {
+        "stdoutUtf8": "Adding marketplace…\n",
+        "stderr": {
+          "line": 1,
+          "length": 478,
+          "prefix": "× Failed to add marketplace: Failed to parse marketplace file at {ws}\\market\\.claude-plugin\\marketplace.json: Invalid schema: {ws}\\market\\.claude-plugin\\marketplace.json "
+        },
+        "issues": [
+          {
+            "member": "name",
+            "length": 47,
+            "text": "Invalid input: expected string, received number"
+          },
+          {
+            "member": "owner.name",
+            "length": 50,
+            "text": "Invalid input: expected string, received undefined"
+          },
+          {
+            "member": "plugins",
+            "length": 46,
+            "text": "Invalid input: expected array, received object"
+          }
+        ],
+        "exitCode": 1
+      }
+    },
+    {
+      "name": "schema-two-words",
+      "contributions": {
+        "name": "two words"
+      },
+      "argv": [
+        "plugin",
+        "marketplace",
+        "add",
+        "./market"
+      ],
+      "expect": {
+        "stdoutUtf8": "Adding marketplace…\n",
+        "stderr": {
+          "line": 1,
+          "length": 385,
+          "prefix": "× Failed to add marketplace: Failed to parse marketplace file at {ws}\\market\\.claude-plugin\\marketplace.json: Invalid schema: {ws}\\market\\.claude-plugin\\marketplace.json "
+        },
+        "issues": [
+          {
+            "member": "name",
+            "length": 79,
+            "prefix": "Marketplace name cannot contain spaces.",
+            "omitted": {
+              "length": 40,
+              "markers": [
+                "kebab-case"
+              ]
+            }
+          }
+        ],
+        "exitCode": 1
+      }
+    },
+    {
+      "name": "schema-ctrl-0001",
+      "contributions": {
+        "name": "bad\u0001name"
+      },
+      "argv": [
+        "plugin",
+        "marketplace",
+        "add",
+        "./market"
+      ],
+      "expect": {
+        "stdoutUtf8": "Adding marketplace…\n",
+        "stderr": {
+          "line": 1,
+          "length": 462,
+          "prefix": "× Failed to add marketplace: Failed to parse marketplace file at {ws}\\market\\.claude-plugin\\marketplace.json: Invalid schema: {ws}\\market\\.claude-plugin\\marketplace.json "
+        },
+        "issues": [
+          {
+            "member": "name",
+            "length": 78,
+            "text": "Marketplace name cannot contain control or bidirectional-formatting characters"
+          },
+          {
+            "member": "name",
+            "length": 70,
+            "text": "Marketplace name impersonates an official Anthropic/Claude marketplace"
+          }
+        ],
+        "exitCode": 1
+      }
+    },
+    {
+      "name": "schema-bidi-202e",
+      "contributions": {
+        "name": "bad\u202ename"
+      },
+      "argv": [
+        "plugin",
+        "marketplace",
+        "add",
+        "./market"
+      ],
+      "expect": {
+        "stdoutUtf8": "Adding marketplace…\n",
+        "stderr": {
+          "line": 1,
+          "length": 462,
+          "prefix": "× Failed to add marketplace: Failed to parse marketplace file at {ws}\\market\\.claude-plugin\\marketplace.json: Invalid schema: {ws}\\market\\.claude-plugin\\marketplace.json "
+        },
+        "issues": [
+          {
+            "member": "name",
+            "length": 78,
+            "text": "Marketplace name cannot contain control or bidirectional-formatting characters"
+          },
+          {
+            "member": "name",
+            "length": 70,
+            "text": "Marketplace name impersonates an official Anthropic/Claude marketplace"
+          }
+        ],
+        "exitCode": 1
+      }
+    },
+    {
+      "name": "schema-fwd-slash",
+      "contributions": {
+        "name": "bad/name"
+      },
+      "argv": [
+        "plugin",
+        "marketplace",
+        "add",
+        "./market"
+      ],
+      "expect": {
+        "stdoutUtf8": "Adding marketplace…\n",
+        "stderr": {
+          "line": 1,
+          "length": 389,
+          "prefix": "× Failed to add marketplace: Failed to parse marketplace file at {ws}\\market\\.claude-plugin\\marketplace.json: Invalid schema: {ws}\\market\\.claude-plugin\\marketplace.json "
+        },
+        "issues": [
+          {
+            "member": "name",
+            "length": 83,
+            "text": "Marketplace name cannot contain path separators (/ or \\), \"..\" sequences, or be \".\""
+          }
+        ],
+        "exitCode": 1
+      }
+    },
+    {
+      "name": "schema-back-slash",
+      "contributions": {
+        "name": "bad\\name"
+      },
+      "argv": [
+        "plugin",
+        "marketplace",
+        "add",
+        "./market"
+      ],
+      "expect": {
+        "stdoutUtf8": "Adding marketplace…\n",
+        "stderr": {
+          "line": 1,
+          "length": 391,
+          "prefix": "× Failed to add marketplace: Failed to parse marketplace file at {ws}\\market\\.claude-plugin\\marketplace.json: Invalid schema: {ws}\\market\\.claude-plugin\\marketplace.json "
+        },
+        "issues": [
+          {
+            "member": "name",
+            "length": 83,
+            "text": "Marketplace name cannot contain path separators (/ or \\), \"..\" sequences, or be \".\""
+          }
+        ],
+        "exitCode": 1
+      }
+    },
+    {
+      "name": "schema-dotdot",
+      "contributions": {
+        "name": "a..b"
+      },
+      "argv": [
+        "plugin",
+        "marketplace",
+        "add",
+        "./market"
+      ],
+      "expect": {
+        "stdoutUtf8": "Adding marketplace…\n",
+        "stderr": {
+          "line": 1,
+          "length": 383,
+          "prefix": "× Failed to add marketplace: Failed to parse marketplace file at {ws}\\market\\.claude-plugin\\marketplace.json: Invalid schema: {ws}\\market\\.claude-plugin\\marketplace.json "
+        },
+        "issues": [
+          {
+            "member": "name",
+            "length": 83,
+            "text": "Marketplace name cannot contain path separators (/ or \\), \"..\" sequences, or be \".\""
+          }
+        ],
+        "exitCode": 1
+      }
+    },
+    {
+      "name": "schema-official-display",
+      "contributions": {
+        "name": "Official Claude Plugins"
+      },
+      "argv": [
+        "plugin",
+        "marketplace",
+        "add",
+        "./market"
+      ],
+      "expect": {
+        "stdoutUtf8": "Adding marketplace…\n",
+        "stderr": {
+          "line": 1,
+          "length": 477,
+          "prefix": "× Failed to add marketplace: Failed to parse marketplace file at {ws}\\market\\.claude-plugin\\marketplace.json: Invalid schema: {ws}\\market\\.claude-plugin\\marketplace.json "
+        },
+        "issues": [
+          {
+            "member": "name",
+            "length": 79,
+            "prefix": "Marketplace name cannot contain spaces.",
+            "omitted": {
+              "length": 40,
+              "markers": [
+                "kebab-case"
+              ]
+            }
+          },
+          {
+            "member": "name",
+            "length": 70,
+            "text": "Marketplace name impersonates an official Anthropic/Claude marketplace"
+          }
+        ],
+        "exitCode": 1
+      }
+    },
+    {
+      "name": "schema-res-inline",
+      "contributions": {
+        "name": "InLiNe"
+      },
+      "argv": [
+        "plugin",
+        "marketplace",
+        "add",
+        "./market"
+      ],
+      "expect": {
+        "stdoutUtf8": "Adding marketplace…\n",
+        "stderr": {
+          "line": 1,
+          "length": 378,
+          "prefix": "× Failed to add marketplace: Failed to parse marketplace file at {ws}\\market\\.claude-plugin\\marketplace.json: Invalid schema: {ws}\\market\\.claude-plugin\\marketplace.json "
+        },
+        "issues": [
+          {
+            "member": "name",
+            "length": 70,
+            "text": "Marketplace name \"inline\" is reserved for --plugin-dir session plugins"
+          }
+        ],
+        "exitCode": 1
+      }
+    },
+    {
+      "name": "schema-res-builtin",
+      "contributions": {
+        "name": "BuIlTiN"
+      },
+      "argv": [
+        "plugin",
+        "marketplace",
+        "add",
+        "./market"
+      ],
+      "expect": {
+        "stdoutUtf8": "Adding marketplace…\n",
+        "stderr": {
+          "line": 1,
+          "length": 369,
+          "prefix": "× Failed to add marketplace: Failed to parse marketplace file at {ws}\\market\\.claude-plugin\\marketplace.json: Invalid schema: {ws}\\market\\.claude-plugin\\marketplace.json "
+        },
+        "issues": [
+          {
+            "member": "name",
+            "length": 59,
+            "text": "Marketplace name \"builtin\" is reserved for built-in plugins"
+          }
+        ],
+        "exitCode": 1
+      }
+    },
+    {
+      "name": "schema-res-skills-dir",
+      "contributions": {
+        "name": "SKILLS-DIR"
+      },
+      "argv": [
+        "plugin",
+        "marketplace",
+        "add",
+        "./market"
+      ],
+      "expect": {
+        "stdoutUtf8": "Adding marketplace…\n",
+        "stderr": {
+          "line": 1,
+          "length": 402,
+          "prefix": "× Failed to add marketplace: Failed to parse marketplace file at {ws}\\market\\.claude-plugin\\marketplace.json: Invalid schema: {ws}\\market\\.claude-plugin\\marketplace.json "
+        },
+        "issues": [
+          {
+            "member": "name",
+            "length": 86,
+            "text": "Marketplace name \"skills-dir\" is reserved for plugins auto-loaded from .claude/skills/"
+          }
+        ],
+        "exitCode": 1
+      }
+    },
+    {
+      "name": "schema-res-synced",
+      "contributions": {
+        "name": "Synced"
+      },
+      "argv": [
+        "plugin",
+        "marketplace",
+        "add",
+        "./market"
+      ],
+      "expect": {
+        "stdoutUtf8": "Adding marketplace…\n",
+        "stderr": {
+          "line": 1,
+          "length": 392,
+          "prefix": "× Failed to add marketplace: Failed to parse marketplace file at {ws}\\market\\.claude-plugin\\marketplace.json: Invalid schema: {ws}\\market\\.claude-plugin\\marketplace.json "
+        },
+        "issues": [
+          {
+            "member": "name",
+            "length": 84,
+            "text": "Marketplace name \"synced\" is reserved for plugins synced from your claude.ai account"
+          }
+        ],
+        "exitCode": 1
+      }
+    },
+    {
+      "name": "schema-res-test",
+      "contributions": {
+        "name": "CLAUDE-PLUGIN-TEST"
+      },
+      "argv": [
+        "plugin",
+        "marketplace",
+        "add",
+        "./market"
+      ],
+      "expect": {
+        "stdoutUtf8": "Adding marketplace…\n",
+        "stderr": {
+          "line": 1,
+          "length": 394,
+          "prefix": "× Failed to add marketplace: Failed to parse marketplace file at {ws}\\market\\.claude-plugin\\marketplace.json: Invalid schema: {ws}\\market\\.claude-plugin\\marketplace.json "
+        },
+        "issues": [
+          {
+            "member": "name",
+            "length": 90,
+            "text": "Marketplace name \"claude-plugin-test\" is reserved for plugins loaded by claude plugin test"
+          }
+        ],
+        "exitCode": 1
+      }
+    },
+    {
+      "name": "schema-official-slug",
+      "contributions": {
+        "name": "claude-plugins-official"
+      },
+      "argv": [
+        "plugin",
+        "marketplace",
+        "add",
+        "./market"
+      ],
+      "expect": {
+        "stdoutUtf8": "Adding marketplace…\n",
+        "stderrUtf8": "× Failed to add marketplace: The name 'claude-plugins-official' is reserved for official Anthropic marketplaces and can only be used with GitHub sources from the 'anthropics' organization.\n",
+        "stderr": {
+          "line": 1,
+          "length": 188
+        },
+        "exitCode": 1,
+        "issues": []
+      }
+    },
+    {
+      "name": "schema-leading-dash",
+      "contributions": {
+        "name": "-starts-with-dash"
+      },
+      "argv": [
+        "plugin",
+        "marketplace",
+        "add",
+        "./market"
+      ],
+      "expect": {
+        "stdoutUtf8": "Adding marketplace…\n",
+        "stderr": {
+          "line": 1,
+          "length": 389,
+          "prefix": "× Failed to add marketplace: Cannot add marketplace \"-starts-with-dash\": Claude Code cannot install plugins from a marketplace with this name.",
+          "omitted": {
+            "offset": [
+              142,
+              389
+            ],
+            "length": 247,
+            "markers": [
+              "plugin@marketplace",
+              "marketplace.json"
+            ]
+          }
+        },
+        "exitCode": 1,
+        "issues": []
+      }
+    },
+    {
+      "name": "schema-constructor",
+      "contributions": {
+        "name": "constructor"
+      },
+      "argv": [
+        "plugin",
+        "marketplace",
+        "add",
+        "./market"
+      ],
+      "expect": {
+        "stdoutUtf8": "Adding marketplace…\n",
+        "stderr": {
+          "line": 1,
+          "length": 239,
+          "prefix": "× Failed to add marketplace: Cannot add marketplace \"constructor\": Claude Code reserves this name and cannot register a marketplace under it.",
+          "omitted": {
+            "offset": [
+              141,
+              239
+            ],
+            "length": 98,
+            "markers": [
+              "marketplace.json"
+            ]
+          }
+        },
+        "exitCode": 1,
+        "issues": []
+      }
+    },
+    {
+      "name": "schema-win-con",
+      "contributions": {
+        "name": "CON"
+      },
+      "argv": [
+        "plugin",
+        "marketplace",
+        "add",
+        "./market"
+      ],
+      "expect": {
+        "stdoutUtf8": "Adding marketplace…\n",
+        "stderrUtf8": "× Failed to add marketplace: Marketplace name \"CON\" is not a plain directory name; refusing to cache it\n",
+        "stderr": {
+          "line": 1,
+          "length": 103
+        },
+        "exitCode": 1,
+        "issues": []
+      }
+    },
+    {
+      "name": "schema-trailing-dot",
+      "contributions": {
+        "name": "abc."
+      },
+      "argv": [
+        "plugin",
+        "marketplace",
+        "add",
+        "./market"
+      ],
+      "expect": {
+        "stdoutUtf8": "Adding marketplace…\n",
+        "stderrUtf8": "× Failed to add marketplace: Marketplace name \"abc.\" is not a plain directory name; refusing to cache it\n",
+        "stderr": {
+          "line": 1,
+          "length": 104
+        },
+        "exitCode": 1,
+        "issues": []
+      }
+    }
+  ],
+  "expected": {
+    "issues": "Ordered as printed after the prefix on stderr line 1, separated by comma and space. Issue lengths exclude the member path, colon and space. Empty lists indicate a refusal with no member path.",
+    "files": {
+      "userSettings": "unchanged",
+      "profile": "plugins/ created with only an empty marketplaces/ directory. No known_marketplaces.json."
+    },
+    "requests": [],
+    "network": "no non-loopback endpoint observed",
+    "processes": "no leftover process recorded"
+  },
+  "identity": {
+    "substitutions": {
+      "pluginFiles": ".claude-plugin/ becomes .ryuzi-plugin/ in manifest paths (ADR 0046)",
+      "profile": "CLAUDE_CONFIG_DIR, .claude.json and CLAUDE_CODE_DISABLE_CLAUDE_MDS (ADR 0004)"
+    },
+    "undecided": {
+      "names": "Official Claude Plugins, CLAUDE-PLUGIN-TEST and claude-plugins-official in manifest names",
+      "issues": "Anthropic/Claude, .claude/skills/, claude.ai, claude-plugin-test and claude plugin test in name issues",
+      "refusals": "Claude Code in the constructor and leading-dash refusals, claude-plugins-official, Anthropic and anthropics in the official-slug refusal"
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {profileDir} its profile subdirectory and {ws} its ws subdirectory, with backslashes. {wsFwd} uses forward slashes. Backslashes in JSON file contents are escaped.",
+    "{dummyKey} replaces the API key, {mockPort} and {proxyPort} the loopback ports and {sshStub} the shell and SSH stub paths in GIT_SSH_COMMAND.",
+    "Line numbers start at 1. Lengths and half-open offsets count characters before path substitution, excluding LF. Each nonempty stream ends in LF. References use zero-based array indices."
+  ],
+  "coverage": "F10. marketplace-schema had 18 variants with one run each. No cross-run comparison. The cases cover local add refusals. No remote source or general rule about other names was measured."
+}

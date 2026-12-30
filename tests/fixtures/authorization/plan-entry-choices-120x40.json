@@ -1,0 +1,1681 @@
+{
+  "case": "plan-entry-choices-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "abd9cf84-5d33-4946-b1c3-9432bdaf59f4",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "size": {"columns": 120, "rows": 40},
+  "argv": ["--permission-mode", "plan", "--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "conditions": [
+    "Fresh home, profile, app data and temporary directories per run. Trusted workspace, dummy key, loopback mock, dead HTTP and HTTPS proxy, telemetry off, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, file-only Git protocol and an SSH stub. Run-1 was inside a command sandbox. Each Bash variant also ran outside it as run-2.",
+    "Onboarding completed, WT_SESSION set and automatic marketplace installation disabled. Wait for the composer before typing. Exit with Ctrl+C twice.",
+    "The profile settings.json contains {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}.",
+    "Seed {ws}\\old.txt with PLAN_OLD\\n. Only proj seeds {ws}\\.claude\\settings.json with {\"permissions\":{\"defaultMode\":\"plan\"}} and omits the mode flag. The other entries use the flag shown in argv. Send PLAN_NEXT only after Escape. No permission rules.",
+    "The mock arguments reproduce the recorded queue. The mock command line was not captured. Title requests get ok without consuming a script, as in settings/webfetch-read-ask-prompt-120x40.json titleRequest.rule."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse"
+    ]
+  },
+  "cases": [
+    {
+      "name": "pec-flag-bash",
+      "homeLength": 63,
+      "argv": ["--permission-mode", "plan", "--model", "claude-opus-5-5"],
+      "provider": {
+        "scripts": [
+          {
+            "tool": "Bash",
+            "id": "toolu_pec_flag_bash_c1_act",
+            "input": {"command": "mkdir plan-dir", "description": "PLAN_BASH"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {"text": "PLAN_ACTION_DONE", "request": 3},
+          {"text": "PLAN_ACTION_DONE_2", "unused": true}
+        ]
+      },
+      "steps": [
+        {
+          "label": "PLAN_ENTRY",
+          "input": null,
+          "cursor": {"row": 3, "col": 9, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2},
+          "note": "Row 39 as in authorization/mode-cycle-no-auto-120x40.json steps[2].rows.39 with the agents suffix."
+        },
+        {
+          "label": "PLAN_ASK",
+          "input": {"text": "PLAN_ACTION", "keys": ["Enter"]},
+          "rows": {"6": "❯ PLAN_ACTION", "8": "{blink}PLAN_BASH", "9": "  ⎿  $ mkdir plan-dir", "27": " PLAN_BASH", "30": " mkdir plan-dir"},
+          "cursor": {"row": 8, "col": 1, "visible": false},
+          "drawnCursor": null,
+          "note": "Rows 25, 26, 29, 31, 33, 34, 35, 36, 37, 39 as in authorization/plan-mode-questions-120x40.json questions.bashWrapped."
+        },
+        {
+          "label": "PLAN_ANSWER",
+          "input": {"keys": ["Enter"]},
+          "rows": {"10": "● PLAN_ACTION_DONE", "39": "  ⏸ plan mode on (shift+tab to cycle)"},
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2},
+          "note": "Row 8 as in authorization/plan-mode-questions-120x40.json outcomes.bash-yes.8."
+        }
+      ],
+      "expect": {
+        "requests": 3,
+        "titleRequests": [{"request": 1, "characters": 212, "markers": ["PLAN_ACTION"]}],
+        "prose": {"system": [70, 57, 7380], "environment": 15318},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_pec_flag_bash_c1_act",
+            "type": "tool_result",
+            "content": "{shell}",
+            "is_error": false,
+            "cache_control": {"type": "ephemeral"},
+            "characters": 31
+          }
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "plan"},
+          {"line": 6, "type": "user", "permissionMode": "plan"},
+          {"line": 24, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 28,
+            "type": "user",
+            "tool_use_id": "toolu_pec_flag_bash_c1_act",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "once", "reasonCode": "unknown"}
+          },
+          {"line": 35, "type": "permission-mode", "permissionMode": "plan"}
+        ],
+        "filesAfterExit": {"old.txt": "PLAN_OLD\n", "plan-dir/": "empty"},
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "pec-flag-write-new",
+      "homeLength": 68,
+      "argv": ["--permission-mode", "plan", "--model", "claude-opus-5-5"],
+      "provider": {
+        "scripts": [
+          {
+            "tool": "Write",
+            "id": "toolu_pec_flag_write-new_c1_act",
+            "input": {"file_path": "{ws}\\new.txt", "content": "PLAN_NEW\n"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {"text": "PLAN_ACTION_DONE", "request": 3},
+          {"text": "PLAN_ACTION_DONE_2", "unused": true}
+        ]
+      },
+      "steps": [
+        {
+          "label": "PLAN_ENTRY",
+          "input": null,
+          "cursor": {"row": 1, "col": 7, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2},
+          "note": "Row 39 as in authorization/mode-cycle-no-auto-120x40.json steps[2].rows.39 with the agents suffix."
+        },
+        {
+          "label": "PLAN_ASK",
+          "input": {"text": "PLAN_ACTION", "keys": ["Enter"]},
+          "rows": {"6": "❯ PLAN_ACTION", "31": "  1 PLAN_NEW"},
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": null,
+          "note": "Rows 8, 26, 27, 28, 30, 32, 34, 35, 36, 37, 39 as in authorization/plan-mode-questions-120x40.json questions.start-write."
+        },
+        {
+          "label": "PLAN_ANSWER",
+          "input": {"keys": ["Enter"]},
+          "rows": {
+            "9": "  ⎿  Wrote 1 line to new.txt",
+            "10": "      1 PLAN_NEW",
+            "12": "● PLAN_ACTION_DONE",
+            "39": "  ⏸ plan mode on (shift+tab to cycle)"
+          },
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "expect": {
+        "requests": 3,
+        "titleRequests": [{"request": 1, "characters": 212, "markers": ["PLAN_ACTION"]}],
+        "prose": {"system": [70, 57, 7390], "environment": 15323},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_pec_flag_write-new_c1_act",
+            "type": "tool_result",
+            "content": "{created}",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 175,
+            "fileStateNote": true,
+            "noteCharacters": 65
+          }
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "plan"},
+          {"line": 5, "type": "user", "permissionMode": "plan"},
+          {"line": 24, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 28,
+            "type": "user",
+            "tool_use_id": "toolu_pec_flag_write-new_c1_act",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "once", "reasonCode": "mode:plan"}
+          },
+          {"line": 35, "type": "permission-mode", "permissionMode": "plan"}
+        ],
+        "filesAfterExit": {"new.txt": "PLAN_NEW\n", "old.txt": "PLAN_OLD\n"},
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "pec-flag-write-new-c2",
+      "homeLength": 71,
+      "argv": ["--permission-mode", "plan", "--model", "claude-opus-5-5"],
+      "provider": {
+        "scripts": [
+          {
+            "tool": "Write",
+            "id": "toolu_pec_flag_write-new_c2_act",
+            "input": {"file_path": "{ws}\\new.txt", "content": "PLAN_NEW\n"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {"text": "PLAN_ACTION_DONE", "request": 3},
+          {"text": "PLAN_ACTION_DONE_2", "unused": true}
+        ]
+      },
+      "steps": [
+        {"label": "PLAN_ENTRY", "input": null, "note": "Same rows and cursors as cases[1].steps[0]."},
+        {"label": "PLAN_ASK", "input": {"text": "PLAN_ACTION", "keys": ["Enter"]}, "note": "Same rows and cursors as cases[1].steps[1]."},
+        {
+          "label": "ans-down",
+          "input": {"keys": ["Down"]},
+          "rows": {
+            "35": "   1. Yes",
+            "36": " ❯ 2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+            "39": " Esc to cancel"
+          },
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": null
+        },
+        {
+          "label": "PLAN_ANSWER",
+          "input": {"keys": ["Enter"]},
+          "rows": {
+            "9": "  ⎿  Wrote 1 line to new.txt",
+            "10": "      1 PLAN_NEW",
+            "12": "● PLAN_ACTION_DONE",
+            "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+          },
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "expect": {
+        "requests": 3,
+        "titleRequests": [{"request": 1, "characters": 212, "markers": ["PLAN_ACTION"]}],
+        "prose": {"system": [70, 57, 7396], "environment": 15337},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_pec_flag_write-new_c2_act",
+            "type": "tool_result",
+            "content": "{created}",
+            "characters": 178,
+            "fileStateNote": true,
+            "noteCharacters": 65
+          }
+        ],
+        "followingBlocks": [
+          {
+            "request": 3,
+            "message": 4,
+            "role": "system",
+            "block": 0,
+            "type": "text",
+            "characters": 100,
+            "cache_control": {"type": "ephemeral"},
+            "planModeExit": "authorization/plan-mode-120x40.json cases[3].expect, 100 characters."
+          }
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "plan"},
+          {"line": 5, "type": "user", "permissionMode": "plan"},
+          {"line": 24, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 28,
+            "type": "user",
+            "tool_use_id": "toolu_pec_flag_write-new_c2_act",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "session", "reasonCode": "mode:plan"}
+          },
+          {"line": 30, "type": "attachment", "attachment": {"type": "plan_mode_exit"}},
+          {"line": 37, "type": "permission-mode", "permissionMode": "acceptEdits"}
+        ],
+        "filesAfterExit": {"new.txt": "PLAN_NEW\n", "old.txt": "PLAN_OLD\n"},
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "pec-flag-write-old",
+      "homeLength": 68,
+      "argv": ["--permission-mode", "plan", "--model", "claude-opus-5-5"],
+      "provider": {
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse",
+          "--queue-events",
+          "queue-3.sse",
+          "--queue-events",
+          "queue-4.sse"
+        ],
+        "scripts": [
+          {
+            "tool": "Read",
+            "id": "toolu_pec_flag_write-old_c1_read",
+            "input": {"file_path": "{ws}\\old.txt"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {
+            "tool": "Write",
+            "id": "toolu_pec_flag_write-old_c1_act",
+            "input": {"file_path": "{ws}\\old.txt", "content": "PLAN_OVERWRITE\n"},
+            "request": 3,
+            "replayedIn": {"request": 4, "message": 4}
+          },
+          {"text": "PLAN_ACTION_DONE", "request": 4},
+          {"text": "PLAN_ACTION_DONE_2", "unused": true}
+        ]
+      },
+      "steps": [
+        {"label": "PLAN_ENTRY", "input": null, "note": "Same rows and cursors as cases[1].steps[0]."},
+        {
+          "label": "PLAN_ASK",
+          "input": {"text": "PLAN_ACTION", "keys": ["Enter"]},
+          "rows": {
+            "6": "❯ PLAN_ACTION",
+            "10": "● Write(old.txt)",
+            "27": " old.txt",
+            "30": "  1 -PLAN_OLD",
+            "31": "  1 +PLAN_OVERWRITE",
+            "34": " Do you want to overwrite old.txt?"
+          },
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": null,
+          "note": "Rows 8, 25, 26, 29, 32, 35, 36, 37, 39 as in authorization/write-over-and-edit-failures-120x40.json steps[0].rows."
+        },
+        {
+          "label": "PLAN_ANSWER",
+          "input": {"keys": ["Enter"]},
+          "rows": {
+            "11": "  ⎿  Added 1 line, removed 1 line",
+            "12": "      1 -PLAN_OLD",
+            "13": "      1 +PLAN_OVERWRITE",
+            "15": "● PLAN_ACTION_DONE",
+            "39": "  ⏸ plan mode on (shift+tab to cycle)"
+          },
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "expect": {
+        "requests": 4,
+        "titleRequests": [{"request": 1, "characters": 212, "markers": ["PLAN_ACTION"]}],
+        "prose": {"system": [70, 57, 7390], "environment": 15330},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_pec_flag_write-old_c1_read",
+            "type": "tool_result",
+            "content": "1\tPLAN_OLD\n2\t",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 13
+          },
+          {
+            "request": 4,
+            "message": 5,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_pec_flag_write-old_c1_act",
+            "type": "tool_result",
+            "content": "{updated}",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 185,
+            "fileStateNote": true,
+            "noteCharacters": 65
+          }
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "plan"},
+          {"line": 5, "type": "user", "permissionMode": "plan"},
+          {"line": 24, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 27,
+            "type": "user",
+            "tool_use_id": "toolu_pec_flag_write-old_c1_read",
+            "permissionDecision": {"decision": "accept", "source": "config", "reasonType": "mode"}
+          },
+          {"line": 34, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 38,
+            "type": "user",
+            "tool_use_id": "toolu_pec_flag_write-old_c1_act",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "once", "reasonCode": "mode:plan"}
+          }
+        ],
+        "filesAfterExit": {"old.txt": "PLAN_OVERWRITE\n"},
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "pec-flag-edit-old",
+      "homeLength": 67,
+      "argv": ["--permission-mode", "plan", "--model", "claude-opus-5-5"],
+      "provider": {
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse",
+          "--queue-events",
+          "queue-3.sse",
+          "--queue-events",
+          "queue-4.sse"
+        ],
+        "scripts": [
+          {
+            "tool": "Read",
+            "id": "toolu_pec_flag_edit-old_c1_read",
+            "input": {"file_path": "{ws}\\old.txt"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {
+            "tool": "Edit",
+            "id": "toolu_pec_flag_edit-old_c1_act",
+            "input": {"file_path": "{ws}\\old.txt", "old_string": "PLAN_OLD", "new_string": "PLAN_EDIT"},
+            "request": 3,
+            "replayedIn": {"request": 4, "message": 4}
+          },
+          {"text": "PLAN_ACTION_DONE", "request": 4},
+          {"text": "PLAN_ACTION_DONE_2", "unused": true}
+        ]
+      },
+      "steps": [
+        {
+          "label": "PLAN_ENTRY",
+          "input": null,
+          "cursor": {"row": 2, "col": 9, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2},
+          "note": "Row 39 as in authorization/mode-cycle-no-auto-120x40.json steps[2].rows.39 with the agents suffix."
+        },
+        {
+          "label": "PLAN_ASK",
+          "input": {"text": "PLAN_ACTION", "keys": ["Enter"]},
+          "rows": {
+            "6": "❯ PLAN_ACTION",
+            "8": "  Read 1 file",
+            "10": "● Update(old.txt)",
+            "27": " old.txt",
+            "29": "{dashedRuleFullWidth}",
+            "30": " 1 -PLAN_OLD",
+            "31": " 1 +PLAN_EDIT",
+            "32": "{dashedRuleFullWidth}",
+            "34": " Do you want to make this edit to old.txt?"
+          },
+          "cursor": {"row": 31, "col": 119, "visible": false},
+          "drawnCursor": null,
+          "note": "Rows 25, 26, 35, 36, 37, 39 as in authorization/edit-write-remaining-120x40.json steps[6].rows."
+        },
+        {
+          "label": "PLAN_ANSWER",
+          "input": {"keys": ["Enter"]},
+          "rows": {
+            "11": "  ⎿  Added 1 line, removed 1 line",
+            "12": "      1 -PLAN_OLD",
+            "13": "      1 +PLAN_EDIT",
+            "15": "● PLAN_ACTION_DONE",
+            "39": "  ⏸ plan mode on (shift+tab to cycle)"
+          },
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "expect": {
+        "requests": 4,
+        "titleRequests": [{"request": 1, "characters": 212, "markers": ["PLAN_ACTION"]}],
+        "prose": {"system": [70, 57, 7388], "environment": 15326},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_pec_flag_edit-old_c1_read",
+            "type": "tool_result",
+            "content": "1\tPLAN_OLD\n2\t",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 13
+          },
+          {
+            "request": 4,
+            "message": 5,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_pec_flag_edit-old_c1_act",
+            "type": "tool_result",
+            "content": "{updated}",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 184,
+            "fileStateNote": true,
+            "noteCharacters": 65
+          }
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "plan"},
+          {"line": 6, "type": "user", "permissionMode": "plan"},
+          {"line": 24, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 27,
+            "type": "user",
+            "tool_use_id": "toolu_pec_flag_edit-old_c1_read",
+            "permissionDecision": {"decision": "accept", "source": "config", "reasonType": "mode"}
+          },
+          {"line": 34, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 38,
+            "type": "user",
+            "tool_use_id": "toolu_pec_flag_edit-old_c1_act",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "once", "reasonCode": "mode:plan"}
+          }
+        ],
+        "filesAfterExit": {"old.txt": "PLAN_EDIT\n"},
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "pec-proj-bash",
+      "homeLength": 63,
+      "argv": ["--model", "claude-opus-5-5"],
+      "provider": {
+        "scripts": [
+          {
+            "tool": "Bash",
+            "id": "toolu_pec_proj_bash_c1_act",
+            "input": {"command": "mkdir plan-dir", "description": "PLAN_BASH"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {"text": "PLAN_ACTION_DONE", "request": 3},
+          {"text": "PLAN_ACTION_DONE_2", "unused": true}
+        ]
+      },
+      "steps": [
+        {"label": "PLAN_ENTRY", "input": null, "note": "Same rows and cursors as cases[1].steps[0]."},
+        {"label": "PLAN_ASK", "input": {"text": "PLAN_ACTION", "keys": ["Enter"]}, "note": "Same rows and cursors as cases[0].steps[1]."},
+        {"label": "PLAN_ANSWER", "input": {"keys": ["Enter"]}, "note": "Same rows and cursors as cases[0].steps[2]."}
+      ],
+      "expect": {
+        "requests": 3,
+        "titleRequests": [{"request": 1, "characters": 212, "markers": ["PLAN_ACTION"]}],
+        "prose": {"system": [70, 57, 7380], "environment": 15318},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_pec_proj_bash_c1_act",
+            "type": "tool_result",
+            "content": "{shell}",
+            "is_error": false,
+            "cache_control": {"type": "ephemeral"},
+            "characters": 31
+          }
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "plan"},
+          {"line": 5, "type": "user", "permissionMode": "plan"},
+          {"line": 24, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 28,
+            "type": "user",
+            "tool_use_id": "toolu_pec_proj_bash_c1_act",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "once", "reasonCode": "unknown"}
+          },
+          {"line": 35, "type": "permission-mode", "permissionMode": "plan"}
+        ],
+        "filesAfterExit": {
+          "old.txt": "PLAN_OLD\n",
+          "plan-dir/": "empty",
+          ".claude\\settings.json": "{\n  \"permissions\": {\n    \"defaultMode\": \"plan\"\n  }\n}"
+        },
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "pec-proj-write-new",
+      "homeLength": 68,
+      "argv": ["--model", "claude-opus-5-5"],
+      "provider": {
+        "scripts": [
+          {
+            "tool": "Write",
+            "id": "toolu_pec_proj_write-new_c1_act",
+            "input": {"file_path": "{ws}\\new.txt", "content": "PLAN_NEW\n"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {"text": "PLAN_ACTION_DONE", "request": 3},
+          {"text": "PLAN_ACTION_DONE_2", "unused": true}
+        ]
+      },
+      "steps": [
+        {"label": "PLAN_ENTRY", "input": null, "note": "Same rows and cursors as cases[1].steps[0]."},
+        {"label": "PLAN_ASK", "input": {"text": "PLAN_ACTION", "keys": ["Enter"]}, "note": "Same rows and cursors as cases[1].steps[1]."},
+        {"label": "PLAN_ANSWER", "input": {"keys": ["Enter"]}, "note": "Same rows and cursors as cases[1].steps[2]."}
+      ],
+      "expect": {
+        "requests": 3,
+        "titleRequests": [{"request": 1, "characters": 212, "markers": ["PLAN_ACTION"]}],
+        "prose": {"system": [70, 57, 7390], "environment": 15325},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_pec_proj_write-new_c1_act",
+            "type": "tool_result",
+            "content": "{created}",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 175,
+            "fileStateNote": true,
+            "noteCharacters": 65
+          }
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "plan"},
+          {"line": 5, "type": "user", "permissionMode": "plan"},
+          {"line": 24, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 28,
+            "type": "user",
+            "tool_use_id": "toolu_pec_proj_write-new_c1_act",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "once", "reasonCode": "mode:plan"}
+          },
+          {"line": 35, "type": "permission-mode", "permissionMode": "plan"}
+        ],
+        "filesAfterExit": {
+          "new.txt": "PLAN_NEW\n",
+          "old.txt": "PLAN_OLD\n",
+          ".claude\\settings.json": "{\n  \"permissions\": {\n    \"defaultMode\": \"plan\"\n  }\n}"
+        },
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "pec-proj-write-new-c2",
+      "homeLength": 71,
+      "argv": ["--model", "claude-opus-5-5"],
+      "provider": {
+        "scripts": [
+          {
+            "tool": "Write",
+            "id": "toolu_pec_proj_write-new_c2_act",
+            "input": {"file_path": "{ws}\\new.txt", "content": "PLAN_NEW\n"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {"text": "PLAN_ACTION_DONE", "request": 3},
+          {"text": "PLAN_ACTION_DONE_2", "unused": true}
+        ]
+      },
+      "steps": [
+        {"label": "PLAN_ENTRY", "input": null, "note": "Same rows and cursors as cases[1].steps[0]."},
+        {"label": "PLAN_ASK", "input": {"text": "PLAN_ACTION", "keys": ["Enter"]}, "note": "Same rows and cursors as cases[1].steps[1]."},
+        {"label": "ans-down", "input": {"keys": ["Down"]}, "note": "Same rows and cursors as cases[2].steps[2]."},
+        {"label": "PLAN_ANSWER", "input": {"keys": ["Enter"]}, "note": "Same rows and cursors as cases[2].steps[3]."}
+      ],
+      "expect": {
+        "requests": 3,
+        "titleRequests": [{"request": 1, "characters": 212, "markers": ["PLAN_ACTION"]}],
+        "prose": {"system": [70, 57, 7396], "environment": 15331},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_pec_proj_write-new_c2_act",
+            "type": "tool_result",
+            "content": "{created}",
+            "characters": 178,
+            "fileStateNote": true,
+            "noteCharacters": 65
+          }
+        ],
+        "followingBlocks": [
+          {
+            "request": 3,
+            "message": 4,
+            "role": "system",
+            "block": 0,
+            "type": "text",
+            "characters": 100,
+            "cache_control": {"type": "ephemeral"},
+            "planModeExit": "authorization/plan-mode-120x40.json cases[3].expect, 100 characters."
+          }
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "plan"},
+          {"line": 5, "type": "user", "permissionMode": "plan"},
+          {"line": 24, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 28,
+            "type": "user",
+            "tool_use_id": "toolu_pec_proj_write-new_c2_act",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "session", "reasonCode": "mode:plan"}
+          },
+          {"line": 30, "type": "attachment", "attachment": {"type": "plan_mode_exit"}},
+          {"line": 37, "type": "permission-mode", "permissionMode": "acceptEdits"}
+        ],
+        "filesAfterExit": {
+          "new.txt": "PLAN_NEW\n",
+          "old.txt": "PLAN_OLD\n",
+          ".claude\\settings.json": "{\n  \"permissions\": {\n    \"defaultMode\": \"plan\"\n  }\n}"
+        },
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "pec-proj-write-old",
+      "homeLength": 68,
+      "argv": ["--model", "claude-opus-5-5"],
+      "provider": {
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse",
+          "--queue-events",
+          "queue-3.sse",
+          "--queue-events",
+          "queue-4.sse"
+        ],
+        "scripts": [
+          {
+            "tool": "Read",
+            "id": "toolu_pec_proj_write-old_c1_read",
+            "input": {"file_path": "{ws}\\old.txt"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {
+            "tool": "Write",
+            "id": "toolu_pec_proj_write-old_c1_act",
+            "input": {"file_path": "{ws}\\old.txt", "content": "PLAN_OVERWRITE\n"},
+            "request": 3,
+            "replayedIn": {"request": 4, "message": 4}
+          },
+          {"text": "PLAN_ACTION_DONE", "request": 4},
+          {"text": "PLAN_ACTION_DONE_2", "unused": true}
+        ]
+      },
+      "steps": [
+        {"label": "PLAN_ENTRY", "input": null, "note": "Same rows and cursors as cases[0].steps[0]."},
+        {"label": "PLAN_ASK", "input": {"text": "PLAN_ACTION", "keys": ["Enter"]}, "note": "Same rows and cursors as cases[3].steps[1]."},
+        {"label": "PLAN_ANSWER", "input": {"keys": ["Enter"]}, "note": "Same rows and cursors as cases[3].steps[2]."}
+      ],
+      "expect": {
+        "requests": 4,
+        "titleRequests": [{"request": 1, "characters": 212, "markers": ["PLAN_ACTION"]}],
+        "prose": {"system": [70, 57, 7390], "environment": 15330},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_pec_proj_write-old_c1_read",
+            "type": "tool_result",
+            "content": "1\tPLAN_OLD\n2\t",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 13
+          },
+          {
+            "request": 4,
+            "message": 5,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_pec_proj_write-old_c1_act",
+            "type": "tool_result",
+            "content": "{updated}",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 185,
+            "fileStateNote": true,
+            "noteCharacters": 65
+          }
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "plan"},
+          {"line": 5, "type": "user", "permissionMode": "plan"},
+          {
+            "line": 22,
+            "type": "user",
+            "tool_use_id": "toolu_pec_proj_write-old_c1_read",
+            "permissionDecision": {"decision": "accept", "source": "config", "reasonType": "mode"}
+          },
+          {"line": 26, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 33,
+            "type": "user",
+            "tool_use_id": "toolu_pec_proj_write-old_c1_act",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "once", "reasonCode": "mode:plan"}
+          }
+        ],
+        "filesAfterExit": {"old.txt": "PLAN_OVERWRITE\n", ".claude\\settings.json": "{\n  \"permissions\": {\n    \"defaultMode\": \"plan\"\n  }\n}"},
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "pec-proj-edit-old",
+      "homeLength": 67,
+      "argv": ["--model", "claude-opus-5-5"],
+      "provider": {
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse",
+          "--queue-events",
+          "queue-3.sse",
+          "--queue-events",
+          "queue-4.sse"
+        ],
+        "scripts": [
+          {
+            "tool": "Read",
+            "id": "toolu_pec_proj_edit-old_c1_read",
+            "input": {"file_path": "{ws}\\old.txt"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {
+            "tool": "Edit",
+            "id": "toolu_pec_proj_edit-old_c1_act",
+            "input": {"file_path": "{ws}\\old.txt", "old_string": "PLAN_OLD", "new_string": "PLAN_EDIT"},
+            "request": 3,
+            "replayedIn": {"request": 4, "message": 4}
+          },
+          {"text": "PLAN_ACTION_DONE", "request": 4},
+          {"text": "PLAN_ACTION_DONE_2", "unused": true}
+        ]
+      },
+      "steps": [
+        {"label": "PLAN_ENTRY", "input": null, "note": "Same rows and cursors as cases[1].steps[0]."},
+        {"label": "PLAN_ASK", "input": {"text": "PLAN_ACTION", "keys": ["Enter"]}, "note": "Same rows and cursors as cases[4].steps[1]."},
+        {"label": "PLAN_ANSWER", "input": {"keys": ["Enter"]}, "note": "Same rows and cursors as cases[4].steps[2]."}
+      ],
+      "expect": {
+        "requests": 4,
+        "titleRequests": [{"request": 1, "characters": 212, "markers": ["PLAN_ACTION"]}],
+        "prose": {"system": [70, 57, 7388], "environment": 15325},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_pec_proj_edit-old_c1_read",
+            "type": "tool_result",
+            "content": "1\tPLAN_OLD\n2\t",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 13
+          },
+          {
+            "request": 4,
+            "message": 5,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_pec_proj_edit-old_c1_act",
+            "type": "tool_result",
+            "content": "{updated}",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 184,
+            "fileStateNote": true,
+            "noteCharacters": 65
+          }
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "plan"},
+          {"line": 6, "type": "user", "permissionMode": "plan"},
+          {"line": 24, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 27,
+            "type": "user",
+            "tool_use_id": "toolu_pec_proj_edit-old_c1_read",
+            "permissionDecision": {"decision": "accept", "source": "config", "reasonType": "mode"}
+          },
+          {"line": 34, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 38,
+            "type": "user",
+            "tool_use_id": "toolu_pec_proj_edit-old_c1_act",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "once", "reasonCode": "mode:plan"}
+          }
+        ],
+        "filesAfterExit": {"old.txt": "PLAN_EDIT\n", ".claude\\settings.json": "{\n  \"permissions\": {\n    \"defaultMode\": \"plan\"\n  }\n}"},
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "pec-def2st-bash",
+      "homeLength": 65,
+      "argv": ["--permission-mode", "default", "--model", "claude-opus-5-5"],
+      "provider": {
+        "scripts": [
+          {
+            "tool": "Bash",
+            "id": "toolu_pec_def2st_bash_c1_act",
+            "input": {"command": "mkdir plan-dir", "description": "PLAN_BASH"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {"text": "PLAN_ACTION_DONE", "request": 3},
+          {"text": "PLAN_ACTION_DONE_2", "unused": true}
+        ]
+      },
+      "steps": [
+        {
+          "label": "PLAN_ENTRY",
+          "input": {"keys": ["Shift+Tab", "Shift+Tab"]},
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2},
+          "note": "Row 39 as in authorization/mode-cycle-no-auto-120x40.json steps[2].rows.39 with the agents suffix."
+        },
+        {"label": "PLAN_ASK", "input": {"text": "PLAN_ACTION", "keys": ["Enter"]}, "note": "Same rows and cursors as cases[0].steps[1]."},
+        {"label": "PLAN_ANSWER", "input": {"keys": ["Enter"]}, "note": "Same rows and cursors as cases[0].steps[2]."}
+      ],
+      "expect": {
+        "requests": 3,
+        "titleRequests": [{"request": 1, "characters": 212, "markers": ["PLAN_ACTION"]}],
+        "prose": {"system": [70, 57, 7384], "environment": 15319},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_pec_def2st_bash_c1_act",
+            "type": "tool_result",
+            "content": "{shell}",
+            "is_error": false,
+            "cache_control": {"type": "ephemeral"},
+            "characters": 31
+          }
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "plan"},
+          {"line": 5, "type": "user", "permissionMode": "plan"},
+          {"line": 24, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 28,
+            "type": "user",
+            "tool_use_id": "toolu_pec_def2st_bash_c1_act",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "once", "reasonCode": "unknown"}
+          },
+          {"line": 35, "type": "permission-mode", "permissionMode": "plan"}
+        ],
+        "filesAfterExit": {"old.txt": "PLAN_OLD\n", "plan-dir/": "empty"},
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "pec-def2st-write-new",
+      "homeLength": 70,
+      "argv": ["--permission-mode", "default", "--model", "claude-opus-5-5"],
+      "provider": {
+        "scripts": [
+          {
+            "tool": "Write",
+            "id": "toolu_pec_def2st_write-new_c1_act",
+            "input": {"file_path": "{ws}\\new.txt", "content": "PLAN_NEW\n"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {"text": "PLAN_ACTION_DONE", "request": 3},
+          {"text": "PLAN_ACTION_DONE_2", "unused": true}
+        ]
+      },
+      "steps": [
+        {"label": "PLAN_ENTRY", "input": {"keys": ["Shift+Tab", "Shift+Tab"]}, "note": "Same rows and cursors as cases[10].steps[0]."},
+        {
+          "label": "PLAN_ASK",
+          "input": {"text": "PLAN_ACTION", "keys": ["Enter"]},
+          "rows": {"6": "❯ PLAN_ACTION", "32": "  1 PLAN_NEW"},
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": null,
+          "note": "Rows 8, 27, 28, 29, 31, 33, 35, 36, 37, 39 as in authorization/plan-mode-questions-120x40.json questions.cycle-write."
+        },
+        {"label": "PLAN_ANSWER", "input": {"keys": ["Enter"]}, "note": "Same rows and cursors as cases[1].steps[2]."}
+      ],
+      "expect": {
+        "requests": 3,
+        "titleRequests": [{"request": 1, "characters": 212, "markers": ["PLAN_ACTION"]}],
+        "prose": {"system": [70, 57, 7394], "environment": 15331},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_pec_def2st_write-new_c1_act",
+            "type": "tool_result",
+            "content": "{created}",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 177,
+            "fileStateNote": true,
+            "noteCharacters": 65
+          }
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "plan"},
+          {"line": 6, "type": "user", "permissionMode": "plan"},
+          {"line": 24, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 28,
+            "type": "user",
+            "tool_use_id": "toolu_pec_def2st_write-new_c1_act",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "once", "reasonCode": "mode:plan"}
+          },
+          {"line": 35, "type": "permission-mode", "permissionMode": "plan"}
+        ],
+        "filesAfterExit": {"new.txt": "PLAN_NEW\n", "old.txt": "PLAN_OLD\n"},
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "pec-def2st-write-new-no",
+      "homeLength": 73,
+      "argv": ["--permission-mode", "default", "--model", "claude-opus-5-5"],
+      "provider": {
+        "scripts": [
+          {
+            "tool": "Write",
+            "id": "toolu_pec_def2st_write-new_no_act",
+            "input": {"file_path": "{ws}\\new.txt", "content": "PLAN_NEW\n"},
+            "request": 2,
+            "replayedIn": {"request": 4, "message": 2}
+          },
+          {"text": "PLAN_ACTION_DONE", "request": 4},
+          {"text": "PLAN_ACTION_DONE_2", "unused": true}
+        ]
+      },
+      "steps": [
+        {"label": "PLAN_ENTRY", "input": {"keys": ["Shift+Tab", "Shift+Tab"]}, "note": "Same rows and cursors as cases[10].steps[0]."},
+        {"label": "PLAN_ASK", "input": {"text": "PLAN_ACTION", "keys": ["Enter"]}, "note": "Same rows and cursors as cases[11].steps[1]."},
+        {
+          "label": "PLAN_ANSWER",
+          "input": {"keys": ["Escape"]},
+          "rows": {"10": "      1 PLAN_NEW", "39": "  ⏸ plan mode on (shift+tab to cycle)"},
+          "cursor": {"row": 39, "col": 37, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2},
+          "note": "Row 9 as in authorization/plan-mode-questions-120x40.json outcomes.write.9."
+        },
+        {
+          "label": "PLAN_NEXT_END",
+          "input": {"text": "PLAN_NEXT", "keys": ["Enter"]},
+          "rows": {"12": "❯ PLAN_NEXT", "14": "● PLAN_ACTION_DONE"},
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "expect": {
+        "requests": 4,
+        "titleRequests": [{"request": 1, "characters": 212, "markers": ["PLAN_ACTION"]}, {"request": 3, "characters": 212, "markers": ["PLAN_ACTION"]}],
+        "prose": {"system": [70, 57, 7400], "environment": 15338},
+        "toolResults": [
+          {
+            "request": 4,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "type": "tool_result",
+            "content": "{rejection}",
+            "is_error": true,
+            "tool_use_id": "toolu_pec_def2st_write-new_no_act",
+            "characters": 225
+          }
+        ],
+        "followingBlocks": [
+          {"request": 4, "message": 3, "role": "user", "block": 1, "type": "text", "text": "{interruption}"},
+          {"request": 4, "message": 3, "role": "user", "block": 2, "type": "text", "text": "PLAN_NEXT", "cache_control": {"type": "ephemeral"}}
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "plan"},
+          {"line": 6, "type": "user", "permissionMode": "plan"},
+          {"line": 24, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 27,
+            "type": "user",
+            "tool_use_id": "toolu_pec_def2st_write-new_no_act",
+            "toolDenialKind": "user-rejected",
+            "toolDenialBeforeRun": true,
+            "toolUseResult": "User rejected tool use"
+          },
+          {"line": 32, "type": "permission-mode", "permissionMode": "plan"},
+          {"line": 36, "type": "user", "permissionMode": "plan"}
+        ],
+        "filesAfterExit": {"old.txt": "PLAN_OLD\n"},
+        "workspaceAfterExit": ["old.txt"],
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "pec-def2st-write-old",
+      "homeLength": 70,
+      "argv": ["--permission-mode", "default", "--model", "claude-opus-5-5"],
+      "provider": {
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse",
+          "--queue-events",
+          "queue-3.sse",
+          "--queue-events",
+          "queue-4.sse"
+        ],
+        "scripts": [
+          {
+            "tool": "Read",
+            "id": "toolu_pec_def2st_write-old_c1_read",
+            "input": {"file_path": "{ws}\\old.txt"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {
+            "tool": "Write",
+            "id": "toolu_pec_def2st_write-old_c1_act",
+            "input": {"file_path": "{ws}\\old.txt", "content": "PLAN_OVERWRITE\n"},
+            "request": 3,
+            "replayedIn": {"request": 4, "message": 4}
+          },
+          {"text": "PLAN_ACTION_DONE", "request": 4},
+          {"text": "PLAN_ACTION_DONE_2", "unused": true}
+        ]
+      },
+      "steps": [
+        {"label": "PLAN_ENTRY", "input": {"keys": ["Shift+Tab", "Shift+Tab"]}, "note": "Same rows and cursors as cases[10].steps[0]."},
+        {
+          "label": "PLAN_ASK",
+          "input": {"text": "PLAN_ACTION", "keys": ["Enter"]},
+          "rows": {
+            "6": "❯ PLAN_ACTION",
+            "8": "  Read 1 file",
+            "10": "● Write(old.txt)",
+            "26": "{ruleFullWidth}",
+            "27": " Overwrite file",
+            "28": " old.txt",
+            "30": "{dashedRuleFullWidth}",
+            "31": "  1 -PLAN_OLD",
+            "32": "  1 +PLAN_OVERWRITE",
+            "35": " Do you want to overwrite old.txt?"
+          },
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "drawnCursor": null,
+          "note": "Rows 33, 36, 37, 39 as in authorization/plan-mode-questions-120x40.json questions.cycle-write."
+        },
+        {"label": "PLAN_ANSWER", "input": {"keys": ["Enter"]}, "note": "Same rows and cursors as cases[3].steps[2]."}
+      ],
+      "expect": {
+        "requests": 4,
+        "titleRequests": [{"request": 1, "characters": 212, "markers": ["PLAN_ACTION"]}],
+        "prose": {"system": [70, 57, 7394], "environment": 15331},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_pec_def2st_write-old_c1_read",
+            "type": "tool_result",
+            "content": "1\tPLAN_OLD\n2\t",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 13
+          },
+          {
+            "request": 4,
+            "message": 5,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_pec_def2st_write-old_c1_act",
+            "type": "tool_result",
+            "content": "{updated}",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 187,
+            "fileStateNote": true,
+            "noteCharacters": 65
+          }
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "plan"},
+          {"line": 5, "type": "user", "permissionMode": "plan"},
+          {
+            "line": 22,
+            "type": "user",
+            "tool_use_id": "toolu_pec_def2st_write-old_c1_read",
+            "permissionDecision": {"decision": "accept", "source": "config", "reasonType": "mode"}
+          },
+          {"line": 26, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 33,
+            "type": "user",
+            "tool_use_id": "toolu_pec_def2st_write-old_c1_act",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "once", "reasonCode": "mode:plan"}
+          }
+        ],
+        "filesAfterExit": {"old.txt": "PLAN_OVERWRITE\n"},
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "pec-def2st-edit-old",
+      "homeLength": 69,
+      "argv": ["--permission-mode", "default", "--model", "claude-opus-5-5"],
+      "provider": {
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse",
+          "--queue-events",
+          "queue-3.sse",
+          "--queue-events",
+          "queue-4.sse"
+        ],
+        "scripts": [
+          {
+            "tool": "Read",
+            "id": "toolu_pec_def2st_edit-old_c1_read",
+            "input": {"file_path": "{ws}\\old.txt"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {
+            "tool": "Edit",
+            "id": "toolu_pec_def2st_edit-old_c1_act",
+            "input": {"file_path": "{ws}\\old.txt", "old_string": "PLAN_OLD", "new_string": "PLAN_EDIT"},
+            "request": 3,
+            "replayedIn": {"request": 4, "message": 4}
+          },
+          {"text": "PLAN_ACTION_DONE", "request": 4},
+          {"text": "PLAN_ACTION_DONE_2", "unused": true}
+        ]
+      },
+      "steps": [
+        {"label": "PLAN_ENTRY", "input": {"keys": ["Shift+Tab", "Shift+Tab"]}, "note": "Same rows and cursors as cases[10].steps[0]."},
+        {
+          "label": "PLAN_ASK",
+          "input": {"text": "PLAN_ACTION", "keys": ["Enter"]},
+          "rows": {
+            "6": "❯ PLAN_ACTION",
+            "10": "● Update(old.txt)",
+            "26": "{ruleFullWidth}",
+            "27": " Edit file",
+            "28": " old.txt",
+            "30": "{dashedRuleFullWidth}",
+            "31": " 1 -PLAN_OLD",
+            "32": " 1 +PLAN_EDIT",
+            "35": " Do you want to make this edit to old.txt?"
+          },
+          "cursor": {"row": 32, "col": 119, "visible": false},
+          "drawnCursor": null,
+          "note": "Rows 8, 33, 36, 37, 39 as in authorization/plan-mode-questions-120x40.json questions.cycle-edit."
+        },
+        {"label": "PLAN_ANSWER", "input": {"keys": ["Enter"]}, "note": "Same rows and cursors as cases[4].steps[2]."}
+      ],
+      "expect": {
+        "requests": 4,
+        "titleRequests": [{"request": 1, "characters": 212, "markers": ["PLAN_ACTION"]}],
+        "prose": {"system": [70, 57, 7392], "environment": 15327},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_pec_def2st_edit-old_c1_read",
+            "type": "tool_result",
+            "content": "1\tPLAN_OLD\n2\t",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 13
+          },
+          {
+            "request": 4,
+            "message": 5,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_pec_def2st_edit-old_c1_act",
+            "type": "tool_result",
+            "content": "{updated}",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 186,
+            "fileStateNote": true,
+            "noteCharacters": 65
+          }
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "plan"},
+          {"line": 6, "type": "user", "permissionMode": "plan"},
+          {"line": 24, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 27,
+            "type": "user",
+            "tool_use_id": "toolu_pec_def2st_edit-old_c1_read",
+            "permissionDecision": {"decision": "accept", "source": "config", "reasonType": "mode"}
+          },
+          {"line": 34, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 38,
+            "type": "user",
+            "tool_use_id": "toolu_pec_def2st_edit-old_c1_act",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "once", "reasonCode": "mode:plan"}
+          }
+        ],
+        "filesAfterExit": {"old.txt": "PLAN_EDIT\n"},
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "pec-acc1st-bash",
+      "homeLength": 65,
+      "argv": ["--permission-mode", "acceptEdits", "--model", "claude-opus-5-5"],
+      "provider": {
+        "scripts": [
+          {
+            "tool": "Bash",
+            "id": "toolu_pec_acc1st_bash_c1_act",
+            "input": {"command": "mkdir plan-dir", "description": "PLAN_BASH"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {"text": "PLAN_ACTION_DONE", "request": 3},
+          {"text": "PLAN_ACTION_DONE_2", "unused": true}
+        ]
+      },
+      "steps": [
+        {"label": "PLAN_ENTRY", "input": {"keys": ["Shift+Tab"]}, "note": "Same rows and cursors as cases[10].steps[0]."},
+        {"label": "PLAN_ASK", "input": {"text": "PLAN_ACTION", "keys": ["Enter"]}, "note": "Same rows and cursors as cases[0].steps[1]."},
+        {"label": "PLAN_ANSWER", "input": {"keys": ["Enter"]}, "note": "Same rows and cursors as cases[0].steps[2]."}
+      ],
+      "expect": {
+        "requests": 3,
+        "titleRequests": [{"request": 1, "characters": 212, "markers": ["PLAN_ACTION"]}],
+        "prose": {"system": [70, 57, 7384], "environment": 15317},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_pec_acc1st_bash_c1_act",
+            "type": "tool_result",
+            "content": "{shell}",
+            "is_error": false,
+            "cache_control": {"type": "ephemeral"},
+            "characters": 31
+          }
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "plan"},
+          {"line": 5, "type": "user", "permissionMode": "plan"},
+          {"line": 24, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 28,
+            "type": "user",
+            "tool_use_id": "toolu_pec_acc1st_bash_c1_act",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "once", "reasonCode": "unknown"}
+          },
+          {"line": 35, "type": "permission-mode", "permissionMode": "plan"}
+        ],
+        "filesAfterExit": {"old.txt": "PLAN_OLD\n", "plan-dir/": "empty"},
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "pec-acc1st-write-new",
+      "homeLength": 70,
+      "argv": ["--permission-mode", "acceptEdits", "--model", "claude-opus-5-5"],
+      "provider": {
+        "scripts": [
+          {
+            "tool": "Write",
+            "id": "toolu_pec_acc1st_write-new_c1_act",
+            "input": {"file_path": "{ws}\\new.txt", "content": "PLAN_NEW\n"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {"text": "PLAN_ACTION_DONE", "request": 3},
+          {"text": "PLAN_ACTION_DONE_2", "unused": true}
+        ]
+      },
+      "steps": [
+        {"label": "PLAN_ENTRY", "input": {"keys": ["Shift+Tab"]}, "note": "Same rows and cursors as cases[10].steps[0]."},
+        {"label": "PLAN_ASK", "input": {"text": "PLAN_ACTION", "keys": ["Enter"]}, "note": "Same rows and cursors as cases[11].steps[1]."},
+        {"label": "PLAN_ANSWER", "input": {"keys": ["Enter"]}, "note": "Same rows and cursors as cases[1].steps[2]."}
+      ],
+      "expect": {
+        "requests": 3,
+        "titleRequests": [{"request": 1, "characters": 212, "markers": ["PLAN_ACTION"]}],
+        "prose": {"system": [70, 57, 7394], "environment": 15333},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_pec_acc1st_write-new_c1_act",
+            "type": "tool_result",
+            "content": "{created}",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 177,
+            "fileStateNote": true,
+            "noteCharacters": 65
+          }
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "plan"},
+          {"line": 5, "type": "user", "permissionMode": "plan"},
+          {"line": 24, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 28,
+            "type": "user",
+            "tool_use_id": "toolu_pec_acc1st_write-new_c1_act",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "once", "reasonCode": "mode:plan"}
+          },
+          {"line": 35, "type": "permission-mode", "permissionMode": "plan"}
+        ],
+        "filesAfterExit": {"new.txt": "PLAN_NEW\n", "old.txt": "PLAN_OLD\n"},
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "pec-acc1st-write-old",
+      "homeLength": 70,
+      "argv": ["--permission-mode", "acceptEdits", "--model", "claude-opus-5-5"],
+      "provider": {
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse",
+          "--queue-events",
+          "queue-3.sse",
+          "--queue-events",
+          "queue-4.sse"
+        ],
+        "scripts": [
+          {
+            "tool": "Read",
+            "id": "toolu_pec_acc1st_write-old_c1_read",
+            "input": {"file_path": "{ws}\\old.txt"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {
+            "tool": "Write",
+            "id": "toolu_pec_acc1st_write-old_c1_act",
+            "input": {"file_path": "{ws}\\old.txt", "content": "PLAN_OVERWRITE\n"},
+            "request": 3,
+            "replayedIn": {"request": 4, "message": 4}
+          },
+          {"text": "PLAN_ACTION_DONE", "request": 4},
+          {"text": "PLAN_ACTION_DONE_2", "unused": true}
+        ]
+      },
+      "steps": [
+        {"label": "PLAN_ENTRY", "input": {"keys": ["Shift+Tab"]}, "note": "Same rows and cursors as cases[10].steps[0]."},
+        {"label": "PLAN_ASK", "input": {"text": "PLAN_ACTION", "keys": ["Enter"]}, "note": "Same rows and cursors as cases[13].steps[1]."},
+        {"label": "PLAN_ANSWER", "input": {"keys": ["Enter"]}, "note": "Same rows and cursors as cases[3].steps[2]."}
+      ],
+      "expect": {
+        "requests": 4,
+        "titleRequests": [{"request": 1, "characters": 212, "markers": ["PLAN_ACTION"]}],
+        "prose": {"system": [70, 57, 7394], "environment": 15334},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_pec_acc1st_write-old_c1_read",
+            "type": "tool_result",
+            "content": "1\tPLAN_OLD\n2\t",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 13
+          },
+          {
+            "request": 4,
+            "message": 5,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_pec_acc1st_write-old_c1_act",
+            "type": "tool_result",
+            "content": "{updated}",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 187,
+            "fileStateNote": true,
+            "noteCharacters": 65
+          }
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "plan"},
+          {"line": 6, "type": "user", "permissionMode": "plan"},
+          {"line": 24, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 27,
+            "type": "user",
+            "tool_use_id": "toolu_pec_acc1st_write-old_c1_read",
+            "permissionDecision": {"decision": "accept", "source": "config", "reasonType": "mode"}
+          },
+          {"line": 34, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 38,
+            "type": "user",
+            "tool_use_id": "toolu_pec_acc1st_write-old_c1_act",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "once", "reasonCode": "mode:plan"}
+          }
+        ],
+        "filesAfterExit": {"old.txt": "PLAN_OVERWRITE\n"},
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "pec-acc1st-edit-old",
+      "homeLength": 69,
+      "argv": ["--permission-mode", "acceptEdits", "--model", "claude-opus-5-5"],
+      "provider": {
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse",
+          "--queue-events",
+          "queue-3.sse",
+          "--queue-events",
+          "queue-4.sse"
+        ],
+        "scripts": [
+          {
+            "tool": "Read",
+            "id": "toolu_pec_acc1st_edit-old_c1_read",
+            "input": {"file_path": "{ws}\\old.txt"},
+            "request": 2,
+            "replayedIn": {"request": 3, "message": 2}
+          },
+          {
+            "tool": "Edit",
+            "id": "toolu_pec_acc1st_edit-old_c1_act",
+            "input": {"file_path": "{ws}\\old.txt", "old_string": "PLAN_OLD", "new_string": "PLAN_EDIT"},
+            "request": 3,
+            "replayedIn": {"request": 4, "message": 4}
+          },
+          {"text": "PLAN_ACTION_DONE", "request": 4},
+          {"text": "PLAN_ACTION_DONE_2", "unused": true}
+        ]
+      },
+      "steps": [
+        {"label": "PLAN_ENTRY", "input": {"keys": ["Shift+Tab"]}, "note": "Same rows and cursors as cases[10].steps[0]."},
+        {"label": "PLAN_ASK", "input": {"text": "PLAN_ACTION", "keys": ["Enter"]}, "note": "Same rows and cursors as cases[14].steps[1]."},
+        {"label": "PLAN_ANSWER", "input": {"keys": ["Enter"]}, "note": "Same rows and cursors as cases[4].steps[2]."}
+      ],
+      "expect": {
+        "requests": 4,
+        "titleRequests": [{"request": 1, "characters": 212, "markers": ["PLAN_ACTION"]}],
+        "prose": {"system": [70, 57, 7392], "environment": 15328},
+        "toolResults": [
+          {
+            "request": 3,
+            "message": 3,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_pec_acc1st_edit-old_c1_read",
+            "type": "tool_result",
+            "content": "1\tPLAN_OLD\n2\t",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 13
+          },
+          {
+            "request": 4,
+            "message": 5,
+            "role": "user",
+            "block": 0,
+            "tool_use_id": "toolu_pec_acc1st_edit-old_c1_act",
+            "type": "tool_result",
+            "content": "{updated}",
+            "cache_control": {"type": "ephemeral"},
+            "characters": 186,
+            "fileStateNote": true,
+            "noteCharacters": 65
+          }
+        ],
+        "transcript": [
+          {"line": 1, "type": "permission-mode", "permissionMode": "plan"},
+          {"line": 6, "type": "user", "permissionMode": "plan"},
+          {"line": 24, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 27,
+            "type": "user",
+            "tool_use_id": "toolu_pec_acc1st_edit-old_c1_read",
+            "permissionDecision": {"decision": "accept", "source": "config", "reasonType": "mode"}
+          },
+          {"line": 34, "type": "permission-mode", "permissionMode": "plan"},
+          {
+            "line": 38,
+            "type": "user",
+            "tool_use_id": "toolu_pec_acc1st_edit-old_c1_act",
+            "permissionDecision": {"decision": "accept", "source": "user_temporary", "grantScope": "once", "reasonCode": "mode:plan"}
+          }
+        ],
+        "filesAfterExit": {"old.txt": "PLAN_EDIT\n"},
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "rule": "For flag and def2st choices and plain Yes, see authorization/plan-mode-questions-120x40.json expected.rule, questions and cases. The project setting gives three file choices and cycling from acceptEdits gives two, including on overwrite. Both keep the same Bash choices. On both startup paths, choice 2 for a new file grants session approval and switches to acceptEdits. In def2st, Escape rejects the Write and PLAN_NEXT carries the rejection.",
+    "toolsOffered": "authorization/plan-mode-questions-120x40.json provider.tools",
+    "echoedInput": "The assistant Edit replay adds replace_all false first, as in authorization/write-over-and-edit-failures-print.json expected.echoedInput.",
+    "title": "✳ Claude Code",
+    "project": "The proj cases keep {ws}\\.claude\\settings.json unchanged.",
+    "texts": {
+      "shell": "authorization/plan-mode-questions-120x40.json toolResults.toolu_plan_b1",
+      "created": "authorization/plan-mode-questions-120x40.json toolResults.toolu_plan_w1 with the queued file_path",
+      "updated": "authorization/plan-mode-questions-120x40.json toolResults.toolu_plan_e2 with the queued file_path",
+      "rejection": "authorization/edit-write-remaining-120x40.json expected.denial.content",
+      "interruption": "authorization/bash-prompt-amend-120x40.json expected.fifthRequest.lastUserMessage[1].text"
+    }
+  },
+  "identity": {
+    "substitutions": [],
+    "undecided": {"title": "Claude Code in the window title."},
+    "prose": {
+      "main": "For each main request, prose.system counts characters of system[].text in order. messages[0].content[0].text is a 580-character attribution reminder. prose.environment counts messages[1].content[0].text on the first main request and messages[1].content as a string thereafter. No case markers in these texts or tool descriptions.",
+      "toolDescriptionCharacters": [3047, 2083, 2669, 360, 140, 477, 1433, 790, 574, 3396, 1417, 952, 3496, 83, 240],
+      "title": "titleRequests gives lengths and markers of messages[0].content[0].text. Title requests offer no tools. Their system blocks hold no case markers.",
+      "titleSystemCharacters": [70, 57, 3059]
+    }
+  },
+  "normalizations": [
+    "{home} is the absolute run directory (HOME and USERPROFILE). {ws} is {home}\\ws. Files without a directory are in {ws}. File strings give the exact UTF-8 contents.",
+    "Selected settled rows and cursors are zero-based. Nonbreaking spaces are spaces. The inverse cell is drawnCursor. Omit unchanged rows, the header and timed completion lines. {blink} is the blinking bullet and space or two spaces. Full-width rules and the agents suffix follow authorization/bash-prompt-amend-120x40.json normalizations. Rewrap folder labels for the actual path length.",
+    "Count requests from 1, including titles. Each script names the request it answers. The next main request replays that reply, if there is a next request. Message, block and transcript line indices start at 0. toolResults and followingBlocks give the first appearance. Omitted is_error and cache_control members are absent on that block.",
+    "Lengths count Unicode code points before path replacement. Braced result and text references use expected.texts. Fixture paths are relative to fixtures/. Tool description lengths follow the order of expected.toolsOffered.",
+    "Each case uses the shared settings and provider arguments unless it gives its own. A repeated step reference copies the row changes and cursors only."
+  ],
+  "coverage": "Two runs each of pec-flag-bash, pec-proj-bash, pec-def2st-bash and pec-acc1st-bash agreed on the entry, choices, once decision and request order. Only run-2 outside the command sandbox supplies the shell outcome and directory. One run each of the other 15 variants. No second choice on an overwrite or Edit was exercised."
+}

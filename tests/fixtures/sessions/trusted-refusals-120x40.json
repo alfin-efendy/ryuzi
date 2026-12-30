@@ -1,0 +1,202 @@
+{
+  "case": "trusted-refusals-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "d9eba005-89a7-4135-9c10-2fb298e5d0bc",
+  "platform": "Windows",
+  "host": "conpty-capture 0.1.0 on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Offline in a command sandbox. Each run has its own home, profile, app data, temporary directory and working directory {workspace}. inheritEnv is empty. PATH contains only Windows system directories. The mock Provider and the dead proxy use loopback. The workspace starts empty.",
+    "{profile}/.claude.json approves the last 20 characters of the dummy key in customApiKeyResponses.approved. hasCompletedOnboarding is true, lastOnboardingVersion is 2.1.337 and projects[{workspaceFwd}].hasTrustDialogAccepted is true.",
+    "{profile}/settings.json starts with {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "Four successive launches in one profile. The first submits a prompt at the composer. The three remaining launches have no replies left and send no keys.",
+    "Each refusal has an optional 10000 ms composer wait before refused, then an optional 5000 ms exit wait before after-refusal.",
+    "Each queue file provides one six-event text reply ending in end_turn. Queue entries identify the request answered, starting at 1 for the run."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "WT_SESSION": "{wtSession}"
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5", "--session-id", "{U}"],
+  "stdinUtf8": null,
+  "summary": "The duplicate ID, interactive --no-session-persistence and malformed ID all exit with the diagnostic alone on the main screen. The title remains claude.",
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse"],
+    "reply": "ok",
+    "queue": ["queue-1.sse (msg_c06b_tr1): text REFUSAL_SEED_REPLY, request 2"]
+  },
+  "launches": [
+    {
+      "n": 1,
+      "label": "seed",
+      "workingDirectory": "{workspace}",
+      "argv": ["--model", "claude-opus-5-5", "--session-id", "{U}"],
+      "steps": [
+        {
+          "input": {
+            "text": "REFUSAL_SEED",
+            "keys": ["Enter"],
+            "waitFor": "REFUSAL_SEED_REPLY"
+          },
+          "label": "seed",
+          "buffer": "alternate",
+          "rows": { "6": "❯ REFUSAL_SEED", "8": "● REFUSAL_SEED_REPLY" },
+          "requests": [
+            "Request 1 (claude-haiku-5-5), system[0..2] lengths 70, 57, 3059. Title as fixtures/sessions/resume-picker-and-continue-120x40.json launches[0].expected.requests[0]. messages[0].content[0] holds REFUSAL_SEED in 213 characters. Default reply ok.",
+            "Request 2 (claude-opus-5-5), system[0..2] lengths 70, 57, 7386. messages[0] user, content[0] reminder 580 characters, content[1] REFUSAL_SEED. messages[1] system, content[0] 10367 characters."
+          ]
+        },
+        {
+          "input": {
+            "keys": ["Ctrl+C", "Ctrl+C"],
+            "waitExit": true
+          },
+          "label": "after-exit",
+          "buffer": "main",
+          "title": "",
+          "cursor": { "row": 3, "col": 0, "visible": true },
+          "exitCode": 0,
+          "mainScreenRows": "rows 1 and 2 as fixtures/sessions/resume-picker-and-continue-120x40.json launches[0].expected.mainScreenAfterExit, with row 2 in the form of fixtures/selection/launch-model-flag-120x40.json expected.afterExit (claude, claude-opus-5-5, {U})",
+          "files": {
+            "added": ["{profile}/projects/{projectKey}/{U}.jsonl"],
+            "modified": [
+              "{profile}/.claude.json projects[{workspaceFwd}] grows from hasTrustDialogAccepted true to 20 keys including lastSessionId {U}."
+            ],
+            "projectKeysAdded": [
+              "lastGracefulShutdown",
+              "lastVersionBase",
+              "lastCost",
+              "lastAPIDuration",
+              "lastAPIDurationWithoutRetries",
+              "lastToolDuration",
+              "lastDuration",
+              "lastStartTime",
+              "lastLinesAdded",
+              "lastLinesRemoved",
+              "lastTotalInputTokens",
+              "lastTotalOutputTokens",
+              "lastTotalCacheCreationInputTokens",
+              "lastTotalCacheReadInputTokens",
+              "lastTotalWebSearchRequests",
+              "lastFpsAverage",
+              "lastFpsLow1Pct",
+              "lastModelUsage",
+              "lastSessionId"
+            ]
+          },
+          "sessionFile": "29 records as in fixtures/sessions/resume-picker-and-continue-120x40.json launches[0].expected.sessionRecords with permissionMode default and nine attachments between the user and api-request-shape. The user and assistant hold REFUSAL_SEED and REFUSAL_SEED_REPLY."
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "label": "session-id-in-use",
+      "workingDirectory": "{workspace}",
+      "argv": ["--model", "claude-opus-5-5", "--session-id", "{U}"],
+      "expected": {
+        "label": "refused",
+        "outcome": { "settledBy": "quiet" },
+        "title": "claude",
+        "cursor": { "row": 1, "col": 0, "visible": true },
+        "mainScreenRows": {
+          "0": "as fixtures/sessions/interactive-forks-and-ids-120x40.json launches[4].expected.mainScreenRows[0]"
+        },
+        "length": 73,
+        "note": "Screen mode, exit code and request count as in fixtures/sessions/interactive-forks-and-ids-120x40.json launches[4].expected.",
+        "afterRefusal": "after-refusal has the same row, title, cursor and outcome.",
+        "files": "Both .claude.json and {profile}/projects/{projectKey}/{U}.jsonl unchanged byte for byte. No new Session file."
+      }
+    },
+    {
+      "n": 3,
+      "label": "no-persistence",
+      "workingDirectory": "{workspace}",
+      "argv": ["--model", "claude-opus-5-5", "--no-session-persistence"],
+      "expected": {
+        "label": "refused",
+        "outcome": { "settledBy": "quiet" },
+        "title": "claude",
+        "cursor": { "row": 1, "col": 0, "visible": true },
+        "mainScreenRows": {
+          "0": "as fixtures/sessions/interactive-forks-and-ids-120x40.json launches[5].expected.mainScreenRows[0]"
+        },
+        "length": 56,
+        "note": "Screen mode, exit code and request count as in fixtures/sessions/interactive-forks-and-ids-120x40.json launches[5].expected.",
+        "afterRefusal": "after-refusal has the same row, title, cursor and outcome.",
+        "files": "Both .claude.json and {profile}/projects/{projectKey}/{U}.jsonl unchanged byte for byte. No new Session file."
+      }
+    },
+    {
+      "n": 4,
+      "label": "invalid-session-id",
+      "workingDirectory": "{workspace}",
+      "argv": ["--model", "claude-opus-5-5", "--session-id", "INVALID_SESSION_ID"],
+      "expected": {
+        "label": "refused",
+        "outcome": { "settledBy": "quiet" },
+        "buffer": "main",
+        "title": "claude",
+        "cursor": { "row": 1, "col": 0, "visible": true },
+        "mainScreenRows": { "0": "as fixtures/sessions/print-session-id.json steps[2].expected.stderrUtf8 without LF" },
+        "length": 48,
+        "alternateScreen": false,
+        "afterRefusal": "after-refusal has the same row, title, cursor and outcome.",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "files": "Both .claude.json and {profile}/projects/{projectKey}/{U}.jsonl unchanged byte for byte. No new Session file."
+      }
+    }
+  ],
+  "requestText": {
+    "tools": "Request 2 offers the tools in fixtures/authorization/plan-mode-questions-120x40.json provider.tools, in that order. No tool call.",
+    "descriptionCharacters": [3047, 2083, 2669, 360, 140, 477, 1433, 790, 574, 3396, 1417, 952, 3496, 83, 240],
+    "inputDescriptions": "Each input_schema has type object. Entries below give the property path, JSON type and description length in characters. [] denotes items and * denotes additionalProperties. Workflow.args has no type. DeferredToolPlaceholder has no properties.",
+    "inputProperties": {
+      "Agent": "description string 42, prompt string 33, subagent_type string 50, model string 358, effort string 341, isolation string 221",
+      "AskUserQuestion": "questions array 41, questions[].question string 247, questions[].header string 104, questions[].options array 228, questions[].options[].label string 130, questions[].options[].description string 131, questions[].options[].preview string 207, questions[].multiSelect boolean 122, answers object 50, annotations object 108, annotations.*.preview string 74, annotations.*.notes string 50, metadata object 77, metadata.source string 122",
+      "Bash": "command string 22, timeout number 70, description string 926, run_in_background boolean 50, dangerouslyDisableSandbox boolean 90",
+      "Edit": "file_path string 39, old_string string 19, new_string string 63, replace_all boolean 53",
+      "Glob": "pattern string 39, path string 268",
+      "Grep": "pattern string 61, path string 80, glob string 76, output_mode string 246, -B number 102, -A number 101, -C number 18, context number 112, -n boolean 106, -i boolean 31, -o boolean 187, type string 125, head_limit number 303, offset number 140, multiline boolean 118",
+      "ListAgents": "channel string 41, q string 41, cursor string 96",
+      "Read": "file_path string 37, offset integer 92, limit integer 83, pages string 113, allow_large boolean 281",
+      "ReportFindings": "level string 30, findings array 60, findings[].file string 48, findings[].line integer 37, findings[].summary string 23, findings[].short_summary string 96, findings[].failure_scenario string 42, findings[].category string 110, findings[].severity string 166, findings[].verdict string 57, findings[].outcome string 78",
+      "ScheduleWakeup": "delaySeconds number 98, reason string 136, prompt string 355, stop boolean 154, noop boolean 307",
+      "Skill": "skill string 71, args string 32",
+      "ToolSearch": "query string 99, max_results number 48",
+      "Workflow": "script string 207, name string 105, description string 68, title string 62, args untyped 280, scriptPath string 329, resumeFromRunId string 568",
+      "Write": "file_path string 71, content string 32"
+    }
+  },
+  "identity": {
+    "undecided": {
+      "title": "claude on the three refusals.",
+      "command": "claude in the command on row 2 of the exit hint.",
+      "models": "claude-opus-5-5 and claude-haiku-5-5 in the mock and requests, and the captured model name where repeated in the hint."
+    }
+  },
+  "normalizations": [
+    "{workspace} and {profile} are the absolute workspace and configuration paths under the run’s home. {workspaceFwd} is {workspace} with forward slashes. {projectKey} is the workspace directory name under projects, as in fixtures/sessions/print-create.json expected.sessionFile.projectKey.",
+    "{dummyKey}, {mockPort}, {proxyPort} and {wtSession} replace the approved key, the mock and dead proxy ports and WT_SESSION. {sshStub} stands for the harness SSH stub command.",
+    "{U} is the fixed UUID supplied to launches 1 and 2. Row lengths count all 36 characters. The 60-character prefix in launch 2 ends at “is al”. The shorter diagnostics fit in full.",
+    "Rows and columns are zero-based. Request numbers start at 1 per run. Text lengths count Unicode characters before substitution. Array indexes in fixture references start at 0."
+  ],
+  "coverage": "One run of trusted-refusals with four launches. The three refusals agreed on title, buffer, cursor, status and file state. No independent repeat. The profile and transcript comparisons use before-launch-2 through before-launch-4 and the final profile."
+}

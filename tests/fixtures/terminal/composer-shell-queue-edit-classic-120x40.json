@@ -1,0 +1,214 @@
+{
+  "case": "composer-shell-queue-edit-classic-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "f05c59f4-74ee-4480-b7f7-be3dd6b5e3de",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set, using the main screen",
+  "conditions": [
+    "Pin 22c67de30d21ccd5. Each run starts with a fresh home, profile, app data, temporary directory and trusted workspace {ws}. No workspace files or local settings were seeded. Run 1 was inside a command sandbox and run 2 outside it with the same offline harness. The steps, script request numbers and results below use run 2.",
+    "The seed in {profile}\\.claude.json has hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key approved in customApiKeyResponses and hasTrustDialogAccepted true for {ws}. User settings in {profile}\\settings.json are {\"theme\":\"auto\",\"disableAutoMode\":\"disable\",\"tui\":\"default\"}. The classic renderer starts in manual mode.",
+    "No inherited environment. PATH contains the Windows system directories, Wbem and Windows PowerShell. HOME and USERPROFILE point to {home}, CLAUDE_CONFIG_DIR to {profile}, TEMP and TMP to {temp}, APPDATA to {home}\\AppData\\Roaming and LOCALAPPDATA to {home}\\AppData\\Local. WT_SESSION={wtSession} and NO_COLOR=1.",
+    "ANTHROPIC_API_KEY={dummyKey} and ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort} for the loopback mock Provider. HTTP_PROXY and HTTPS_PROXY use the dead proxy at http://127.0.0.1:{proxyPort} with NO_PROXY=127.0.0.1,localhost.",
+    "DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND='{sh}' '{sshStub}'. No non-loopback connections or leftover processes recorded.",
+    "Wait up to 90000 ms for the composer, then 1500 ms before start. Keys and typed text use win32-input-mode records. The opening composer follows fixtures/terminal/composer-editing-classic-120x40.json $.steps[0].rows with the manual footer on row 8 from fixtures/terminal/slow-classic-reply-120x40.json $.variants[0].steps[0].rows.14.",
+    "Type QUEUE_HOLD in one write. Send the queue-listed keys 100 ms apart, then the queue-with-draft keys 50 ms apart. These are configured gaps. Each group includes Enter. There is no space between ! and echo in the input.",
+    "After queue-with-draft wait up to 15000 ms for QUEUE_UNBLOCKED and sleep 5000 ms before queue-settled. Send Ctrl+C twice and wait up to 20000 ms for exit."
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse"
+    ]
+  },
+  "scripts": [
+    { "id": "msg_p03a_q_1", "text": "QUEUE_UNBLOCKED", "delayMs": 8000, "request": 2 },
+    { "id": "msg_p03a_q_2", "text": "QUEUE_DONE", "request": 3 },
+    { "id": "msg_p03a_q_3", "text": "QUEUE_EXTRA", "request": null }
+  ],
+  "steps": [
+    {
+      "input": { "text": "QUEUE_HOLD" },
+      "after": "type-hold",
+      "rows": { "6": "❯ QUEUE_HOLD" },
+      "drawnCursor": { "row": 6, "column": 12 },
+      "cursor": { "col": 51, "pendingWrap": false, "row": 8, "visible": false }
+    },
+    {
+      "input": {
+        "keys": ["Enter", "!", "e", "c", "h", "o", " ", "Q", "U", "E", "U", "E", "_", "O", "L", "D", "Enter"],
+        "gapMs": 100
+      },
+      "after": "queue-listed",
+      "rows": { "5": "❯ QUEUE_HOLD", "7": "! echo QUEUE_OLD", "10": "{spinner} {verb}…" },
+      "drawnCursor": { "row": 13, "column": 2 },
+      "cursor": { "col": 1, "pendingWrap": false, "row": 10, "visible": false },
+      "note": "Rows 8 and 13 match fixtures/terminal/queued-prompt-120x40.json $.variants[1].steps[3].rows.9 and .37 respectively. The ordinary composer is empty with the inverse cell on the hint. Row 15 matches fixtures/terminal/slow-classic-reply-120x40.json $.variants[1].steps[0].rows.12."
+    },
+    {
+      "input": {
+        "keys": [
+          "Up",
+          "Backspace",
+          "Backspace",
+          "Backspace",
+          "E",
+          "D",
+          "I",
+          "T",
+          "E",
+          "D",
+          "Enter",
+          "F",
+          "R",
+          "E",
+          "S",
+          "H",
+          "_",
+          "D",
+          "R",
+          "A",
+          "F",
+          "T"
+        ],
+        "gapMs": 50
+      },
+      "after": "queue-with-draft",
+      "rows": {
+        "7": "● QUEUE_UNBLOCKED",
+        "9": "✻ {pastVerb} for 8s · done {clock}",
+        "11": "! echo QUEUE_EDITED",
+        "15": "❯ FRESH_DRAFT"
+      },
+      "drawnCursor": { "row": 15, "column": 13 },
+      "cursor": { "col": 18, "pendingWrap": false, "row": 17, "visible": false },
+      "note": "The held reply is already visible. Row 12 is the running row of fixtures/terminal/composer-shell-mode-120x40.json $.expected.cases[\"cx-bang-busy\"].steps[2].rows.13. Row 17 matches fixtures/terminal/composer-shell-mode-120x40.json $.expected.cases[\"cx-bang-leave\"].steps[4].rows.39. The draft is in the ordinary composer."
+    },
+    {
+      "after": "queue-settled",
+      "rows": {
+        "11": "! echo QUEUE_EDITED",
+        "12": "  ⎿  QUEUE_EDITED",
+        "14": "● QUEUE_DONE",
+        "16": "✻ {pastVerb} for 0s · done {clock}",
+        "19": "❯ FRESH_DRAFT"
+      },
+      "drawnCursor": { "row": 19, "column": 13 },
+      "cursor": { "col": 18, "pendingWrap": false, "row": 21, "visible": false },
+      "note": "Row 21 has the same manual footer as row 17 at queue-with-draft. The fresh draft remains unsent."
+    }
+  ],
+  "expected": {
+    "providerRequests": 3,
+    "toolsOffered": "Requests 2 and 3. Order as in fixtures/authorization/plan-mode-questions-120x40.json $.provider.tools. Input keys, types and description lengths for each tool and its properties match fixtures/terminal/composer-shell-mode-120x40.json $.expected.tools. No case markers occur in those descriptions.",
+    "systemCharacters": [70, 57, 7386],
+    "reminder": {
+      "place": "Each non-title request, messages[0].content[0], as in fixtures/terminal/composer-shell-exit-code-120x40.json $.expected.reminder",
+      "characters": 580
+    },
+    "firstRequest": {
+      "titleRequest": "fixtures/selection/session-naming-key-form-120x40.json $.cases[0].steps[1].requestsByKeyForm.api03[0]",
+      "systemCharacters": [70, 57, 3059],
+      "message": 0,
+      "role": "user",
+      "block": 0,
+      "characters": 211,
+      "markers": ["QUEUE_HOLD"],
+      "reply": "ok"
+    },
+    "secondRequest": {
+      "message": 0,
+      "role": "user",
+      "block": 1,
+      "type": "text",
+      "text": "QUEUE_HOLD",
+      "environment": { "message": 1, "block": 0, "characters": 10367, "marker": "# Environment" },
+      "delayMs": 8000
+    },
+    "thirdRequest": {
+      "messageRoles": ["user", "system", "assistant", "user"],
+      "messages": [
+        "Same reminder and prompt as request 2.",
+        "The same environment is now a string of 10367 characters.",
+        { "message": 2, "block": 0, "type": "text", "text": "QUEUE_UNBLOCKED" },
+        "For message 3 see fixtures/terminal/composer-shell-mode-120x40.json $.expected.cases[\"cx-bang-busy\"].requests[2] with QUEUE_EDITED in place of busy-two. The blocks have 43 and 66 characters."
+      ]
+    },
+    "observed": "Only the title and initial prompt arrived before release. On the mock clock request 2 arrived at 3529 ms, its first event was at 11534 ms and its response ended at 11536 ms. Request 3 arrived at 12235 ms. Neither QUEUE_OLD nor FRESH_DRAFT occurs in any request.",
+    "exitCode": 0,
+    "files": {
+      "workspace": "No entries.",
+      "profile": "History lists display values in {profile}\\history.jsonl in file order. Record keys as in fixtures/terminal/composer-btw-120x40.json $.expected.files.history.keys. One Session journal under projects/.",
+      "history": ["QUEUE_HOLD", "!echo QUEUE_EDITED"],
+      "sessionFile": {
+        "queueOperations": [
+          { "operation": "enqueue", "content": "echo QUEUE_OLD" },
+          { "operation": "popAll", "content": "echo QUEUE_OLD" },
+          { "operation": "enqueue", "content": "echo QUEUE_EDITED" },
+          { "operation": "dequeue" }
+        ],
+        "localUserRecords": "Records 38–39 match fixtures/terminal/composer-shell-mode-120x40.json $.expected.cases[\"cx-bang-busy\"].files.sessionFile.localUserRecords with QUEUE_EDITED in place of busy-two.",
+        "note": "Records 24–27 have type queue-operation. The first three use the keys of fixtures/terminal/composer-shell-mode-120x40.json $.expected.cases[\"cx-bang-busy\"].files.sessionFile.queueOperations[0], and the last uses those of [1]."
+      }
+    }
+  },
+  "observed": {
+    "note": "Intermediate output within queue-with-draft on the capture clock. No separate queue-edit snapshot was taken outside the sandbox.",
+    "steps": [
+      {
+        "after": "Up at 9194 ms, redraw at 9207 ms",
+        "rows": {
+          "7": "{spinner} {verb}…",
+          "10": "! echo QUEUE_OLD",
+          "12": "  ! for shell mode{padTo100}◐ medium · /effort"
+        },
+        "drawnCursor": { "row": 10, "column": 16 },
+        "note": "See fixtures/terminal/queued-prompt-120x40.json $.expected.up. Here the draft on row 10 is in shell mode."
+      },
+      {
+        "after": "Three Backspaces and EDITED, last redraw before Enter at 9753 ms",
+        "rows": { "10": "! echo QUEUE_EDITED" },
+        "drawnCursor": { "row": 10, "column": 19 }
+      },
+      {
+        "after": "Enter at 9812 ms, redraw at 9821 ms",
+        "rows": { "7": "! echo QUEUE_EDITED" },
+        "drawnCursor": { "row": 13, "column": 2 },
+        "note": "The same queue and edit hints return on rows 8 and 13."
+      },
+      {
+        "after": "Last character at 10481 ms, redraw at 10490 ms",
+        "rows": { "13": "❯ FRESH_DRAFT" },
+        "drawnCursor": { "row": 13, "column": 13 },
+        "note": "The edited command is still queued. Row 15 has the manual footer of queue-with-draft row 17 after the effort notice clears at 10481 ms. Running output follows at 11547 ms."
+      }
+    ]
+  },
+  "identity": {
+    "undecided": {
+      "header": "Claude Code v2.1.337 and Opus 5.5 appear in the header. The launch identifier in argv and provider.args is claude-opus-5-5. Session naming uses claude-haiku-5-5.",
+      "profile": "The .claude.json name and CLAUDE_ and ANTHROPIC_ environment names are captured spellings.",
+      "request": "The system blocks name Claude Code and Anthropic. The attribution reminder names Claude Code and Claude Opus 5.5. The environment names Claude, Claude Code and Anthropic."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory. Its ws, profile and temp subdirectories are {ws}, {profile} and {temp}. {dummyKey} replaces the offline API key, {mockPort} and {proxyPort} the loopback ports and {wtSession} the terminal identifier. {sh} and {sshStub} replace the forward-slash paths to the shell and SSH stub.",
+    "Rows and columns start at zero. Compare only the listed rows, treating U+00A0 as a space and ignoring trailing spaces. drawnCursor locates the inverse cell. cursor records the terminal cursor separately. {pastVerb} replaces the completion verb and {clock} the local completion time.",
+    "scripts lists the queued replies in file order. Each script has six events. request is the one-based arrival number including title requests, or null for an unused reply. Where present, delayMs is the hold before the first event. Capture and mock times in ms are observations on separate clocks.",
+    "Messages, blocks and journal records start at zero. Counts are Unicode characters before substitutions. systemCharacters follows system[].text and defaults to the non-title requests. Message text in an array denotes successive text blocks. String content has no block index. Title requests get ok without consuming a script.",
+    "{spinner} is a spinner cell and {verb} its varying word. {padTo100} pads to column 100. The intermediate rows are reconstructed from the terminal writes between settled snapshots."
+  ],
+  "coverage": "queue-shell-edit — Two runs agreed on the opening composer, QUEUE_HOLD, the 8000 ms delay and the initial enqueue of echo QUEUE_OLD. Run 1 sent the prompt, Enter, command and Enter in separate steps. The terminal briefly drew the queued line at 12822 ms. The queue drained before Up and the shell could not start inside a command sandbox. Only run 2 outside it measured editing a queued command and its execution. No separate settled view immediately after Up or before release with the full fresh draft was captured."
+}

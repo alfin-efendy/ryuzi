@@ -1,0 +1,363 @@
+{
+  "case": "batch-command-print",
+  "family": "F12",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "none: stdin a pipe closed at once, stdout and stderr pipes, the process in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "evidenceId": "5b0d3e2a-26c2-4f8e-9a7d-f12d26b0c0de",
+  "conditions": ["The offline harness: a fresh run root per run that is HOME and USERPROFILE and holds the profile, app data, temporary folder and the workspace {ws} = {run}\\ws; loopback mock Provider, a dead proxy, telemetry off. No ancestor of the run root holds .git, .claude, CLAUDE.md or AGENTS.md.", "Git for Windows' cmd folder ({gitCmd}) is on the launch PATH. The git egress guard holds for every git command, the comparator's and the driver's: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND a stub that logs its arguments and exits 255. The stub never ran (no log written) and no non-loopback endpoint was recorded.", "Profile .claude.json trusts {ws}; no user settings file. No hook and no MCP server is configured; in particular no WorktreeCreate or WorktreeRemove hook.", "Every case is print mode with --model claude-opus-5-5 --output-format stream-json --verbose; batch-usage, batch-git and batch-nogit have the prompt given in argv and one reply 'OK.'; batch-skill's prompt is 'Use the skill.' and its first reply calls Skill with skill batch. No gh command is run and nothing is published: the cases end after one reply."],
+  "provider": {
+    "tool": "pymock.py",
+    "targetModel": "claude-opus-5-5",
+    "reply": "ok",
+    "queue": "One FIFO per run for the target Model; queueEvents per case."
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "HOME": "{run}",
+    "USERPROFILE": "{run}",
+    "APPDATA": "{run}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{run}\\AppData\\Local",
+    "TEMP": "{run}\\temp",
+    "TMP": "{run}\\temp",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "PATH": "{SystemRoot}\\system32;{SystemRoot};{SystemRoot}\\System32\\Wbem;{SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\;{gitCmd}",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "normalizations": ["{run} is the run root, {ws} = {run}\\ws with backslashes, {wsSlash} the same with forward slashes, {wsPosix} its Git Bash spelling (/d/...), {runSlash} the run root with forward slashes, {gitCmd} the folder that holds git.exe.", "{head} is the one commit of a fresh repository and {head7} its short form; {A}, {B} and {C} are the commits of fg-settings ({B7} the short form of {B}). {pid} is the comparator's process id, {agentId} a sub-agent's ID (a and 16 hexadecimal digits, a different one each run), {ms} a duration or a time, {session} the Session id and {hash} the folder of the temporary directory the comparator names after the workspace.", "Records keep type, subtype, subAgent (true for a record of the sub-agent's conversation, which carries parent_tool_use_id) and the members named; uuid, session_id, timestamp, written_at, run_id, task_id, usage, parent_tool_use_id and cache_control are dropped. An Agent call's tool_use_result object keeps status, agentType, the launch members and worktreePath and worktreeBranch, and lists its keys in tool_use_result_keys.", "requests are the Model requests in the order the mock received them, each with its conversation (main or sub-agent) and tools. The first request of a conversation keeps its primary working directory, its deferred tools, its environment lines from the primary working directory to the platform, its git reminder and the prompt's text blocks; every later one keeps the messages it adds to the conversation's request before. The comparator's list of agent types a sub-agent's second request carries is cut to its length."],
+  "identity": {
+    "undecided": {
+      "prompt": "The usage text, the refusal and the expansion are the comparator's bundled prompt; Ryuzi sends its own words with the same facts (ADR 0025, ADR 0079). The refusal names WorktreeCreate hooks, F10 hook events Ryuzi does not run yet."
+    }
+  },
+  "summary": "/batch is a bundled prompt command, listed by the init record among slash_commands and skills. In print mode the prompt '/batch' sends the command tags and a usage text that asks for the instruction and gives three example instructions (a framework migration, a library replaced by native code, type annotations everywhere). '/batch <instruction>' in a git repository sends the tags with <command-args> and an expanded prompt: research and plan in plan mode (EnterPlanMode, foreground research agents, 5 to 30 independent units each buildable in its own worktree and mergeable alone, an end-to-end check, ExitPlanMode), then one Agent call per unit with isolation \"worktree\" and run_in_background true in one reply, each agent told to commit, push and open a pull request with gh pr create and to end with 'PR: <url>', then a status table of the units. Outside a git repository and without a WorktreeCreate hook it sends a short refusal that no worktree can be made here. The Model's Skill tool refuses batch: disable-model-invocation.",
+  "cases": {
+    "batch-usage": {
+      "argv": ["-p", "/batch", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"],
+      "prepare": "the workspace is a git repository the driver made: `git init -b main`, local user.name and user.email, README.md committed as one commit {head}; no remote",
+      "note": "AC3: /batch with no instruction sends the command tags and the usage text as the prompt; nothing is printed locally.",
+      "runs": 2,
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "records": [
+          {
+            "type": "system",
+            "subtype": "init",
+            "cwd": "{ws}",
+            "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "Glob", "Grep", "ListAgents", "Monitor", "NotebookEdit", "Read", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write"],
+            "slash_commands": ["deep-research", "dataviz", "update-config", "verify", "debug", "code-review", "simplify", "batch", "fewer-permission-prompts", "doctor", "loop", "claude-api", "workflow-authoring", "run", "run-skill-generator", "plugin-authoring", "agents", "auto-mode-setup", "autocompact", "clear", "color", "compact", "config", "output-style", "context", "effort", "fast", "focus", "heapdump", "init", "mcp", "model", "__remote-workflow", "workflow-launch-exec", "reload-plugins", "reload-skills", "rename", "security-review", "usage", "insights", "recap", "goal", "list-agents", "team-onboarding"],
+            "skills": ["deep-research", "dataviz", "update-config", "verify", "debug", "code-review", "simplify", "batch", "fewer-permission-prompts", "doctor", "loop", "claude-api", "workflow-authoring", "run", "run-skill-generator", "plugin-authoring"]
+          },
+          {"type": "assistant", "content": [{"type": "text", "text": "OK."}]},
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1,
+            "result": "OK.",
+            "permission_denials": [],
+            "subagent_stats": {
+              "spawned": 0,
+              "requested": {"background": 0, "foreground": 0, "unset": 0},
+              "started_in_background": 0,
+              "max_depth": 0,
+              "spawned_by_subagents": 0,
+              "completed": 0,
+              "failed": 0,
+              "killed": {"parent": 0, "user": 0, "system": 0},
+              "refused": {"depth_limit": 0, "concurrency_limit": 0, "budget": 0},
+              "by_type": {}
+            }
+          }
+        ],
+        "providerRequests": 1,
+        "requests": [
+          {
+            "conversation": "main",
+            "tools": ["Agent", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "primaryWorkingDirectory": "{ws}",
+            "deferredTools": ["CronCreate", "CronDelete", "CronList", "EnterWorktree", "ExitWorktree", "Monitor", "NotebookEdit", "SendMessage", "TaskStop", "WebFetch", "WebSearch"],
+            "environmentLines": [" - Primary working directory: {ws}", " - Is a git repository: true", " - Platform: win32"],
+            "gitReminder": "<system-reminder>\nAs you answer the user's questions, you can use the following context:\n# gitStatus\nThis is the git status at the start of the conversation. Note that this status is a snapshot in time, and will not update during the conversation.\n\nCurrent branch: main\n\nMain branch (you will usually use this for PRs): main\n\nGit user: Probe\n\nStatus:\n(clean)\n\nRecent commits:\n{head7} first\n\nClaude Code attached this context automatically; it isn't part of the user's message. It describes the user's own account and workspace, so they don't need it reported back.\n</system-reminder>",
+            "promptBlocks": ["<command-message>batch</command-message>\n<command-name>/batch</command-name>\n", "Provide an instruction describing the batch change you want to make.\n\nExamples:\n  /batch migrate from react to vue\n  /batch replace all uses of lodash with native equivalents\n  /batch add type annotations to all untyped function parameters"]
+          }
+        ],
+        "repository": {
+          "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\n",
+          "branchList": "* main\n",
+          "statusPorcelain": "",
+          "worktreeFolders": [],
+          "locks": {},
+          "baseFiles": {},
+          "worktrees": {},
+          "repositoryConfigAdded": []
+        },
+        "workspaceEntries": [".git", "README.md"],
+        "sshStubRan": false
+      },
+      "queueEvents": [{"text": "OK."}]
+    },
+    "batch-git": {
+      "argv": ["-p", "/batch migrate from react to vue", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"],
+      "prepare": "the workspace is a git repository the driver made: `git init -b main`, local user.name and user.email, README.md committed as one commit {head}; no remote",
+      "note": "AC3: /batch with an instruction in a git repository sends the command tags with the instruction as <command-args> and the expanded prompt.",
+      "runs": 2,
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "records": [
+          {
+            "type": "system",
+            "subtype": "init",
+            "cwd": "{ws}",
+            "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "Glob", "Grep", "ListAgents", "Monitor", "NotebookEdit", "Read", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write"],
+            "slash_commands": ["deep-research", "dataviz", "update-config", "verify", "debug", "code-review", "simplify", "batch", "fewer-permission-prompts", "doctor", "loop", "claude-api", "workflow-authoring", "run", "run-skill-generator", "plugin-authoring", "agents", "auto-mode-setup", "autocompact", "clear", "color", "compact", "config", "output-style", "context", "effort", "fast", "focus", "heapdump", "init", "mcp", "model", "__remote-workflow", "workflow-launch-exec", "reload-plugins", "reload-skills", "rename", "security-review", "usage", "insights", "recap", "goal", "list-agents", "team-onboarding"],
+            "skills": ["deep-research", "dataviz", "update-config", "verify", "debug", "code-review", "simplify", "batch", "fewer-permission-prompts", "doctor", "loop", "claude-api", "workflow-authoring", "run", "run-skill-generator", "plugin-authoring"]
+          },
+          {"type": "assistant", "content": [{"type": "text", "text": "OK."}]},
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1,
+            "result": "OK.",
+            "permission_denials": [],
+            "subagent_stats": {
+              "spawned": 0,
+              "requested": {"background": 0, "foreground": 0, "unset": 0},
+              "started_in_background": 0,
+              "max_depth": 0,
+              "spawned_by_subagents": 0,
+              "completed": 0,
+              "failed": 0,
+              "killed": {"parent": 0, "user": 0, "system": 0},
+              "refused": {"depth_limit": 0, "concurrency_limit": 0, "budget": 0},
+              "by_type": {}
+            }
+          }
+        ],
+        "providerRequests": 1,
+        "requests": [
+          {
+            "conversation": "main",
+            "tools": ["Agent", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "primaryWorkingDirectory": "{ws}",
+            "deferredTools": ["CronCreate", "CronDelete", "CronList", "EnterWorktree", "ExitWorktree", "Monitor", "NotebookEdit", "SendMessage", "TaskStop", "WebFetch", "WebSearch"],
+            "environmentLines": [" - Primary working directory: {ws}", " - Is a git repository: true", " - Platform: win32"],
+            "gitReminder": "<system-reminder>\nAs you answer the user's questions, you can use the following context:\n# gitStatus\nThis is the git status at the start of the conversation. Note that this status is a snapshot in time, and will not update during the conversation.\n\nCurrent branch: main\n\nMain branch (you will usually use this for PRs): main\n\nGit user: Probe\n\nStatus:\n(clean)\n\nRecent commits:\n{head7} first\n\nClaude Code attached this context automatically; it isn't part of the user's message. It describes the user's own account and workspace, so they don't need it reported back.\n</system-reminder>",
+            "promptBlocks": ["<command-message>batch</command-message>\n<command-name>/batch</command-name>\n<command-args>migrate from react to vue</command-args>\n", "# Batch: Parallel Work Orchestration\n\nYou are orchestrating a large, parallelizable change across this codebase.\n\n## User Instruction\n\nmigrate from react to vue\n\n## Phase 1: Research and Plan (Plan Mode)\n\nCall the `EnterPlanMode` tool now to enter plan mode, then:\n\n1. **Understand the scope.** Launch one or more subagents (in the foreground — you need their results) to deeply research what this instruction touches. Find all the files, patterns, and call sites that need to change. Understand the existing conventions so the migration is consistent.\n\n2. **Decompose into independent units.** Break the work into 5–30 self-contained units. Each unit must:\n   - Be independently implementable in an isolated git worktree (no shared state with sibling units)\n   - Be mergeable on its own without depending on another unit's PR landing first\n   - Be roughly uniform in size (split large units, merge trivial ones)\n\n   Scale the count to the actual work: few files → closer to 5; hundreds of files → closer to 30. Prefer per-directory or per-module slicing over arbitrary file lists.\n\n3. **Determine the e2e test recipe.** Figure out how a worker can verify its change actually works end-to-end — not just that unit tests pass. Look for:\n   - A `claude-in-chrome` skill or browser-automation tool (for UI changes: click through the affected flow, screenshot the result)\n   - A `tmux` or CLI-verifier skill (for CLI changes: launch the app interactively, exercise the changed behavior)\n   - A dev-server + curl pattern (for API changes: start the server, hit the affected endpoints)\n   - An existing e2e/integration test suite the worker can run\n\n   If you cannot find a concrete e2e path, use the `AskUserQuestion` tool to ask the user how to verify this change end-to-end. Offer 2–3 specific options based on what you found (e.g., \"Screenshot via chrome extension\", \"Run `bun run dev` and curl the endpoint\", \"No e2e — unit tests are sufficient\"). Do not skip this — the workers cannot ask the user themselves.\n\n   Write the recipe as a short, concrete set of steps that a worker can execute autonomously. Include any setup (start a dev server, build first) and the exact command/interaction to verify.\n\n4. **Write the plan.** In your plan file, include:\n   - A summary of what you found during research\n   - A numbered list of work units — for each: a short title, the list of files/directories it covers, and a one-line description of the change\n   - The e2e test recipe (or \"skip e2e because …\" if the user chose that)\n   - The exact worker instructions you will give each agent (the shared template)\n\n5. Call `ExitPlanMode` to present the plan for approval.\n\n## Phase 2: Spawn Workers (After Plan Approval)\n\nOnce the plan is approved, spawn one background agent per work unit using the `Agent` tool. **All agents must use `isolation: \"worktree\"` and `run_in_background: true`.** Launch them all in a single message block so they run in parallel.\n\nFor each agent, the prompt must be fully self-contained. Include:\n- The overall goal (the user's instruction)\n- This unit's specific task (title, file list, change description — copied verbatim from your plan)\n- Any codebase conventions you discovered that the worker needs to follow\n- The e2e test recipe from your plan (or \"skip e2e because …\")\n- The worker instructions below, copied verbatim:\n\n```\nAfter you finish implementing the change:\n1. **Code review** — Invoke the `Skill` tool with `skill: \"code-review\"` to find correctness bugs (it reports findings; it does not edit code). Fix any findings it surfaces before continuing.\n2. **Run unit tests** — Run the project's test suite (check for package.json scripts, Makefile targets, or common commands like `npm test`, `bun test`, `pytest`, `go test`). If tests fail, fix them.\n3. **Test end-to-end** — Follow the e2e test recipe from the coordinator's prompt (below). If the recipe says to skip e2e for this unit, skip it.\n4. **Commit and push** — Commit all changes with a clear message, push the branch, and create a PR with `gh pr create`. Use a descriptive title. If `gh` is not available or the push fails, note it in your final message.\n5. **Report** — End with a single line: `PR: <url>` so the coordinator can track it. If no PR was created, end with `PR: none — <reason>`.\n```\n\nUse `subagent_type: \"general-purpose\"` unless a more specific agent type fits.\n\n## Phase 3: Track Progress\n\nAfter launching all workers, render an initial status table:\n\n| # | Unit | Status | PR |\n|---|------|--------|----|\n| 1 | <title> | running | — |\n| 2 | <title> | running | — |\n\nAs background-agent completion notifications arrive, parse the `PR: <url>` line from each agent's result and re-render the table with updated status (`done` / `failed`) and PR links. Keep a brief failure note for any agent that did not produce a PR.\n\nWhen all agents have reported, render the final table and a one-line summary (e.g., \"22/24 units landed as PRs\").\n"]
+          }
+        ],
+        "repository": {
+          "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\n",
+          "branchList": "* main\n",
+          "statusPorcelain": "",
+          "worktreeFolders": [],
+          "locks": {},
+          "baseFiles": {},
+          "worktrees": {},
+          "repositoryConfigAdded": []
+        },
+        "workspaceEntries": [".git", "README.md"],
+        "sshStubRan": false
+      },
+      "queueEvents": [{"text": "OK."}]
+    },
+    "batch-nogit": {
+      "argv": ["-p", "/batch migrate from react to vue", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"],
+      "prepare": "the workspace is an empty folder, in no git repository (no ancestor holds .git)",
+      "note": "AC3: the same outside a git repository sends the refusal that no worktree can be made here.",
+      "runs": 2,
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "records": [
+          {
+            "type": "system",
+            "subtype": "init",
+            "cwd": "{ws}",
+            "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "Glob", "Grep", "ListAgents", "Monitor", "NotebookEdit", "Read", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write"],
+            "slash_commands": ["deep-research", "dataviz", "update-config", "verify", "debug", "code-review", "simplify", "batch", "fewer-permission-prompts", "doctor", "loop", "claude-api", "workflow-authoring", "run", "run-skill-generator", "plugin-authoring", "agents", "auto-mode-setup", "autocompact", "clear", "color", "compact", "config", "output-style", "context", "effort", "fast", "focus", "heapdump", "init", "mcp", "model", "__remote-workflow", "workflow-launch-exec", "reload-plugins", "reload-skills", "rename", "security-review", "usage", "insights", "recap", "goal", "list-agents", "team-onboarding"],
+            "skills": ["deep-research", "dataviz", "update-config", "verify", "debug", "code-review", "simplify", "batch", "fewer-permission-prompts", "doctor", "loop", "claude-api", "workflow-authoring", "run", "run-skill-generator", "plugin-authoring"]
+          },
+          {"type": "assistant", "content": [{"type": "text", "text": "OK."}]},
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 1,
+            "result": "OK.",
+            "permission_denials": [],
+            "subagent_stats": {
+              "spawned": 0,
+              "requested": {"background": 0, "foreground": 0, "unset": 0},
+              "started_in_background": 0,
+              "max_depth": 0,
+              "spawned_by_subagents": 0,
+              "completed": 0,
+              "failed": 0,
+              "killed": {"parent": 0, "user": 0, "system": 0},
+              "refused": {"depth_limit": 0, "concurrency_limit": 0, "budget": 0},
+              "by_type": {}
+            }
+          }
+        ],
+        "providerRequests": 1,
+        "requests": [
+          {
+            "conversation": "main",
+            "tools": ["Agent", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "primaryWorkingDirectory": "{ws}",
+            "deferredTools": ["CronCreate", "CronDelete", "CronList", "EnterWorktree", "ExitWorktree", "Monitor", "NotebookEdit", "SendMessage", "TaskStop", "WebFetch", "WebSearch"],
+            "environmentLines": [" - Primary working directory: {ws}", " - Is a git repository: false", " - Platform: win32"],
+            "promptBlocks": ["<command-message>batch</command-message>\n<command-name>/batch</command-name>\n<command-args>migrate from react to vue</command-args>\n", "The `/batch` command runs each agent in its own isolated worktree, and none can be created here: this directory is not in a git repository and no WorktreeCreate hook is configured. Run `/batch` from inside a git repository, or configure WorktreeCreate and WorktreeRemove hooks in settings.json for another version-control system."]
+          }
+        ],
+        "workspaceEntries": [],
+        "sshStubRan": false
+      },
+      "queueEvents": [{"text": "OK."}]
+    },
+    "batch-skill": {
+      "argv": ["-p", "Use the skill.", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"],
+      "prepare": "the workspace is a git repository the driver made: `git init -b main`, local user.name and user.email, README.md committed as one commit {head}; no remote",
+      "note": "AC3: the Model's Skill call for batch is refused: the command is the user's alone.",
+      "runs": 2,
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "records": [
+          {
+            "type": "system",
+            "subtype": "init",
+            "cwd": "{ws}",
+            "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "Glob", "Grep", "ListAgents", "Monitor", "NotebookEdit", "Read", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write"],
+            "slash_commands": ["deep-research", "dataviz", "update-config", "verify", "debug", "code-review", "simplify", "batch", "fewer-permission-prompts", "doctor", "loop", "claude-api", "workflow-authoring", "run", "run-skill-generator", "plugin-authoring", "agents", "auto-mode-setup", "autocompact", "clear", "color", "compact", "config", "output-style", "context", "effort", "fast", "focus", "heapdump", "init", "mcp", "model", "__remote-workflow", "workflow-launch-exec", "reload-plugins", "reload-skills", "rename", "security-review", "usage", "insights", "recap", "goal", "list-agents", "team-onboarding"],
+            "skills": ["deep-research", "dataviz", "update-config", "verify", "debug", "code-review", "simplify", "batch", "fewer-permission-prompts", "doctor", "loop", "claude-api", "workflow-authoring", "run", "run-skill-generator", "plugin-authoring"]
+          },
+          {
+            "type": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_skill",
+                "name": "Skill",
+                "input": {"skill": "batch", "args": "migrate from react to vue"}
+              }
+            ]
+          },
+          {
+            "type": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "content": "<tool_use_error>Skill batch cannot be used with Skill tool due to disable-model-invocation. Ask the user to run /batch themselves — it cannot be invoked via the Skill tool. Do not replicate this skill's workflow by other means — it is reserved for explicit user invocation.</tool_use_error>",
+                "is_error": true,
+                "tool_use_id": "toolu_skill"
+              }
+            ],
+            "tool_use_result": "Error: Skill batch cannot be used with Skill tool due to disable-model-invocation. Ask the user to run /batch themselves — it cannot be invoked via the Skill tool. Do not replicate this skill's workflow by other means — it is reserved for explicit user invocation."
+          },
+          {"type": "assistant", "content": [{"type": "text", "text": "MAIN-DONE"}]},
+          {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "num_turns": 2,
+            "result": "MAIN-DONE",
+            "permission_denials": [],
+            "subagent_stats": {
+              "spawned": 0,
+              "requested": {"background": 0, "foreground": 0, "unset": 0},
+              "started_in_background": 0,
+              "max_depth": 0,
+              "spawned_by_subagents": 0,
+              "completed": 0,
+              "failed": 0,
+              "killed": {"parent": 0, "user": 0, "system": 0},
+              "refused": {"depth_limit": 0, "concurrency_limit": 0, "budget": 0},
+              "by_type": {}
+            }
+          }
+        ],
+        "providerRequests": 2,
+        "requests": [
+          {
+            "conversation": "main",
+            "tools": ["Agent", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "primaryWorkingDirectory": "{ws}",
+            "deferredTools": ["CronCreate", "CronDelete", "CronList", "EnterWorktree", "ExitWorktree", "Monitor", "NotebookEdit", "SendMessage", "TaskStop", "WebFetch", "WebSearch"],
+            "environmentLines": [" - Primary working directory: {ws}", " - Is a git repository: true", " - Platform: win32"],
+            "gitReminder": "<system-reminder>\nAs you answer the user's questions, you can use the following context:\n# gitStatus\nThis is the git status at the start of the conversation. Note that this status is a snapshot in time, and will not update during the conversation.\n\nCurrent branch: main\n\nMain branch (you will usually use this for PRs): main\n\nGit user: Probe\n\nStatus:\n(clean)\n\nRecent commits:\n{head7} first\n\nClaude Code attached this context automatically; it isn't part of the user's message. It describes the user's own account and workspace, so they don't need it reported back.\n</system-reminder>",
+            "promptBlocks": ["Use the skill."]
+          },
+          {
+            "conversation": "main",
+            "tools": ["Agent", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder (defer_loading)", "Write"],
+            "newMessages": [
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "tool_use",
+                    "id": "toolu_skill",
+                    "name": "Skill",
+                    "input": {"skill": "batch", "args": "migrate from react to vue"}
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "tool_result",
+                    "content": "<tool_use_error>Skill batch cannot be used with Skill tool due to disable-model-invocation. Ask the user to run /batch themselves — it cannot be invoked via the Skill tool. Do not replicate this skill's workflow by other means — it is reserved for explicit user invocation.</tool_use_error>",
+                    "is_error": true,
+                    "tool_use_id": "toolu_skill"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "repository": {
+          "worktreeListPorcelain": "worktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\n",
+          "branchList": "* main\n",
+          "statusPorcelain": "",
+          "worktreeFolders": [],
+          "locks": {},
+          "baseFiles": {},
+          "worktrees": {},
+          "repositoryConfigAdded": []
+        },
+        "workspaceEntries": [".git", "README.md"],
+        "sshStubRan": false
+      },
+      "queueEvents": [
+        {
+          "queuedToolUse": {
+            "id": "toolu_skill",
+            "name": "Skill",
+            "input": {"skill": "batch", "args": "migrate from react to vue"}
+          }
+        },
+        {"text": "MAIN-DONE"}
+      ]
+    }
+  },
+  "static": "chunk-q28p4etq.js: `name:\"batch\"`, userInvocable true, disableModelInvocation true, argumentHint '<instruction>', getPromptForCommand with the usage text, the refusal `ks` and the expansion `bs`; `Ht=5,Wt=30` bound the units.",
+  "coverage": "Two runs of every case agreed on every expected member after the substitutions. Not covered: a WorktreeCreate hook outside git (F10, the 'Version control' section of the expansion); the plan, the agents and their pull requests (the reply ends the run; nothing reaches a remote); /batch in the interactive shell; --disable-slash-commands."
+}

@@ -1,0 +1,128 @@
+{
+  "case": "print-reopen-model-usage",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "98048c96-29cf-4d27-9e2c-642cc226d8c0",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after the batch)",
+  "conditions": [
+    "the conditions of print-create.json: a fresh profile, home, app data and temporary directory per run under a probe root on another drive than the account's home; workspaces ws-a and ws-b are children of that home, empty and not git repositories; no ancestor holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; CLAUDE_CODE_DISABLE_CLAUDE_MDS=1; stdin empty and piped, stdout and stderr piped, a hidden console",
+    "each step starts its own loopback mock; steps of one run share the profile and run one after another. Unless a case says otherwise every Turn is answered with 12 input and 5 output tokens and no cache or thinking tokens",
+    "HTTPS_PROXY and HTTP_PROXY point at the node's assigned loopback port, where a refusing logger listened and logged no connection; NO_PROXY=127.0.0.1,localhost; DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_COLOR=1; git egress guard (GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND at a logging stub that exits 255; it logged nothing)",
+    "the killed-Action cases set permissions.allow ['Bash'] in the profile's settings.json, as print-killed-action.json; the torn-record cases tear the file as print-torn-record.json",
+    "no Credential Manager target was added or removed"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["-c", "-p", "Second prompt.", "--output-format", "json"],
+  "stdinUtf8": "",
+  "keyOrders": {
+    "firstUseThisRun": ["inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens", "webSearchRequests", "costUSD", "contextWindow", "maxOutputTokens", "thinkingTokens", "cacheCreationEphemeral5mInputTokens", "cacheCreationEphemeral1hInputTokens", "canonicalModel", "provider", "costBasis"],
+    "restoredAndUsedThisRun": ["inputTokens", "outputTokens", "thinkingTokens", "cacheReadInputTokens", "cacheCreationInputTokens", "cacheCreationEphemeral5mInputTokens", "cacheCreationEphemeral1hInputTokens", "webSearchRequests", "costUSD", "contextWindow", "maxOutputTokens", "canonicalModel", "provider", "costBasis"],
+    "restoredNotUsedThisRun": ["inputTokens", "outputTokens", "thinkingTokens", "cacheReadInputTokens", "cacheCreationInputTokens", "cacheCreationEphemeral5mInputTokens", "cacheCreationEphemeral1hInputTokens", "webSearchRequests", "costUSD", "contextWindow", "maxOutputTokens"],
+    "costStateRecordModelUsage": ["inputTokens", "outputTokens", "thinkingTokens", "cacheReadInputTokens", "cacheCreationInputTokens", "cacheCreationEphemeral5mInputTokens", "cacheCreationEphemeral1hInputTokens", "webSearchRequests", "costUSD"],
+    "modelEntries": "the restored cost-state's models in their stored order, then a model first used in this run",
+    "rule": "an entry is in firstUseThisRun order when the Session's last cost-state record (the one the reopen restores) has no entry for that model: on a new Session, after a killed first Turn, after a tear that removed the cost-state line, and for a model the Session has not used before. An entry restored from the cost-state record keeps that record's order and gains contextWindow and maxOutputTokens; it gains canonicalModel, provider and costBasis only if this run sent a request with that model"
+  },
+  "values": {
+    "contextWindow": 1000000,
+    "maxOutputTokens": 128000,
+    "canonicalModel": "the entry's own model ID (claude-opus-5-5 or claude-sonnet-5-5)",
+    "provider": "firstParty",
+    "costBasis": "list",
+    "webSearchRequests": 0,
+    "costUSD": "the comparator's price of the counted tokens; total_cost_usd is the sum of the entries' costUSD. Not compared (ADR 0020 keeps Ryuzi's costs at 0)",
+    "tokenMembers": "the Session's running totals per model: the restored cost-state's counts plus this run's. The result's usage member stays this run's Turn alone (input_tokens 12, output_tokens 5 in every step but mu-model's)"
+  },
+  "cases": {
+    "continue": {
+      "runs": "mu-continue",
+      "steps": [
+        {"n": 1, "workingDirectory": "ws-a", "argv": ["-p", "First prompt.", "--output-format", "json"], "expected": {"sessionId": "S1", "modelUsage": {"claude-opus-5-5": {"order": "firstUseThisRun", "inputTokens": 12, "outputTokens": 5, "thinkingTokens": 0, "cacheReadInputTokens": 0, "cacheCreationInputTokens": 0, "cacheCreationEphemeral5mInputTokens": 0, "cacheCreationEphemeral1hInputTokens": 0}}}},
+        {"n": 2, "workingDirectory": "ws-a", "argv": ["-c", "-p", "Second prompt.", "--output-format", "json"], "expected": {"sessionId": "S1", "modelUsage": {"claude-opus-5-5": {"order": "restoredAndUsedThisRun", "inputTokens": 24, "outputTokens": 10, "thinkingTokens": 0, "cacheReadInputTokens": 0, "cacheCreationInputTokens": 0, "cacheCreationEphemeral5mInputTokens": 0, "cacheCreationEphemeral1hInputTokens": 0}}}},
+        {"n": 3, "workingDirectory": "ws-b", "argv": ["-c", "-p", "Third prompt.", "--output-format", "json"], "expected": {"sessionId": "S2, a new Session (ws-b's project has none)", "modelUsage": {"claude-opus-5-5": {"order": "firstUseThisRun", "inputTokens": 12, "outputTokens": 5}}}},
+        {"n": 4, "workingDirectory": "ws-a", "argv": ["-c", "-p", "Fourth prompt.", "--output-format", "json"], "expected": {"sessionId": "S1", "modelUsage": {"claude-opus-5-5": {"order": "restoredAndUsedThisRun", "inputTokens": 36, "outputTokens": 15}}, "note": "S2's Turn in ws-b is not counted"}}
+      ]
+    },
+    "resume": {
+      "runs": "mu-resume",
+      "steps": [
+        {"n": 1, "workingDirectory": "ws-a", "argv": ["-p", "First prompt.", "--output-format", "json"], "expected": "as continue step 1"},
+        {"n": 2, "workingDirectory": "ws-a", "argv": ["--resume", "{S1}", "-p", "Second prompt.", "--output-format", "json"], "expected": {"sessionId": "S1", "modelUsage": {"claude-opus-5-5": {"order": "restoredAndUsedThisRun", "inputTokens": 24, "outputTokens": 10}}}},
+        {"n": 3, "workingDirectory": "ws-b", "argv": ["--resume", "{S1}", "-p", "Fifth prompt.", "--output-format", "json"], "expected": {"sessionId": "S1", "modelUsage": {"claude-opus-5-5": {"order": "restoredAndUsedThisRun", "inputTokens": 36, "outputTokens": 15}}}}
+      ]
+    },
+    "killedAction": {
+      "runs": "mu-kill-c (continue, then resume) and mu-kill-r (resume, then continue)",
+      "steps": [
+        {"n": 1, "workingDirectory": "ws-a", "argv": ["-p", "Count and wait.", "--output-format", "json"], "precondition": "the mock answers with one Bash tool_use (echo started >> counter.txt && ping -n 30 127.0.0.1) and usage 12 input, 20 output tokens; the driver terminates the comparator 1.5 s after counter.txt appears", "expected": {"exitCode": 1, "stdoutUtf8": "", "sessionFile": "S1 has no cost-state record"}},
+        {"n": 2, "workingDirectory": "ws-a", "argv": ["-c", "-p", "Next prompt.", "--output-format", "json"], "argvOther": ["--resume", "{S1}", "-p", "Next prompt.", "--output-format", "json"], "expected": {"sessionId": "S1", "modelUsage": {"claude-opus-5-5": {"order": "firstUseThisRun", "inputTokens": 12, "outputTokens": 5}}, "note": "the killed Turn's 12 input and 20 output tokens are not counted; the request carries its history as in print-killed-action.json"}},
+        {"n": 3, "workingDirectory": "ws-a", "argv": ["--resume", "{S1}", "-p", "Third prompt.", "--output-format", "json"], "argvOther": ["-c", "-p", "Third prompt.", "--output-format", "json"], "expected": {"sessionId": "S1", "modelUsage": {"claude-opus-5-5": {"order": "restoredAndUsedThisRun", "inputTokens": 24, "outputTokens": 10}}}}
+      ]
+    },
+    "tornRecord": {
+      "runs": "mu-tornT-c (torn line, then continue and resume) and mu-tornG-r (torn line with a garbage tail, then resume and continue)",
+      "steps": [
+        {"n": 1, "workingDirectory": "ws-a", "argv": ["-p", "First prompt.", "--output-format", "json"], "expected": "as continue step 1; then the driver cuts the assistant record in half and drops every later line, the cost-state record among them (mu-tornG-r adds 32 NUL bytes and '#garbage tail, not JSON#')"},
+        {"n": 2, "workingDirectory": "ws-a", "argv": ["-c", "-p", "Second prompt.", "--output-format", "json"], "argvOther": ["--resume", "{S1}", "-p", "Second prompt.", "--output-format", "json"], "expected": {"sessionId": "S1", "modelUsage": {"claude-opus-5-5": {"order": "firstUseThisRun", "inputTokens": 12, "outputTokens": 5}}, "note": "the first Turn, whose cost-state line was torn away, is not counted"}},
+        {"n": 3, "workingDirectory": "ws-a", "argv": ["--resume", "{S1}", "-p", "Third prompt.", "--output-format", "json"], "argvOther": ["-c", "-p", "Third prompt.", "--output-format", "json"], "expected": {"sessionId": "S1", "modelUsage": {"claude-opus-5-5": {"order": "restoredAndUsedThisRun", "inputTokens": 24, "outputTokens": 10}}}}
+      ]
+    },
+    "fork": {
+      "runs": "mu-fork",
+      "steps": [
+        {"n": 1, "workingDirectory": "ws-a", "argv": ["-p", "First prompt.", "--output-format", "json"], "expected": "as continue step 1"},
+        {"n": 2, "workingDirectory": "ws-a", "argv": ["--resume", "{S1}", "--fork-session", "-p", "Second prompt.", "--output-format", "json"], "expected": {"sessionId": "F1, a new ID", "modelUsage": {"claude-opus-5-5": {"order": "restoredAndUsedThisRun", "inputTokens": 24, "outputTokens": 10}}, "note": "the fork carries its parent's counts"}},
+        {"n": 3, "workingDirectory": "ws-a", "argv": ["-c", "-p", "Third prompt.", "--output-format", "json"], "expected": {"sessionId": "F1", "modelUsage": {"claude-opus-5-5": {"order": "restoredAndUsedThisRun", "inputTokens": 36, "outputTokens": 15}}}},
+        {"n": 4, "workingDirectory": "ws-a", "argv": ["-c", "--fork-session", "-p", "Fourth prompt.", "--output-format", "json"], "expected": {"sessionId": "F2, a new ID", "modelUsage": {"claude-opus-5-5": {"order": "restoredAndUsedThisRun", "inputTokens": 48, "outputTokens": 20}}}}
+      ]
+    },
+    "otherModel": {
+      "runs": "mu-model",
+      "precondition": "Turn n is answered with usage input_tokens 10+n, cache_read_input_tokens 100n, cache_creation_input_tokens 7n (cache_creation ephemeral_5m 4n, ephemeral_1h 3n), output_tokens n+2 with output_tokens_details.thinking_tokens n",
+      "steps": [
+        {"n": 1, "workingDirectory": "ws-a", "argv": ["-p", "First prompt.", "--output-format", "json"], "expected": {"requestModel": "claude-opus-5-5", "modelUsage": {"claude-opus-5-5": {"order": "firstUseThisRun", "inputTokens": 11, "outputTokens": 3, "cacheReadInputTokens": 100, "cacheCreationInputTokens": 7, "thinkingTokens": 1, "cacheCreationEphemeral5mInputTokens": 4, "cacheCreationEphemeral1hInputTokens": 3}}}},
+        {"n": 2, "workingDirectory": "ws-a", "argv": ["-c", "-p", "Second prompt.", "--output-format", "json"], "expected": {"requestModel": "claude-opus-5-5", "modelUsage": {"claude-opus-5-5": {"order": "restoredAndUsedThisRun", "inputTokens": 23, "outputTokens": 7, "thinkingTokens": 3, "cacheReadInputTokens": 300, "cacheCreationInputTokens": 21, "cacheCreationEphemeral5mInputTokens": 12, "cacheCreationEphemeral1hInputTokens": 9}}}},
+        {"n": 3, "workingDirectory": "ws-a", "argv": ["-c", "-p", "Third prompt.", "--model", "sonnet", "--output-format", "json"], "expected": {
+          "requestModel": "claude-sonnet-5-5",
+          "modelUsage": {
+            "claude-opus-5-5": {"order": "restoredNotUsedThisRun", "inputTokens": 23, "outputTokens": 7, "thinkingTokens": 3, "cacheReadInputTokens": 300, "cacheCreationInputTokens": 21, "cacheCreationEphemeral5mInputTokens": 12, "cacheCreationEphemeral1hInputTokens": 9, "costUSD": 0.000424},
+            "claude-sonnet-5-5": {"order": "firstUseThisRun", "inputTokens": 13, "outputTokens": 5, "cacheReadInputTokens": 300, "cacheCreationInputTokens": 21, "thinkingTokens": 3, "cacheCreationEphemeral5mInputTokens": 12, "cacheCreationEphemeral1hInputTokens": 9, "canonicalModel": "claude-sonnet-5-5"}
+          },
+          "total_cost_usd": "the sum of both entries' costUSD",
+          "request": "the new prompt's user message is a block array [attribution reminder naming 'Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>', 'Third prompt.'], followed by a role-system message [{type: 'text', text: 'You are powered by the model named Sonnet 5.5. The exact model ID is claude-sonnet-5-5. Assistant knowledge cutoff is June 2026.', cache_control: {type: 'ephemeral'}}] as the last message. Later requests keep both in place, the system message as a plain string without the marker",
+          "sessionFile": "gains a model attachment {type: 'model', identity: {modelId: 'claude-sonnet-5-5', marketingName: 'Sonnet 5.5', knowledgeCutoff: 'June 2026'}, text} and a remote_session_change attachment with the Sonnet attribution, after the user record"
+        }},
+        {"n": 4, "workingDirectory": "ws-a", "argv": ["-c", "-p", "Fourth prompt.", "--output-format", "json"], "expected": {
+          "requestModel": "claude-sonnet-5-5: without --model the reopen uses the model of the Session's last assistant record, not the profile's default",
+          "modelUsage": {
+            "claude-opus-5-5": {"order": "restoredNotUsedThisRun", "inputTokens": 23, "outputTokens": 7},
+            "claude-sonnet-5-5": {"order": "restoredAndUsedThisRun", "inputTokens": 27, "outputTokens": 11, "thinkingTokens": 7, "cacheReadInputTokens": 700, "cacheCreationInputTokens": 49, "cacheCreationEphemeral5mInputTokens": 28, "cacheCreationEphemeral1hInputTokens": 21}
+          },
+          "request": "no new model message"
+        }},
+        {"n": 5, "workingDirectory": "ws-a", "argv": ["--resume", "{S1}", "-p", "Fifth prompt.", "--model", "sonnet", "--output-format", "json"], "expected": {
+          "requestModel": "claude-sonnet-5-5",
+          "modelUsage": {
+            "claude-opus-5-5": {"order": "restoredNotUsedThisRun", "inputTokens": 23, "outputTokens": 7},
+            "claude-sonnet-5-5": {"order": "restoredAndUsedThisRun", "inputTokens": 42, "outputTokens": 18, "thinkingTokens": 12, "cacheReadInputTokens": 1200, "cacheCreationInputTokens": 84, "cacheCreationEphemeral5mInputTokens": 48, "cacheCreationEphemeral1hInputTokens": 36}
+          },
+          "request": "no new model message: the latest model attachment already names Sonnet 5.5"
+        }}
+      ]
+    }
+  },
+  "static": "chunk-apeq4vjx.js: a model's first entry in a run is built with inputTokens, outputTokens, cacheReadInputTokens, cacheCreationInputTokens, webSearchRequests, costUSD, contextWindow and maxOutputTokens, then gains thinkingTokens and the two cacheCreationEphemeral keys, and the result adds canonicalModel, provider and costBasis for the models this run used. The cost-state record stores each model's nine counting keys; a reopen restores them by spreading the stored entry and adding contextWindow and maxOutputTokens. chunk-rh5zq3bb.js restores the Session's model from its last non-meta assistant record when no model is given ('Session model … could not be restored (…) — using … instead.' when it cannot); chunk-apeq4vjx.js adds a model attachment when the latest one in the history names another model.",
+  "decisions": "ADR 0049 (docs/adr/0049-report-a-reopened-sessions-running-token-counts.md, D47): Ryuzi reports a reopened Session's running token counts per model, restored from its last valid usage record, with costs at 0 (ADR 0020). This fixture records the token members, their values and their key orders that the ADR waited for, including a reopen with another model",
+  "normalizations": [
+    "Substitute {S1}, S2, F1, F2, {profile}, {mockPort}, the dummy key and the workspace paths.",
+    "Compare modelUsage's model keys and their order, each entry's key order and its token members byte for byte. costUSD and total_cost_usd are the comparator's prices and are not compared (Ryuzi's are 0 under ADR 0020).",
+    "Timings are not compared: the steps that were not killed exited 454 to 2124 ms after launch, and the killed steps were terminated 3682 to 3884 ms after launch, over runs 1 and 2 of evidenceId."
+  ],
+  "coverage": "Two runs of each of the eight cases (mu-continue, mu-resume, mu-kill-c, mu-kill-r, mu-tornT-c, mu-tornG-r, mu-fork, mu-model; run-1 and run-2 of evidenceId), each in a separate fresh probe root, agreed on every step's exit code, result key order, modelUsage (model keys, key orders, values), usage and request model after normalization. The batch ran every end-of-batch check: the pin was unchanged, no Credential Manager target was added or removed, the refusing logger and the SSH stub logged nothing. The first scan found the host name in the killed runs' profile/sessions files and the home path in their shell snapshots; both were redacted (REDACTIONS.md) and a rescan found nothing. Not covered: stream-json output, an interactive reopen's /cost, a model the comparator cannot price (hasUnknownModelCost), web search requests, and a model given by settings rather than --model."
+}

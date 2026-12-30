@@ -1,0 +1,100 @@
+{
+  "case": "version-verbose",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "60d126b3-1be2-4278-9ece-0ad47a5d5af8",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "fresh profile and workspace; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
+    "environment built from scratch: system variables and a minimal PATH; telemetry, nonessential traffic and updates disabled",
+    "HTTPS_PROXY and HTTP_PROXY at 127.0.0.1:9. Another process on the machine listened on that address during these runs, so it was not dead; connections to it were not observed",
+    "no provider keys supplied",
+    "color disabled",
+    "piped stdin, stdout and stderr; stdin at EOF",
+    "the process shares the harness's console: no creation flag gives it a console of its own",
+    "the process starts suspended inside a job object, so every process that joins its job is counted"
+  ],
+  "argv": [
+    "--version",
+    "--verbose"
+  ],
+  "stdinUtf8": "",
+  "expected": {
+    "stdoutUtf8Template": "{packageVersion} (Ryuzi)\nCommit: {buildCommit}\n",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "processes": {
+      "created": 1,
+      "runningAfterExit": 0
+    },
+    "stillEmptyAfterExit": [
+      "workspace",
+      "home",
+      "configuration",
+      "local app data",
+      "roaming app data",
+      "temporary directory"
+    ]
+  },
+  "identity": {
+    "spans": [
+      {
+        "span": "2.1.337",
+        "becomes": "{packageVersion}",
+        "basis": "the version line of fixtures/cli/root-version.json"
+      },
+      {
+        "span": "Claude Code",
+        "becomes": "Ryuzi",
+        "basis": "ADR 0001: Ryuzi keeps its own branding"
+      }
+    ],
+    "undecided": [
+      {
+        "line": 2,
+        "span": "Commit: 880a43ce831a9c306f0191847d8afc895dd017e8\n",
+        "template": "Commit: {buildCommit}\n, where {buildCommit} would be the full 40-character lowercase hexadecimal commit the build was made from",
+        "reason": "The comparator prints the commit its build records. No accepted decision (ADR 0001, or the open decisions D1-D9 of the first wave's notes) says whether or how a Ryuzi build records its commit, and static reading says a build that records none prints no commit line. The line needs an owner decision and is not a settled contract until then."
+      }
+    ],
+    "fixed": [
+      "the version line: the space and parentheses around the display name, and its final LF"
+    ]
+  },
+  "negativePaths": [
+    {
+      "argv": [
+        "-v",
+        "--verbose"
+      ],
+      "expect": "the same bytes, status and effects"
+    },
+    {
+      "argv": [
+        "-V",
+        "--verbose"
+      ],
+      "expect": "the same bytes, status and effects"
+    },
+    {
+      "argv": [
+        "--verbose",
+        "--version"
+      ],
+      "expect": {
+        "stdoutUtf8Template": "{packageVersion} (Ryuzi)\n",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "stillEmptyAfterExit": "all six",
+        "note": "no commit line. Static reading: the full argument parser answers it, not the version fast path. Consistent with that, every run of it exited later than every fast-path run measured alongside it (evidence 4eafa4eb-ff2d-4863-ad2f-acaf84de12bf, fast-path group). Times are not compared."
+      }
+    }
+  ],
+  "normalizations": [
+    "Substitute the spans listed under identity.spans; preserve the fixed text. The line under identity.undecided keeps the comparator's form until the owner decides it; a Ryuzi build is not checked against it.",
+    "Static reading only: the fast path takes exactly a version flag (`--version`, `-v` or `-V`) followed by `--verbose` as the only other argument, and prints the commit line only when the build records a commit.",
+    "processes.created counts every process in the job. `--version --verbose` was also measured twice in each of three other arrangements (evidence 4eafa4eb-ff2d-4863-ad2f-acaf84de12bf, console and console-rest groups). With DETACHED_PROCESS the count is 1. A harness that gives the process a console of its own (CREATE_NEW_CONSOLE or CREATE_NO_WINDOW) also finds the console host, conhost.exe, in the job, for a count of 2. The comparator starts no process of its own in any of them, and its output, status and entries are the same."
+  ],
+  "coverage": "All three version flags followed by --verbose, and the reverse order with --version. Not covered: a build without a recorded commit (static reading: no commit line)."
+}

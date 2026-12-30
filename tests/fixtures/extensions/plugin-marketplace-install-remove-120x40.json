@@ -1,0 +1,171 @@
+{
+  "case": "plugin-marketplace-install-remove-120x40",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "8c5d0110-2db1-4335-b36e-52ee2dbb2094",
+  "platform": "Windows",
+  "host": "conhost through ConPTY (tools/conpty-capture), 120 columns by 40 rows",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before every case and after the last run of the wave)",
+  "conditions": [
+    "directories as in fixtures/extensions/pretooluse-hook-bounds-and-json-print.json; both launches of a run share the run's profile and workspace",
+    "the environment of fixtures/extensions/pretooluse-hook-bounds-and-json-print.json with Git for Windows' cmd directory appended to PATH, WT_SESSION set to a fixed GUID, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and C10_HOOK_LOG={home}\\hooklog; the git egress guard GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and the logging GIT_SSH_COMMAND stub are set and the stub logged no line",
+    "the profile is seeded with completed onboarding, the dummy key's approved tail and the trusted workspace; user settings {\"theme\": \"auto\"}",
+    "127.0.0.1:19170 refuses every request with 403; no connection left loopback. In launch 1 the comparator sent CONNECT downloads.claude.ai:443 at start, then, when '/plugin install' opened the panel, CONNECT api.anthropic.com:443 and CONNECT storage.googleapis.com:443 two or three times, all refused; launch 2 sent none. The storage.googleapis.com count depends on how fast the proxy refuses (network.storageCount)",
+    "the mock answers claude-opus-5-5 once with 'Mock reply.' and every other request with 'ok'; each prompt also sends one claude-haiku-5-5 request without tools (the session title)"
+  ],
+  "contributions": {
+    "c10-market/.claude-plugin/marketplace.json": "{\"name\": \"c10-market\", \"owner\": {\"name\": \"C10 probe\"}, \"plugins\": [{\"name\": \"c10-plugin\", \"source\": \"./plugins/c10-plugin\", \"description\": \"C10 probe plugin\"}]}, indented by two spaces, final newline",
+    "c10-market/plugins/c10-plugin/": "the plugin of fixtures/extensions/plugin-dir-print.json, except that hooks/hooks.json runs 'bash \"${CLAUDE_PLUGIN_ROOT}/hooks/c10-hook.sh\" PluginUserPromptSubmit data' on UserPromptSubmit; the data action runs 'mkdir -p \"$CLAUDE_PLUGIN_DATA\" && echo \"c10 data marker\" > \"$CLAUDE_PLUGIN_DATA/c10-data-marker\"' (16 bytes)"
+  },
+  "launches": [
+    {
+      "name": "launch 1: add the marketplace, install at project scope, one prompt",
+      "atStart": "by the composer's first settled frame the profile has gained plugins/ with an empty plugins/marketplaces/, and the temporary directory claude/",
+      "steps": [
+        {
+          "input": "'/plugin marketplace add ./c10-market' then Enter",
+          "screen": "the transcript gains '❯ /plugin marketplace add ./c10-market', '  ⎿ \u00a0Added marketplace: c10-market', then '❯ /reload-plugins' and '  ⎿ \u00a0Reloaded: 0 plugins · 0 skills · 6 agents · 0 hooks · 0 plugin MCP servers · 0 plugin LSP servers' (the comparator runs /reload-plugins itself)",
+          "files": {
+            "userSettings": "{profileDir}\\settings.json becomes {\"theme\": \"auto\", \"extraKnownMarketplaces\": {\"c10-market\": {\"source\": {\"source\": \"directory\", \"path\": \"{ws}\\\\c10-market\"}}}} (two-space indent)",
+            "profile": "plugins/known_marketplaces.json {\"c10-market\": {\"source\": {\"source\": \"directory\", \"path\": \"{ws}\\\\c10-market\"}, \"installLocation\": \"{ws}\\\\c10-market\", \"lastUpdated\": \"{isoTime}\"}}; plugins/marketplaces/ was created empty at startup"
+          }
+        },
+        {
+          "input": "'/plugin install c10-plugin@c10-market' then Enter",
+          "screen": "the /plugin panel (tabs 'Plugins  Discover   Installed   Built-in   Marketplaces   Errors') shows 'c10-plugin', 'Marketplace:  c10-market', 'C10 probe plugin', 'Will install:', 'Components will be discovered at installation', the four-line warning '⚠ Plugins can run code on your computer, with access to your files and shell. …', and the choices '❯ Install for you (user scope)', 'Install for all collaborators on this repository (project scope)', 'Install for you, in this repo only (local scope)', 'Not now', footer '↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to go back'",
+          "network": "while this panel opens: CONNECT api.anthropic.com:443, then CONNECT storage.googleapis.com:443 two or three times (network.storageCount), all refused"
+        },
+        {
+          "input": "Down, then Enter (project scope)",
+          "screen": "the panel closes; the transcript gains '❯ /plugin install c10-plugin@c10-market' and '  ⎿ \u00a0✓ Installed c10-plugin. Plugin is now active.'",
+          "files": {
+            "workspace": ".claude/settings.json created: {\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": true\n  }\n}\n",
+            "profile": "plugins/installed_plugins.json {\"version\": 2, \"plugins\": {\"c10-plugin@c10-market\": [{\"scope\": \"project\", \"installPath\": \"{profileDir}\\\\plugins\\\\cache\\\\c10-market\\\\c10-plugin\\\\0.0.1\", \"version\": \"0.0.1\", \"installedAt\": \"{isoTime}\", \"lastUpdated\": \"{isoTime}\", \"projectPath\": \"{ws}\"}]}}; plugins/cache/c10-market/c10-plugin/0.0.1/ with a copy of the plugin's files",
+            "userSettings": "unchanged (no enabledPlugins entry)"
+          }
+        },
+        {
+          "input": "Esc",
+          "screen": "unchanged: the transcript as above and the empty composer, footer '  ⏵⏵ auto mode on (shift+tab to cycle)'"
+        },
+        {
+          "input": "'Reply with one line.' then Enter",
+          "screen": "'❯ Reply with one line.', '● Mock reply.', '✻ {verb} for {n}s · done {clock}'",
+          "hook": "the plugin's UserPromptSubmit hook runs with CLAUDE_PLUGIN_ROOT {wsFwd}/c10-market/plugins/c10-plugin (the marketplace source, not the cache), CLAUDE_PLUGIN_DATA {profileDirFwd}/plugins/data/c10-plugin-c10-market and CLAUDE_PROJECT_DIR {wsFwd}",
+          "files": {
+            "profile": "plugins/data/c10-plugin-c10-market/c10-data-marker (written by the hook), and projects/{projectKey}/memory/, created empty",
+            "temporaryDirectory": "claude/{hex16}/{sessionId}/started"
+          }
+        }
+      ],
+      "exit": "Ctrl+C twice; exit status 0"
+    },
+    {
+      "name": "launch 2 on the same profile and workspace: disable, enable, uninstall",
+      "steps": [
+        {
+          "input": "'/plugin disable c10-plugin@c10-market' then Enter",
+          "screen": "the /plugin panel on Installed with '⌕ Search installed items…', '✔ Turned off c10-plugin. Applies when you close this menu.', '❯ All 10 built-in plugins →', 'Show disabled (1)', footer '↑/↓ to navigate · ←/→ to switch · / to search · Enter to select · Esc to close'",
+          "files": {
+            "workspace": ".claude/settings.json becomes {\n  \"enabledPlugins\": {\n    \"c10-plugin@c10-market\": false\n  }\n}\n (not .claude/settings.local.json)"
+          }
+        },
+        {
+          "input": "Esc",
+          "screen": "the panel closes and the transcript gains '❯ /plugin disable c10-plugin@c10-market', '❯ /reload-plugins', '  ⎿ \u00a0Reloaded: 0 plugins · 0 skills · 6 agents · 0 hooks · 0 plugin MCP servers · 0 plugin LSP servers' (the transcript lines appear only once the panel closes)"
+        },
+        {
+          "input": "'Reply with one line.' then Enter",
+          "result": "'● ok'; no plugin hook runs"
+        },
+        {
+          "input": "'/plugin enable c10-plugin@c10-market' then Enter, then Esc",
+          "screen": "panel: '✔ Turned on c10-plugin. Applies when you close this menu.', 'Project', '✔ c10-plugin         Plugin  c10-market'; after Esc: '❯ /plugin enable c10-plugin@c10-market', '❯ /reload-plugins', '  ⎿ \u00a0Reloaded: 1 plugin · 2 skills · 6 agents · 1 hook · 0 plugin MCP servers · 0 plugin LSP servers'",
+          "files": {
+            "workspace": ".claude/settings.json back to enabledPlugins {\"c10-plugin@c10-market\": true}"
+          }
+        },
+        {
+          "input": "'Reply with two lines.' then Enter",
+          "result": "'❯ Reply with two lines.', '  ⎿ \u00a02 skills available', '● ok'; the plugin hook runs again with the same environment",
+          "files": {
+            "temporaryDirectory": "claude/{hex16}/{sessionId}/started for this launch's session, beside launch 1's"
+          }
+        },
+        {
+          "input": "'/plugin uninstall c10-plugin@c10-market' then Enter",
+          "screen": "'Uninstall c10-plugin?', 'c10-plugin is enabled in .claude/settings.json (shared with your team). Disabling it in .claude/settings.local.json' / 'affects only you.', choices '❯ Disable for me', 'Uninstall for everyone', 'No, cancel', footer 'Enter to confirm · Esc to cancel'"
+        },
+        {
+          "input": "Down, then Enter (Uninstall for everyone)",
+          "screen": "the Installed tab with '⌕ Search installed items…', '✔ Successfully uninstalled plugin: c10-plugin (scope: project). Applies when you close this menu.', '❯ All 10 built-in plugins →', footer '↑ to navigate · ←/→ to switch · / to search · Enter to select · Esc to close'; after Esc the transcript gains '❯ /plugin uninstall c10-plugin@c10-market', '❯ /reload-plugins' and the 0-plugins reload line",
+          "files": {
+            "workspace": ".claude/settings.json becomes {\n  \"enabledPlugins\": {}\n}\n",
+            "profile": "plugins/installed_plugins.json becomes {\n  \"version\": 2,\n  \"plugins\": {}\n}; plugins/cache/c10-market/c10-plugin/0.0.1/.orphaned_at is added (13 bytes: an epoch in ms)"
+          }
+        },
+        {
+          "input": "'Reply with three lines.' then Enter",
+          "result": "'● ok'; no plugin hook runs"
+        }
+      ],
+      "exit": "Ctrl+C twice; exit status 0"
+    }
+  ],
+  "expected": {
+    "whatStays": {
+      "afterDisable": "everything; only the project settings value turns false",
+      "afterUninstall": "the plugin cache directory (with .orphaned_at), plugins/data/c10-plugin-c10-market/ with the hook's marker, plugins/known_marketplaces.json, the user settings' extraKnownMarketplaces entry and the marketplace source directory",
+      "removed": "the installed_plugins.json record and the project settings' enabledPlugins key (left as an empty object)"
+    },
+    "network": {
+      "launch1": "CONNECT downloads.claude.ai:443 at start; when '/plugin install' opened the panel, CONNECT api.anthropic.com:443 and then CONNECT storage.googleapis.com:443 two or three times; every request refused",
+      "launch2": "no CONNECT",
+      "storageCount": "how many times storage.googleapis.com is tried depends on how fast the proxy refuses, so it is not compared as a fixed number. Twice in both runs of the main evidence and in both remeasure runs whose logger held each 403 until 100 ms after the accept (each CONNECT about 110 ms after the previous one); three times, all within 32 ms of api.anthropic.com, in both remeasure runs whose logger answered as soon as each request head arrived (0.7 to 0.9 ms after the accept for these CONNECTs; 9cde8dd1-4551-46be-843b-a4b20b1b3683). verify-c10-r1 (030848be-6861-438f-b20e-070c669995d1) saw three with immediate refusals and two with 100 ms delayed ones, and so did the second remeasure (37f2280c-7ce7-424f-ade6-289753bc0d2d). Static reading: the plugin catalog is fetched through one shared promise that is cleared when a fetch fails, so the lookups made while a fetch is in flight share it and each lookup made after a failure starts a new fetch (chunk-apeq4vjx.js)",
+      "other": "no other connection off loopback; the SSH stub logged nothing"
+    },
+    "credentialManager": "no target added or removed",
+    "processes": "none left after either launch"
+  },
+  "identity": {
+    "substitutions": {
+      "projectSettingsPath": ".claude/settings.json becomes .ryuzi/settings.json and .claude/settings.local.json becomes .ryuzi/settings.local.json (ADR 0005)"
+    },
+    "undecided": {
+      "pluginFiles": "the plugins/ layout (known_marketplaces.json, installed_plugins.json, cache/{market}/{plugin}/{version}, data/{plugin}-{market}, .orphaned_at) and the panel's texts are the comparator's",
+      "networkOnInstall": "the CONNECTs when the /plugin panel opens are the comparator's own traffic, and their count follows its retry rule; Ryuzi's behaviour offline is a product decision"
+    }
+  },
+  "normalizations": [
+    "{ws}, {wsFwd}, {profileDir}, {profileDirFwd}, {isoTime}, {sessionId}, {projectKey} and {hex16} as in fixtures/extensions/plugin-dir-print.json; {verb} is the spinner's past-tense verb and {clock} the local time.",
+    "Screens are compared row by row after trailing blanks are removed; the logo rows and the auto-mode notice above the transcript are as in fixtures/extensions/plugin-panel-offline-120x40.json.",
+    "Quoted rows are compared character for character, and U+00A0 is not read as a space. In every result row that starts with '  ⎿', the ⎿ is followed by U+0020 and then U+00A0 (written \\u00a0 in this file). The composer prompt on row 37 is ❯ followed by U+00A0, while a submitted prompt or command in the transcript is ❯ followed by U+0020. Every other quoted row holds only U+0020 spaces.",
+    "Row 39's footer suffix ' · ← for agents' depends on elapsed time and follows timedEffects.agentsSuffix in fixtures/discovery/slash-menu-120x40.json; footer rows are listed without it. The settled snapshot after the marketplace add falls near the end of the suffix's timer: it showed the suffix 8392 to 8414 ms after the composer step's record (six runs) and not at 8670 to 9092 ms (four runs) in the main evidence and both remeasures. These are observed values, not bounds.",
+    "Writes of .claude.json, its backups, history.jsonl, transcripts, sessions/ files and the creation of the profile's projects/{projectKey}/ directory land in different steps from run to run and are not compared; every other file change (projects/{projectKey}/memory/ and the temporary directory included) is compared per step. Sizes of files that hold the workspace path (settings.json, known_marketplaces.json, installed_plugins.json) grow with the path's length and are not compared."
+  ],
+  "remeasure": [
+    {
+      "evidenceId": "9cde8dd1-4551-46be-843b-a4b20b1b3683",
+      "cases": [
+        "both launches as written, with the logger answering as soon as each request head arrived (e2-tty-market-install, run-1 and run-2)",
+        "launch 1 as written, with the logger holding each 403 until 100 ms after the accept (e2-tty-market-l1, run-1 and run-2)"
+      ],
+      "conditions": [
+        "the conditions and step script of this fixture, each run in a fresh probe root under its own probe directory; the proxy variables pointed at the runner's assigned port (127.0.0.1:19171), held by the runner's refusing logger, which records the client process and the time of each accept and 403"
+      ],
+      "observed": "the four runs agreed with each other and with both runs of the main evidence (launch 1 only for e2-tty-market-l1) on every settled screen except the timed footer suffix of the snapshot after the marketplace add (normalizations), on every compared per-step file change, the hook runs and their environment, the request models and exit status 0. The per-step changes include projects/{projectKey}/memory/ and claude/{hex16}/{sessionId}/started at the first prompt, which the main evidence also shows. Every CONNECT came from claude.exe: downloads.claude.ai at start and, during the step that opened the install panel, api.anthropic.com and storage.googleapis.com three times with 1 ms refusals or twice with 100 ms refusals (network.storageCount); launch 2 sent none. No non-loopback endpoint, no SSH stub line, no Credential Manager change and no process left"
+    },
+    {
+      "evidenceId": "37f2280c-7ce7-424f-ade6-289753bc0d2d",
+      "cases": [
+        "both launches as written, with the logger answering as soon as each request head arrived (e2-tty-market-install, run-1 and run-2)",
+        "launch 1 as written, with the logger holding each 403 until 100 ms after the accept (e2-tty-market-l1, run-1 and run-2)"
+      ],
+      "conditions": [
+        "the conditions, driver and step script of the 9cde8dd1-4551-46be-843b-a4b20b1b3683 remeasure, each run in a fresh probe root under its own probe directory; the proxy variables pointed at the runner's assigned port (127.0.0.1:19171), held by the runner's refusing logger. Every row this fixture quotes was searched character for character in the screens of every step record of the matching launch, in these four runs, both runs of the main evidence, the four runs of 9cde8dd1-4551-46be-843b-a4b20b1b3683 and the runs of the independent check 9a67a27d-a89b-4c65-867d-3546a22cb307"
+      ],
+      "observed": "in all twelve launch-1 sources and all seven launch-2 sources, every '  ⎿' result row holds U+0020 and then U+00A0 after the ⎿ (Added marketplace, both Reloaded lines, Installed and '2 skills available'); the composer prompt is ❯ and U+00A0 on row 37 only, and a submitted prompt or command in the transcript is ❯ and U+0020. With those rows written with U+00A0, every quoted row was found exactly in every source; written with two U+0020, as before, they were found only when U+00A0 was read as a space. The four runs otherwise agreed with each other and with both runs of the main evidence on every settled screen except the timed footer suffix after the marketplace add (shown at 8396 and 8409 ms, not at 8687 and 8691 ms), on every compared per-step file change, the hook runs and their environment, the request models and exit status 0. CONNECTs as in the remeasure above: storage.googleapis.com three times within 25 ms of api.anthropic.com with immediate refusals and twice, 107 and 109 ms apart, with 100 ms refusals; launch 2 sent none. No non-loopback endpoint, no SSH stub line, no Credential Manager change and no process of the probe left"
+    }
+  ],
+  "coverage": "Two runs in separate fresh profiles agreed on every settled screen, every compared file change per step, the hook runs and their environment, the request models and the proxy request lines; eight more runs (the two remeasures) agreed with them, apart from the timed footer suffix and the storage.googleapis.com count, which follows the proxy's refusal latency. Not covered: user and local scope installs from the panel, 'Disable for me' (settings.local.json), git-hosted marketplaces, plugin updates, and removal of the marketplace itself."
+}

@@ -1,0 +1,169 @@
+{
+  "case": "tty-reopen-refused-call-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "ea7e4e72-512f-497e-ae16-e5b6b02c8c9f",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after the batch)",
+  "size": {"columns": 120, "rows": 40},
+  "argv": ["--permission-mode", "default", "--continue"],
+  "stdinUtf8": null,
+  "conditions": [
+    "the conditions of authorization/bash-prompt-deny-120x40.json, with these differences: the probe root is new per run under the node's own probe base; HTTPS_PROXY and HTTP_PROXY point at the node's loopback port, where a refusing logger logged no connection; the git egress guard is set (it logged nothing); the profile has no settings.json; both workspaces ws-a and ws-b are trusted in the seeded .claude.json",
+    "every launch passes --permission-mode default; without it the interactive default is auto mode and the call runs with no prompt",
+    "one mock per run serves all three launches: tools/mock-provider --reply 'Mock title.' --target-model claude-opus-5-5 --queue-events tool_mkdir.sse --queue-events q2.sse --queue-events q3.sse. The first claude-opus-5-5 request gets a six-event Bash tool_use (id toolu_c06w10_000001, input {\"command\": \"mkdir marker\", \"description\": \"Create a marker directory\"}, usage 12 input and 20 output tokens); the next two get the texts 'Second answer.' and 'Third answer.'. The session-title request (claude-haiku-5-5) gets 'Mock title.'",
+    "launch 1 waits for the composer, 0.6 s more, types 'Create the marker directory.' and Enter, waits for 'Do you want to proceed?', 1.2 s more, snapshots, presses Up (choice 4, No, focused), 0.8 s more, snapshots, presses Enter, waits for 'Did not run', 2.5 s more, snapshots, then Ctrl+C twice. Each reopen launch waits for the composer, 2.5 s more, snapshots, waits 0.6 s, sends its prompt, waits for its reply and 1.5 s, snapshots, then Ctrl+C twice. Under these waits launch 1's last snapshot came 10387 to 10853 ms after the composer's first frame and each reopen's first snapshot 3025 to 3122 ms after it (evidenceId); rows 35 and 39 are timed from that frame (timedEffects)",
+    "keys are win32-input-mode records; terminal queries are left unanswered",
+    "no Credential Manager target was added or removed"
+  ],
+  "cases": {
+    "refuse-c": "launch 2 is --continue (prompt 'After the first reopen.'), launch 3 is --resume {S1} (prompt 'After the second reopen.')",
+    "refuse-r": "launch 2 is --resume {S1}, launch 3 is --continue, with the same prompts in that order"
+  },
+  "steps": [
+    {
+      "launch": 1,
+      "input": {"text": "Create the marker directory.", "keys": ["Enter"]},
+      "expected": "the permission prompt of authorization/bash-prompt-deny-120x40.json (rows 8 and 9 '{blink}Creating a marker directory' and '  ⎿  $ mkdir marker', the prompt at rows 25 to 39, '❯ 1. Yes' focused)"
+    },
+    {"launch": 1, "input": {"keys": ["Up"]}, "rows": {"34": "   1. Yes", "37": " ❯ 4. No"}},
+    {
+      "launch": 1,
+      "input": {"keys": ["Enter"]},
+      "rows": {
+        "1": " ▐▛███▛█   {productName} v{version}",
+        "6": "❯ Create the marker directory.",
+        "8": "  Did not run 1 call",
+        "9": "  ⎿  $ mkdir marker",
+        "10": "  ⎿  Interrupted · What should Claude do instead?",
+        "35": "",
+        "36": "{ruleFullWidth}",
+        "37": "❯\u00a0",
+        "38": "{ruleFullWidth}"
+      },
+      "timedRows": {
+        "39": "'  ⏸ manual mode on · ? for shortcuts · ← for agents' before the suffix expires (timedEffects.agentsSuffix); '  ⏸ manual mode on · ? for shortcuts' after it. The snapshots of evidenceId came after the expiry and show the second form"
+      },
+      "note": "no request follows the refusal; the marker directory is never made. Row 35 is blank once the permission prompt has closed, although the effort notice's 10 s had not run out (timedEffects.effortNotice)",
+      "exit": "Ctrl+C twice: exit code 0; the main screen then shows 'Resume this session with:' and '{command} --permission-mode default --resume {S1}' at rows 1 and 2"
+    },
+    {
+      "launch": 2,
+      "argv": ["--permission-mode", "default", "--continue"],
+      "argvOther": ["--permission-mode", "default", "--resume", "{S1}"],
+      "input": null,
+      "rows": {
+        "1": " ▐▛███▛█   {productName} v{version}",
+        "6": "❯ Create the marker directory.",
+        "8": "  Did not run 1 call",
+        "9": "  ⎿  $ mkdir marker",
+        "10": "  ⎿  Interrupted · What should Claude do instead?",
+        "36": "{ruleFullWidth}",
+        "37": "❯\u00a0",
+        "38": "{ruleFullWidth}"
+      },
+      "timedRows": {
+        "35": "'{padTo118}◐ medium · /effort' before the effort notice expires (timedEffects.effortNotice); blank after it",
+        "39": "'  ⏸ manual mode on · ? for shortcuts · ← for agents' before the suffix expires (timedEffects.agentsSuffix); '  ⏸ manual mode on · ? for shortcuts' after it"
+      },
+      "cursor": {"row": 39, "col": 51, "visible": false},
+      "cursorNote": "the hidden cursor rests where the last drawing ended. Before any key and before the expiry that is column 51 of row 39, the end of the suffix, as in this step's snapshots (3025 to 3380 ms after the composer's first frame in evidenceId and remeasure). Once a key or the expiry redraws row 39 it rests at column 119 (timedEffects.cursor). A snapshot after the expiry with no key sent was not taken",
+      "note": "both --continue and --resume {S1} redraw the refused call exactly as the live transcript drew it: the same three rows, with no tool output and no row for the synthetic reply below. Rows 11 to 34 are blank"
+    },
+    {
+      "launch": 2,
+      "input": {"text": "After the first reopen.", "keys": ["Enter"]},
+      "rows": {
+        "8": "  Did not run 1 call",
+        "9": "  ⎿  $ mkdir marker",
+        "10": "  ⎿  Interrupted · What should Claude do instead?",
+        "12": "❯ After the first reopen.",
+        "14": "● Second answer.",
+        "16": "✻ {verb} for 0s · done {clockTime}"
+      },
+      "request": {
+        "model": "claude-opus-5-5",
+        "messages": [
+          "user: [reminder block, 'Create the marker directory.']",
+          "system: the first environment block as a plain string, with the message member output_config {\"effort\": \"medium\"} after content",
+          "assistant: [{\"type\": \"tool_use\", \"id\": \"toolu_c06w10_000001\", \"name\": \"Bash\", \"input\": {\"command\": \"mkdir marker\", \"description\": \"Create a marker directory\"}}]",
+          "user: [{\"type\": \"tool_result\", \"content\": \"The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.\", \"is_error\": true, \"tool_use_id\": \"toolu_c06w10_000001\"}, {\"type\": \"text\", \"text\": \"[Request interrupted by user for tool use]\"}]",
+          "assistant: [{\"type\": \"text\", \"text\": \"No response requested.\"}]",
+          "user: [{\"type\": \"text\", \"text\": \"After the first reopen.\", \"cache_control\": {\"type\": \"ephemeral\"}}]"
+        ],
+        "note": "the refusal is sent as the tool_result (is_error true, its content a string) and the interruption marker as its own text block, with no line feed at its end; a synthetic assistant message 'No response requested.' closes that turn and the new prompt is a user message of its own. In the live Session (bash-prompt-deny-120x40.json's next request) the marker ends with LF and the next prompt joins that same user message"
+      },
+      "sessionFile": "the reopen appends the synthetic assistant record 'No response requested.' before the new user record. Launch 1 had stored the tool_result user record (toolUseResult 'User rejected tool use') and the marker user record '[Request interrupted by user for tool use]'"
+    },
+    {
+      "launch": 3,
+      "argv": ["--permission-mode", "default", "--resume", "{S1}"],
+      "argvOther": ["--permission-mode", "default", "--continue"],
+      "input": null,
+      "rows": {
+        "8": "  Did not run 1 call",
+        "9": "  ⎿  $ mkdir marker",
+        "10": "  ⎿  Interrupted · What should Claude do instead?",
+        "12": "❯ After the first reopen.",
+        "14": "● Second answer.",
+        "16": "✻ {verb} for 0s · done {clockTime}"
+      },
+      "timedRows": {
+        "35": "as in launch 2's first snapshot",
+        "39": "as in launch 2's first snapshot"
+      },
+      "request": {
+        "messages": [
+          "the six messages of launch 2's request, with 'After the first reopen.' now a plain string",
+          "assistant: [{\"type\": \"text\", \"text\": \"Second answer.\"}]",
+          "user: [{\"type\": \"text\", \"text\": \"After the second reopen.\", \"cache_control\": {\"type\": \"ephemeral\"}}]"
+        ],
+        "note": "the synthetic reply is not repeated: the second reopen sends exactly one 'No response requested.'"
+      }
+    }
+  ],
+  "static": "chunk-nts0thhf.js holds the synthetic reply 'No response requested.' (RO); chunk-apeq4vjx.js inserts it when a reopened chain ends on the user side (see print-torn-record.json and print-killed-action.json). The refusal text and the marker are the comparator's provider-facing strings of authorization/bash-prompt-deny-120x40.json",
+  "decisions": "An earlier ticket's queue (ticket 27): how a reopened Session redraws a call refused at the permission prompt and what the next request carries",
+  "normalizations": [
+    "Substitute {S1}, {productName}, {version}, {command}, {ruleFullWidth}, the workspace path, {verb} (the spinner's random past-tense verb) and {clockTime} (the local time of day). {productName}, {version}, {command}, {ruleFullWidth} and {padTo118} (spaces that make the row 118 cells wide) are as in fixtures/terminal/first-run-120x40.json.",
+    "The first two cells of the tool row while the prompt is open ({blink}) alternate between '● ' and two spaces and are not compared.",
+    "Rows are 0-based. The composer prompt is ❯ followed by a no-break space (U+00A0), and in rows that start with '  ⎿' the second space after ⎿ is a no-break space; both are compared as a space. Trailing spaces are ignored.",
+    "Rows 35 and 39 are timed from each launch's composer first frame (timedEffects). Compare each with the form that the time since that frame selects, within the tolerance of timedEffects; a step gives both forms in timedRows. The suffix of row 39 is also hidden while the draft holds text.",
+    "Compare rows, cursor and every request message's role, content form, blocks, cache_control and other members (the system message's output_config), as sent; the reminder, the environment block's prose and the request's system field are not compared.",
+    "Exit times are not compared: launches exited 8031 to 12117 ms after start in evidenceId's runs and 16306 to 21469 ms in the remeasure's, set by the drivers' waits. Only the expiries in timedEffects are compared, within its tolerance."
+  ],
+  "timedEffects": {
+    "evidenceId": "df776f49-cb37-4c6b-b94d-a0d27f73ed9a",
+    "conditions": [
+      "two runs of each case (refuse-c/run-1 and run-2, refuse-r/run-1 and run-2 of evidenceId) under this fixture's conditions and step list, with a screen record after each added 150 ms wait (153 to 258 ms apart): in launch 1 sixty records after 'Did not run' appears, and in each reopen sixteen records before its first snapshot and fifty after its prompt's last snapshot. The runs held the machine-wide serial lock",
+      "times are milliseconds from the arrival of the output chunk that holds the composer's first frame (the first chunk after which the output contains 'manual mode on'), on the harness clock; a change seen between two records is written (from, to]"
+    ],
+    "effortNotice": {
+      "row": 35,
+      "text": "{padTo118}◐ medium · /effort",
+      "onset": "shown in the record taken when the composer was first matched, 86 to 227 ms after the first frame in all twelve launches",
+      "launch1": "still shown while the prompt is typed (last seen 1447 to 1767 ms after the first frame); the permission prompt then takes rows 25 to 39, and when it closes row 35 is blank (first record 7411 to 7486 ms after the first frame) and stays blank until exit. The notice does not come back for the rest of its 10 s. In the runs of the fixture's top-level evidenceId (ea7e4e72-512f-497e-ae16-e5b6b02c8c9f) row 35 was blank from 6868 to 7508 ms after the first frame, and in the independent check 0c269ffe-e84e-4e97-aa05-d99ce3279847 at 8129 ms",
+      "reopens": "shown through the reopen's prompt and reply, which neither restart nor end it; erased within (9758, 9944], (9831, 9984], (9824, 9979], (9910, 10088], (9908, 10076], (9957, 10112], (9804, 9972] and (9898, 10066] ms after the first frame (the eight reopens), and row 35 then stays blank until exit"
+    },
+    "agentsSuffix": {
+      "row": 39,
+      "text": "' · ← for agents' after '  ⏸ manual mode on · ? for shortcuts'",
+      "onset": "shown in the same first record; hidden while the draft holds text and shown again when it is empty. In launch 1 the permission prompt replaces the footer, and the footer comes back with the suffix when the prompt closes",
+      "launch1": "erased within (9950, 10104], (9866, 10023], (9939, 10095] and (9862, 10017] ms after the first frame, leaving '  ⏸ manual mode on · ? for shortcuts' until Ctrl+C. In the runs of ea7e4e72-512f-497e-ae16-e5b6b02c8c9f the suffix was last seen 7869 to 9822 ms and gone 10377 to 10441 ms after the first frame",
+      "reopens": "erased within (9944, 10115], (9831, 9984], (9979, 10135], (9910, 10088], (9908, 10076], (9957, 10112], (9972, 10143] and (9898, 10066] ms after the first frame, in the same record as the effort notice in five of the eight reopens and one record later (156 to 171 ms) in three"
+    },
+    "cursor": "hidden throughout; it rests where the last drawing ended. Reopens: row 39, column 51, the end of the suffix, in every record before the first key; from the first typed key to exit row 39, column 119 (row 35, column 119 in the one record between the two erasures in the three reopens where they came apart). Launch 1: row 39, column 51 in the composer's first record; it then moved with the header's redraws, the typing and the permission prompt; after the refusal row 39, column 51 again until the suffix's expiry, then row 39, column 119",
+    "tolerance": "expiry between 9.5 and 10.5 s after the first frame, as in fixtures/terminal/first-run-120x40.json",
+    "staticReading": "as in fixtures/terminal/first-run-120x40.json timedEffects: the effort notice is a notification with a 10000 ms timeout and the suffix has its own 10000 ms timer"
+  },
+  "remeasure": {
+    "evidenceId": "df776f49-cb37-4c6b-b94d-a0d27f73ed9a",
+    "reason": "the independent check 0c269ffe-e84e-4e97-aa05-d99ce3279847 of commit 311c0b581b6de73f90fc21f49c05d956f2f956f4 reproduced every stated row, cursor and request message, but found rows 35 and 39 stated as fixed values although they are the composer's timed rows: launch 1's 'refused' snapshot showed the expired footer only because it came 10387 to 10853 ms after the first frame, and the reopens' first snapshots showed the notice and the suffix only because they came 3025 to 3122 ms after it (runs of ea7e4e72-512f-497e-ae16-e5b6b02c8c9f)",
+    "conditions": [
+      "the probe conditions of this fixture, in fresh probe roots under another probe base, with the node's assigned proxy port held by a refusing logger, the git egress guard and Credential Manager target names checked before and after; the step list of timedEffects.conditions"
+    ],
+    "result": "the four runs agreed with each other and with the four runs of the fixture's top-level evidenceId (ea7e4e72-512f-497e-ae16-e5b6b02c8c9f) on every fixed row of every step, the exit codes (0), the absent marker directory, and the three claude-opus-5-5 requests, compared as sent after replacing only the reminder text and the system message's prose (one distinct form per request over eight runs). Each launch left the same number of session records in all eight runs (36, then 50, then 60); only the place of a tools-used record, which has no uuid, varied. Rows 35 and 39 and the hidden cursor follow timedEffects. The batch's end checks: the pin was unchanged, no Credential Manager target was added or removed, the refusing logger logged no connection, the SSH stub logged nothing, and the scan found nothing to redact"
+  },
+  "coverage": "Two runs of each case (refuse-c and refuse-r; run-1 and run-2 of evidenceId), each in a separate fresh probe root, agreed on every snapshot's rows and cursor and on every request after normalization; the only differences were the blinking cell, the spinner verb and the clock time. The batch ran every end check: the pin was unchanged, no Credential Manager target was added or removed, the refusing logger and the SSH stub logged nothing, and the scan found nothing. Four more runs (remeasure) placed rows 35 and 39 and the hidden cursor in time (timedEffects). Not covered: a snapshot of a reopen after the expiry with no key sent, Esc at the prompt followed by a reopen (esc-interrupt-resume-120x40.json covers Esc during a running call), refusing several calls of one turn, 'Tab to amend', and print-mode reopens of an interactively refused call."
+}

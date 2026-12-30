@@ -1,0 +1,1295 @@
+{
+  "case": "keys-before-question-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "4e89bab0-3c60-4b76-852e-b67690fd6cd7",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["--permission-mode", "default", "--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "conditions": [
+    "Fresh home, onboarded profile, trusted workspace and temporary directory per launch. Offline inside a command sandbox. The initial profile settings.json holds {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"} with no permission rules.",
+    "The environment, loopback mock and dead proxy follow authorization/batch-no-escape-120x40.json conditions[1..3]. Wait for the composer, then idle 1500 ms. Exit with Ctrl+C twice.",
+    "All first replies are held 1600 ms. The 600 ms cases use the suffix -pre. Delays name sleeps, not measured offsets. Type PROMPT_RACE and wait 200 ms before Enter.",
+    "Run 1 of each 1350 and 1550 case uses default settling. Their run 2 and all -pre cases request quietMs and maxMs of 20 at submit-race, send-key and KEY_SENT. Text uses one write of Win32 key records with LF. Bracketed paste encodes the line break as CR.",
+    "Main request tools, title handling, reminder and description lengths as in authorization/batch-no-escape-120x40.json expected.providerRequests. The next main request replays the preceding reply. Queued scripts beyond the main request count are unused."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse", "--queue-events", "queue-3.sse"]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "PROMPT_RACE",
+        "keys": ["Enter"]
+      },
+      "note": "Wait the specified sleepMs after the submit step settles, then send the case input once."
+    },
+    {
+      "label": "KEY_SENT",
+      "note": "Snapshot after send-key. The preceding frame is wait-hold-offset."
+    },
+    {
+      "label": "RACE_DECISION",
+      "note": "After waiting up to 5000 ms for the question or RACE_DONE."
+    },
+    {
+      "label": "AFTER_DRAW",
+      "input": {
+        "wait": "1500 ms"
+      }
+    },
+    {
+      "label": "AFTER_CLEANUP_ESC",
+      "input": {
+        "keys": ["Escape"]
+      },
+      "note": "Snapshot after 1500 ms, even if the turn already stopped."
+    },
+    {
+      "label": "race-next",
+      "input": {
+        "text": "RACE_NEXT",
+        "keys": ["Enter"]
+      }
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C", "Ctrl+C"]
+      },
+      "exitCode": 0
+    }
+  ],
+  "screens": {
+    "busy": {
+      "note": "No question. Empty composer with effort notice and running footer.",
+      "rows": {
+        "6": "❯ PROMPT_RACE",
+        "37": "❯\u00a0",
+        "39": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+      }
+    },
+    "question": {
+      "rows": {
+        "6": "❯ PROMPT_RACE",
+        "8": "● Write(race.txt)",
+        "28": " race.txt",
+        "31": "  1 RACE_FILE",
+        "34": " Do you want to create race.txt?"
+      },
+      "note": "Rows 26–39 follow authorization/plan-mode-questions-120x40.json questions.start-write with the listed file, preview and question. Choice 1 has focus."
+    },
+    "draft": {
+      "note": "The held digit and cancellation follow authorization/turn-keys-120x40.json cases[6].held and cases[6].steps. Here row 37 has U+00A0 after the pointer at KEY_SENT and AFTER_CLEANUP_ESC.",
+      "KEY_SENT": {
+        "8": "● Write(race.txt)",
+        "35": "  Waiting for permission…"
+      },
+      "RACE_DECISION": "question",
+      "AFTER_DRAW": "question",
+      "AFTER_CLEANUP_ESC": {
+        "9": "  ⎿ \u00a0Rejected write to race.txt",
+        "10": "      1 RACE_FILE"
+      },
+      "race-next": {
+        "12": "❯ 1RACE_NEXT",
+        "14": "● RACE_DONE"
+      }
+    },
+    "accepted": {
+      "KEY_SENT": {
+        "6": "❯ PROMPT_RACE",
+        "8": "● Write(race.txt)",
+        "9": "  ⎿ \u00a0Wrote 1 line to race.txt",
+        "10": "      1 RACE_FILE",
+        "12": "● RACE_DONE",
+        "37": "❯\u00a0",
+        "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+      },
+      "RACE_DECISION": "Same as KEY_SENT",
+      "AFTER_DRAW": {
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "AFTER_CLEANUP_ESC": "Same result and empty draft",
+      "race-next": {
+        "16": "❯ RACE_NEXT",
+        "18": "● RACE_EXTRA"
+      }
+    },
+    "rejected": {
+      "KEY_SENT": {
+        "6": "❯ PROMPT_RACE",
+        "8": "● Write(race.txt)",
+        "9": "  ⎿ \u00a0Rejected write to race.txt",
+        "10": "      1 RACE_FILE",
+        "37": "❯\u00a0",
+        "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+      },
+      "RACE_DECISION": {
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "AFTER_DRAW": "Same rejection and empty draft",
+      "AFTER_CLEANUP_ESC": "Same rejection and empty draft",
+      "race-next": {
+        "12": "❯ RACE_NEXT",
+        "14": "● RACE_DONE"
+      }
+    },
+    "text": {
+      "KEY_SENT": {
+        "6": "❯ PROMPT_RACE",
+        "8": "● Write(race.txt)",
+        "9": "  ⎿ \u00a0Wrote 1 line to race.txt",
+        "10": "      1 RACE_FILE",
+        "12": "● RACE_DONE",
+        "34": "                                                                                             ctrl+g to edit in Notepad",
+        "36": "❯\u00a0",
+        "37": "  RACE_PASTE",
+        "39": "  ⏸ manual mode on"
+      },
+      "RACE_DECISION": "Same as KEY_SENT",
+      "AFTER_DRAW": "Same as KEY_SENT",
+      "AFTER_CLEANUP_ESC": {
+        "34": "",
+        "36": "❯\u00a0",
+        "37": "  RACE_PASTE",
+        "39": "  ⏸ manual mode on"
+      },
+      "race-next": {
+        "16": "❯ RACE_PASTERACE_NEXT",
+        "18": "● RACE_EXTRA"
+      }
+    },
+    "bracketed": {
+      "KEY_SENT": "question",
+      "RACE_DECISION": "question",
+      "AFTER_DRAW": "question",
+      "AFTER_CLEANUP_ESC": {
+        "9": "  ⎿ \u00a0Rejected write to race.txt",
+        "10": "      1 RACE_FILE",
+        "37": "❯\u00a0",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "race-next": {
+        "12": "❯ RACE_NEXT",
+        "14": "● RACE_DONE"
+      }
+    }
+  },
+  "cases": [
+    {
+      "name": "kbq-digit1-1350",
+      "provider": {
+        "scripts": [
+          {
+            "messageId": "msg_toolu_kbq_digit1_1350_1",
+            "delayMs": 1600,
+            "tool": "Write",
+            "id": "toolu_kbq_digit1_1350_1",
+            "input": {
+              "file_path": "{ws}\\race.txt",
+              "content": "RACE_FILE\n"
+            }
+          },
+          {
+            "messageId": "msg_kbq_digit1_1350_2",
+            "text": "RACE_DONE"
+          },
+          {
+            "messageId": "msg_kbq_digit1_1350_3",
+            "text": "RACE_EXTRA"
+          }
+        ]
+      },
+      "sleepMs": 1350,
+      "runs": [
+        {
+          "run": 1,
+          "input": {
+            "keys": ["1"]
+          },
+          "timing": {
+            "afterEnterMs": 3857,
+            "requestToKeyMs": 3703,
+            "requestToFirstEventMs": 1603,
+            "waitForMatched": true
+          },
+          "beforeKey": "question",
+          "outcome": "accepted"
+        },
+        {
+          "run": 2,
+          "input": {
+            "keys": ["1"]
+          },
+          "timing": {
+            "afterEnterMs": 2027,
+            "requestToKeyMs": 1872,
+            "requestToFirstEventMs": 1604,
+            "questionChunkAfterKeyMs": 163,
+            "waitForMatched": true
+          },
+          "beforeKey": "busy",
+          "outcome": "accepted"
+        }
+      ],
+      "expect": {
+        "requests": 3,
+        "order": "title, main, main, title, main",
+        "characters": {
+          "system[2].text": 7384,
+          "messages[1]": 10366,
+          "titles": [
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 212,
+              "markers": ["PROMPT_RACE"]
+            },
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 212,
+              "markers": ["PROMPT_RACE"]
+            }
+          ]
+        },
+        "results": [
+          {
+            "request": 2,
+            "message": 3,
+            "block": 0,
+            "tool_use_id": "toolu_kbq_digit1_1350_1",
+            "type": "tool_result",
+            "content": "authorization/plan-mode-questions-120x40.json toolResults.toolu_plan_w1 for {ws}\\race.txt",
+            "characters": 173
+          }
+        ],
+        "next": "RACE_NEXT",
+        "workspaceAfterExit": ["race.txt"],
+        "raceTxtBytesUtf8": "RACE_FILE\n"
+      }
+    },
+    {
+      "name": "kbq-digit1-1550",
+      "provider": {
+        "scripts": [
+          {
+            "messageId": "msg_toolu_kbq_digit1_1550_1",
+            "delayMs": 1600,
+            "tool": "Write",
+            "id": "toolu_kbq_digit1_1550_1",
+            "input": {
+              "file_path": "{ws}\\race.txt",
+              "content": "RACE_FILE\n"
+            }
+          },
+          {
+            "messageId": "msg_kbq_digit1_1550_2",
+            "text": "RACE_DONE"
+          },
+          {
+            "messageId": "msg_kbq_digit1_1550_3",
+            "text": "RACE_EXTRA"
+          }
+        ]
+      },
+      "sleepMs": 1550,
+      "runs": [
+        {
+          "run": 1,
+          "input": {
+            "keys": ["1"]
+          },
+          "timing": {
+            "afterEnterMs": 4057,
+            "requestToKeyMs": 3902,
+            "requestToFirstEventMs": 1604,
+            "waitForMatched": true
+          },
+          "beforeKey": "question",
+          "outcome": "accepted"
+        },
+        {
+          "run": 2,
+          "input": {
+            "keys": ["1"]
+          },
+          "timing": {
+            "afterEnterMs": 4077,
+            "requestToKeyMs": 3918,
+            "requestToFirstEventMs": 1603,
+            "waitForMatched": true
+          },
+          "beforeKey": "question",
+          "outcome": "accepted"
+        }
+      ],
+      "expect": {
+        "requests": 3,
+        "order": "title, main, main, title, main",
+        "characters": {
+          "system[2].text": 7384,
+          "messages[1]": 10366,
+          "titles": [
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 212,
+              "markers": ["PROMPT_RACE"]
+            },
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 212,
+              "markers": ["PROMPT_RACE"]
+            }
+          ]
+        },
+        "results": [
+          {
+            "request": 2,
+            "message": 3,
+            "block": 0,
+            "tool_use_id": "toolu_kbq_digit1_1550_1",
+            "type": "tool_result",
+            "content": "authorization/plan-mode-questions-120x40.json toolResults.toolu_plan_w1 for {ws}\\race.txt",
+            "characters": 173
+          }
+        ],
+        "next": "RACE_NEXT",
+        "workspaceAfterExit": ["race.txt"],
+        "raceTxtBytesUtf8": "RACE_FILE\n"
+      }
+    },
+    {
+      "name": "kbq-digit1-pre",
+      "provider": {
+        "scripts": [
+          {
+            "messageId": "msg_toolu_kbq_digit1_600_1",
+            "delayMs": 1600,
+            "tool": "Write",
+            "id": "toolu_kbq_digit1_600_1",
+            "input": {
+              "file_path": "{ws}\\race.txt",
+              "content": "RACE_FILE\n"
+            }
+          },
+          {
+            "messageId": "msg_kbq_digit1_600_2",
+            "text": "RACE_DONE"
+          },
+          {
+            "messageId": "msg_kbq_digit1_600_3",
+            "text": "RACE_EXTRA"
+          }
+        ]
+      },
+      "sleepMs": 600,
+      "runs": [
+        {
+          "run": 1,
+          "input": {
+            "keys": ["1"]
+          },
+          "timing": {
+            "afterEnterMs": 1376,
+            "requestToKeyMs": 1214,
+            "requestToFirstEventMs": 1603,
+            "waitForMatched": true
+          },
+          "beforeKey": "busy",
+          "outcome": "draft"
+        }
+      ],
+      "expect": {
+        "requests": 2,
+        "order": "title, main, title, main",
+        "characters": {
+          "system[2].text": 7382,
+          "messages[1]": 10365,
+          "titles": [
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 212,
+              "markers": ["PROMPT_RACE"]
+            },
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 211,
+              "markers": ["1RACE_NEXT"]
+            }
+          ]
+        },
+        "results": [
+          {
+            "request": 2,
+            "message": 3,
+            "block": 0,
+            "tool_use_id": "toolu_kbq_digit1_600_1",
+            "type": "tool_result",
+            "content": "authorization/grep-glob-default-mode-120x40.json expected.rejection",
+            "characters": 225,
+            "is_error": true
+          }
+        ],
+        "workspaceAfterExit": []
+      }
+    },
+    {
+      "name": "kbq-enter-1350",
+      "provider": {
+        "scripts": [
+          {
+            "messageId": "msg_toolu_kbq_enter_1350_1",
+            "delayMs": 1600,
+            "tool": "Write",
+            "id": "toolu_kbq_enter_1350_1",
+            "input": {
+              "file_path": "{ws}\\race.txt",
+              "content": "RACE_FILE\n"
+            }
+          },
+          {
+            "messageId": "msg_kbq_enter_1350_2",
+            "text": "RACE_DONE"
+          },
+          {
+            "messageId": "msg_kbq_enter_1350_3",
+            "text": "RACE_EXTRA"
+          }
+        ]
+      },
+      "sleepMs": 1350,
+      "runs": [
+        {
+          "run": 1,
+          "input": {
+            "keys": ["Enter"]
+          },
+          "timing": {
+            "afterEnterMs": 3441,
+            "requestToKeyMs": 3288,
+            "requestToFirstEventMs": 1603,
+            "waitForMatched": true
+          },
+          "beforeKey": "question",
+          "outcome": "accepted"
+        },
+        {
+          "run": 2,
+          "input": {
+            "keys": ["Enter"]
+          },
+          "timing": {
+            "afterEnterMs": 2219,
+            "requestToKeyMs": 2049,
+            "requestToFirstEventMs": 1604,
+            "waitForMatched": true
+          },
+          "beforeKey": "question",
+          "outcome": "accepted"
+        }
+      ],
+      "expect": {
+        "requests": 3,
+        "order": "title, main, main, title, main",
+        "characters": {
+          "system[2].text": 7382,
+          "messages[1]": 10365,
+          "titles": [
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 212,
+              "markers": ["PROMPT_RACE"]
+            },
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 212,
+              "markers": ["PROMPT_RACE"]
+            }
+          ]
+        },
+        "results": [
+          {
+            "request": 2,
+            "message": 3,
+            "block": 0,
+            "tool_use_id": "toolu_kbq_enter_1350_1",
+            "type": "tool_result",
+            "content": "authorization/plan-mode-questions-120x40.json toolResults.toolu_plan_w1 for {ws}\\race.txt",
+            "characters": 172
+          }
+        ],
+        "next": "RACE_NEXT",
+        "workspaceAfterExit": ["race.txt"],
+        "raceTxtBytesUtf8": "RACE_FILE\n"
+      }
+    },
+    {
+      "name": "kbq-enter-1550",
+      "provider": {
+        "scripts": [
+          {
+            "messageId": "msg_toolu_kbq_enter_1550_1",
+            "delayMs": 1600,
+            "tool": "Write",
+            "id": "toolu_kbq_enter_1550_1",
+            "input": {
+              "file_path": "{ws}\\race.txt",
+              "content": "RACE_FILE\n"
+            }
+          },
+          {
+            "messageId": "msg_kbq_enter_1550_2",
+            "text": "RACE_DONE"
+          },
+          {
+            "messageId": "msg_kbq_enter_1550_3",
+            "text": "RACE_EXTRA"
+          }
+        ]
+      },
+      "sleepMs": 1550,
+      "runs": [
+        {
+          "run": 1,
+          "input": {
+            "keys": ["Enter"]
+          },
+          "timing": {
+            "afterEnterMs": 2630,
+            "requestToKeyMs": 2478,
+            "requestToFirstEventMs": 1604,
+            "waitForMatched": true
+          },
+          "beforeKey": "question",
+          "outcome": "accepted"
+        },
+        {
+          "run": 2,
+          "input": {
+            "keys": ["Enter"]
+          },
+          "timing": {
+            "afterEnterMs": 4080,
+            "requestToKeyMs": 3904,
+            "requestToFirstEventMs": 1604,
+            "waitForMatched": true
+          },
+          "beforeKey": "question",
+          "outcome": "accepted"
+        }
+      ],
+      "expect": {
+        "requests": 3,
+        "order": "title, main, main, title, main",
+        "characters": {
+          "system[2].text": 7382,
+          "messages[1]": 10365,
+          "titles": [
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 212,
+              "markers": ["PROMPT_RACE"]
+            },
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 212,
+              "markers": ["PROMPT_RACE"]
+            }
+          ]
+        },
+        "results": [
+          {
+            "request": 2,
+            "message": 3,
+            "block": 0,
+            "tool_use_id": "toolu_kbq_enter_1550_1",
+            "type": "tool_result",
+            "content": "authorization/plan-mode-questions-120x40.json toolResults.toolu_plan_w1 for {ws}\\race.txt",
+            "characters": 172
+          }
+        ],
+        "next": "RACE_NEXT",
+        "workspaceAfterExit": ["race.txt"],
+        "raceTxtBytesUtf8": "RACE_FILE\n"
+      }
+    },
+    {
+      "name": "kbq-enter-pre",
+      "provider": {
+        "scripts": [
+          {
+            "messageId": "msg_toolu_kbq_enter_600_1",
+            "delayMs": 1600,
+            "tool": "Write",
+            "id": "toolu_kbq_enter_600_1",
+            "input": {
+              "file_path": "{ws}\\race.txt",
+              "content": "RACE_FILE\n"
+            }
+          },
+          {
+            "messageId": "msg_kbq_enter_600_2",
+            "text": "RACE_DONE"
+          },
+          {
+            "messageId": "msg_kbq_enter_600_3",
+            "text": "RACE_EXTRA"
+          }
+        ]
+      },
+      "sleepMs": 600,
+      "runs": [
+        {
+          "run": 1,
+          "input": {
+            "keys": ["Enter"]
+          },
+          "timing": {
+            "afterEnterMs": 2666,
+            "requestToKeyMs": 2504,
+            "requestToFirstEventMs": 1605,
+            "waitForMatched": true
+          },
+          "beforeKey": "question",
+          "outcome": "accepted"
+        }
+      ],
+      "expect": {
+        "requests": 3,
+        "order": "title, main, main, title, main",
+        "characters": {
+          "system[2].text": 7380,
+          "messages[1]": 10364,
+          "titles": [
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 212,
+              "markers": ["PROMPT_RACE"]
+            },
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 212,
+              "markers": ["PROMPT_RACE"]
+            }
+          ]
+        },
+        "results": [
+          {
+            "request": 2,
+            "message": 3,
+            "block": 0,
+            "tool_use_id": "toolu_kbq_enter_600_1",
+            "type": "tool_result",
+            "content": "authorization/plan-mode-questions-120x40.json toolResults.toolu_plan_w1 for {ws}\\race.txt",
+            "characters": 171
+          }
+        ],
+        "next": "RACE_NEXT",
+        "workspaceAfterExit": ["race.txt"],
+        "raceTxtBytesUtf8": "RACE_FILE\n"
+      }
+    },
+    {
+      "name": "kbq-esc-1350",
+      "provider": {
+        "scripts": [
+          {
+            "messageId": "msg_toolu_kbq_esc_1350_1",
+            "delayMs": 1600,
+            "tool": "Write",
+            "id": "toolu_kbq_esc_1350_1",
+            "input": {
+              "file_path": "{ws}\\race.txt",
+              "content": "RACE_FILE\n"
+            }
+          },
+          {
+            "messageId": "msg_kbq_esc_1350_2",
+            "text": "RACE_DONE"
+          },
+          {
+            "messageId": "msg_kbq_esc_1350_3",
+            "text": "RACE_EXTRA"
+          }
+        ]
+      },
+      "sleepMs": 1350,
+      "runs": [
+        {
+          "run": 1,
+          "input": {
+            "keys": ["Escape"]
+          },
+          "timing": {
+            "afterEnterMs": 2843,
+            "requestToKeyMs": 2697,
+            "requestToFirstEventMs": 1604,
+            "waitForMatched": false
+          },
+          "beforeKey": "question",
+          "outcome": "rejected"
+        },
+        {
+          "run": 2,
+          "input": {
+            "keys": ["Escape"]
+          },
+          "timing": {
+            "afterEnterMs": 2060,
+            "requestToKeyMs": 1909,
+            "requestToFirstEventMs": 1603,
+            "questionChunkAfterKeyMs": 24,
+            "waitForMatched": false
+          },
+          "beforeKey": "busy",
+          "outcome": "rejected"
+        }
+      ],
+      "expect": {
+        "requests": 2,
+        "order": "title, main, title, main",
+        "characters": {
+          "system[2].text": 7378,
+          "messages[1]": 10363,
+          "titles": [
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 212,
+              "markers": ["PROMPT_RACE"]
+            },
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 212,
+              "markers": ["PROMPT_RACE"]
+            }
+          ]
+        },
+        "results": [
+          {
+            "request": 2,
+            "message": 3,
+            "block": 0,
+            "tool_use_id": "toolu_kbq_esc_1350_1",
+            "type": "tool_result",
+            "content": "authorization/grep-glob-default-mode-120x40.json expected.rejection",
+            "characters": 225,
+            "is_error": true
+          }
+        ],
+        "workspaceAfterExit": []
+      }
+    },
+    {
+      "name": "kbq-esc-1550",
+      "provider": {
+        "scripts": [
+          {
+            "messageId": "msg_toolu_kbq_esc_1550_1",
+            "delayMs": 1600,
+            "tool": "Write",
+            "id": "toolu_kbq_esc_1550_1",
+            "input": {
+              "file_path": "{ws}\\race.txt",
+              "content": "RACE_FILE\n"
+            }
+          },
+          {
+            "messageId": "msg_kbq_esc_1550_2",
+            "text": "RACE_DONE"
+          },
+          {
+            "messageId": "msg_kbq_esc_1550_3",
+            "text": "RACE_EXTRA"
+          }
+        ]
+      },
+      "sleepMs": 1550,
+      "runs": [
+        {
+          "run": 1,
+          "input": {
+            "keys": ["Escape"]
+          },
+          "timing": {
+            "afterEnterMs": 4063,
+            "requestToKeyMs": 3903,
+            "requestToFirstEventMs": 1604,
+            "waitForMatched": false
+          },
+          "beforeKey": "question",
+          "outcome": "rejected"
+        },
+        {
+          "run": 2,
+          "input": {
+            "keys": ["Escape"]
+          },
+          "timing": {
+            "afterEnterMs": 3570,
+            "requestToKeyMs": 3409,
+            "requestToFirstEventMs": 1605,
+            "waitForMatched": false
+          },
+          "beforeKey": "question",
+          "outcome": "rejected"
+        }
+      ],
+      "expect": {
+        "requests": 2,
+        "order": "title, main, title, main",
+        "characters": {
+          "system[2].text": 7378,
+          "messages[1]": 10363,
+          "titles": [
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 212,
+              "markers": ["PROMPT_RACE"]
+            },
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 212,
+              "markers": ["PROMPT_RACE"]
+            }
+          ]
+        },
+        "results": [
+          {
+            "request": 2,
+            "message": 3,
+            "block": 0,
+            "tool_use_id": "toolu_kbq_esc_1550_1",
+            "type": "tool_result",
+            "content": "authorization/grep-glob-default-mode-120x40.json expected.rejection",
+            "characters": 225,
+            "is_error": true
+          }
+        ],
+        "workspaceAfterExit": []
+      }
+    },
+    {
+      "name": "kbq-esc-pre",
+      "provider": {
+        "scripts": [
+          {
+            "messageId": "msg_toolu_kbq_esc_600_1",
+            "delayMs": 1600,
+            "tool": "Write",
+            "id": "toolu_kbq_esc_600_1",
+            "input": {
+              "file_path": "{ws}\\race.txt",
+              "content": "RACE_FILE\n"
+            }
+          },
+          {
+            "messageId": "msg_kbq_esc_600_2",
+            "text": "RACE_DONE"
+          },
+          {
+            "messageId": "msg_kbq_esc_600_3",
+            "text": "RACE_EXTRA"
+          }
+        ]
+      },
+      "sleepMs": 600,
+      "runs": [
+        {
+          "run": 1,
+          "input": {
+            "keys": ["Escape"]
+          },
+          "timing": {
+            "afterEnterMs": 2550,
+            "requestToKeyMs": 2404,
+            "requestToFirstEventMs": 1603,
+            "waitForMatched": false
+          },
+          "beforeKey": "question",
+          "outcome": "rejected"
+        }
+      ],
+      "expect": {
+        "requests": 2,
+        "order": "title, main, title, main",
+        "characters": {
+          "system[2].text": 7376,
+          "messages[1]": 10362,
+          "titles": [
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 212,
+              "markers": ["PROMPT_RACE"]
+            },
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 212,
+              "markers": ["PROMPT_RACE"]
+            }
+          ]
+        },
+        "results": [
+          {
+            "request": 2,
+            "message": 3,
+            "block": 0,
+            "tool_use_id": "toolu_kbq_esc_600_1",
+            "type": "tool_result",
+            "content": "authorization/grep-glob-default-mode-120x40.json expected.rejection",
+            "characters": 225,
+            "is_error": true
+          }
+        ],
+        "workspaceAfterExit": []
+      }
+    },
+    {
+      "name": "kbq-paste-1350",
+      "provider": {
+        "scripts": [
+          {
+            "messageId": "msg_toolu_kbq_paste_1350_1",
+            "delayMs": 1600,
+            "tool": "Write",
+            "id": "toolu_kbq_paste_1350_1",
+            "input": {
+              "file_path": "{ws}\\race.txt",
+              "content": "RACE_FILE\n"
+            }
+          },
+          {
+            "messageId": "msg_kbq_paste_1350_2",
+            "text": "RACE_DONE"
+          },
+          {
+            "messageId": "msg_kbq_paste_1350_3",
+            "text": "RACE_EXTRA"
+          }
+        ]
+      },
+      "sleepMs": 1350,
+      "runs": [
+        {
+          "run": 1,
+          "input": {
+            "text": "1\nRACE_PASTE"
+          },
+          "timing": {
+            "afterEnterMs": 3357,
+            "requestToKeyMs": 3201,
+            "requestToFirstEventMs": 1603,
+            "waitForMatched": true
+          },
+          "beforeKey": "question",
+          "outcome": "text",
+          "expect": {
+            "requests": 3,
+            "order": "title, main, main, title, main",
+            "characters": {
+              "system[2].text": 7382,
+              "messages[1]": 10365,
+              "titles": [
+                {
+                  "system": [70, 57, 3059],
+                  "messages[0].content[0].text": 212,
+                  "markers": ["PROMPT_RACE"]
+                },
+                {
+                  "system": [70, 57, 3059],
+                  "messages[0].content[0].text": 220,
+                  "markers": ["RACE_PASTERACE_NEXT"]
+                }
+              ]
+            },
+            "results": [
+              {
+                "request": 2,
+                "message": 3,
+                "block": 0,
+                "tool_use_id": "toolu_kbq_paste_1350_1",
+                "type": "tool_result",
+                "content": "authorization/plan-mode-questions-120x40.json toolResults.toolu_plan_w1 for {ws}\\race.txt",
+                "characters": 172
+              }
+            ],
+            "next": "\nRACE_PASTERACE_NEXT",
+            "workspaceAfterExit": ["race.txt"],
+            "raceTxtBytesUtf8": "RACE_FILE\n"
+          }
+        },
+        {
+          "run": 2,
+          "input": {
+            "paste": "1\nRACE_PASTE",
+            "bracketed": true
+          },
+          "timing": {
+            "afterEnterMs": 3348,
+            "requestToKeyMs": 3182,
+            "requestToFirstEventMs": 1604,
+            "waitForMatched": true
+          },
+          "beforeKey": "question",
+          "outcome": "bracketed",
+          "expect": {
+            "requests": 2,
+            "order": "title, main, title, main",
+            "characters": {
+              "system[2].text": 7382,
+              "messages[1]": 10365,
+              "titles": [
+                {
+                  "system": [70, 57, 3059],
+                  "messages[0].content[0].text": 212,
+                  "markers": ["PROMPT_RACE"]
+                },
+                {
+                  "system": [70, 57, 3059],
+                  "messages[0].content[0].text": 212,
+                  "markers": ["PROMPT_RACE"]
+                }
+              ]
+            },
+            "results": [
+              {
+                "request": 2,
+                "message": 3,
+                "block": 0,
+                "tool_use_id": "toolu_kbq_paste_1350_1",
+                "type": "tool_result",
+                "content": "authorization/grep-glob-default-mode-120x40.json expected.rejection",
+                "characters": 225,
+                "is_error": true
+              }
+            ],
+            "workspaceAfterExit": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "kbq-paste-1550",
+      "provider": {
+        "scripts": [
+          {
+            "messageId": "msg_toolu_kbq_paste_1550_1",
+            "delayMs": 1600,
+            "tool": "Write",
+            "id": "toolu_kbq_paste_1550_1",
+            "input": {
+              "file_path": "{ws}\\race.txt",
+              "content": "RACE_FILE\n"
+            }
+          },
+          {
+            "messageId": "msg_kbq_paste_1550_2",
+            "text": "RACE_DONE"
+          },
+          {
+            "messageId": "msg_kbq_paste_1550_3",
+            "text": "RACE_EXTRA"
+          }
+        ]
+      },
+      "sleepMs": 1550,
+      "runs": [
+        {
+          "run": 1,
+          "input": {
+            "text": "1\nRACE_PASTE"
+          },
+          "timing": {
+            "afterEnterMs": 3670,
+            "requestToKeyMs": 3456,
+            "requestToFirstEventMs": 1605,
+            "waitForMatched": true
+          },
+          "beforeKey": "question",
+          "outcome": "text",
+          "expect": {
+            "requests": 3,
+            "order": "title, main, main, title, main",
+            "characters": {
+              "system[2].text": 7382,
+              "messages[1]": 10365,
+              "titles": [
+                {
+                  "system": [70, 57, 3059],
+                  "messages[0].content[0].text": 212,
+                  "markers": ["PROMPT_RACE"]
+                },
+                {
+                  "system": [70, 57, 3059],
+                  "messages[0].content[0].text": 220,
+                  "markers": ["RACE_PASTERACE_NEXT"]
+                }
+              ]
+            },
+            "results": [
+              {
+                "request": 2,
+                "message": 3,
+                "block": 0,
+                "tool_use_id": "toolu_kbq_paste_1550_1",
+                "type": "tool_result",
+                "content": "authorization/plan-mode-questions-120x40.json toolResults.toolu_plan_w1 for {ws}\\race.txt",
+                "characters": 172
+              }
+            ],
+            "next": "\nRACE_PASTERACE_NEXT",
+            "workspaceAfterExit": ["race.txt"],
+            "raceTxtBytesUtf8": "RACE_FILE\n"
+          }
+        },
+        {
+          "run": 2,
+          "input": {
+            "paste": "1\nRACE_PASTE",
+            "bracketed": true
+          },
+          "timing": {
+            "afterEnterMs": 2416,
+            "requestToKeyMs": 2262,
+            "requestToFirstEventMs": 1604,
+            "waitForMatched": true
+          },
+          "beforeKey": "question",
+          "outcome": "bracketed",
+          "expect": {
+            "requests": 2,
+            "order": "title, main, title, main",
+            "characters": {
+              "system[2].text": 7382,
+              "messages[1]": 10365,
+              "titles": [
+                {
+                  "system": [70, 57, 3059],
+                  "messages[0].content[0].text": 212,
+                  "markers": ["PROMPT_RACE"]
+                },
+                {
+                  "system": [70, 57, 3059],
+                  "messages[0].content[0].text": 212,
+                  "markers": ["PROMPT_RACE"]
+                }
+              ]
+            },
+            "results": [
+              {
+                "request": 2,
+                "message": 3,
+                "block": 0,
+                "tool_use_id": "toolu_kbq_paste_1550_1",
+                "type": "tool_result",
+                "content": "authorization/grep-glob-default-mode-120x40.json expected.rejection",
+                "characters": 225,
+                "is_error": true
+              }
+            ],
+            "workspaceAfterExit": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "kbq-paste-pre",
+      "provider": {
+        "scripts": [
+          {
+            "messageId": "msg_toolu_kbq_paste_600_1",
+            "delayMs": 1600,
+            "tool": "Write",
+            "id": "toolu_kbq_paste_600_1",
+            "input": {
+              "file_path": "{ws}\\race.txt",
+              "content": "RACE_FILE\n"
+            }
+          },
+          {
+            "messageId": "msg_kbq_paste_600_2",
+            "text": "RACE_DONE"
+          },
+          {
+            "messageId": "msg_kbq_paste_600_3",
+            "text": "RACE_EXTRA"
+          }
+        ]
+      },
+      "sleepMs": 600,
+      "runs": [
+        {
+          "run": 1,
+          "input": {
+            "paste": "1\nRACE_PASTE",
+            "bracketed": true
+          },
+          "timing": {
+            "afterEnterMs": 2112,
+            "requestToKeyMs": 1963,
+            "requestToFirstEventMs": 1603,
+            "waitForMatched": true
+          },
+          "beforeKey": "question",
+          "outcome": "bracketed"
+        }
+      ],
+      "expect": {
+        "requests": 2,
+        "order": "title, main, title, main",
+        "characters": {
+          "system[2].text": 7380,
+          "messages[1]": 10364,
+          "titles": [
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 212,
+              "markers": ["PROMPT_RACE"]
+            },
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 212,
+              "markers": ["PROMPT_RACE"]
+            }
+          ]
+        },
+        "results": [
+          {
+            "request": 2,
+            "message": 3,
+            "block": 0,
+            "tool_use_id": "toolu_kbq_paste_600_1",
+            "type": "tool_result",
+            "content": "authorization/grep-glob-default-mode-120x40.json expected.rejection",
+            "characters": 225,
+            "is_error": true
+          }
+        ],
+        "workspaceAfterExit": []
+      }
+    }
+  ],
+  "expected": {
+    "rule": "In kbq-digit1-pre, the next submission after the rejected Write was 1RACE_NEXT. All other single digits and Enter inputs accepted. Escape rejected. One unbracketed text write accepted with 1 and left the newline and RACE_PASTE. Bracketed paste left the question open until cleanup Escape.",
+    "providerRequests": "Request 2 replays reply 1 in messages[2].content[0]. After acceptance it goes out automatically and receives RACE_DONE. Request 3 replays that text at messages[4].content[0] with next at messages[5].content[0], then receives RACE_EXTRA. After rejection request 2 waits for the next prompt, with the result, authorization/grep-glob-default-mode-120x40.json expected.marker and next in messages[3].content[0..2].",
+    "files": "Every created race.txt has 10 bytes. Empty workspace means no race.txt.",
+    "timing": "Run 2 of kbq-digit1-1350 and kbq-esc-1350 sent input before the first captured question text. Both keys affected the Write. The logs do not locate the internal instant of key handling."
+  },
+  "identity": {
+    "substitutions": [],
+    "undecided": {}
+  },
+  "normalizations": [
+    "The workspace {ws} is {home}\\ws and {profile} is {home}\\profile. {home} replaces the run directory in Windows paths. {dummyKey}, {mockPort}, {proxyPort} and {wtSession} replace the credential, loopback ports and WT_SESSION value.",
+    "Rows, columns, messages and blocks count from zero. Only selected settled rows are listed. Keep U+00A0. Main requests count from one, excluding titles. Character counts precede path substitution. Ignore cache_control.",
+    "Write success follows authorization/plan-mode-questions-120x40.json toolResults.toolu_plan_w1 with the named file under {ws}. is_error is absent.",
+    "beforeKey and outcome refer to screens. Where expect is shared it applies to both runs. Only changed rows follow each initial snapshot.",
+    "afterEnterMs uses input records. requestToKeyMs subtracts mock request 1 tMs from capture input atMs, an approximate offset across clocks. requestToFirstEventMs uses the mock clock. questionChunkAfterKeyMs uses the input and first raw output chunk containing the question on the same capture clock."
+  ],
+  "coverage": "One run each for the four -pre cases and two each for all eight 1350 and 1550 cases. The paired digit, Enter and Escape outcomes agree. Both paste pairs differ by input encoding and outcome. Only digit1-pre shows input during the hold. No held Enter, Escape or bracketed paste outcome, exact input cutoff or synchronized clock offset established."
+}

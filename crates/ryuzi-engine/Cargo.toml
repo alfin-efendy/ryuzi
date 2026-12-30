@@ -1,0 +1,101 @@
+[package]
+name = "ryuzi-engine"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[features]
+testing = []
+
+[dependencies]
+base64 = "0.22.1"
+url.workspace = true
+idna = "1.1.0"
+# UTS #46 mapping for domain globs before comparing them with parsed host labels.
+icu_normalizer = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
+form_urlencoded.workspace = true
+ring.workspace = true
+tokio = { version = "1", features = ["rt", "time"] }
+futures-util = "0.3"
+# Ripgrep's own walker, for the Grep and Glob tools: its ignore files, hidden files, file types
+# and --glob overrides, with ripgrep's error texts (tests/fixtures/context/grep-tool-results-print.json).
+ignore = "0.4.25"
+# Uses the system trust store, including SChannel on Windows.
+native-tls = "0.2.18"
+# Ripgrep's regular expressions, for the Grep tool: its syntax and its parse errors.
+regex.workspace = true
+# The parser under `regex`, for ripgrep's refusal of a line end in a pattern outside multiline
+# mode (tests/fixtures/context/grep-tool-results-more-print.json).
+regex-syntax = "0.8.12"
+# preserve_order keeps the keys of a rewritten .ryuzi.json in their place.
+serde_json.workspace = true
+# Graphemes, for cutting the header's path by whole clusters; already built for ratatui.
+unicode-segmentation.workspace = true
+# Cell widths: a scheduled prompt cut to its row as the shell measures it, and the cells a
+# character takes on a background Session's screen; already built for ratatui.
+unicode-width = "0.2.0"
+time = { version = "0.3.53", features = ["parsing"] }
+# IANA `timeZone` names for the transcript clocks, from the bundled database only (ADR 0086): no
+# system zone lookup and no host zoneinfo.
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
+flate2.workspace = true
+brotli-decompressor = "6.4.2"
+http = "1.6.0"
+htmd = "0.7.0"
+# Bounded decoding for WebFetch responses with Content-Encoding: compress.
+oxiarc-lzw.workspace = true
+# QuickJS for workflow scripts (ADR 0088), at the version and with the features of the shell's
+# highlighter (ADR 0085), which keeps an engine of its own.
+rquickjs = "0.15.0"
+# Pictures scaled to the reference's limits before they enter a conversation (ADR 0095): the four
+# formats the reference sends, nothing else.
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+
+[target.'cfg(unix)'.dependencies]
+# Poll and count raw terminal bytes at a screen handoff.
+libc.workspace = true
+# Remember even a transient resize while waiting for history consent.
+signal-hook.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+clipboard-win = "5.5.0"
+# The volume and file index distinguish hard links from separate prompt files.
+winapi-util = "0.1.11"
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Security_Authorization",
+    "Win32_System_Pipes",
+    "Win32_System_Console",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_IO",
+    "Win32_System_JobObjects",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+] }
+
+[target.'cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))'.dependencies]
+# Exclusive publication on volumes without hard links.
+rustix = { version = "1.1.6", features = ["fs"] }
+
+# TLS/HTTP2 shape matching the OpenCode CLI, for the OpenCode Free lane only: its free tier keys on the
+# CLI's fingerprint (ClientHello cipher list, HTTP/2), which the platform stacks
+# (SChannel) and a plain BoringSSL handshake do not match. Pinned to the RC because
+# every stable wreq/rquest release was yanked from crates.io.
+#
+# On Linux, BoringSSL (btls-sys through wreq) and the system OpenSSL
+# (openssl-sys through native-tls) both provide libssl, and the linker picks
+# BoringSSL's archive, which lacks OpenSSL's SSL_read_ex family, so the final
+# link fails. The prefix-symbols feature renames BoringSSL's symbols out of
+# the way (it needs `nm` and `objcopy` at build time). It stays Linux-only:
+# btls-sys skips the renaming on Windows and macOS while still prefixing its
+# bindings there, so enabling it elsewhere breaks the link.
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+wreq = { version = "=6.0.0-rc.31", features = ["stream"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+wreq = { version = "=6.0.0-rc.31", features = ["stream", "prefix-symbols"] }
+
+[dev-dependencies]
+rcgen.workspace = true
+rustls.workspace = true
+socket2 = "0.6"

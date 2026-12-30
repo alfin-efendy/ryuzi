@@ -1,0 +1,84 @@
+{
+  "case": "resize-with-draft",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "d952aba5-dd8e-4af8-a720-4179c4ce58ff",
+  "earlierEvidence": {
+    "b9993f29-67b4-40a7-8e70-9e4241ac5180": "the first measurement, four runs with the same two path lengths. Only .claude, CLAUDE.md and CLAUDE.local.md were ruled out in its ancestors. The wave 3 runs (evidenceId) agree with every expectation it backed"
+  },
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself. The harness screen does not reflow on resize, so these rows are what conhost and the app redrew",
+  "conditions": [
+    "same environment as fixtures/terminal/first-run-120x40.json. In the wave 3 runs every directory of a run lies under one probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in that root or any ancestor",
+    "the program runs under cmd.exe after 45 marker lines (shell-line-1 to shell-line-45), so there is real shell scrollback",
+    "launch 1 is a first run that resizes while the theme picker is open; launch 2 reuses that profile and workspace",
+    "the case was run with two workspace path lengths: 93 characters, so that '{logo} {workspace}' is wider than 76 cells at 80 columns, and 27 characters, so that it fits"
+  ],
+  "argv": [],
+  "stdinUtf8": null,
+  "launches": [
+    {
+      "name": "resize while the theme picker is focused",
+      "keys": ["start at 120x40", "Down", "resize 80x24", "resize 120x40", "Up", "Enter"],
+      "expect": {
+        "at80x24": "the picker is redrawn in the narrow layout of first-run-80x24 (no welcome art; 'Welcome to {productName} v{version}' on row 0, ' Let's get started.' on row 2). The focus stays on the second option",
+        "backAt120x40": "the picker is redrawn with the art and the focus still on the second option, and Up then Enter continue onboarding as in first-run-120x40",
+        "scrollback": "the harness count grew by two at the shrink and did not change afterwards. Because the harness does not reflow, this count is not part of the expectation"
+      }
+    },
+    {
+      "name": "resize the composer with a two-line draft",
+      "size": { "columns": 120, "rows": 40 },
+      "keys": [{ "text": "first line 漢字 👍" }, "Ctrl+J", { "text": "second line followed by 'wrap-me ' fourteen times" }, "resize 80x24", "resize 120x40", "Left", "Ctrl+C", "Ctrl+C"],
+      "expect": {
+        "before": {
+          "draftRows": ["❯ first line 漢字 👍", "  second line wrap-me wrap-me wrap-me wrap-me wrap-me wrap-me wrap-me wrap-me wrap-me wrap-me wrap-me wrap-me wrap-me", "  wrap-me"],
+          "drawnCursor": { "row": 37, "column": 10 }
+        },
+        "at80x24": {
+          "buffer": "alternate",
+          "rows": {
+            "3": "{logo} {workspace}, cut so that the row is 76 cells wide including a final … only when the row would otherwise be wider than 76 cells: the 93-character path was cut, the 27-character path was not",
+            "17": "{indicator}",
+            "18": "{ruleFullWidth}",
+            "19": "❯ first line 漢字 👍",
+            "20": "  second line wrap-me wrap-me wrap-me wrap-me wrap-me wrap-me wrap-me wrap-me",
+            "21": "  wrap-me wrap-me wrap-me wrap-me wrap-me wrap-me",
+            "22": "{ruleFullWidth}",
+            "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "drawnCursor": { "row": 21, "column": 50 },
+          "note": "the draft is rewrapped to 76 cells and the drawn cursor stays at the end of the draft. Nothing is duplicated"
+        },
+        "backAt120x40": "the draft rows and the drawn cursor are identical to 'before' (row 37, column 10)",
+        "afterLeft": { "drawnCursor": { "row": 37, "column": 9 } },
+        "afterFirstCtrlC": { "draftRows": ["❯ "], "footer": "  Press Ctrl-C again to exit" },
+        "afterSecondCtrlC": {
+          "exitCode": 0,
+          "buffer": "main",
+          "cursor": { "visible": true, "row": 39, "column": 0 },
+          "mainScreen": "shell-line-7 to shell-line-45 on rows 0-38",
+          "scrollback": "shell-line-1 to shell-line-6. All 45 marker lines appear exactly once and nothing from the session leaks onto the main screen; no resume hint, because nothing was submitted"
+        }
+      }
+    }
+  ],
+  "normalizations": [
+    "Placeholders as in first-run-120x40.json; {padTo78} pads with spaces so that the row is 78 cells wide.",
+    "{indicator} is the row above the composer's top rule: either the transient hint '{padTo78}ctrl+g to edit in Notepad' or '{padTo78}◐ medium · /effort'. Which one shows follows the editor-hint rule of fixtures/terminal/composer-editing-80x24.json (timedEffects.editorHint), timed from the Ctrl+J and not from the resize: the hint is drawn within 0.2 s of the Ctrl+J and shown until 5.0 s after it, and the effort notice it displaced then returns. Either value is accepted at the 80x24 snapshot; the moment of the change is compared only in the composer-editing fixtures. Observed in the four wave 3 runs (not compared): the shrink step settled 3.64-3.68 s after the Ctrl+J, a snapshot 4.15-4.20 s after it showed the hint, the hint was replaced 5018-5023 ms after it, and the snapshot 7.67-7.72 s after it showed the effort indicator.",
+    "Rows of the alternate screen after a resize are compared only after the app's redraw settles; intermediate frames and byte sequences are not compared.",
+    "This fixture lists no file changes. transientFiles is recorded, not compared (ADR 0015)."
+  ],
+  "transientFiles": {
+    "rule": "ADR 0015: observed, not compared",
+    "evidenceId": "d952aba5-dd8e-4af8-a720-4179c4ce58ff",
+    "reReadIn": "325ce115-577a-4221-b1f8-1dc7e26da03f, _ana/existing-composer-classic-resize.json (wave 4 re-read of the four runs; no new probe)",
+    "reference": "milliseconds from the arrival of the chunk holding the composer's first frame of the resized launch, which came 447-491 ms after start; a change seen in a snapshot is written (previous snapshot, this snapshot]",
+    "observed": {
+      "sessions/{pid}.{hash}.key and sessions/{pid}.json": "both present in the first snapshot, taken 604-615 ms after the first frame; neither changed during the resizes; both removed in the exit step, within (14046, 14636] to (14111, 14699]",
+      ".claude.json boot write": "within the step that spans 10 s after the first frame, (9360, 12373] to (9408, 12417]",
+      "launch 1": "as in fixtures/terminal/first-run-120x40.json transientFiles: the key file by the theme picker's snapshot, sessions/{pid}.json added within the trust acceptance step, (-263, 1424] to (-245, 1937], both removed at exit"
+    }
+  },
+  "coverage": "Wave 3 re-measured the case in four runs in separate fresh profiles under the probe root, two per path length (evidenceId). They agreed with every expectation above and with each other on every step; the earlier evidence b9993f29 agrees. Unverified: how Windows Terminal itself reflows its own buffer and scrollback on resize, because the harness screen model truncates and pads instead of reflowing."
+}

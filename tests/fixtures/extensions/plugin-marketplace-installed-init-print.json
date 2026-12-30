@@ -1,0 +1,671 @@
+{
+  "case": "plugin-marketplace-installed-init-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "0096eaf2-7b23-4fbe-b5fd-a35f567e247a",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Each variant starts in a fresh trusted Workspace {ws} under its own home with separate profile, AppData and temp folders. Launches of a variant share those folders. No keys were sent.",
+    "The profile seed has only projects[\"{wsFwd}\"].hasTrustDialogAccepted true in .claude.json and {\"disableAutoMode\":\"disable\"} in settings.json. No project settings, installed record or cache is seeded.",
+    "PATH contains system32, Windows, Wbem and WindowsPowerShell in that order. The HTTP proxies point to a dead loopback port. ANTHROPIC_BASE_URL points to the loopback mock Provider.",
+    "Inside the command sandbox, run the prep install and then the print argv in the same Workspace and profile. The install sent no request. Only the print launch used the queue.",
+    "Provider args specify replay of the scripted event file with the specified title fallback. No title request was captured. Each mock log contains a single request and one completed six-event response."
+  ],
+  "comparatorEnvironment": "As in fixtures/extensions/plugin-marketplace-entry-paths-print.json#/comparatorEnvironment.",
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse"
+    ],
+    "scriptedReplies": [
+      {
+        "file": "queue-1.sse",
+        "events": [
+          {
+            "type": "message_start",
+            "message": {
+              "id": "msg_init_1",
+              "type": "message",
+              "role": "assistant",
+              "model": "{{model}}",
+              "content": [],
+              "stop_reason": null,
+              "stop_sequence": null,
+              "usage": {
+                "input_tokens": 12,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 1
+              }
+            }
+          },
+          {
+            "type": "content_block_start",
+            "index": 0,
+            "content_block": {
+              "type": "text",
+              "text": ""
+            }
+          },
+          {
+            "type": "content_block_delta",
+            "index": 0,
+            "delta": {
+              "type": "text_delta",
+              "text": "INSTALLED_REPLY"
+            }
+          },
+          {
+            "type": "content_block_stop",
+            "index": 0
+          },
+          {
+            "type": "message_delta",
+            "delta": {
+              "stop_reason": "end_turn",
+              "stop_sequence": null
+            },
+            "usage": {
+              "output_tokens": 5
+            }
+          },
+          {
+            "type": "message_stop"
+          }
+        ]
+      }
+    ]
+  },
+  "contributions": {
+    "seed": "As in fixtures/extensions/plugin-marketplace-entry-paths-print.json#/contributions with the changes given for each variant.",
+    "note": "source and entryVersion set the first marketplace entry. manifestVersion sets the plugin manifest version. A null input version denotes an omitted member."
+  },
+  "argv": [
+    "-p",
+    "INSTALLED_PROMPT",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "installed-init-path",
+      "prep": [
+        {
+          "argv": [
+            "plugin",
+            "install",
+            "c10-plugin@c10-market"
+          ],
+          "stdoutUtf8": "As in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/1/stdoutUtf8",
+          "stderrUtf8": "",
+          "exitCode": 0,
+          "providerRequests": 0
+        }
+      ],
+      "variants": [
+        {
+          "name": "ip-trailing-slash",
+          "source": "./plugins/c10-plugin/",
+          "entryVersion": null,
+          "manifestVersion": "1.0.0",
+          "expect": {
+            "init": {
+              "plugins": [
+                {
+                  "name": "c10-plugin",
+                  "path": "{ws}\\market\\plugins\\c10-plugin\\",
+                  "source": "c10-plugin@c10-market",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "request": {
+              "systemTextLengths": [
+                74,
+                62,
+                7129
+              ],
+              "systemRoleMessageLength": 9268
+            },
+            "installedPlugins": {
+              "scope": "user",
+              "installPath": "{profileDir}\\plugins\\cache\\c10-market\\c10-plugin\\1.0.0",
+              "version": "1.0.0"
+            }
+          }
+        },
+        {
+          "name": "ip-backslash",
+          "source": "./plugins\\c10-plugin",
+          "entryVersion": null,
+          "manifestVersion": "1.0.0",
+          "expect": {
+            "init": {
+              "plugins": [
+                {
+                  "name": "c10-plugin",
+                  "path": "{ws}\\market\\plugins\\c10-plugin",
+                  "source": "c10-plugin@c10-market",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "request": {
+              "systemTextLengths": [
+                74,
+                62,
+                7119
+              ],
+              "systemRoleMessageLength": 9263
+            },
+            "installedPlugins": {
+              "scope": "user",
+              "installPath": "{profileDir}\\plugins\\cache\\c10-market\\c10-plugin\\1.0.0",
+              "version": "1.0.0"
+            }
+          }
+        },
+        {
+          "name": "ip-double-slash",
+          "source": "./plugins//c10-plugin",
+          "entryVersion": null,
+          "manifestVersion": "1.0.0",
+          "expect": {
+            "init": {
+              "plugins": [
+                {
+                  "name": "c10-plugin",
+                  "path": "{ws}\\market\\plugins\\c10-plugin",
+                  "source": "c10-plugin@c10-market",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "request": {
+              "systemTextLengths": [
+                74,
+                62,
+                7125
+              ],
+              "systemRoleMessageLength": 9266
+            },
+            "installedPlugins": {
+              "scope": "user",
+              "installPath": "{profileDir}\\plugins\\cache\\c10-market\\c10-plugin\\1.0.0",
+              "version": "1.0.0"
+            }
+          }
+        },
+        {
+          "name": "ip-entry-ver-only",
+          "source": "./plugins/c10-plugin",
+          "entryVersion": "3.0.0",
+          "manifestVersion": null,
+          "expect": {
+            "init": {
+              "plugins": [
+                {
+                  "name": "c10-plugin",
+                  "path": "{ws}\\market\\plugins\\c10-plugin",
+                  "source": "c10-plugin@c10-market"
+                }
+              ],
+              "versionNote": "plugins[0] has no version member."
+            },
+            "request": {
+              "systemTextLengths": [
+                74,
+                62,
+                7129
+              ],
+              "systemRoleMessageLength": 9268
+            },
+            "installedPlugins": {
+              "scope": "user",
+              "installPath": "{profileDir}\\plugins\\cache\\c10-market\\c10-plugin\\3.0.0",
+              "version": "3.0.0"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "records": [
+      "system/init",
+      "assistant with one text block INSTALLED_REPLY",
+      "result with subtype success, is_error false, num_turns 1 and result INSTALLED_REPLY"
+    ],
+    "init": {
+      "plugins": "Each variant lists index 0 only. Indices 1 through 4 match fixtures/extensions/plugin-dir-print.json#/cases/1/expect/init/plugins at the same indices.",
+      "plugin_errors": "Absent as in fixtures/extensions/plugin-dir-print.json#/cases/1/expect/init/plugin_errors",
+      "tools": "As in fixtures/context/tool-search-select-print.json#/cases/0/observed/launches/0/stdout/0/tools"
+    },
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "providerRequests": 1,
+    "request": {
+      "launch": 2,
+      "request": 1,
+      "method": "POST",
+      "target": "/v1/messages?beta=true",
+      "model": "claude-opus-5-5",
+      "stream": true,
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "length": 580
+            },
+            {
+              "type": "text",
+              "text": "INSTALLED_PROMPT"
+            }
+          ]
+        },
+        {
+          "role": "system",
+          "content": [
+            {
+              "type": "text",
+              "length": "systemRoleMessageLength of this variant"
+            }
+          ]
+        }
+      ],
+      "system": "Three text blocks in order. See systemTextLengths of each variant.",
+      "markers": "INSTALLED_PROMPT occurs only at messages[0].content[1].text. No c10-plugin or c10-market marker in the messages, system blocks or tools. INSTALLED_REPLY is the response to request 1. There was no request 2.",
+      "toolsOffered": "In order as in fixtures/authorization/bash-default-deny-print.json#/expected/toolsOffered",
+      "toolsByIndex": {
+        "0": {
+          "descriptionLength": 3225,
+          "properties": {
+            "description": {
+              "type": "string",
+              "descriptionLength": 42
+            },
+            "prompt": {
+              "type": "string",
+              "descriptionLength": 33
+            },
+            "subagent_type": {
+              "type": "string",
+              "descriptionLength": 50
+            },
+            "model": {
+              "type": "string",
+              "descriptionLength": 358
+            },
+            "effort": {
+              "type": "string",
+              "descriptionLength": 341
+            },
+            "run_in_background": {
+              "type": "boolean",
+              "descriptionLength": 286
+            },
+            "isolation": {
+              "type": "string",
+              "descriptionLength": 221
+            }
+          }
+        },
+        "1": {
+          "descriptionLength": 2741,
+          "properties": {
+            "command": {
+              "type": "string",
+              "descriptionLength": 22
+            },
+            "timeout": {
+              "type": "number",
+              "descriptionLength": 70
+            },
+            "description": {
+              "type": "string",
+              "descriptionLength": 926
+            },
+            "run_in_background": {
+              "type": "boolean",
+              "descriptionLength": 181
+            },
+            "dangerouslyDisableSandbox": {
+              "type": "boolean",
+              "descriptionLength": 90
+            }
+          }
+        },
+        "2": {
+          "descriptionLength": 360,
+          "properties": {
+            "file_path": {
+              "type": "string",
+              "descriptionLength": 39
+            },
+            "old_string": {
+              "type": "string",
+              "descriptionLength": 19
+            },
+            "new_string": {
+              "type": "string",
+              "descriptionLength": 63
+            },
+            "replace_all": {
+              "type": "boolean",
+              "descriptionLength": 53
+            }
+          }
+        },
+        "3": {
+          "descriptionLength": 140,
+          "properties": {
+            "pattern": {
+              "type": "string",
+              "descriptionLength": 39
+            },
+            "path": {
+              "type": "string",
+              "descriptionLength": 268
+            }
+          }
+        },
+        "4": {
+          "descriptionLength": 477,
+          "properties": {
+            "pattern": {
+              "type": "string",
+              "descriptionLength": 61
+            },
+            "path": {
+              "type": "string",
+              "descriptionLength": 80
+            },
+            "glob": {
+              "type": "string",
+              "descriptionLength": 76
+            },
+            "output_mode": {
+              "type": "string",
+              "descriptionLength": 246
+            },
+            "-B": {
+              "type": "number",
+              "descriptionLength": 102
+            },
+            "-A": {
+              "type": "number",
+              "descriptionLength": 101
+            },
+            "-C": {
+              "type": "number",
+              "descriptionLength": 18
+            },
+            "context": {
+              "type": "number",
+              "descriptionLength": 112
+            },
+            "-n": {
+              "type": "boolean",
+              "descriptionLength": 106
+            },
+            "-i": {
+              "type": "boolean",
+              "descriptionLength": 31
+            },
+            "-o": {
+              "type": "boolean",
+              "descriptionLength": 187
+            },
+            "type": {
+              "type": "string",
+              "descriptionLength": 125
+            },
+            "head_limit": {
+              "type": "number",
+              "descriptionLength": 303
+            },
+            "offset": {
+              "type": "number",
+              "descriptionLength": 140
+            },
+            "multiline": {
+              "type": "boolean",
+              "descriptionLength": 118
+            }
+          }
+        },
+        "5": {
+          "descriptionLength": 1433,
+          "properties": {
+            "channel": {
+              "type": "string",
+              "descriptionLength": 41
+            },
+            "q": {
+              "type": "string",
+              "descriptionLength": 41
+            },
+            "cursor": {
+              "type": "string",
+              "descriptionLength": 96
+            }
+          }
+        },
+        "6": {
+          "descriptionLength": 790,
+          "properties": {
+            "file_path": {
+              "type": "string",
+              "descriptionLength": 37
+            },
+            "offset": {
+              "type": "integer",
+              "descriptionLength": 92
+            },
+            "limit": {
+              "type": "integer",
+              "descriptionLength": 83
+            },
+            "pages": {
+              "type": "string",
+              "descriptionLength": 113
+            },
+            "allow_large": {
+              "type": "boolean",
+              "descriptionLength": 281
+            }
+          }
+        },
+        "7": {
+          "descriptionLength": 574,
+          "properties": {
+            "level": {
+              "type": "string",
+              "descriptionLength": 30
+            },
+            "findings": {
+              "type": "array",
+              "descriptionLength": 60,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "descriptionLength": 48
+                  },
+                  "line": {
+                    "type": "integer",
+                    "descriptionLength": 37
+                  },
+                  "summary": {
+                    "type": "string",
+                    "descriptionLength": 23
+                  },
+                  "short_summary": {
+                    "type": "string",
+                    "descriptionLength": 96
+                  },
+                  "failure_scenario": {
+                    "type": "string",
+                    "descriptionLength": 42
+                  },
+                  "category": {
+                    "type": "string",
+                    "descriptionLength": 110
+                  },
+                  "severity": {
+                    "type": "string",
+                    "descriptionLength": 166
+                  },
+                  "verdict": {
+                    "type": "string",
+                    "descriptionLength": 57
+                  },
+                  "outcome": {
+                    "type": "string",
+                    "descriptionLength": 78
+                  }
+                }
+              }
+            }
+          }
+        },
+        "8": {
+          "descriptionLength": 3396,
+          "properties": {
+            "delaySeconds": {
+              "type": "number",
+              "descriptionLength": 98
+            },
+            "reason": {
+              "type": "string",
+              "descriptionLength": 136
+            },
+            "prompt": {
+              "type": "string",
+              "descriptionLength": 355
+            },
+            "stop": {
+              "type": "boolean",
+              "descriptionLength": 154
+            },
+            "noop": {
+              "type": "boolean",
+              "descriptionLength": 307
+            }
+          }
+        },
+        "9": {
+          "descriptionLength": 1417,
+          "properties": {
+            "skill": {
+              "type": "string",
+              "descriptionLength": 71
+            },
+            "args": {
+              "type": "string",
+              "descriptionLength": 32
+            }
+          }
+        },
+        "10": {
+          "descriptionLength": 952,
+          "input_schema": "As in fixtures/context/tool-search-select-print.json#/cases/0/observed/definitions/ToolSearch/input_schema except for properties.query.description and properties.max_results.description. Compare only their lengths.",
+          "propertyDescriptionLengths": {
+            "query": 99,
+            "max_results": 48
+          }
+        },
+        "11": {
+          "descriptionLength": 3496,
+          "properties": {
+            "script": {
+              "type": "string",
+              "descriptionLength": 207
+            },
+            "name": {
+              "type": "string",
+              "descriptionLength": 105
+            },
+            "description": {
+              "type": "string",
+              "descriptionLength": 68
+            },
+            "title": {
+              "type": "string",
+              "descriptionLength": 62
+            },
+            "args": {
+              "descriptionLength": 280
+            },
+            "scriptPath": {
+              "type": "string",
+              "descriptionLength": 329
+            },
+            "resumeFromRunId": {
+              "type": "string",
+              "descriptionLength": 568
+            }
+          }
+        },
+        "12": {
+          "descriptionLength": 83,
+          "input_schema": "As in fixtures/context/tool-search-select-print.json#/cases/0/observed/definitions/DeferredToolPlaceholder/input_schema",
+          "defer_loading": "As in fixtures/context/tool-search-select-print.json#/cases/0/observed/definitions/DeferredToolPlaceholder/defer_loading"
+        },
+        "13": {
+          "descriptionLength": 240,
+          "properties": {
+            "file_path": {
+              "type": "string",
+              "descriptionLength": 71
+            },
+            "content": {
+              "type": "string",
+              "descriptionLength": 32
+            }
+          }
+        }
+      }
+    },
+    "entriesAfterExit": {
+      "userSettings": "As in fixtures/extensions/plugin-marketplace-entry-paths-print.json#/expected/installed/userSettings",
+      "projectSettings": "absent",
+      "profile": "See fixtures/extensions/plugin-marketplace-entry-paths-print.json#/expected/installed/profile for the record layout. The fields given per variant are those after print. Each installPath contains the seeded plugin manifest. No plugins/data/ directory."
+    },
+    "network": "No non-loopback endpoint was recorded.",
+    "processes": "No timeout or leftover process was reported."
+  },
+  "identity": {
+    "substitutions": {
+      "projectSettingsPath": "As in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/identity/substitutions/projectSettingsPath (ADR 0005).",
+      "pluginFiles": "The captured .claude-plugin/ paths and plugins/ layout follow ADR 0046.",
+      "profile": "The .claude.json file, CLAUDE_CONFIG_DIR, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, CLAUDE_CODE_DISABLE_CLAUDE_MDS, ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL are comparator names (ADR 0004)."
+    },
+    "undecided": {
+      "model": "claude-opus-5-5 in argv, the request and the streamed reply is the captured Model identifier.",
+      "builtins": "The cc-plugin-* entries are the comparator catalog referenced under expected.init.plugins."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory. {ws} is {home}\\ws and {profileDir} is {home}\\profile, both with backslashes. {wsFwd} uses forward slashes. {isoTime} replaces ISO timestamps in plugin files.",
+    "{mockPort} and {proxyPort} replace the mock and dead proxy ports. {dummyKey} replaces the API key. {gitDirFwd} and {guardFwd} replace the Git installation and the harness guard directory with forward slashes.",
+    "Keep the backslashes of init.plugins[0].path, including the final separator when present. Stream record IDs, clock times, retry delays, usage and cost are outside the comparison.",
+    "Lengths count Unicode code points before path normalization. Request numbering starts at 1. Message, block and tool indices start at 0. Each toolsByIndex entry gives the length of tools[i].description. Its properties are the keys of tools[i].input_schema.properties with their types and description lengths. Nested properties follow the same rule. Workflow.args has no type member.",
+    "The queue uses {{model}} for the requested Model. msg_init_1 is the fixed message ID of the probe script."
+  ],
+  "coverage": "F10. One run per variant, each with one install and one print launch. All four placed c10-plugin at index 0 with source c10-plugin@c10-market and no plugin_errors member. Only ip-double-slash emitted two system/api_retry records between init and assistant. They are excluded from the record comparison because their cause and repeatability are unestablished. No second run per variant, plugin error diagnostic or interactive launch was measured."
+}

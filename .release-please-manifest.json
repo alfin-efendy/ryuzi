@@ -1,5 +1,0 @@
-{
-  "crates/control": "0.9.1",
-  "apps/cockpit/src-tauri": "0.6.1",
-  "crates/core": "0.6.0"
-}

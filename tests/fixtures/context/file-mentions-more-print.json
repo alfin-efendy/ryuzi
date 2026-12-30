@@ -1,0 +1,495 @@
+{
+  "case": "file-mentions-more-print",
+  "family": "F07",
+  "status": "characterized",
+  "evidenceId": "a706d268-0837-46f7-8b3c-d3ab247a1d67",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Fresh {home} per run with HOME and USERPROFILE set to {home}. The working directory is {ws}. The backup of {profile}\\.claude.json holds only the projects entry for {ws} with hasTrustDialogAccepted true. User settings are in {profile}\\settings.json. The specification calls for completed onboarding. The saved profile establishes trust but has no completed-onboarding flag.",
+    "PATH contains only the Windows system directories, without git. The workspace has no repository or instruction file. The loopback mock is exempt from the dead loopback proxy.",
+    "Print mode with stdin closed at EOF. Only mention-stream supplies input on the pipe, one UTF-8 record ending in LF. Only mention-ranges-history reuses the same profile and workspace for a second launch.",
+    "All first runs took place inside a command sandbox. The mention-folders observations below come from run-2 outside it."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitShell}' '{sshStub}'"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"],
+    "argsNote": "Replay arguments for the specified title reply and the captured queue. Omit the last --queue-events pair except in mention-ranges-history. No title request arrived. The captures do not log the mock command line.",
+    "countTokensReply": { "input_tokens": 12 },
+    "queuedTurns": "Each case's scriptedReplies gives queue-1.sse onward in order. Each is a six-event stream with one text_delta, stop_reason end_turn and usage as in fixtures/print/json-result.json at provider.usage. Each request number identifies the request answered. All queued replies were used."
+  },
+  "userSettings": { "disableAutoMode": "disable" },
+  "requestLayout": {
+    "messages": "POST /v1/messages?beta=true with stream true. The model is the --model argument. Tool names and order match fixtures/authorization/bash-default-deny-print.json at expected.toolsOffered.",
+    "systemField": "As in fixtures/context/system-prompt-options-print.json at systemField and cases[0]. The first two blocks measure 74 and 62 characters. Each main request gives the length of system[2]. No case markers occur in these blocks or the tool descriptions.",
+    "tools[].description": [3225, 2741, 360, 140, 477, 1433, 790, 574, 3396, 1417, 952, 3496, 83, 240],
+    "tools[].input_schema.properties.*.description": [
+      { "description": 42, "prompt": 33, "subagent_type": 50, "model": 358, "effort": 341, "run_in_background": 286, "isolation": 221 },
+      { "command": 22, "timeout": 70, "description": 926, "run_in_background": 181, "dangerouslyDisableSandbox": 90 },
+      { "file_path": 39, "old_string": 19, "new_string": 63, "replace_all": 53 },
+      { "pattern": 39, "path": 268 },
+      {
+        "pattern": 61,
+        "path": 80,
+        "glob": 76,
+        "output_mode": 246,
+        "-B": 102,
+        "-A": 101,
+        "-C": 18,
+        "context": 112,
+        "-n": 106,
+        "-i": 31,
+        "-o": 187,
+        "type": 125,
+        "head_limit": 303,
+        "offset": 140,
+        "multiline": 118
+      },
+      { "channel": 41, "q": 41, "cursor": 96 },
+      { "file_path": 37, "offset": 92, "limit": 83, "pages": 113, "allow_large": 281 },
+      { "level": 30, "findings": 60 },
+      { "delaySeconds": 98, "reason": 136, "prompt": 355, "stop": 154, "noop": 307 },
+      { "skill": 71, "args": 32 },
+      { "query": 99, "max_results": 48 },
+      { "script": 207, "name": 105, "description": 68, "title": 62, "args": 280, "scriptPath": 329, "resumeFromRunId": 568 },
+      {},
+      { "file_path": 71, "content": 32 }
+    ],
+    "tools[7].input_schema.properties.findings.items.properties.*.description": {
+      "file": 48,
+      "line": 37,
+      "summary": 23,
+      "short_summary": 96,
+      "failure_scenario": 42,
+      "category": 110,
+      "severity": 166,
+      "verdict": 57,
+      "outcome": 78
+    },
+    "attachments": "For the first pair's placement, see fixtures/context/mention-with-instructions-print.json at $.expected.everyCase.order and fixtures/context/file-mentions-print.json at $.cases[0][\"messages[0]\"] and $.cases[0][\"messages[1]\"][0]. Additional pairs follow in the same user message as the first result, each call and result in its own text block. Attachments have no tool_use or tool_result blocks, IDs or is_error fields. Only reminders between the first call and the last result have one LF after the closing tag.",
+    "inputs": "The file_path, command and description values are strings. The range offset and limit are JSON numbers with integer values. Inputs below preserve the key order inside the reminder. The request schema declares file_path, command and description as string and offset and limit as integer.",
+    "countTokensRequest": "For the three mention-limits cases, request 1 has the target, beta header and body shape of fixtures/context/read-tool-results-more-print.json at cases[7].countTokensRequest. Its sole user string is the complete unnumbered file. Request 2 is the only Messages request. The mock's fixed count is specified in provider.countTokensReply. The logs show HTTP 200 without the response body."
+  },
+  "placeholders": {
+    "{readCallReminder}, {readResultReminder}": "See fixtures/context/file-mentions-print.json at placeholders. For a range the call adds offset and limit, as in fixtures/discovery/mention-breadth-120x40.json at mention.lineRange.",
+    "{bashCallReminder}, {bashResultReminder}": "See fixtures/discovery/mention-breadth-120x40.json at launches[0].mockRequests[1].messages[0] and messages[1].content[0].",
+    "{attributionReminder}, {environmentBlock}": "See fixtures/context/instruction-files-print.json at requestLayout.{attributionReminder} and requestLayout.messages[1]. Here the environment follows the user messages and reports {ws} outside a repository. Neither text contains a case marker."
+  },
+  "cases": [
+    {
+      "name": "mention-multiple",
+      "scriptedReplies": [
+        { "id": "msg_mm_1", "text": "MENTION_DONE", "request": 1 }
+      ],
+      "argv": ["-p", "MENTION_PROMPT @a.txt @b.txt @binary.txt @missing.txt", "--output-format", "json", "--model", "claude-opus-5-5"],
+      "stdinUtf8": "",
+      "files": {
+        "{ws}\\a.txt": "MENTION_A\n",
+        "{ws}\\b.txt": "\uFEFFMENTION_B\r\nSECOND_B\r\n",
+        "{ws}\\binary.txt": "Bytes 00 FF 00 followed by ASCII MENTION_BINARY, no LF"
+      },
+      "providerRequests": 1,
+      "request1": {
+        "messageRoles": ["user", "user", "system"],
+        "system[2].length": 7127,
+        "messages[0]": { "content": "string", "kind": "{readCallReminder}", "tool": "Read", "input": { "file_path": "{ws}\\a.txt" }, "length": 184 },
+        "messages[1]": [
+          { "type": "text", "kind": "{readResultReminder}", "length": 85, "bodyLength": 15, "numberedText": "1\tMENTION_A\n2\t\n" },
+          { "type": "text", "kind": "{readCallReminder}", "tool": "Read", "input": { "file_path": "{ws}\\b.txt" }, "length": 185 },
+          { "type": "text", "kind": "{readResultReminder}", "length": 96, "bodyLength": 26, "numberedText": "1\tMENTION_B\n2\tSECOND_B\n3\t\n" },
+          { "type": "text", "kind": "{readCallReminder}", "tool": "Read", "input": { "file_path": "{ws}\\binary.txt" }, "length": 190 },
+          {
+            "type": "text",
+            "kind": "{readResultReminder}",
+            "length": 352,
+            "bodyLength": 283,
+            "numberedText": "1\t\u0000\uFFFD\u0000MENTION_BINARY\n",
+            "afterNumberedText": "One blank line, a bracketed NUL-byte warning with encoding guidance (261 characters, no case markers) and LF."
+          },
+          { "type": "text", "kind": "{attributionReminder}", "length": 580 },
+          { "type": "text", "text": "MENTION_PROMPT @a.txt @b.txt @binary.txt @missing.txt" }
+        ],
+        "messages[2]": [
+          { "type": "text", "kind": "{environmentBlock}", "length": 9267, "cache_control": "ephemeral" }
+        ]
+      },
+      "note": "Block 2 has neither BOM nor CR. Block 4 retains both NULs with U+FFFD between them. The missing file behaves as in fixtures/context/file-mentions-print.json at cases[4].note, alongside three attachments. Its spelling survives in block 6.",
+      "stdout": { "type": "result", "subtype": "success", "is_error": false, "result": "MENTION_DONE", "permission_denials": [] }
+    },
+    {
+      "name": "mention-stream",
+      "scriptedReplies": [
+        { "id": "msg_ms_1", "text": "STREAM_DONE", "request": 1 }
+      ],
+      "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", "claude-opus-5-5"],
+      "stdinUtf8": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"STREAM_PROMPT @a.txt\"}}\n",
+      "files": { "{ws}\\a.txt": "STREAM_FILE\n" },
+      "providerRequests": 1,
+      "request1": {
+        "messageRoles": ["user", "user", "system"],
+        "system[2].length": 7123,
+        "tools[1].description.length": 2742,
+        "tools[1].input_schema.properties.run_in_background.description.length": 182,
+        "messages[0]": { "content": "string", "kind": "{readCallReminder}", "tool": "Read", "input": { "file_path": "{ws}\\a.txt" }, "length": 182 },
+        "messages[1]": [
+          { "type": "text", "kind": "{readResultReminder}", "length": 86, "bodyLength": 17, "numberedText": "1\tSTREAM_FILE\n2\t\n" },
+          { "type": "text", "kind": "{attributionReminder}", "length": 580 },
+          { "type": "text", "text": "STREAM_PROMPT @a.txt" }
+        ],
+        "messages[2]": [
+          { "type": "text", "kind": "{environmentBlock}", "length": 9265, "cache_control": "ephemeral" }
+        ]
+      },
+      "stdout": {
+        "records": "Three records as in fixtures/print/stream-json-input.json at variants[0].expected.records (system/init, assistant, result/success). The assistant record has no subtype member.",
+        "assistant": {
+          "message": {
+            "id": "msg_ms_1",
+            "content": [
+              { "type": "text", "text": "STREAM_DONE" }
+            ]
+          }
+        },
+        "result": { "type": "result", "subtype": "success", "is_error": false, "result": "STREAM_DONE", "permission_denials": [] }
+      }
+    },
+    {
+      "name": "mention-limits-bytes",
+      "scriptedReplies": [
+        { "id": "msg_mlb_1", "text": "LIMIT_DONE", "request": 2 }
+      ],
+      "argv": ["-p", "LIMIT_PROMPT @bytes.txt", "--output-format", "json", "--model", "claude-opus-5-5"],
+      "stdinUtf8": "",
+      "files": {
+        "{ws}\\bytes.txt": "262143 ASCII bytes. 'MENTION_BYTES\\n' followed by 2595 lines of 100 'a' characters plus LF and a final 34 'a' characters without LF.",
+        "{ws}\\tokens.txt": "180115 ASCII bytes. 'MENTION_TOKENS\\n' followed by 100 LF-terminated lines, each containing 300 copies of ' zebra'."
+      },
+      "providerRequests": 2,
+      "request1": {
+        "countTokensRequest": "See requestLayout.countTokensRequest",
+        "messages[0]": { "role": "user", "content": "string", "length": 262143, "first60": "MENTION_BYTES\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+      },
+      "request2": {
+        "messageRoles": ["user", "user", "system"],
+        "system[2].length": 7135,
+        "messages[0]": { "content": "string", "kind": "{readCallReminder}", "tool": "Read", "input": { "file_path": "{ws}\\bytes.txt" }, "length": 192 },
+        "messages[1]": [
+          {
+            "type": "text",
+            "kind": "{readResultReminder}",
+            "length": 274091,
+            "bodyLength": 274022,
+            "first60": "1\tMENTION_BYTES\n2\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "numberedText": "All lines of the mentioned file numbered as in {readResultReminder}, ending with line 2597, a tab, 34 'a' characters and LF."
+          },
+          { "type": "text", "kind": "{attributionReminder}", "length": 580 },
+          { "type": "text", "text": "LIMIT_PROMPT @bytes.txt" }
+        ],
+        "messages[2]": [
+          { "type": "text", "kind": "{environmentBlock}", "length": 9271, "cache_control": "ephemeral" }
+        ]
+      },
+      "note": "The main request attaches the numbered text after the mock count of 12.",
+      "stdout": { "type": "result", "subtype": "success", "is_error": false, "result": "LIMIT_DONE", "permission_denials": [] }
+    },
+    {
+      "name": "mention-limits-tokens",
+      "scriptedReplies": [
+        { "id": "msg_mlt_1", "text": "LIMIT_DONE", "request": 2 }
+      ],
+      "argv": ["-p", "LIMIT_PROMPT @tokens.txt", "--output-format", "json", "--model", "claude-opus-5-5"],
+      "stdinUtf8": "",
+      "files": "Both files as in mention-limits-bytes",
+      "providerRequests": 2,
+      "request1": {
+        "countTokensRequest": "See requestLayout.countTokensRequest",
+        "messages[0]": { "role": "user", "content": "string", "length": 180115, "first60": "MENTION_TOKENS\n zebra zebra zebra zebra zebra zebra zebra ze" }
+      },
+      "request2": {
+        "messageRoles": ["user", "user", "system"],
+        "system[2].length": 7137,
+        "messages[0]": { "content": "string", "kind": "{readCallReminder}", "tool": "Read", "input": { "file_path": "{ws}\\tokens.txt" }, "length": 194 },
+        "messages[1]": [
+          {
+            "type": "text",
+            "kind": "{readResultReminder}",
+            "length": 180485,
+            "bodyLength": 180416,
+            "first60": "1\tMENTION_TOKENS\n2\t zebra zebra zebra zebra zebra zebra zebr",
+            "numberedText": "All lines of the mentioned file numbered as in {readResultReminder}, ending with the empty line '102\\t\\n'."
+          },
+          { "type": "text", "kind": "{attributionReminder}", "length": 580 },
+          { "type": "text", "text": "LIMIT_PROMPT @tokens.txt" }
+        ],
+        "messages[2]": [
+          { "type": "text", "kind": "{environmentBlock}", "length": 9272, "cache_control": "ephemeral" }
+        ]
+      },
+      "note": "The main request attaches the numbered text after the mock count of 12.",
+      "stdout": { "type": "result", "subtype": "success", "is_error": false, "result": "LIMIT_DONE", "permission_denials": [] }
+    },
+    {
+      "name": "mention-limits-tokens-max1",
+      "environment": { "CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS": "1" },
+      "scriptedReplies": [
+        { "id": "msg_mltm1_1", "text": "LIMIT_DONE", "request": 2 }
+      ],
+      "argv": ["-p", "LIMIT_PROMPT @tokens.txt", "--output-format", "json", "--model", "claude-opus-5-5"],
+      "stdinUtf8": "",
+      "files": "Both files as in mention-limits-bytes",
+      "providerRequests": 2,
+      "request1": {
+        "countTokensRequest": "See requestLayout.countTokensRequest",
+        "messages[0]": { "role": "user", "content": "string", "length": 180115, "first60": "MENTION_TOKENS\n zebra zebra zebra zebra zebra zebra zebra ze" }
+      },
+      "request2": {
+        "messageRoles": ["user", "system"],
+        "system[2].length": 7147,
+        "messages[0]": [
+          { "type": "text", "kind": "{attributionReminder}", "length": 580 },
+          { "type": "text", "text": "LIMIT_PROMPT @tokens.txt" }
+        ],
+        "messages[1]": [
+          {
+            "type": "text",
+            "kind": "{environmentBlock}",
+            "length": 9771,
+            "oversizedMentionNotice": {
+              "form": "See fixtures/context/file-mentions-print.json at cases[3].oversizedMentionNotice.form",
+              "path": "{ws}\\tokens.txt",
+              "size": "175.9KB",
+              "length": 492,
+              "placement": "First line, then a blank line and the 9277-character environment text.",
+              "markers": ["tokens.txt", "175.9KB", "Read", "offset", "limit", "allow_large"]
+            },
+            "cache_control": "ephemeral"
+          }
+        ]
+      },
+      "note": "The count of 12 exceeds the override of 1. Request 2 contains no Read pair and no MENTION_TOKENS marker. The notice names the file and its size without a token count.",
+      "stdout": { "type": "result", "subtype": "success", "is_error": false, "result": "LIMIT_DONE", "permission_denials": [] }
+    },
+    {
+      "name": "mention-ranges-history",
+      "scriptedReplies": [
+        { "id": "msg_mrh_1", "text": "RANGE_DONE", "request": 1 },
+        { "id": "msg_mrh_2", "text": "HISTORY_DONE", "request": 2 }
+      ],
+      "files": {
+        "{ws}\\a b.txt": "SPACE_FILE\n",
+        "{ws}\\range.txt": "\uFEFFRANGE_ONE\r\nRANGE_TWO\r\nRANGE_THREE\r\nRANGE_FOUR\r\nRANGE_FIVE\r\nRANGE_SIX\r\n"
+      },
+      "providerRequests": 2,
+      "launches": [
+        {
+          "argv": ["-p", "RANGE_PROMPT @range.txt#L2-4 @range.txt#L5 @range.txt#2-4 @range.txt#L20-22 @\"a b.txt\"", "--output-format", "json", "--model", "claude-opus-5-5"],
+          "stdinUtf8": "",
+          "request": 1,
+          "stdout": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "result": "RANGE_DONE",
+            "session_id": "{sessionId}",
+            "permission_denials": []
+          },
+          "exitCode": 0
+        },
+        {
+          "argv": ["-p", "-c", "HISTORY_PROMPT", "--output-format", "json", "--model", "claude-opus-5-5"],
+          "stdinUtf8": "",
+          "request": 2,
+          "stdout": {
+            "type": "result",
+            "subtype": "success",
+            "is_error": false,
+            "result": "HISTORY_DONE",
+            "session_id": "{sessionId}",
+            "permission_denials": []
+          },
+          "exitCode": 0
+        }
+      ],
+      "request1": {
+        "messageRoles": ["user", "user", "system"],
+        "system[2].length": 7139,
+        "messages[0]": { "content": "string", "kind": "{readCallReminder}", "tool": "Read", "input": { "file_path": "{ws}\\a b.txt" }, "length": 192 },
+        "messages[1]": [
+          { "type": "text", "kind": "{readResultReminder}", "length": 86, "bodyLength": 16, "numberedText": "1\tSPACE_FILE\n2\t\n" },
+          {
+            "type": "text",
+            "kind": "{readCallReminder}",
+            "tool": "Read",
+            "input": "As in fixtures/discovery/mention-breadth-120x40.json at $.mention.lineRange for @range.txt#L2-4 in {ws}.",
+            "length": 216
+          },
+          {
+            "type": "text",
+            "kind": "{readResultReminder}",
+            "length": 109,
+            "bodyLength": 39,
+            "numberedText": "Identical to block 6 for #2-4."
+          },
+          {
+            "type": "text",
+            "kind": "{readCallReminder}",
+            "tool": "Read",
+            "input": { "file_path": "{ws}\\range.txt", "offset": 5, "limit": 1 },
+            "length": 216
+          },
+          { "type": "text", "kind": "{readResultReminder}", "length": 83, "bodyLength": 13, "numberedText": "5\tRANGE_FIVE\n" },
+          {
+            "type": "text",
+            "kind": "{readCallReminder}",
+            "tool": "Read",
+            "input": { "file_path": "{ws}\\range.txt", "offset": 2, "limit": 3 },
+            "length": 216
+          },
+          {
+            "type": "text",
+            "kind": "{readResultReminder}",
+            "length": 109,
+            "bodyLength": 39,
+            "numberedText": "2\tRANGE_TWO\n3\tRANGE_THREE\n4\tRANGE_FOUR\n"
+          },
+          {
+            "type": "text",
+            "kind": "{readCallReminder}",
+            "tool": "Read",
+            "input": { "file_path": "{ws}\\range.txt", "offset": 20, "limit": 3 },
+            "length": 217
+          },
+          {
+            "type": "text",
+            "kind": "{readResultReminder}",
+            "length": 197,
+            "bodyLength": 128,
+            "warning": "The warning in fixtures/context/read-tool-results-more-print.json at cases[0].toolResult.content with the measured line count of 7 and a following LF.",
+            "markers": []
+          },
+          { "type": "text", "kind": "{attributionReminder}", "length": 580 },
+          { "type": "text", "text": "RANGE_PROMPT @range.txt#L2-4 @range.txt#L5 @range.txt#2-4 @range.txt#L20-22 @\"a b.txt\"" }
+        ],
+        "messages[2]": [
+          { "type": "text", "kind": "{environmentBlock}", "length": 9273, "cache_control": "ephemeral" }
+        ]
+      },
+      "request2": {
+        "messageRoles": ["user", "user", "system", "assistant", "user"],
+        "system[2].length": 7139,
+        "messages[0]": "Identical to request 1, including the call for 'a b.txt'.",
+        "messages[1]": "All 11 blocks are identical to request 1, including the four range calls, all five results and the unchanged prompt at block 10. No new attachment pair.",
+        "messages[2]": "The same 9273-character environment text as request 1, now a string without cache_control.",
+        "messages[3]": [
+          { "type": "text", "text": "RANGE_DONE" }
+        ],
+        "messages[4]": [
+          { "type": "text", "text": "HISTORY_PROMPT", "cache_control": "ephemeral" }
+        ]
+      },
+      "note": "The quoted path comes first although it is last in the prompt. #L2-4 and #2-4 give identical pairs at blocks 1–2 and 5–6. The results contain no BOM or CR. RANGE_ONE and RANGE_SIX are absent."
+    },
+    {
+      "name": "mention-folders",
+      "scriptedReplies": [
+        { "id": "msg_mf_1", "text": "FOLDER_DONE", "request": 1 }
+      ],
+      "argv": ["-p", "FOLDER_PROMPT @small @many", "--output-format", "json", "--model", "claude-opus-5-5"],
+      "stdinUtf8": "",
+      "files": {
+        "{ws}\\small\\visible.txt": "FOLDER_VISIBLE",
+        "{ws}\\small\\.hidden.txt": "FOLDER_HIDDEN",
+        "{ws}\\small\\sub\\nested.txt": "FOLDER_NESTED",
+        "{ws}\\many\\ENTRY_001.txt through ENTRY_400.txt": "400 files, each containing its own basename including .txt with no final LF"
+      },
+      "providerRequests": 1,
+      "request1": {
+        "messageRoles": ["user", "user", "system"],
+        "system[2].length": 7125,
+        "messages[0]": {
+          "content": "string",
+          "kind": "{bashCallReminder}",
+          "tool": "Bash",
+          "input": "As in fixtures/discovery/mention-breadth-120x40.json at $.mention.directory for {ws}\\small.",
+          "length": 301
+        },
+        "messages[1]": [
+          { "type": "text", "kind": "{bashResultReminder}", "length": 98, "bodyLength": 28, "listing": ".hidden.txt\nsub\nvisible.txt\n" },
+          {
+            "type": "text",
+            "kind": "{bashCallReminder}",
+            "tool": "Bash",
+            "input": { "command": "ls '{ws}\\many'", "description": "Lists files in {ws}\\many" },
+            "length": 300
+          },
+          {
+            "type": "text",
+            "kind": "{bashResultReminder}",
+            "length": 5669,
+            "bodyLength": 5600,
+            "first60": "ENTRY_001.txt\nENTRY_002.txt\nENTRY_003.txt\nENTRY_004.txt\nENTR",
+            "lines": 400,
+            "listing": "ENTRY_001.txt through ENTRY_400.txt in ascending order, each followed by LF. No truncation or omitted-entry count."
+          },
+          { "type": "text", "kind": "{attributionReminder}", "length": 580 },
+          { "type": "text", "text": "FOLDER_PROMPT @small @many" }
+        ],
+        "messages[2]": [
+          { "type": "text", "kind": "{environmentBlock}", "length": 9266, "cache_control": "ephemeral" }
+        ]
+      },
+      "note": "The small listing includes .hidden.txt and contains no file contents. Neither listing has a truncation notice.",
+      "stdout": { "type": "result", "subtype": "success", "is_error": false, "result": "FOLDER_DONE", "permission_denials": [] }
+    }
+  ],
+  "expected": {
+    "everyCase": {
+      "stdout": "One result per launch. See fixtures/print/json-result.json at expected.stdoutFraming for JSON and fixtures/print/stream-json-input.json at variants[0].expected.records for stream-json record order. The cases give the compared output fields.",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "workspaceAfterExit": "unchanged",
+      "profileAfterExit": "As in fixtures/context/instruction-files-print.json at expected.everyCase.profileAfterExit, plus settings.json. The two launches of mention-ranges-history share one Session transcript.",
+      "temporaryDirectoryAfterExit": "Each launch left one file-watch probe as in fixtures/print/stream-json-input.json at files.note. Two remained after mention-ranges-history. This timing-dependent observation is excluded from comparison."
+    }
+  },
+  "negativePath": "The missing path stays in the multiple-mention prompt. The out-of-range mention still has a result. Only the token override run has the size notice in place of the file.",
+  "ryuziDifference": {
+    "adr": "docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md and docs/adr/0044-shape-the-system-field-as-the-comparator-does.md",
+    "decided": [
+      "The attribution in each {attributionReminder} follows fixtures/context/mention-with-instructions-print.json at ryuziDifference.decided[1]. The system identity block is represented by length as in fixtures/context/system-prompt-options-print.json at systemField."
+    ],
+    "undecided": [
+      "Claude Code in comparator. The measured model identifier in argv and provider.args and the variable names in comparatorEnvironment and cases[4].environment are retained as captured."
+    ]
+  },
+  "normalizations": [
+    "{home} is the run directory, {profile} is {home}\\profile and {ws} is {home}\\ws. Paths in reminder inputs are shown after JSON decoding. Each backslash is doubled inside the compact input JSON.",
+    "{readCallReminder}, {readResultReminder}, {bashCallReminder}, {bashResultReminder}, {attributionReminder} and {environmentBlock} stand for the bundled text described in placeholders. The cases give the measured lengths and values.",
+    "{dummyKey} replaces the dummy credential. {mockPort} and {proxyPort} stand for the mock and proxy loopback ports. {gitShell} and {sshStub} replace the two paths in GIT_SSH_COMMAND.",
+    "{sessionId} replaces the Session ID, equal across both launches of mention-ranges-history. The msg_ identifiers belong to the fixed queue scripts.",
+    "Requests start at 1 within each run. Message and block indices start at 0. Arrays of content blocks are in wire order. Description lengths follow the tool indices, with the two mention-stream exceptions given in that case. A case's environment adds to comparatorEnvironment.",
+    "Lengths count Unicode characters before path substitution. Path-dependent lengths are observations for these runs. bodyLength includes the LF immediately before the closing reminder tag. Prefixes start after the bundled heading. The short result bodies include that final LF."
+  ],
+  "coverage": "One run each for mention-multiple, mention-stream, mention-limits-bytes, mention-limits-tokens, mention-limits-tokens-max1 and mention-ranges-history (two launches). Two runs for mention-folders, run-1 inside a command sandbox and run-2 outside it. They agreed on request count, roles, block order, inputs, listing contents and lengths, prompt, result, denials, stderr and exit code after normalization. Both process logs list only conhost.exe and root. No launch recorded a leftover process or a non-loopback connection. The captures do not establish completed onboarding. Not covered here are interactive input, separate single-range launches, an actual count above the default token limit, the exact byte cutoff or truncation above 400 directory entries."
+}

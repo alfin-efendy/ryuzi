@@ -1,0 +1,251 @@
+{
+  "case": "user-prompt-submit-hook-event-records-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "91b59eb7-3dd4-46e5-8b4f-c19d0721550e",
+  "platform": "Windows",
+  "host": "none: print with captured stdout and stderr",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "summary": "A UserPromptSubmit hook that writes stderr and exits 2, or prints a JSON decision block, stops the prompt before any Provider request and emits stream-json hook records, a system/informational record and a zero-turn result.",
+  "conditions": [
+    "Each run has its own home, trusted workspace, profile, app data and temporary directory. Two run folders per case; the results are those of the run outside the command sandbox.",
+    "The profile's .claude.json starts with only the workspace entry in projects with hasTrustDialogAccepted true. User settings are in {profileDir}\\settings.json and set disableAutoMode to disable plus the case's UserPromptSubmit hook. The hook helper is {home}\\hook.py and writes {home}\\hook-log.jsonl.",
+    "PATH contains only system32, Windows, Wbem and WindowsPowerShell. Both proxies point at a dead loopback port. The Provider is on loopback. No non-loopback endpoint or leftover process was reported.",
+    "stdin is at end of file. The Provider queue file is seeded; no Provider request is sent. The original mock command line is not recorded."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitSh}' '{sshStub}'",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--queue-events",
+      "queue-1.sse"
+    ],
+    "scripts": {
+      "he-exit2-events": "queue-1 (msg_he1_1) text 'One line.' (seeded; no request is sent)",
+      "he-decision-events": "queue-1 (msg_he2_1) text 'One line.' (seeded; no request is sent)"
+    }
+  },
+  "contributions": {
+    "{home}/hook.py": "The hook helper reads one JSON object from stdin and appends one JSON line to {home}/hook-log.jsonl with event, start time, process ID, env_file_var, env_file, the values of environment variables whose names begin with CLAUDE, the scrubbed stdin object, end_time and exit_code. It replaces the run directory path with <run> in logged values. Its mode argument selects the action: stdout prints the extra text and a LF and exits 0; stderr2 writes the extra text and a LF to stderr and exits 2; decision-block prints {\"decision\":\"block\",\"reason\":<extra>} as one JSON line and exits 0; session-json-context prints {\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":<extra>}} as one JSON line and exits 0; append-env-file appends <extra> and a LF to the file named by CLAUDE_ENV_FILE and logs whether the file and its directory existed before and whether the append succeeded.",
+    "note": "Each case gives the profile settings file. The workspace is empty and has no project or local settings."
+  },
+  "argv": [
+    "-p",
+    "Reply with one line.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--include-hook-events"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "he-exit2-events",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"UserPromptSubmit\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} UserPromptSubmit stderr2 HE_BLOCK_REASON\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+        }
+      },
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-hook-events"
+      ],
+      "expect": {
+        "hookRuns": [
+          {
+            "event": "UserPromptSubmit",
+            "command": "{python} -I {homeFwd}/hook.py {homeFwd} UserPromptSubmit stderr2 HE_BLOCK_REASON",
+            "stdinJson": "fixtures/extensions/session-start-and-prompt-submit-hooks-print.json expected.hookRuns[1].stdinJson, with prompt 'Reply with one line.'",
+            "envFile": null,
+            "exitCode": 2,
+            "stdout": "",
+            "stderr": "HE_BLOCK_REASON\r\n"
+          }
+        ],
+        "providerRequests": 0,
+        "records": [
+          {
+            "type": "system",
+            "subtype": "hook_started",
+            "hook_id": "{hookId}",
+            "hook_name": "UserPromptSubmit",
+            "hook_event": "UserPromptSubmit",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{isoTime}"
+          },
+          {
+            "type": "system",
+            "subtype": "hook_response",
+            "hook_id": "{hookId}",
+            "hook_name": "UserPromptSubmit",
+            "hook_event": "UserPromptSubmit",
+            "output": "HE_BLOCK_REASON\r\n",
+            "stdout": "",
+            "stderr": "HE_BLOCK_REASON\r\n",
+            "exit_code": 2,
+            "outcome": "error",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{isoTime}"
+          },
+          "system/init as in fixtures/print/stream-json-two-deltas.json",
+          {
+            "type": "system",
+            "subtype": "informational",
+            "content": "UserPromptSubmit operation blocked by hook:\n[{python} -I {homeFwd}/hook.py {homeFwd} UserPromptSubmit stderr2 HE_BLOCK_REASON]: HE_BLOCK_REASON\r\n\n\nOriginal prompt: Reply with one line.",
+            "level": "warning",
+            "prevent_continuation": true,
+            "prompt_submit_outcome": {
+              "kind": "blocked_by_hook",
+              "prompt_kept": false,
+              "reason": "HE_BLOCK_REASON"
+            },
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{isoTime}"
+          },
+          "result: as in fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[1].expect.stdoutJson, with HE_BLOCK_REASON for BLOCK_REASON_BETA and prompt 'Reply with one line.'; the six listed stream-json result fields occur in the row 5 order is_error, num_turns, stop_reason, subtype, result, type."
+        ],
+        "recordsNote": "Five compact JSON lines with LF line endings, in the order listed; no assistant record and no Provider request. The zero Provider request count and the zero-turn rejection result are as in fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[1].expect.providerRequests and stdoutJson; the stream-json hook_started, hook_response, system/init and informational records are this case's additional evidence. hook_started has no output, stdout, stderr, exit_code or outcome members. The hook_response has outcome error and exit_code 2 with its line in output and stderr and an empty stdout. The informational record's content equals the result record's result.",
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "he-decision-events",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"UserPromptSubmit\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} UserPromptSubmit decision-block HE_DECISION_REASON\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+        }
+      },
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-hook-events"
+      ],
+      "expect": {
+        "hookRuns": [
+          {
+            "event": "UserPromptSubmit",
+            "command": "{python} -I {homeFwd}/hook.py {homeFwd} UserPromptSubmit decision-block HE_DECISION_REASON",
+            "stdinJson": "fixtures/extensions/session-start-and-prompt-submit-hooks-print.json expected.hookRuns[1].stdinJson, with prompt 'Reply with one line.'",
+            "envFile": null,
+            "exitCode": 0,
+            "stdout": "{\"decision\":\"block\",\"reason\":\"HE_DECISION_REASON\"}\r\n",
+            "stderr": ""
+          }
+        ],
+        "providerRequests": 0,
+        "records": [
+          {
+            "type": "system",
+            "subtype": "hook_started",
+            "hook_id": "{hookId}",
+            "hook_name": "UserPromptSubmit",
+            "hook_event": "UserPromptSubmit",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{isoTime}"
+          },
+          {
+            "type": "system",
+            "subtype": "hook_response",
+            "hook_id": "{hookId}",
+            "hook_name": "UserPromptSubmit",
+            "hook_event": "UserPromptSubmit",
+            "output": "{\"decision\":\"block\",\"reason\":\"HE_DECISION_REASON\"}\r\n",
+            "stdout": "{\"decision\":\"block\",\"reason\":\"HE_DECISION_REASON\"}\r\n",
+            "stderr": "",
+            "exit_code": 0,
+            "outcome": "success",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{isoTime}"
+          },
+          "system/init as in fixtures/print/stream-json-two-deltas.json",
+          {
+            "type": "system",
+            "subtype": "informational",
+            "content": "UserPromptSubmit operation blocked by hook:\nHE_DECISION_REASON\n\nOriginal prompt: Reply with one line.",
+            "level": "warning",
+            "prevent_continuation": true,
+            "prompt_submit_outcome": {
+              "kind": "blocked_by_hook",
+              "prompt_kept": false,
+              "reason": "HE_DECISION_REASON"
+            },
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{isoTime}"
+          },
+          {
+            "is_error": false,
+            "num_turns": 0,
+            "stop_reason": null,
+            "subtype": "success",
+            "result": "UserPromptSubmit operation blocked by hook:\nHE_DECISION_REASON\n\nOriginal prompt: Reply with one line.",
+            "type": "result"
+          }
+        ],
+        "recordsNote": "Five compact JSON lines with LF line endings, in the order listed; no assistant record and no Provider request. The decision-block hook exits 0 with outcome success; its JSON decision block line is in output and stdout with an empty stderr. The informational record's content equals the result record's result.",
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "hookLog": "One UserPromptSubmit line per case, in order; env_file_var and env_file are null. The helper logs CLAUDE-prefixed environment values including CLAUDE_CODE_ENTRYPOINT sdk-cli, CLAUDE_PROJECT_DIR {wsFwd}, CLAUDE_CONFIG_DIR {profileDir}, CLAUDECODE 1; the process ID, messaging socket, messaging token and child notes directory vary per run.",
+    "stdout": "One compact stream-json record per line on stdout; stderr empty; exit status 0 in both cases.",
+    "request": "Outside the command sandbox no Provider request is sent in either case, so no system prompt, reminder or tool list reaches the Provider."
+  },
+  "identity": {
+    "substitutions": {
+      "profileDirectory": "The .claude.json profile file and CLAUDE_* environment variables follow ADR 0004.",
+      "productName": "Claude Code appears only in the comparator pin, not in the captured case texts."
+    },
+    "parity": "Hook event names, stdin members, hook record fields and hook output keys follow ADR 0046. Model IDs in argv and requests are Provider values."
+  },
+  "normalizations": [
+    "{home} is the run directory (HOME and USERPROFILE), {homeFwd} the same with forward slashes, {ws} is {home}\\ws, {wsFwd} is {ws} with forward slashes and {profileDir} is {home}\\profile. {python} is the absolute executable path with forward slashes.",
+    "{dummyKey} replaces the API key, {mockPort} and {proxyPort} replace the two loopback ports and {gitSh} and {sshStub} replace the two paths in GIT_SSH_COMMAND.",
+    "{sessionId}, {promptId}, {hookId}, {uuid} and {isoTime} vary per run and are not compared. {projectKey} is the workspace directory name under {profileDir}\\projects and {transcriptPath} is {profileDir}\\projects\\{projectKey}\\{sessionId}.jsonl. The helper replaced the run path with <run> before logging stdin and CLAUDE environment values. <extra> in the helper description is the trailing argument text passed to hook.py.",
+    "Requests are numbered from 1; message and block indices start at 0. Character offsets are zero-based. Strings use JSON escapes: CR LF is \\r\\n.",
+    "Usage, cost, timing and ID fields of result and stream-json records are not compared; the fields listed are compared in the key order given. For the stream-json result record the compared keys are is_error, num_turns, stop_reason, subtype, result, type in that order."
+  ],
+  "coverage": "Two run folders per case; the results are those of the run outside the command sandbox. The single completed run is recorded, with no repeat for agreement. In the recorded run no Provider request is sent and the helper runs. Not covered: other hook events, hooks from project or local settings or plugins, interactive mode, hooks that continue on UserPromptSubmit, and a decision-block hook that returns other keys."
+}

@@ -1,0 +1,68 @@
+{
+  "pin": "22c67de30d21ccd5",
+  "bash": {
+    "seconds": 3,
+    "requests": 3,
+    "stream": [
+      "Done.",
+      "Extra."
+    ],
+    "json": [
+      "Extra."
+    ],
+    "status": "completed",
+    "alsoRecordedSeconds": 60
+  },
+  "monitor": {
+    "seconds": 3,
+    "requests": 4,
+    "stream": [
+      "Done.",
+      "Extra."
+    ],
+    "json": [
+      "Extra."
+    ],
+    "status": "completed"
+  },
+  "timeout": {
+    "seconds": 12,
+    "timeoutMs": 3000,
+    "requests": 3,
+    "stream": [
+      "Done.",
+      "Extra."
+    ],
+    "status": "stopped",
+    "summary": "Background command \"sleep 12\" was stopped after reaching its background time limit"
+  },
+  "ceiling": {
+    "seconds": 12,
+    "timeoutMs": 20000,
+    "ceilingMs": 3000,
+    "requests": 3,
+    "stream": [
+      "Done."
+    ],
+    "json": [
+      "Done."
+    ],
+    "status": "stopped",
+    "summary": "watch",
+    "warning": "Background tasks still running 3s after the last turn (monitor \"watch\"); stopping them. Set RYUZI_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.\n"
+  },
+  "exit": 0,
+  "bashWithCeiling": {
+    "seconds": 12,
+    "ceilingMs": 3000,
+    "requests": 3,
+    "stream": [
+      "Done.",
+      "Extra."
+    ],
+    "json": [
+      "Extra."
+    ],
+    "status": "completed"
+  }
+}

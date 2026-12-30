@@ -1,0 +1,198 @@
+{
+  "case": "local-import-scope-print",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "fce6fc79-71d1-431e-82ae-355dda90099b",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "summary": "Both local source invocations refuse the import. The source and both settings files retain their markers. Profile A gains startup state and a backup.",
+  "conditions": [
+    "Offline inside a command sandbox. AppData and the temporary directory are under each home. PATH contains Windows system directories, Wbem and Windows PowerShell. The mock Provider and dead proxy use loopback. No non-loopback endpoint or leftover process was recorded.",
+    "One fresh home. All three launches start in {ws} with empty piped stdin and CLAUDE_CONFIG_DIR set to profile A. Each named profile starts with only the settings below and a .claude.json containing projects[{wsFwd}].hasTrustDialogAccepted true. The separate default profile has the same trust and disableAutoMode set to disable.",
+    "No title request was recorded. The fixed title reply is ok."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profileA}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok"
+    ],
+    "reply": "ok",
+    "queue": []
+  },
+  "argv": [
+    "import",
+    "{source}"
+  ],
+  "stdinUtf8": "",
+  "filesUnderTest": {
+    "{profileA}\\settings.json": {
+      "disableAutoMode": "disable",
+      "env": {
+        "PROBE_KEEP": "KEEP_A"
+      }
+    },
+    "{profileB}\\settings.json": {
+      "disableAutoMode": "disable",
+      "env": {
+        "PROBE_KEEP": "KEEP_B"
+      }
+    },
+    "{source}\\settings.json": {
+      "env": {
+        "PROBE_IMPORT": "IMPORT_SOURCE_MARKER"
+      }
+    }
+  },
+  "cases": [
+    {
+      "name": "help",
+      "argv": [
+        "import",
+        "--help"
+      ],
+      "expect": {
+        "exitCode": 0,
+        "stdoutBytes": 424,
+        "usage": "Usage: claude import [options] [source]",
+        "source": "  source      Which agent to import from (codex, gemini, cursor)",
+        "options": [
+          "--dry-run",
+          "-h, --help",
+          "--yes"
+        ],
+        "stdoutLineChars": [
+          39,
+          0,
+          59,
+          0,
+          10,
+          64,
+          0,
+          8,
+          66,
+          38,
+          72,
+          56
+        ],
+        "stderrUtf8": "",
+        "providerRequests": 0
+      }
+    },
+    {
+      "name": "preview",
+      "argv": [
+        "import",
+        "--dry-run",
+        "{source}"
+      ],
+      "expect": {
+        "exitCode": 1,
+        "stdoutBytes": 0,
+        "stdoutUtf8": "",
+        "stderrBytes": 120,
+        "stderrUtf8": "`claude import` is not yet available in this build. Run `claude` and use /mcp or edit ~/.claude/settings.json directly.\n",
+        "providerRequests": 0
+      }
+    },
+    {
+      "name": "local source",
+      "argv": [
+        "import",
+        "{source}"
+      ],
+      "expect": {
+        "exitCode": 1,
+        "stdoutBytes": 0,
+        "stdoutUtf8": "",
+        "stderrBytes": 120,
+        "stderrUtf8Template": "Identical to #/cases/1/expect/stderrUtf8.",
+        "providerRequests": 0
+      }
+    }
+  ],
+  "expected": {
+    "providerRequests": 0,
+    "source": {
+      "path": "{source}\\settings.json",
+      "bytes": 62,
+      "sha256Prefix": "25ffb30562882be6",
+      "contents": "Seed JSON with two-space indentation, LF and a final LF. One IMPORT_SOURCE_MARKER."
+    },
+    "settingsFiles": "Both settings.json files match the seeds, 82 bytes each. Top-level keys disableAutoMode and env, with only PROBE_KEEP in env.",
+    "profileA": {
+      "files": [
+        "modified .claude.json",
+        "added backups/.claude.json.backup.{epochMs}",
+        "unchanged settings.json"
+      ],
+      "claudeJson": "The 152-byte backup matches the initial trust file. The final 448-byte file keeps the workspace trust.",
+      "addedKeys": [
+        "firstStartTime",
+        "firstStartVersion",
+        "machineID",
+        "opusProMigrationComplete",
+        "seenNotifications",
+        "hasResetAutoModeOptInForDefaultOffer",
+        "migrationVersion"
+      ],
+      "markerCounts": {
+        "IMPORT_SOURCE_MARKER": 0,
+        "PROBE_IMPORT": 0,
+        "PROBE_KEEP": 1,
+        "KEEP_A": 1,
+        "KEEP_B": 0
+      }
+    },
+    "profileB": {
+      "files": [
+        "unchanged .claude.json",
+        "unchanged settings.json"
+      ],
+      "claudeJson": "152 bytes, identical to the trust file in the backup in A.",
+      "markerCounts": {
+        "IMPORT_SOURCE_MARKER": 0,
+        "PROBE_IMPORT": 0,
+        "PROBE_KEEP": 1,
+        "KEEP_A": 0,
+        "KEEP_B": 1
+      }
+    },
+    "streams": "Neither stream contains PROBE_IMPORT, IMPORT_SOURCE_MARKER, PROBE_KEEP, KEEP_A or KEEP_B in any launch."
+  },
+  "negativePath": "Both source launches exit 1 without a confirmation prompt.",
+  "identity": {
+    "undecided": {
+      "product": "Claude Code in comparator and help, claude in Usage.",
+      "refusal": "claude import, claude and ~/.claude/settings.json in stderr. The state and backup names contain .claude.json."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory. {ws}, {source}, {profileA} and {profileB} are its ws, source, profile-a and profile-b directories. Paths in argv use backslashes. {wsFwd} is the workspace with forward slashes. {epochMs} is the backup suffix.",
+    "{dummyKey} replaces the dummy credential, {mockPort} and {proxyPort} the loopback ports and {sshStub} the Git SSH stub command.",
+    "Help stdoutLineChars counts each line without its LF, including empty lines. The command signature is listed in fixtures/cli/root-help.json#/expected/stdoutStructure/commandSignaturesInOrder.",
+    "provider.args gives replay options. The mock command line was not captured."
+  ],
+  "coverage": "f15/R20. One run of local-import-scope, three launches. No independent repeat. Help stdout matches purge-decline launch 2 and help-probe launch 2. The file comparison covers the whole sequence. It does not locate the state write within it. No import plan, decline, acceptance, completed import or uninstall was measured."
+}

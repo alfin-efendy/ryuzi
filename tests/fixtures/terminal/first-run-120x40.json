@@ -1,0 +1,234 @@
+{
+  "case": "first-run-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "2217b26e-49f6-4fdf-8660-c9250c4b0589",
+  "earlierEvidence": {
+    "15cfed00-848f-437a-b3d8-866f96c50475": "the first measurement of the steps and the negative path. Its workspaces lay outside the account's home directory, but only .claude, CLAUDE.md and CLAUDE.local.md were ruled out in their ancestors. The wave 3 runs (evidenceId) agree with every row, mode, title, exit code and file change it backed",
+    "d79cd721-6084-4323-ad6a-7a245e45b1b0": "the earlier timed-row runs; the wave 3 runs agree with them within the tolerance"
+  },
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "fresh profile: the profile directory override, USERPROFILE, HOME, APPDATA, LOCALAPPDATA, TEMP and TMP point at new empty directories",
+    "fresh workspace directory that is not inside a git repository and has never been trusted. In the wave 3 runs every directory of a run (profile, home, app data, temporary directory and workspace) lies under one probe root on another drive than the account's home, and neither that root nor any ancestor holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git, so the comparator loads only its built-in commands and no project instructions. The workspace path is 31 characters long",
+    "environment built from scratch: system variables, a minimal PATH without git, WT_SESSION set, NO_COLOR=1, telemetry, nonessential traffic and the autoupdater disabled",
+    "dummy API key in ANTHROPIC_API_KEY; ANTHROPIC_BASE_URL points at a loopback mock provider",
+    "HTTPS_PROXY and HTTP_PROXY point at a loopback responder. It answers only the two startup reachability checks, with HTTP 200 under a probe CA trusted through NODE_EXTRA_CA_CERTS, and refuses every other destination",
+    "terminal queries (CSI >0q, CSI ?u, OSC 7501;?) are left unanswered",
+    "keys are sent as win32-input-mode records after the console requests DECSET 9001"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "launches": [
+    {
+      "name": "first launch",
+      "steps": [
+        {
+          "input": "start",
+          "expect": {
+            "buffer": "main",
+            "cursorVisible": false,
+            "rows": {
+              "0": "Welcome to {productName} v{version}",
+              "17": " Let's get started.",
+              "19": " Choose the text style that looks best with your terminal",
+              "20": " To change this later, run /theme",
+              "22": " ❯ ✔ Auto (match terminal)",
+              "23": "     Dark mode",
+              "24": "     Light mode",
+              "25": "     Dark mode (colorblind-friendly)",
+              "26": "     Light mode (colorblind-friendly)",
+              "27": "     Dark mode (ANSI colors only)",
+              "28": "     Light mode (ANSI colors only)",
+              "36": "  Syntax theme: Monokai Extended (ctrl+t to disable)"
+            },
+            "regions": [
+              "rows 1-15: Ryuzi's welcome art, 15 rows tall",
+              "rows 30-35: a code-diff preview of the focused theme between two dashed (╌) rules. It is colored even with NO_COLOR=1"
+            ],
+            "modesSet": ["bracketed paste (2004)", "focus reporting (1004)", "2031", "kitty keyboard flags 5 pushed", "modifyOtherKeys 2"],
+            "files": { "profile": ["added .claude.json", "added backups/.claude.json.backup.{timestamp}", "added sessions/ (empty after exit)"], "temp": ["added claude/"] }
+          }
+        },
+        {
+          "input": "Down",
+          "expect": { "rows": { "22": "   ✔ Auto (match terminal)", "23": " ❯   Dark mode" }, "note": "focus moves without selecting; the check mark stays on the current theme" }
+        },
+        {
+          "input": "Up",
+          "expect": { "rows": { "22": " ❯ ✔ Auto (match terminal)", "23": "     Dark mode" } }
+        },
+        {
+          "input": "Enter",
+          "expect": {
+            "rows": {
+              "18": "{ruleFullWidth}",
+              "19": "  Detected a custom API key in your environment",
+              "21": "  ANTHROPIC_API_KEY: sk-ant-...{keyTail20}",
+              "23": "  Do you want to use this API key?",
+              "25": "    Yes",
+              "26": "  ❯ No (recommended)",
+              "28": "  Enter to confirm · Esc to cancel"
+            },
+            "note": "the welcome art stays above; the theme picker is replaced in place",
+            "files": { "profile": ["added settings.json with theme \"auto\""] }
+          }
+        },
+        {
+          "input": "Up",
+          "expect": { "rows": { "25": "  ❯ Yes", "26": "    No (recommended)" } }
+        },
+        {
+          "input": "Enter",
+          "expect": {
+            "rows": {
+              "17": " Security notes:",
+              "19": " 1. {assistantName} can make mistakes.",
+              "20": "    You're responsible for {assistantName}'s actions and should always",
+              "21": "    review them, especially when running code.",
+              "23": " 2. Due to prompt injection risks, only use it with code you trust",
+              "24": "    Learn more: {securityDocsUrl}",
+              "26": " Press Enter to continue"
+            },
+            "files": { "profile": ["modified .claude.json: customApiKeyResponses.approved lists the last 20 characters of the key"] }
+          }
+        },
+        {
+          "input": "Enter",
+          "expect": {
+            "buffer": "main",
+            "cursorVisible": false,
+            "rows": {
+              "0": "",
+              "1": "{ruleFullWidth}",
+              "2": " Accessing workspace:",
+              "4": " {workspace}",
+              "6": " Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source",
+              "7": " project, or work from your team). If not, take a moment to review what's in this folder first.",
+              "9": " {productName}'ll be able to read, edit, and execute files here.",
+              "11": " Security guide",
+              "13": " ❯ No, exit",
+              "14": "   Yes, I trust this folder",
+              "16": " Enter to confirm · Esc to cancel"
+            },
+            "note": "everything the app drew before is erased, and the dialog starts where the app's first output started. 'Security guide' is an OSC 8 link to {securityDocsUrl}. 'No, exit' is listed first and focused",
+            "files": { "profile": ["modified .claude.json: hasCompletedOnboarding true, lastOnboardingVersion {version}"] }
+          }
+        },
+        {
+          "input": "Down",
+          "expect": { "rows": { "13": "   No, exit", "14": " ❯ Yes, I trust this folder" } }
+        },
+        {
+          "input": "Enter",
+          "expect": {
+            "buffer": "alternate",
+            "cursorVisible": false,
+            "rows": {
+              "1": "{logo} {productName} v{version}",
+              "2": "{logo} {activeModelLabel} · {billingLabel}",
+              "3": "{logo} {workspace}",
+              "5": "▎ Auto mode is now {productName}'s default permission mode.",
+              "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+              "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+              "8": "▎ {permissionModesDocsUrl}",
+              "35": "{padTo118}◐ medium · /effort",
+              "36": "{ruleFullWidth}",
+              "37": "❯\u00a0",
+              "38": "{ruleFullWidth}",
+              "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+            },
+            "note": "rows 35 and 39 as they stand from about 0.1 s to about 10 s after the composer's first frame; see timedEffects for their onset and expiry",
+            "drawnCursor": { "row": 37, "column": 2, "style": "inverse cell" },
+            "modesSet": ["alternate screen (1049)", "mouse 1000, 1002, 1003 and 1006"],
+            "files": { "profile": ["modified .claude.json: projects[{workspace}].hasTrustDialogAccepted true"] },
+            "network": "one CONNECT to downloads.claude.ai:443 after the composer opens, refused by the responder"
+          }
+        },
+        {
+          "input": "Ctrl+C",
+          "expect": { "rows": { "37": "❯\u00a0", "39": "  Press Ctrl-C again to exit" } }
+        },
+        {
+          "input": "Ctrl+C",
+          "expect": {
+            "exitCode": 0,
+            "buffer": "main",
+            "cursorVisible": true,
+            "mainScreen": "empty; the cursor returns to row 0, column 0, where the app's first output started",
+            "modesReset": ["mouse 1000, 1002, 1003 and 1006", "alternate screen", "2031", "bracketed paste", "kitty keyboard flags popped", "modifyOtherKeys reset (CSI >4m)", "title cleared"],
+            "modesLeftSet": ["focus reporting (1004): the app enables it and never resets it; the console host resets it when it closes"],
+            "stdoutAfterExit": "nothing, because no prompt was submitted",
+            "files": { "profile": ["modified .claude.json: projects[{workspace}].lastGracefulShutdown true and last-session statistics"] }
+          }
+        }
+      ]
+    }
+  ],
+  "negativePaths": [
+    {
+      "condition": "nothing listens at the configured proxy address, so both startup reachability checks fail (127.0.0.1:9 in the first measurement, the probe's own proxy port with no responder started in wave 3)",
+      "expect": {
+        "exitCode": 1,
+        "buffer": "main",
+        "rows": {
+          "0": "Welcome to {productName} v{version}",
+          "17": " Unable to connect to Anthropic services",
+          "19": " Failed to connect to api.anthropic.com: ECONNREFUSED",
+          "21": " A proxy is configured via https_proxy. Check that it allows connections to the host above. See",
+          "22": " {networkConfigDocsUrl}",
+          "24": " Check your internet connection and network settings.",
+          "26": " {productName} might not be available in your country. Check supported countries at",
+          "27": " {supportedCountriesUrl}"
+        },
+        "note": "this appears before the theme picker and exits without input. The cursor is visible at row 28, column 0. The mouse modes, bracketed paste, 2031 and the kitty keyboard flags are reset, and modifyOtherKeys is reset to its default (CSI >4m). Focus reporting (1004) stays set until the console closes, and the title stays '{command}'"
+      },
+      "observed": "the process exited 475 and 464 ms after start in the two wave 3 runs"
+    }
+  ],
+  "normalizations": [
+    "Substitute Ryuzi's product name, version, command name, logo and documentation URLs for {productName}, {version}, {command}, {logo} and the *Url placeholders; {assistantName}, {activeModelLabel} and {billingLabel} come from Ryuzi's active provider and model.",
+    "{workspace} is the absolute workspace path as the screen shows it, with backslashes; row indices assume it fits on one row. The .claude.json projects key spells the same path with forward slashes, while the history.jsonl 'project' field keeps the backslashes.",
+    "{keyTail20} is the last 20 characters of the supplied key; {ruleFullWidth} is ─ repeated to the full width; {padTo118} pads with spaces so that the row is 118 cells wide. The composer prompt is ❯ followed by a no-break space (U+00A0).",
+    "Rows not listed are blank or belong to the named region. Trailing spaces are ignored.",
+    "The terminal cursor's position while it is hidden is not compared; only its visibility and the drawn inverse cell are.",
+    "Byte sequences and repaint order are not compared. Timing is compared only for the rows in timedEffects, within the stated tolerance; an 'observed' value records what the evidence runs showed, in milliseconds on the harness clock from process start, and is never compared."
+  ],
+  "timedEffects": {
+    "evidenceId": "2217b26e-49f6-4fdf-8660-c9250c4b0589",
+    "conditions": [
+      "the first launch of this fixture in the two wave 3 runs of evidenceId, which also back the steps: after trust is accepted, no input; a snapshot every 200 ms for 14 s, then Ctrl+C twice",
+      "times are milliseconds from the arrival of the output chunk that holds the composer's first frame, on the harness clock; an onset or expiry is the arrival of the chunk that draws or erases the text. The first frame came 6.7-6.8 s after the process started, because each onboarding key waits for the output to settle (about 5.6 s in the earlier evidence d79cd721)"
+    ],
+    "effortNotice": {
+      "row": 35,
+      "text": "{padTo118}◐ medium · /effort",
+      "onset": "in the composer's first frame",
+      "expiry": "erased (CSI K from its first cell) 9959 and 9949 ms after the first frame (9968 and 9960 in d79cd721); row 35 stays blank afterwards"
+    },
+    "agentsSuffix": {
+      "row": 39,
+      "onset": "the first frame's footer reads '  ⏵⏵ auto mode on'. ' (shift+tab to cycle) · ← for agents' is added by the next frame, 100 and 121 ms later (91 and 111 in d79cd721)",
+      "expiry": "' · ← for agents' is erased 9992 and 9976 ms after the first frame (9997 and 9994 in d79cd721); the footer then reads '  ⏵⏵ auto mode on (shift+tab to cycle)'. The suffix shows only while the draft is empty (see fixtures/discovery/slash-menu-120x40.json)"
+    },
+    "bootWrite": "observed, not compared (ADR 0015: only the file's content after exit is): .claude.json is written once within about 0.2 s of both expiries: the write showed in the snapshot taken 10148 and 9974 ms after the first frame. It removes fullscreenBootPending. No other write happens while the composer is idle",
+    "notTimed": "the auto mode notice in rows 5-8 stays for the whole 14 s",
+    "tolerance": "onset within 0.2 s of the first frame; expiry between 9.5 and 10.5 s after it",
+    "staticReading": "the effort notice is a notification with a 10000 ms timeout and the suffix has its own 10000 ms timer; the boot check turns healthy 10000 ms after the first frame (see fixtures/discovery/slash-menu-120x40.json timedEffects)"
+  },
+  "transientFiles": {
+    "rule": "ADR 0015: observed, not compared. These files are left out of the launch's file lists above; only the files left after exit are compared",
+    "evidenceId": "2217b26e-49f6-4fdf-8660-c9250c4b0589",
+    "reReadIn": "325ce115-577a-4221-b1f8-1dc7e26da03f, _ana/existing-first-run.json (wave 4 re-read of the two wave 3 runs; no new probe)",
+    "reference": "milliseconds from the arrival of the chunk holding the composer's first frame, which came 6714 and 6789 ms after start. A file change seen in a snapshot happened between the previous snapshot and that one, written (from, to]",
+    "observed": {
+      "sessions/{pid}.{hash}.key": "added by the first snapshot, the theme picker's, within (-6714, -5877] and (-6789, -5918], that is within 0.84 and 0.87 s of start; removed in the exit step, within (17230, 17815] and (17261, 17845]",
+      "sessions/{pid}.json": "added when trust is accepted, within (-228, 1516] and (-281, 1533]; removed in the exit step with the key file",
+      "temp claude/fswatch-probe-{hex12}/probe": "not caught: the step that accepts trust waits for the output to settle, about 1.5 s, before its snapshot. The empty claude/ directory remains",
+      ".claude.json boot write": "see timedEffects.bootWrite"
+    }
+  },
+  "coverage": "Wave 3 re-measured this fixture in two runs in separate fresh profiles under the probe root (evidenceId). They agreed with every listed row, cursor visibility, buffer, mode set, title, exit code and file change, and with each other on every snapshot outside the 200 ms interval in which the timed rows expire; the timed rows fell within the tolerance. The negative path was run twice more and agreed. The earlier evidence 15cfed00 and d79cd721 agrees. Colors other than the inverse cursor cell, and Windows Terminal's own input translation and reflow, are unverified."
+}

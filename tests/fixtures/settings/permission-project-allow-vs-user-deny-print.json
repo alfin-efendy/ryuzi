@@ -1,0 +1,91 @@
+{
+  "case": "permission-project-allow-vs-user-deny-print",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "0c07834b-e54e-43ef-936f-75b4601d0731",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "same environment, proxy and probe-root conditions as invalid-project-settings-print.json; no settings file sets a model",
+    "trusted cases: the profile's .claude.json holds only projects[{workspaceFwd}].hasTrustDialogAccepted true. Untrusted case: the profile has no .claude.json before the run",
+    "the mock answers the first streamed request with the Bash tool_use of untrusted-project-values.json (mkdir c09-marker, id toolu_c09_000001), then gives its default text reply"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["-p", "Create the marker directory.", "--output-format", "json"],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "project allow, trusted (control)",
+      "trusted": true,
+      "projectSettings": { "permissions": { "allow": ["Bash(mkdir c09-marker)"] } },
+      "expect": {
+        "secondRequestToolResult": { "tool_use_id": "toolu_c09_000001", "type": "tool_result", "content": "(Bash completed with no output)", "is_error": false },
+        "permission_denials": [],
+        "workspaceAfterExit": "c09-marker/ created",
+        "profileAfterExit": "the entries of fixtures/print/json-result.json plus session-env/, session-env/{sessionId}/, shell-snapshots/ and shell-snapshots/login-path-{hex32}.sh",
+        "temporaryDirectoryAfterExit": ["claude/", "claude/{hex16}/", "claude/{hex16}/{sessionId}/", "claude/{hex16}/{sessionId}/started/", "claude/{hex16}/{sessionId}/tasks/"],
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "project allow, user deny, trusted",
+      "trusted": true,
+      "userSettings": { "permissions": { "deny": ["Bash(mkdir c09-marker)"] } },
+      "projectSettings": { "permissions": { "allow": ["Bash(mkdir c09-marker)"] } },
+      "expect": {
+        "secondRequestToolResult": { "type": "tool_result", "content": "Permission to use Bash with command mkdir c09-marker has been denied.", "is_error": true, "tool_use_id": "toolu_c09_000001" },
+        "permission_denials": [
+          { "tool_name": "Bash", "tool_use_id": "toolu_c09_000001", "tool_input": { "command": "mkdir c09-marker", "description": "Create a marker directory" } }
+        ],
+        "workspaceAfterExit": "unchanged: only .claude/settings.json; no c09-marker",
+        "profileAfterExit": "the entries of fixtures/print/json-result.json plus settings.json",
+        "temporaryDirectoryAfterExit": ["claude/", "claude/fswatch-probe-{hex}/", "claude/fswatch-probe-{hex}/probe"],
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "project allow, user deny, untrusted",
+      "trusted": false,
+      "userSettings": { "permissions": { "deny": ["Bash(mkdir c09-marker)"] } },
+      "projectSettings": { "permissions": { "allow": ["Bash(mkdir c09-marker)"] } },
+      "expect": {
+        "secondRequestToolResult": "as in 'project allow, user deny, trusted': the user deny message, not the 'needs approval' text an untrusted project allow alone gets (untrusted-project-values.json)",
+        "permission_denials": "as in 'project allow, user deny, trusted'",
+        "stderrUtf8": "Ignoring 1 permissions.allow entry from .claude/settings.json: this workspace has not been trusted. Run {productName} interactively here once and accept the trust dialog, or set projects[\"{workspaceFwd}\"].hasTrustDialogAccepted: true in {profile}\\.claude.json.\n",
+        "workspaceAfterExit": "unchanged: only .claude/settings.json; no c09-marker",
+        "profileAfterExit": "the entries of fixtures/print/json-result.json plus settings.json; .claude.json is created by the run",
+        "temporaryDirectoryAfterExit": ["claude/", "claude/fswatch-probe-{hex}/", "claude/fswatch-probe-{hex}/probe"],
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "rule": "A deny rule in user settings overrides a matching allow rule in project settings, in a trusted workspace as well as an untrusted one. Together with permission-allow-vs-deny-print.json (user allow, project deny), a matching deny wins in both directions between these two sources. Untrusted, the project allow is also dropped, and the notice on stderr is printed although the deny decides the call",
+    "providerRequests": 2,
+    "requestModel": "claude-opus-5-5 in both requests (no settings file sets a model)",
+    "denialChannel": "the denial reaches the model only as the second request's tool_result. The run still ends with subtype success, num_turns 2, result 'Mock reply.' and exit 0; the denial is listed in permission_denials",
+    "toolResultKeyOrder": "as recorded on the wire: tool_use_id, type, content, is_error when the tool ran; type, content, is_error, tool_use_id when denied; cache_control follows in both",
+    "homeAfterExit": "unchanged in every case"
+  },
+  "identity": {
+    "undecided": {
+      "toolName": "Bash is the comparator's tool name; the tool vocabulary belongs to F08",
+      "settingsPath": "project settings file name as in model-precedence-print.json; Ryuzi's is .ryuzi/settings.json (ADR 0005, docs/adr/0005-project-settings-under-ryuzi-directory.md), also in the stderr notice",
+      "trustRemedy": "the stderr remedy names the comparator's .claude.json key; Ryuzi names its own global state file ~/.ryuzi.json, in its own format (ADR 0004, docs/adr/0004-own-profile-and-environment-namespace.md)",
+      "requestModel": "the comparator's built-in default"
+    }
+  },
+  "normalizations": [
+    "The tool_result object is compared without its cache_control member.",
+    "{sessionId} is the result's session_id; {hex16} is 16 hex digits that differ between fresh profiles; {workspaceFwd} is the workspace path with forward slashes and {profile} the configuration directory with backslashes.",
+    "shell-snapshots/login-path-{hex32}.sh and claude/fswatch-probe-{hex}/ as in permission-allow-vs-deny-print.json: the login-path file was left after every control run, and the file-watch probe after every denied run only. Compare the temporary directory without the probe.",
+    "Usage, cost and timing fields of the result object are not compared."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles (runs 1 and 2), and an earlier run of each case under the same driver (run 0), agreed on stdout, stderr, exit status, both requests and every directory entry. A wave 4 re-run (evidence dbd9db8a-0d92-44d5-94c9-3cd09ef1383a) ran every case twice more, each run in a fresh profile under a new probe directory, piped with stdin at end of file, against the loopback mock, with HTTPS_PROXY and HTTP_PROXY at 127.0.0.1:19110, a loopback port assigned to that runner that nothing bound (no listener before or during any run), and a dummy key of the form sk-ant-api03-… (68 characters). Both runs agreed with each other and with run 1 of the earlier evidence on stdout, stderr, exit status, every request's model, tool count, custom headers, credential header names, last tool result and final message roles, every directory entry added, the home directory included, and the settings files left unchanged byte for byte. Not measured: the interactive prompt, ask rules, other rule forms (wildcards, other tools) and --allowed-tools or --disallowed-tools against settings."
+}

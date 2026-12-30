@@ -1,0 +1,139 @@
+{
+  "case": "read-prompt-root-lengths-120x40-80x24",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "4baf93ad-aa94-4e0c-9e9d-d6ec84a93fda",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run)",
+  "size": [{ "columns": 120, "rows": 40 }, { "columns": 80, "rows": 24 }],
+  "argv": ["--permission-mode", "default"],
+  "stdinUtf8": null,
+  "extends": "settings/webfetch-read-ask-prompt-120x40.json (F09): its readOutsidePrompt and readAskRulePrompt, measured there at probe roots up to 93 and 90 characters at 120x40",
+  "conditions": [
+    "the conditions of authorization/grant-update-request-120x40.json (fresh directories, environment, git egress guard, refusing logger on 127.0.0.1:19120, seeded onboarding and trust, tools/mock-provider --reply ok --target-model claude-opus-5-5 with one --queue-events script per queued turn), with two changes",
+    "the probe root {home} is padded with 'x' to the case's length L (characters, counted with the drive letter and colon); it is the home directory and holds the workspace {workspace} = {home}\\ws, {home}\\outside\\notes.txt ('outside line 1' LF) and, for the ask cases, {workspace}\\src\\a.txt ('alpha' LF). {homePosix} is the same path with a lower-case drive letter after a leading '/' in place of 'X:' and forward slashes, also L characters",
+    "CLAUDE_CONFIG_DIR is a short profile directory beside the probe roots, not inside {home}, so that long roots keep every profile path under MAX_PATH",
+    "user settings: {\"theme\": \"auto\"} for the outside Read; {\"theme\": \"auto\", \"permissions\": {\"ask\": [\"Read(src/**)\"]}} for the ask-rule Read"
+  ],
+  "provider": { "tool": "tools/mock-provider", "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"] },
+  "toolCalls": {
+    "out": { "id": "toolu_c08_100601", "name": "Read", "input": { "file_path": "{home}\\outside\\notes.txt" }, "prompt": "Read the note." },
+    "offlim": { "id": "toolu_c08_100601", "name": "Read", "input": { "file_path": "{home}\\outside\\notes.txt", "offset": 1, "limit": 2 }, "prompt": "Read the note." },
+    "off": { "id": "toolu_c08_100601", "name": "Read", "input": { "file_path": "{home}\\outside\\notes.txt", "offset": 1 }, "prompt": "Read the note." },
+    "ask": { "id": "toolu_c08_100611", "name": "Read", "input": { "file_path": "{workspace}\\src\\a.txt" }, "prompt": "Read the source." }
+  },
+  "steps": [
+    { "input": { "text": "{prompt}", "keys": ["Enter"] }, "note": "the Read asks; the layouts below are this frame" },
+    { "input": { "keys": ["Down", "Down", "Enter"] }, "note": "No: nothing is read and no request follows; the session goes on" },
+    { "input": { "keys": ["Ctrl+C", "Ctrl+C"] }, "exitCode": 0 }
+  ],
+  "rules": {
+    "choice2": "Choice 2's label 'Yes, allow reading from {homePosix}/outside during this session' (L + 52 characters) wraps at words in the label column, columns 6 to 118 at 120 columns (113 cells) and 6 to 78 at 80 (73 cells), each further row six cells in (F09's rule 1). A folder longer than the column (L + 8 > 113, from L = 106) is not given a row of its own: it starts on the first row after 'from ' and is broken at column 118, so choice 2 takes two rows again. At 120 columns choice 2 took no fourth row at any length measured (93 to 120): three rows from L = 86 (F09) to 105, two from 106",
+    "readRow": "The Read row ' Read({path})', with ' · lines {a}-{b}' or ' · from line {a}' when the input has offset and limit or offset alone, is broken after column 118. Its continuation starts in column 1, mid-word. The outside Read ({path} L + 18 characters, row L + 25 cells) wraps from L = 95 and the ask-rule Read ({path} L + 13, row L + 20 cells) from L = 100. Each added row moves the rows above it up by one",
+    "blankRows": "At 120x40 the blank row after ' Read file' and the one before the question are left out once the input summary reaches the columns less 20 (100), and that summary counts offset and limit: 'file_path: \"{path}\"', then ', offset: {a}' and ', limit: {b}' (F09's rule 2, and Ryuzi's permission_rows since 627e923, count file_path alone). Measured: from L = 48 with offset 1 and limit 2 (47 keeps them), from L = 58 with offset 1 (57 keeps them); F09 measured L = 69 for the plain Read. At 80x24 both blank rows are absent at every length measured (28, 29, 33, 34, 41, 42), whatever the summary's length",
+    "staticReading": "chunk-7efwbsvy.js sets the tool-line box's top and bottom margin to 0 when the text it measures, p1e's summary of the input (each present key among file_path, …, offset, limit written '{key}: {value}' and joined with ', '), is not shorter than the columns less 20. Otherwise it takes the size from chunk-kjvk014p.js ($Ht): 0 when the terminal had fewer than 28 rows when the dialog first rendered (or in a state Xh() reports, not traced), else 1. The 28-row bound is static reading; only 24 and 40 rows were measured. The summary lengths given here were computed with ', ' as the separator; the boundaries measured at 47|48 and 57|58 agree with that"
+  },
+  "screens": {
+    "out120": [
+      {
+        "L": [93],
+        "rows": { "27": "{ruleFullWidth}", "28": " Read file", "29": "{dashedRuleFullWidth}", "30": " Read({home}\\outside\\notes.txt)", "31": "{dashedRuleFullWidth}", "32": " Do you want to proceed?", "33": " ❯ 1. Yes", "34": "   2. Yes, allow reading from", "35": "      {homePosix}/outside during this", "36": "      session", "37": "   3. No", "39": " Esc to cancel · Tab to amend" },
+        "note": "F09's last layout (86 to 93), measured again: the Read row is 118 cells and row 35 ends in column 118"
+      },
+      {
+        "L": [94],
+        "rows": { "27": "{ruleFullWidth}", "28": " Read file", "29": "{dashedRuleFullWidth}", "30": " Read({home}\\outside\\notes.txt)", "31": "{dashedRuleFullWidth}", "32": " Do you want to proceed?", "33": " ❯ 1. Yes", "34": "   2. Yes, allow reading from", "35": "      {homePosix}/outside during", "36": "      this session", "37": "   3. No", "39": " Esc to cancel · Tab to amend" },
+        "note": "the Read row is 119 cells and still one row (columns 0 to 118)"
+      },
+      {
+        "L": [95, 98],
+        "rows": { "26": "{ruleFullWidth}", "27": " Read file", "28": "{dashedRuleFullWidth}", "29": " Read({path:0-113}", "30": " {path:113-})", "31": "{dashedRuleFullWidth}", "32": " Do you want to proceed?", "33": " ❯ 1. Yes", "34": "   2. Yes, allow reading from", "35": "      {homePosix}/outside during", "36": "      this session", "37": "   3. No", "39": " Esc to cancel · Tab to amend" },
+        "note": "{path} is {home}\\outside\\notes.txt. At 95 the second Read row is ' )'; at 98 ' txt)'"
+      },
+      {
+        "L": [99, 105],
+        "rows": { "26": "{ruleFullWidth}", "27": " Read file", "28": "{dashedRuleFullWidth}", "29": " Read({path:0-113}", "30": " {path:113-})", "31": "{dashedRuleFullWidth}", "32": " Do you want to proceed?", "33": " ❯ 1. Yes", "34": "   2. Yes, allow reading from", "35": "      {homePosix}/outside", "36": "      during this session", "37": "   3. No", "39": " Esc to cancel · Tab to amend" },
+        "note": "at 105 row 35 ends in column 118"
+      },
+      {
+        "L": [106, 120],
+        "rows": { "27": "{ruleFullWidth}", "28": " Read file", "29": "{dashedRuleFullWidth}", "30": " Read({path:0-113}", "31": " {path:113-})", "32": "{dashedRuleFullWidth}", "33": " Do you want to proceed?", "34": " ❯ 1. Yes", "35": "   2. Yes, allow reading from {homePosix:0-89}", "36": "      {homePosix:89-}/outside during this session", "37": "   3. No", "39": " Esc to cancel · Tab to amend" },
+        "note": "choice 2 is two rows: the folder is broken after its 89th character, in column 118"
+      }
+    ],
+    "ask120": [
+      {
+        "L": [99],
+        "rows": { "29": "{ruleFullWidth}", "30": " Read file", "31": "{dashedRuleFullWidth}", "32": " Read({workspace}\\src\\a.txt)", "33": "{dashedRuleFullWidth}", "34": " Do you want to proceed?", "35": " ❯ 1. Yes", "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session", "37": "   3. No", "39": " Esc to cancel · Tab to amend" },
+        "note": "F09's layout from 74, measured there up to 90: the Read row is 119 cells"
+      },
+      {
+        "L": [100],
+        "rows": { "28": "{ruleFullWidth}", "29": " Read file", "30": "{dashedRuleFullWidth}", "31": " Read({workspace}\\src\\a.txt", "32": " )", "33": "{dashedRuleFullWidth}", "34": " Do you want to proceed?", "35": " ❯ 1. Yes", "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session", "37": "   3. No", "39": " Esc to cancel · Tab to amend" }
+      }
+    ],
+    "out80": [
+      {
+        "L": [28, 29],
+        "rows": { "1": " ▐▛███▛█   Claude Code v2.1.337", "6": "❯ Read the note.", "8": "{blink}Reading ~\\outside\\notes.txt", "9": "  ⎿  ~\\outside\\notes.txt", "12": "{ruleFullWidth}", "13": " Read file", "14": "{dashedRuleFullWidth}", "15": " Read({home}\\outside\\notes.txt)", "16": "{dashedRuleFullWidth}", "17": " Do you want to proceed?", "18": " ❯ 1. Yes", "19": "   2. Yes, allow reading from {homePosix}/outside during this", "20": "      session", "21": "   3. No", "23": " Esc to cancel · Tab to amend" },
+        "note": "no blank row at either length: at 28 the summary has 59 characters, fewer than 80 − 20, and the rows are still absent"
+      },
+      {
+        "L": [41],
+        "rows": { "15": " Read({home}\\outside\\notes.txt)", "19": "   2. Yes, allow reading from {homePosix}/outside", "20": "      during this session" }
+      },
+      {
+        "L": [42],
+        "rows": { "15": " Read({home}\\outside\\notes.txt)", "19": "   2. Yes, allow reading from", "20": "      {homePosix}/outside during this session" },
+        "note": "the folder (L + 8 = 50) no longer fits after 'from ' in the 73-cell column"
+      }
+    ],
+    "ask80": [
+      {
+        "L": [33, 34],
+        "rows": { "8": "{blink}Reading src\\a.txt", "9": "  ⎿  src\\a.txt", "12": "{ruleFullWidth}", "13": " Read file", "14": "{dashedRuleFullWidth}", "15": " Read({workspace}\\src\\a.txt)", "16": "{dashedRuleFullWidth}", "17": " Do you want to proceed?", "18": " ❯ 1. Yes", "19": "   2. Yes, and switch to accept edits (auto-approve file edits and common file", "20": "      commands) for this session", "21": "   3. No", "23": " Esc to cancel · Tab to amend" },
+        "note": "the same at both lengths (the summary has 59 and 60 characters)"
+      }
+    ],
+    "offlim120": [
+      {
+        "L": [47],
+        "rows": { "27": "{ruleFullWidth}", "28": " Read file", "30": "{dashedRuleFullWidth}", "31": " Read({home}\\outside\\notes.txt · lines 1-2)", "32": "{dashedRuleFullWidth}", "34": " Do you want to proceed?", "35": " ❯ 1. Yes", "36": "   2. Yes, allow reading from {homePosix}/outside during this session", "37": "   3. No", "39": " Esc to cancel · Tab to amend" },
+        "note": "rows 29 and 33 are blank: the summary 'file_path: \"{path}\", offset: 1, limit: 2' has 99 characters"
+      },
+      {
+        "L": [48],
+        "rows": { "29": "{ruleFullWidth}", "30": " Read file", "31": "{dashedRuleFullWidth}", "32": " Read({home}\\outside\\notes.txt · lines 1-2)", "33": "{dashedRuleFullWidth}", "34": " Do you want to proceed?", "35": " ❯ 1. Yes", "36": "   2. Yes, allow reading from {homePosix}/outside during this session", "37": "   3. No", "39": " Esc to cancel · Tab to amend" },
+        "note": "100 characters: both blank rows are left out, 21 root characters before the plain Read's 69"
+      }
+    ],
+    "off120": [
+      {
+        "L": [57],
+        "rows": { "27": "{ruleFullWidth}", "28": " Read file", "30": "{dashedRuleFullWidth}", "31": " Read({home}\\outside\\notes.txt · from line 1)", "32": "{dashedRuleFullWidth}", "34": " Do you want to proceed?", "36": "   2. Yes, allow reading from {homePosix}/outside during this session" },
+        "note": "the summary 'file_path: \"{path}\", offset: 1' has 99 characters"
+      },
+      {
+        "L": [58],
+        "rows": { "29": "{ruleFullWidth}", "30": " Read file", "31": "{dashedRuleFullWidth}", "32": " Read({home}\\outside\\notes.txt · from line 1)", "33": "{dashedRuleFullWidth}", "34": " Do you want to proceed?", "36": "   2. Yes, allow reading from {homePosix}/outside during this session" }
+      }
+    ]
+  },
+  "expected": {
+    "otherRows": "rows 8 and 9 ('{blink}Reading ~\\outside\\notes.txt' / '  ⎿  ~\\outside\\notes.txt', or 'Reading src\\a.txt' / '  ⎿  src\\a.txt') and the hidden terminal cursor (row 8, column 1) are the same at every length and size",
+    "requests": "a title request and the request that gets the Read turn; No sends nothing",
+    "files": { "workspace": "unchanged", "credentialManager": "no target added or removed (41 before and after every run)" },
+    "loopbackOnly": "no comparator process held a connection to a non-loopback address in any run; the refusing logger recorded nothing from the probes; the git stub logged nothing"
+  },
+  "identity": {
+    "decided": {},
+    "undecided": {}
+  },
+  "normalizations": [
+    "{home}, {homePosix} and {workspace} as in conditions; {path:i-j} and {homePosix:i-j} are characters i to j-1 of the path (j omitted: to the end). {ruleFullWidth} and {dashedRuleFullWidth} are the screen's width of '─' and '╌'; {blink} is '● ' or two spaces.",
+    "In the agreement check a root broken across rows leaves a fragment holding its run tag (the characters between the probe folder's name and the 'x' padding), which differs between runs of the same length; it was normalized as {tag}.",
+    "Rows not listed are blank or as in the base layout of that group."
+  ],
+  "coverage": "Two runs at each length in separate fresh profiles: outside Read at 120x40 with L = 93, 94, 95, 98, 99, 105, 106 and 120; ask-rule Read at 99 and 100; outside Read at 80x24 with 28, 29, 41 and 42; ask-rule Read at 80x24 with 33 and 34; offset 1 and limit 2 at 47 and 48; offset 1 at 57 and 58. Each pair agreed on every settled frame, the exit status (0), every request's model, tool names, roles and tool_results, the message bodies, and every directory entry. Four single pilots (the outside Read at L = 106 and 96, offset and limit at 48, the outside Read at 80x24 with 29) are not exported. Not covered: limit without offset, offset or limit at 80x24, a terminal of 28 or more rows at 80 columns (which would separate the row rule from the column rule), and the prompt after 'Yes, and switch to accept edits' at these lengths."
+}

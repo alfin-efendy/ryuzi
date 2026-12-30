@@ -1,0 +1,88 @@
+{
+  "case": "environment-git-add-dir-print",
+  "family": "F07",
+  "status": "characterized",
+  "evidenceId": "5ea4eda3-ec98-4a8a-a974-6ab334f578d7",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "directories, environment, proxy guard and mock as in instruction-files-print.json, except that the Git for Windows command directory is appended to PATH in all four cases; the workspace {ws} is {home}\\ws",
+    "{home} holds no .gitconfig; the driver created the repository with system and global git configuration disabled, a repository-local user.name 'C07 Probe' and user.email 'c07-probe@example.invalid', and fixed dates",
+    "argv ['-p', 'Reply with one line.'] plus the case's extra arguments; the request layout as in instruction-files-print.json"
+  ],
+  "provider": { "tool": "tools/mock-provider", "reply": "Mock reply." },
+  "cases": [
+    {
+      "name": "not a repository",
+      "files": { "{ws}\\readme.txt": "plain workspace\n" },
+      "argv": ["-p", "Reply with one line."],
+      "messages[0]": ["{attributionReminder}", "Reply with one line."],
+      "environmentLines": ["Primary working directory: {ws}", "Is a git repository: false"],
+      "note": "no git context block"
+    },
+    {
+      "name": "repository with one commit and an untracked file",
+      "files": { "{ws}\\readme.txt": "tracked file\n (committed as 'c07 probe commit')", "{ws}\\untracked.txt": "untracked\n (created after the commit)" },
+      "repository": "git init in {ws}, default branch name, one commit, no remote",
+      "argv": ["-p", "Reply with one line."],
+      "messages[0]": ["{gitContextReminder}", "{attributionReminder}", "Reply with one line."],
+      "gitContextReminder": {
+        "form": "one text block: a bundled system-reminder with an opening line, a '# gitStatus' heading, a bundled note that the status is a snapshot, the fields below each under its bundled label and separated by blank lines, and a bundled closing note that names the comparator; only the field values are recorded",
+        "fields": [
+          { "field": "current branch", "value": "master" },
+          { "field": "main branch", "value": "main", "note": "reported although the repository has only master and no remote" },
+          { "field": "git user", "value": "C07 Probe" },
+          { "field": "status", "value": "?? untracked.txt" },
+          { "field": "recent commits", "value": "{hash7} c07 probe commit" }
+        ]
+      },
+      "environmentLines": ["Primary working directory: {ws}", "Is a git repository: true"]
+    },
+    {
+      "name": "--add-dir with its own CLAUDE.md and AGENTS.md",
+      "files": { "{home}\\extra\\CLAUDE.md": "marker(extra-CLAUDE.md)", "{home}\\extra\\AGENTS.md": "marker(extra-AGENTS.md)" },
+      "argv": ["-p", "Reply with one line.", "--add-dir", "{home}\\extra"],
+      "messages[0]": ["{attributionReminder}", "Reply with one line."],
+      "environmentLines": ["Primary working directory: {ws}", "Is a git repository: false", "Additional working directories:", "  - {home}\\extra"],
+      "omitted": ["{home}\\extra\\CLAUDE.md and {home}\\extra\\AGENTS.md: an added directory's instruction files are not read by default"]
+    },
+    {
+      "name": "--add-dir with CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1",
+      "env": { "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD": "1" },
+      "files": { "{home}\\extra\\CLAUDE.md": "marker(extra-CLAUDE.md)", "{home}\\extra\\AGENTS.md": "marker(extra-AGENTS.md)" },
+      "argv": ["-p", "Reply with one line.", "--add-dir", "{home}\\extra"],
+      "messages[0]": ["{instructionsReminder}", "{attributionReminder}", "Reply with one line."],
+      "instructionSources": [ { "path": "{home}\\extra\\CLAUDE.md", "label": "project", "content": "marker(extra-CLAUDE.md)" } ],
+      "environmentLines": ["Primary working directory: {ws}", "Is a git repository: false", "Additional working directories:", "  - {home}\\extra"],
+      "omitted": ["{home}\\extra\\AGENTS.md: CLAUDE.md beside it wins, as in a workspace"]
+    }
+  ],
+  "expected": {
+    "everyCase": {
+      "providerRequests": 1,
+      "model": "claude-opus-5-5",
+      "tools": 14,
+      "messageRoles": ["user", "system"],
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "workspaceAfterExit": "unchanged; the repository's index, refs and objects are not compared",
+      "profileAfterExit": "the entries of instruction-files-print.json",
+      "temporaryDirectoryAfterExit": ["claude/"]
+    }
+  },
+  "negativePath": "Outside a repository the git context block is absent (not empty) and the environment says 'Is a git repository: false'. Without the variable, an added directory contributes only its environment line: neither its CLAUDE.md nor its AGENTS.md is read.",
+  "staticOnly": "By static reading, an added directory's instruction files are also read when a hidden settings option for additional-directory instructions is set, or once an interactive question about them has been answered; neither was measured. How the main-branch value is chosen when a remote exists was not measured.",
+  "ryuziDifference": {
+    "adr": "docs/adr/0001-parity-contract.md, docs/adr/0004-own-profile-and-environment-namespace.md, docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md and docs/adr/0026-read-agents-md-where-the-comparator-reads-claude-md.md",
+    "identity": "the git context block's closing note names the comparator (bundled text); Ryuzi's own text substitutes its name.",
+    "decided": [
+      "Added directories: without a variable, an added directory contributes only its environment line. RYUZI_ADDITIONAL_DIRECTORIES_AGENTS_MD is the counterpart of CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD; with it set, Ryuzi reads the added directory's AGENTS.md as a project source where the comparator reads its CLAUDE.md (ADR 0026, extending ADR 0004's mapping). Ryuzi never reads the added directory's CLAUDE.md.",
+      "Wording: the git context and environment blocks are bundled text sent to the Provider. ADR 0026 does not cover them; under ADR 0025's rule for such prose Ryuzi writes its own wording, and the comparison is the recorded field values, the facts the environment lines carry, and each block's presence and place."
+    ]
+  },
+  "normalizations": [
+    "As in instruction-files-print.json. {hash7} is the abbreviated hash of the probe commit. The rest of the system-role message and the system field are not compared; between these cases they differed only in the lines recorded here and in the system field's auto-memory folder path, {profile}\\projects\\{projectKey}\\memory\\."
+  ],
+  "coverage": "Two runs per case (run-1 and run-2), each in a fresh home with a freshly created repository, agreed on stdout, stderr, exit status, the request's block kinds and order, the git field values after {hash7}, the environment lines, the instruction source and every directory entry after normalization. No listener appeared on the proxy port, the Credential Manager target names did not change, and the comparator's sha256 matched the pin before the first and after the last run. Not measured: a repository with a remote, a detached HEAD, a dirty index, git absent from PATH inside a repository, a git context block together with an instructions block, several --add-dir values and interactive mode."
+}

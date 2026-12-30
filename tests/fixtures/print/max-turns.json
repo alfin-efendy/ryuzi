@@ -1,0 +1,127 @@
+{
+  "case": "print-max-turns",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "f108ec97-3fe7-400e-9e3e-0beaac37fad0",
+  "earlierEvidence": {
+    "2eb218ce-ff2c-49c0-a152-13b2819b9e38": "the first measurement, two runs per case. The first version of this fixture counted one process for every case, although the job accounting of its six tool runs counted two. The re-measurement (evidenceId) agrees with it on every value stated here",
+    "b4ff1ba2-8390-451b-a9cf-3e31cbcfeae7": "the independent check that rejected the first version for its process count: the job gained the Glob search process in each of its 11 tool runs (command lines in p10cmd). The re-measurement agrees with it"
+  },
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "the conditions of fixtures/print/effort-levels.json: fresh directories per run, a dummy key, ANTHROPIC_MODEL=claude-opus-5-5, the loopback recording mock replying 'Mock reply.' with usage 12 input and 5 output tokens, no settings file, a refusing logger as the proxy (no connection recorded), piped stdio with stdin closed at once",
+    "for the tool cases the mock's first reply is a queued event script: one tool_use block calling Glob with {\"pattern\": \"*.txt\"} (id toolu_c01_000001), stop_reason tool_use; later requests get 'Mock reply.'. The empty workspace holds no .txt file, and Glob is allowed without a prompt in print mode",
+    "the process starts suspended inside a job object; the job's accounting counts every process that joins it, and a sampler polling the job's process list (a 5 ms wait, 15-20 ms apart in practice) records each one's command line"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "ANTHROPIC_MODEL": "claude-opus-5-5",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "cases": [
+    {
+      "name": "one turn, a tool_use reply, text",
+      "argv": ["-p", "List the text files.", "--max-turns", "1"],
+      "expect": {
+        "stdoutUtf8": "Error: Reached max turns (1)",
+        "stdoutFraming": "no final LF",
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 1,
+        "toolRun": true,
+        "processesCreated": 2,
+        "childProcess": "the comparator's own executable, started with the command line 'rg --no-config --files --null --glob *.txt --no-ignore --hidden {workspace}': the Glob call's search"
+      },
+      "note": "the tool call runs (its search process is created, and the session file has its tool_result, 'No files found'), then a max_turns_reached attachment ends the turn before the second request"
+    },
+    {
+      "name": "one turn, a tool_use reply, JSON",
+      "argv": ["-p", "List the text files.", "--max-turns", "1", "--output-format", "json"],
+      "expect": {
+        "stdoutFraming": "one JSON object on one line, then LF",
+        "stdoutJson": {
+          "keysInOrder": "those of fixtures/print/max-budget-usd.json's JSON case",
+          "type": "result",
+          "subtype": "error_max_turns",
+          "is_error": true,
+          "num_turns": 2,
+          "stop_reason": "tool_use",
+          "terminal_reason": "max_turns",
+          "errors": ["Reached maximum number of turns (1)"],
+          "total_cost_usd": 0.00014800000000000002,
+          "usage": "as in fixtures/print/json-result.json (12 and 5 tokens)",
+          "modelUsage": "as in fixtures/print/json-result.json"
+        },
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 1,
+        "toolRun": true,
+        "processesCreated": 2,
+        "childProcess": "the Glob search of the text case above"
+      },
+      "note": "num_turns counts the turn the limit stopped, so it is 2 with one request"
+    },
+    {
+      "name": "two turns, a tool_use reply, JSON",
+      "argv": ["-p", "List the text files.", "--max-turns", "2", "--output-format", "json"],
+      "expect": {
+        "stdoutJsonTemplate": "fixtures/print/json-result.json expected.stdoutJsonTemplate (subtype success, result 'Mock reply.'), except num_turns 2, total_cost_usd 0.00029600000000000004, usage 24 input and 10 output tokens, and modelUsage claude-opus-5-5 with the same totals",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 2,
+        "secondRequest": "four messages; the last is the user tool_result for toolu_c01_000001 with 'No files found'",
+        "processesCreated": 2,
+        "childProcess": "the Glob search of the first case"
+      }
+    },
+    {
+      "name": "one turn, a plain reply, JSON",
+      "argv": ["-p", "Reply with one line.", "--max-turns", "1", "--output-format", "json"],
+      "expect": {
+        "stdoutJsonTemplate": "fixtures/print/json-result.json expected.stdoutJsonTemplate, unchanged",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 1,
+        "processesCreated": 1
+      },
+      "note": "a turn that ends without a tool call is within a limit of one"
+    },
+    {
+      "name": "zero turns",
+      "argv": ["-p", "Reply with one line.", "--max-turns", "0"],
+      "expect": { "stdoutUtf8": "Mock reply.\n", "stderrUtf8": "", "exitCode": 0, "providerRequests": 1, "processesCreated": 1 },
+      "note": "0 is accepted and sets no limit that stops a plain reply"
+    },
+    {
+      "name": "a value that is not a number",
+      "argv": ["-p", "Reply with one line.", "--max-turns", "x"],
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "error: option '--max-turns <turns>' argument 'x' is invalid. must be a number\n",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "processesCreated": 1,
+        "entries": "none"
+      }
+    }
+  ],
+  "requestEffect": "The limit adds nothing to the request: the first request of each case is that of fixtures/print/effort-levels.json with no option, for its prompt.",
+  "expected": {
+    "proxyConnections": 0,
+    "processes": {
+      "created": "1 in the cases without a tool_use reply; 2 in the three tool cases, whose Glob call starts its search process (each case's processesCreated)",
+      "runningAfterExit": 0
+    },
+    "entriesAfterExit": "fixtures/print/stdin-text.json expected.entriesAfterExit for the answered cases, the file-watch probe under the timed rule of fixtures/print/file-watch-probe-timing.json; the Glob call adds no entry; none for the invalid value",
+    "credentialStore": "no Windows Credential Manager target added or removed"
+  },
+  "staticReading": "The result subtypes error_max_turns and error_max_budget_usd belong to the result record's schema; the limit is checked when the next turn would start, after the tool results are recorded.",
+  "multiProvider": "Turn limits do not depend on the Provider; the JSON result's cost and usage do (see fixtures/print/json-result.json).",
+  "identity": "The messages name no product.",
+  "normalizations": [
+    "{dummyKey} and {mockPort} are per run; JSON timing fields, session_id and uuid as in fixtures/print/json-result.json; {workspace} is the run's working directory."
+  ],
+  "coverage": "Six argument lists, twice each in fresh profiles, interleaved; the runs agreed on stdout after the normalizations, stderr, exit status, the requests, the process count and command lines, the directory listings and the session file's record types. The search process was first seen 553-677 ms after the start in the tool runs (observations, not compared). Not covered: a limit reached after several tool turns, a negative value, stream-json output, and an interactive session."
+}

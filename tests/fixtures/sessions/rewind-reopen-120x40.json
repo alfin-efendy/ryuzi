@@ -1,0 +1,260 @@
+{
+  "case": "rewind-reopen-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "b8815c08-4e85-403e-a40a-578da5c7376e",
+  "relatedEvidence": ["f862d2f4-8a4f-4d93-a972-7d2765e35fdf"],
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after each batch)",
+  "conditions": [
+    "launches 2 and 3 of the runs of rewind-conversation-120x40.json (case conv, evidence b8815c08-4e85-403e-a40a-578da5c7376e) and rewind-both-120x40.json (case both, evidence f862d2f4-8a4f-4d93-a972-7d2765e35fdf): the same profile and workspace, after launch 1 has restored, sent 'After restore.' and exited",
+    "launch 2 is '--resume {S1}', launch 3 is '--continue'; the mock answers their one prompt each with 'Foxtrot reply.' and 'Golf reply.'",
+    "case conv restored the conversation to before 'Write a new file.' and left the files alone; case both restored conversation and files to before 'Edit the notes.'"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--resume", "{S1}"],
+  "stdinUtf8": null,
+  "summary": "A reopened session shows and sends the history as the restore left it: the turns before the restore point and the turns after the restore. The removed turns are still in the session file but are not shown, not sent and not offered by the panel. The panel of a reopened session offers every prompt of the surviving chain, and the confirmation still offers the code restore; the change summaries of prompts from before the reopen are less exact ('other files not checked', 'Code changes unknown').",
+  "launches": [
+    {
+      "n": 2,
+      "label": "resume-id",
+      "case": "conv",
+      "workingDirectory": "ws-a",
+      "argv": ["--resume", "{S1}"],
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "rows": {
+            "1": "{logo} {productName} v{version}",
+            "2": "{logo} {activeModelLabel} · {billingLabel}",
+            "3": "{logo} ~\\ws-a",
+            "6": "❯ Alpha topic.",
+            "8": "● Alpha reply.",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Edit the notes.",
+            "14": "● Update(notes.txt)",
+            "15": "  ⎿  Added 1 line, removed 1 line",
+            "16": "      1  line one",
+            "17": "      2 -line two",
+            "18": "      2 +line 2 edited",
+            "19": "      3  line three",
+            "21": "● Bravo reply.",
+            "23": "✻ {verb} for 0s · done {clock}",
+            "25": "❯ After restore.",
+            "27": "● Echo reply.",
+            "29": "✻ {verb} for 0s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "note": "the removed turn ('Write a new file.', its Write and 'Charlie reply.') is not drawn. The auto-mode notice of a first launch is not drawn either",
+          "requests": 0
+        },
+        {
+          "input": { "text": "/rewind", "keys": ["Enter"], "waitFor": "(current)" },
+          "rows": {
+            "21": "{topRuleFullWidth}",
+            "22": "  Rewind",
+            "24": "  Restore the code and/or conversation to the point before…",
+            "26": "    Alpha topic.",
+            "27": "    No code changes",
+            "29": "    Edit the notes.",
+            "30": "    notes.txt +1 -1, other files not checked",
+            "32": "    After restore.",
+            "33": "    No code changes",
+            "35": "  ❯ (current)",
+            "39": "  ↑/↓ to navigate · Enter to continue · Esc to cancel"
+          },
+          "note": "three prompts are offered, the removed one is not. The summary of 'Edit the notes.' is 'notes.txt +1 -1, other files not checked'; in launch 1, after the same restore and prompt, the same entry read '2 files changed +3 -1' (rewind-conversation-120x40.json)"
+        },
+        {
+          "input": { "keys": ["Up", "Up", "Up", "Up", "Enter"] },
+          "rows": {
+            "20": "{topRuleFullWidth}",
+            "21": "  Rewind",
+            "23": "  Restore to the point before you sent this message:",
+            "25": "  │ Alpha topic.",
+            "26": "  │ ({age})",
+            "28": "  The conversation goes back to before this message.",
+            "29": "  The code will be restored +1 -1 in notes.txt.",
+            "31": "  ❯ 1. Restore code and conversation",
+            "32": "    2. Restore conversation",
+            "33": "    3. Restore code",
+            "34": "    4. Summarize from here",
+            "35": "    5. Summarize up to here",
+            "36": "    6. Never mind",
+            "38": "  ⚠ Restored files go back whole, losing later changes by anyone. Bash changes to other files are not undone."
+          },
+          "note": "the confirmation of the first prompt still offers the code restore after a reopen. Its preview names notes.txt only: new.txt, which the removed turn created, which still exists and which the 'After restore.' snapshot backed up, is not counted (in launch 1 the same preview, before the restore, was '+1 -3 in notes.txt and new.txt'). The restore itself was not carried out"
+        },
+        {
+          "input": { "keys": ["Esc", "Esc"], "then": { "text": "After resume.", "keys": ["Enter"] }, "waitFor": "Foxtrot reply." },
+          "requests": [
+            "one request, to claude-opus-5-5 (a reopened session sends no session-title request): [user: reminder, 'Alpha topic.'], [system], [assistant: 'Alpha reply.'], [user: 'Edit the notes.'], [assistant: tool_use Edit], [user: tool_result], [assistant: 'Bravo reply.'], [user: 'After restore.'], [assistant: 'Echo reply.'], [user: 'After resume.']: ten messages, nothing of the removed turn"
+          ],
+          "sessionFile": "the new prompt's user record is a child of the 'After restore.' turn's turn_duration record"
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0
+        }
+      ]
+    },
+    {
+      "n": 3,
+      "label": "continue",
+      "case": "conv",
+      "workingDirectory": "ws-a",
+      "argv": ["--continue"],
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "rows": {
+            "20": "● Bravo reply.",
+            "24": "❯ After restore.",
+            "26": "● Echo reply.",
+            "30": "❯ After resume.",
+            "32": "● Foxtrot reply.",
+            "34": "✻ {verb} for 0s · done {clock}",
+            "37": "❯ "
+          },
+          "note": "the same history plus launch 2's turn; the removed turn stays hidden"
+        },
+        {
+          "input": { "text": "/rewind", "keys": ["Enter"], "waitFor": "(current)" },
+          "rows": {
+            "23": "    Alpha topic.",
+            "24": "    No code changes",
+            "26": "    Edit the notes.",
+            "27": "    notes.txt +1 -1, other files not checked",
+            "29": "    After restore.",
+            "30": "    No code changes",
+            "32": "    After resume.",
+            "33": "    No code changes",
+            "35": "  ❯ (current)"
+          }
+        },
+        {
+          "input": { "keys": ["Esc"], "then": { "text": "After continue.", "keys": ["Enter"] }, "waitFor": "Golf reply." },
+          "requests": ["one claude-opus-5-5 request with the history of launch 2 plus [user: 'After continue.']"]
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "label": "resume-id",
+      "case": "both",
+      "workingDirectory": "ws-a",
+      "argv": ["--resume", "{S1}"],
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "rows": {
+            "6": "❯ Alpha topic.",
+            "8": "● Alpha reply.",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ After restore.",
+            "14": "● Echo reply.",
+            "16": "✻ {verb} for 0s · done {clock}",
+            "37": "❯ "
+          },
+          "files": "ws-a holds notes.txt with its original three lines; new.txt stays deleted"
+        },
+        {
+          "input": { "text": "/rewind", "keys": ["Enter"], "waitFor": "(current)" },
+          "rows": {
+            "24": "{topRuleFullWidth}",
+            "25": "  Rewind",
+            "27": "  Restore the code and/or conversation to the point before…",
+            "29": "    Alpha topic.",
+            "30": "    Code changes unknown",
+            "32": "    After restore.",
+            "33": "    No code changes",
+            "35": "  ❯ (current)",
+            "39": "  ↑/↓ to navigate · Enter to continue · Esc to cancel"
+          },
+          "note": "the summary of 'Alpha topic.' is 'Code changes unknown'; in launch 1, after the same restore and prompt, the same entry read 'No code changes' (rewind-both-120x40.json)"
+        },
+        {
+          "input": { "keys": ["Up", "Up", "Up", "Up", "Enter"] },
+          "rows": {
+            "25": "{topRuleFullWidth}",
+            "26": "  Rewind",
+            "28": "  Restore to the point before you sent this message:",
+            "30": "  │ Alpha topic.",
+            "31": "  │ ({age})",
+            "33": "  The conversation goes back to before this message.",
+            "34": "  The code will be unchanged.",
+            "36": "  ❯ 1. Restore conversation",
+            "37": "    2. Summarize from here",
+            "38": "    3. Summarize up to here",
+            "39": "    4. Never mind"
+          },
+          "note": "although the list says 'Code changes unknown', the confirmation finds nothing to restore (the files are already as they were at the first prompt) and offers the four options without a code restore"
+        },
+        {
+          "input": { "keys": ["Esc", "Esc"], "then": { "text": "After resume.", "keys": ["Enter"] }, "waitFor": "Foxtrot reply." },
+          "requests": ["one claude-opus-5-5 request: the 'Alpha topic.' turn, the 'After restore.' turn and [user: 'After resume.']"]
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0
+        }
+      ]
+    },
+    {
+      "n": 3,
+      "label": "continue",
+      "case": "both",
+      "workingDirectory": "ws-a",
+      "argv": ["--continue"],
+      "steps": [
+        {
+          "input": { "text": "/rewind", "keys": ["Enter"], "waitFor": "(current)" },
+          "rows": {
+            "26": "    Alpha topic.",
+            "27": "    Code changes unknown",
+            "29": "    After restore.",
+            "30": "    No code changes",
+            "32": "    After resume.",
+            "33": "    No code changes",
+            "35": "  ❯ (current)"
+          }
+        },
+        {
+          "input": { "keys": ["Esc"], "then": { "text": "After continue.", "keys": ["Enter"] }, "waitFor": "Golf reply." },
+          "requests": ["one claude-opus-5-5 request: the three surviving turns and [user: 'After continue.']"]
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "rule": "which turns a reopened session has follows the parentUuid chain from the last record back; a restore needs no record of its own to survive a reopen",
+    "files": {
+      "profile": "a reopened launch appends to the same session file (in both cases 58 records after launch 1, 64 after launch 2's prompt, 68 when launch 3 has started and 74 after its prompt) and makes no new session. Its file-history-snapshot record is written before the prompt's user record and lists the files of the last snapshot of launch 1 with their versions; no new backup file is written, since no tracked file changed. file-history/{S1}/ is the same folder"
+    }
+  },
+  "negativePath": "the removed turns cannot be reached again from the panel after the restore, in the same launch or after a reopen",
+  "staticReading": "Nothing was read from the bundle for this entry beyond the summary strings 'other files not checked' and 'Code changes unknown', which the runs also showed. Why a reopened session shows them where the first launch showed exact counts was not established",
+  "identity": {
+    "substitute": ["{productName}", "{version}", "{logo}"],
+    "undecided": {
+      "fileHistory": "as rewind-backups-120x40.json"
+    }
+  },
+  "normalizations": [
+    "Placeholders and row conventions as in rewind-picker-open-cancel-120x40.json. {S1} is the session ID of launch 1."
+  ],
+  "coverage": "Two runs of each case, each with its launches 2 and 3 in the profile launch 1 left, agreed on every step's rows after the normalizations, the exit status, the requests and their messages, the record sequence, the marks and the files left. Not covered: the resume picker's row for a session with a restore, a reopen in print mode, a file restore carried out after a reopen, a fork (--fork-session) of a restored session, and a reopen after a files-only restore."
+}

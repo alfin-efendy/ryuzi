@@ -1,0 +1,493 @@
+{
+ "case": "reopened-refused-edits-120x100",
+ "family": "F05",
+ "status": "characterized",
+ "evidenceId": "8e0f4c5a-27d9-4b0e-9a61-b3f6c1d2e870",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost); not Windows Terminal itself. Rows are the harness's screen model of conhost's output",
+ "comparator": {
+  "product": "Claude Code",
+  "version": "2.1.337",
+  "sha256": "22c67de30d21ccd540329b9c81d045f023338be79ebfbce700be8656bae44a9a"
+ },
+ "summary": "What a refused Edit shows once its file changed. The detailed transcript and the Session opened again take its rows from the file as it is then: with the lines around the text where it now stands, or, when the file has the text no more or is gone, from the texts of the call alone, which count as a file of their own. Under a line that ends its text without a line end, every diff says so in a row without a number: in the question, once refused and once the change was made.",
+ "conditions": [
+  "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under the probe root, on a drive other than the account's home",
+  "the scripts are answered by a mock Provider on 127.0.0.1; replies lists the calls and texts of each reply in order",
+  "changed: long.txt and moved.txt hold twelve lines, 'line 01' to 'line 12' with 'alpha' as the eighth, two.txt 'alpha' and 'beta', many.txt 'x one', 'x two', 'mid' and 'x three', each line with its end; the local settings allow Bash(*)",
+  "unended: bare.txt, ran.txt, last.txt and over.txt hold 'alpha', a line end and 'beta'; nothing is allowed",
+  "the screen has 120 columns and 100 rows, so that one shows the whole transcript",
+  "the second launch has --continue"
+ ],
+ "normalization": "{ws} is the workspace, {clock} a time of day, {t} a count of seconds, {right} the spaces before a label at the right edge, {pastVerb} the word of a finished Turn's row. The header, the composer and the spinner row are left out",
+ "coverage": "Two runs of each case, which agreed. Not covered: a text that stands in the file several times, a refused Write whose file changed, the classic renderer, other sizes.",
+ "cases": [
+  {
+   "case": "changed",
+   "about": "four Edits, each refused with Escape; then a command that changes the text one of them names, deletes the file of the second, puts two lines above the text of the third and changes every place of the fourth, which replaces all",
+   "replies": [
+    [
+     {
+      "tool": "Edit",
+      "input": {
+       "file_path": "{run}\\ws\\long.txt",
+       "old_string": "alpha",
+       "new_string": "gamma"
+      }
+     }
+    ],
+    [
+     {
+      "tool": "Edit",
+      "input": {
+       "file_path": "{run}\\ws\\two.txt",
+       "old_string": "beta",
+       "new_string": "zeta\neta"
+      }
+     }
+    ],
+    [
+     {
+      "tool": "Edit",
+      "input": {
+       "file_path": "{run}\\ws\\moved.txt",
+       "old_string": "alpha",
+       "new_string": "gamma"
+      }
+     }
+    ],
+    [
+     {
+      "tool": "Edit",
+      "input": {
+       "file_path": "{run}\\ws\\many.txt",
+       "old_string": "x",
+       "new_string": "y",
+       "replace_all": true
+      }
+     }
+    ],
+    [
+     {
+      "tool": "Bash",
+      "input": {
+       "command": "sed -i s/alpha/delta/ long.txt; rm two.txt; sed -i s/x/z/ many.txt; (echo above 1; echo above 2; cat moved.txt) > t.txt; mv t.txt moved.txt",
+       "description": "Change the files"
+      }
+     }
+    ],
+    [
+     {
+      "text": "STALE_DONE."
+     }
+    ]
+   ],
+   "ended": [
+    "❯ Turn long.",
+    "",
+    "● Update(long.txt)",
+    "  ⎿  Rejected update to long.txt",
+    "       5  line 05",
+    "       6  line 06",
+    "       7  line 07",
+    "       8 -alpha",
+    "       8 +gamma",
+    "       9  line 09",
+    "      10  line 10",
+    "      11  line 11",
+    "",
+    "❯ Turn two.",
+    "",
+    "● Update(two.txt)",
+    "  ⎿  Rejected update to two.txt",
+    "      1  alpha",
+    "      2 -beta",
+    "      2 +zeta",
+    "      3 +eta",
+    "",
+    "❯ Turn moved.",
+    "",
+    "● Update(moved.txt)",
+    "  ⎿  Rejected update to moved.txt",
+    "       5  line 05",
+    "       6  line 06",
+    "       7  line 07",
+    "       8 -alpha",
+    "       8 +gamma",
+    "       9  line 09",
+    "      10  line 10",
+    "      11  line 11",
+    "",
+    "❯ Turn many.",
+    "",
+    "● Update(many.txt)",
+    "  ⎿  Rejected update to many.txt",
+    "      1 -x one",
+    "      2 -x two",
+    "      1 +y one",
+    "      2 +y two",
+    "      3  mid",
+    "      4 -x three",
+    "      4 +y three",
+    "",
+    "❯ Change them.",
+    "",
+    "  Ran 1 shell command",
+    "",
+    "● STALE_DONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}"
+   ],
+   "detail": [
+    "❯ Turn long.",
+    "",
+    "● Update({ws}\\long.txt)",
+    "  ⎿  Rejected update to {ws}\\long.txt",
+    "      1 -alpha",
+    "        \\ No newline at end of file",
+    "      1 +gamma",
+    "        \\ No newline at end of file",
+    "",
+    "❯ Turn two.",
+    "",
+    "● Update({ws}\\two.txt)",
+    "  ⎿  Rejected update to {ws}\\two.txt",
+    "      1 -beta",
+    "        \\ No newline at end of file",
+    "      1 +zeta",
+    "      2 +eta",
+    "        \\ No newline at end of file",
+    "",
+    "❯ Turn moved.",
+    "",
+    "● Update({ws}\\moved.txt)",
+    "  ⎿  Rejected update to {ws}\\moved.txt",
+    "       7  line 05",
+    "       8  line 06",
+    "       9  line 07",
+    "      10 -alpha",
+    "      10 +gamma",
+    "      11  line 09",
+    "      12  line 10",
+    "      13  line 11",
+    "",
+    "❯ Turn many.",
+    "",
+    "● Update({ws}\\many.txt)",
+    "  ⎿  Rejected update to {ws}\\many.txt",
+    "      1 -x",
+    "        \\ No newline at end of file",
+    "      1 +y",
+    "        \\ No newline at end of file",
+    "",
+    "❯ Change them.",
+    "",
+    "● Bash(sed -i s/alpha/delta/ long.txt; rm two.txt; sed -i s/x/z/ many.txt; (echo above 1; echo above 2; cat moved.txt) >",
+    "      t.txt; mv t.txt moved.txt)",
+    "  ⎿  (No output)",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● STALE_DONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}"
+   ],
+   "reopenedDiffers": [
+    {
+     "at": 4,
+     "live": [
+      "       5  line 05",
+      "       6  line 06",
+      "       7  line 07",
+      "       8 -alpha",
+      "       8 +gamma",
+      "       9  line 09",
+      "      10  line 10",
+      "      11  line 11"
+     ],
+     "reopened": [
+      "      1 -alpha",
+      "        \\ No newline at end of file",
+      "      1 +gamma",
+      "        \\ No newline at end of file"
+     ]
+    },
+    {
+     "at": 17,
+     "live": [
+      "      1  alpha",
+      "      2 -beta",
+      "      2 +zeta",
+      "      3 +eta"
+     ],
+     "reopened": [
+      "      1 -beta",
+      "        \\ No newline at end of file",
+      "      1 +zeta",
+      "      2 +eta",
+      "        \\ No newline at end of file"
+     ]
+    },
+    {
+     "at": 26,
+     "live": [
+      "       5  line 05",
+      "       6  line 06",
+      "       7  line 07",
+      "       8 -alpha",
+      "       8 +gamma",
+      "       9  line 09",
+      "      10  line 10",
+      "      11  line 11"
+     ],
+     "reopened": [
+      "       7  line 05",
+      "       8  line 06",
+      "       9  line 07",
+      "      10 -alpha",
+      "      10 +gamma",
+      "      11  line 09",
+      "      12  line 10",
+      "      13  line 11"
+     ]
+    },
+    {
+     "at": 39,
+     "live": [
+      "      1 -x one",
+      "      2 -x two",
+      "      1 +y one",
+      "      2 +y two",
+      "      3  mid",
+      "      4 -x three",
+      "      4 +y three"
+     ],
+     "reopened": [
+      "      1 -x",
+      "        \\ No newline at end of file",
+      "      1 +y",
+      "        \\ No newline at end of file"
+     ]
+    }
+   ],
+   "reopenedDetailDiffers": [],
+   "journal": [
+    {
+     "tool": "Edit",
+     "toolDenialKind": "user-rejected",
+     "toolDenialBeforeRun": true,
+     "toolUseResult": "User rejected tool use"
+    },
+    {
+     "tool": "Edit",
+     "toolDenialKind": "user-rejected",
+     "toolDenialBeforeRun": true,
+     "toolUseResult": "User rejected tool use"
+    },
+    {
+     "tool": "Edit",
+     "toolDenialKind": "user-rejected",
+     "toolDenialBeforeRun": true,
+     "toolUseResult": "User rejected tool use"
+    },
+    {
+     "tool": "Edit",
+     "toolDenialKind": "user-rejected",
+     "toolDenialBeforeRun": true,
+     "toolUseResult": "User rejected tool use"
+    }
+   ]
+  },
+  {
+   "case": "unended",
+   "about": "files whose last line has no line end: an Edit of the last line refused, then an Edit of the first line, one of the last and a Write over the file, each let run once",
+   "replies": [
+    [
+     {
+      "tool": "Edit",
+      "input": {
+       "file_path": "{run}\\ws\\bare.txt",
+       "old_string": "beta",
+       "new_string": "gamma"
+      }
+     }
+    ],
+    [
+     {
+      "tool": "Edit",
+      "input": {
+       "file_path": "{run}\\ws\\ran.txt",
+       "old_string": "alpha",
+       "new_string": "delta"
+      }
+     }
+    ],
+    [
+     {
+      "text": "BARE_ONE."
+     }
+    ],
+    [
+     {
+      "tool": "Edit",
+      "input": {
+       "file_path": "{run}\\ws\\last.txt",
+       "old_string": "beta",
+       "new_string": "gamma"
+      }
+     }
+    ],
+    [
+     {
+      "text": "BARE_TWO."
+     }
+    ],
+    [
+     {
+      "tool": "Write",
+      "input": {
+       "file_path": "{run}\\ws\\over.txt",
+       "content": "alpha\ngamma"
+      }
+     }
+    ],
+    [
+     {
+      "text": "BARE_DONE."
+     }
+    ]
+   ],
+   "ended": [
+    "❯ Turn bare.",
+    "",
+    "● Update(bare.txt)",
+    "  ⎿  Rejected update to bare.txt",
+    "      1  alpha",
+    "      2 -beta",
+    "        \\ No newline at end of file",
+    "      2 +gamma",
+    "        \\ No newline at end of file",
+    "",
+    "❯ Turn ran.",
+    "",
+    "● Update(ran.txt)",
+    "  ⎿  Added 1 line, removed 1 line",
+    "      1 -alpha",
+    "      1 +delta",
+    "      2  beta",
+    "        \\ No newline at end of file",
+    "",
+    "● BARE_ONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn last.",
+    "",
+    "● Update(last.txt)",
+    "  ⎿  Added 1 line, removed 1 line",
+    "      1  alpha",
+    "      2 -beta",
+    "        \\ No newline at end of file",
+    "      2 +gamma",
+    "        \\ No newline at end of file",
+    "",
+    "● BARE_TWO.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn over.",
+    "",
+    "● Write(over.txt)",
+    "  ⎿  Added 1 line, removed 1 line",
+    "      1  alpha",
+    "      2 -beta",
+    "        \\ No newline at end of file",
+    "      2 +gamma",
+    "        \\ No newline at end of file",
+    "",
+    "● BARE_DONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}"
+   ],
+   "detail": [
+    "❯ Turn bare.",
+    "",
+    "● Update({ws}\\bare.txt)",
+    "  ⎿  Rejected update to {ws}\\bare.txt",
+    "      1  alpha",
+    "      2 -beta",
+    "        \\ No newline at end of file",
+    "      2 +gamma",
+    "        \\ No newline at end of file",
+    "",
+    "❯ Turn ran.",
+    "",
+    "● Update({ws}\\ran.txt)",
+    "  ⎿  Added 1 line, removed 1 line",
+    "      1 -alpha",
+    "      1 +delta",
+    "      2  beta",
+    "        \\ No newline at end of file",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● BARE_ONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn last.",
+    "",
+    "● Update({ws}\\last.txt)",
+    "  ⎿  Added 1 line, removed 1 line",
+    "      1  alpha",
+    "      2 -beta",
+    "        \\ No newline at end of file",
+    "      2 +gamma",
+    "        \\ No newline at end of file",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● BARE_TWO.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}",
+    "",
+    "❯ Turn over.",
+    "",
+    "● Write({ws}\\over.txt)",
+    "  ⎿  Added 1 line, removed 1 line",
+    "      1  alpha",
+    "      2 -beta",
+    "        \\ No newline at end of file",
+    "      2 +gamma",
+    "        \\ No newline at end of file",
+    "",
+    "{right}{clock} claude-opus-5-5",
+    "● BARE_DONE.",
+    "",
+    "✻ {pastVerb} for {t}s · done {clock}"
+   ],
+   "reopenedDiffers": [],
+   "reopenedDetailDiffers": [],
+   "journal": [
+    {
+     "tool": "Edit",
+     "toolDenialKind": "user-rejected",
+     "toolDenialBeforeRun": true,
+     "toolUseResult": "User rejected tool use"
+    }
+   ],
+   "asked": [
+    [
+     " 1  alpha",
+     " 2 -beta",
+     "   \\ No newline at end of file",
+     " 2 +gamma",
+     "   \\ No newline at end of file"
+    ],
+    [
+     " 1 -alpha",
+     " 1 +delta",
+     " 2  beta",
+     "   \\ No newline at end of file"
+    ]
+   ]
+  }
+ ]
+}

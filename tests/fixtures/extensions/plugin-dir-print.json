@@ -1,0 +1,318 @@
+{
+  "case": "plugin-dir-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "9375433b-0a6a-4064-828c-7fec6197e08a",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
+    "the environment is built from scratch: a minimal PATH (system32, Windows, Wbem, WindowsPowerShell; no git), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c10w7probeA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19160, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and C10_HOOK_LOG={home}\\hooklog, a variable only the owned hook script reads",
+    "127.0.0.1:19160 is held by a logger that refuses every request with 403; no comparator process connected to it in any run of the batch",
+    "Git for Windows is installed at its default location and is not on PATH; the comparator finds its bash there and runs every command hook with it",
+    "the workspace is trusted: the profile's .claude.json is seeded with only the workspace's projects entry {\"hasTrustDialogAccepted\": true}; there is no user settings file and no permission rule",
+    "stdin is a pipe closed at once (end of file)",
+    "the mock (tools/mock-provider with no option) answers every request with its default streamed reply 'Mock reply.'",
+    "the plugin directory c10-plugin lies inside the workspace and is passed as --plugin-dir ./c10-plugin; its hook runs the owned script with event label PluginUserPromptSubmit and action ok"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "C10_HOOK_LOG": "{home}\\hooklog"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [],
+    "reply": "Mock reply."
+  },
+  "contributions": {
+    "valid": {
+      "c10-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"c10-plugin\",\n  \"version\": \"0.0.1\",\n  \"description\": \"C10 probe plugin\"\n}\n",
+      "c10-plugin/commands/hello.md": "---\ndescription: Say hello from the C10 plugin\nargument-hint: \"[name]\"\n---\nSay hello to $ARGUMENTS from the C10 plugin.\n",
+      "c10-plugin/skills/c10-plugin-skill/SKILL.md": "---\nname: c10-plugin-skill\ndescription: C10 plugin skill for registration checks\n---\nAnswer with the words c10 plugin skill.\n",
+      "c10-plugin/hooks/hooks.json": "{\n  \"hooks\": {\n    \"UserPromptSubmit\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"bash \\\"${CLAUDE_PLUGIN_ROOT}/hooks/c10-hook.sh\\\" PluginUserPromptSubmit ok\"\n          }\n        ]\n      }\n    ]\n  }\n}\n",
+      "c10-plugin/hooks/c10-hook.sh": "the owned hook script of fixtures/extensions/session-start-and-prompt-submit-hooks-print.json"
+    },
+    "invalidManifest": {
+      "c10-plugin/.claude-plugin/plugin.json": "{ \"name\": \"c10-plugin\", \n",
+      "other files": "as in valid"
+    }
+  },
+  "argv": [
+    "-p",
+    "Reply with one line.",
+    "--plugin-dir",
+    "./c10-plugin"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "valid plugin, text",
+      "contributions": "valid",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--plugin-dir",
+        "./c10-plugin"
+      ],
+      "expect": {
+        "stdoutUtf8": "Mock reply.\n",
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "valid plugin, stream-json",
+      "contributions": "valid",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--plugin-dir",
+        "./c10-plugin",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "expect": {
+        "records": [
+          "system/init",
+          "assistant with one text block 'Mock reply.'",
+          "result: subtype success, is_error false, num_turns 1, result 'Mock reply.'"
+        ],
+        "init": {
+          "plugins": [
+            {
+              "name": "c10-plugin",
+              "path": "{ws}\\c10-plugin",
+              "source": "c10-plugin@inline",
+              "version": "0.0.1"
+            },
+            {
+              "name": "cc-plugin-agents-md",
+              "path": "builtin",
+              "source": "cc-plugin-agents-md@builtin"
+            },
+            {
+              "name": "cc-plugin-privacy",
+              "path": "builtin",
+              "source": "cc-plugin-privacy@builtin"
+            },
+            {
+              "name": "cc-plugin-plugin-authoring",
+              "path": "builtin",
+              "source": "cc-plugin-plugin-authoring@builtin"
+            },
+            {
+              "name": "cc-plugin-verbs",
+              "path": "builtin",
+              "source": "cc-plugin-verbs@builtin"
+            }
+          ],
+          "slash_commandsStart": [
+            "deep-research",
+            "c10-plugin:hello",
+            "c10-plugin:c10-plugin-skill",
+            "dataviz"
+          ],
+          "skillsStart": [
+            "deep-research",
+            "c10-plugin:c10-plugin-skill",
+            "dataviz"
+          ],
+          "plugin_errors": "absent (no member)",
+          "counts": {
+            "slash_commands": 46,
+            "skills": 17
+          }
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "invalid manifest, text",
+      "contributions": "invalidManifest",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--plugin-dir",
+        "./c10-plugin"
+      ],
+      "expect": {
+        "stdoutUtf8": "Mock reply.\n",
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "invalid manifest, stream-json",
+      "contributions": "invalidManifest",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--plugin-dir",
+        "./c10-plugin",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "expect": {
+        "records": [
+          "system/init",
+          "assistant with one text block 'Mock reply.'",
+          "result: subtype success, is_error false, num_turns 1, result 'Mock reply.'"
+        ],
+        "init": {
+          "plugins": [
+            {
+              "name": "cc-plugin-agents-md",
+              "path": "builtin",
+              "source": "cc-plugin-agents-md@builtin"
+            },
+            {
+              "name": "cc-plugin-privacy",
+              "path": "builtin",
+              "source": "cc-plugin-privacy@builtin"
+            },
+            {
+              "name": "cc-plugin-plugin-authoring",
+              "path": "builtin",
+              "source": "cc-plugin-plugin-authoring@builtin"
+            },
+            {
+              "name": "cc-plugin-verbs",
+              "path": "builtin",
+              "source": "cc-plugin-verbs@builtin"
+            }
+          ],
+          "plugin_errors": [
+            {
+              "plugin": "inline[0]",
+              "type": "generic-error",
+              "message": "Failed to load plugin: Plugin c10-plugin has a corrupt manifest file at {ws}\\c10-plugin\\.claude-plugin\\plugin.json. JSON parse error: JSON Parse error: Property name must be a string literal",
+              "path": "{ws}\\c10-plugin"
+            }
+          ],
+          "plugin_errorsPosition": "after plugins, before capabilities",
+          "slash_commandsStart": [
+            "deep-research",
+            "dataviz"
+          ],
+          "counts": {
+            "slash_commands": 44,
+            "skills": 16
+          }
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "valid": {
+      "registration": "the plugin is listed first in init.plugins with source c10-plugin@inline; its command and skill are named <plugin>:<name> and follow deep-research in slash_commands; the skill also follows deep-research in skills",
+      "request": {
+        "model": "claude-opus-5-5",
+        "toolsOffered": "the 14 names of fixtures/authorization/bash-default-deny-print.json",
+        "systemRoleMessage": "the skill listing gains, first, 'The following skills are available for use with the Skill tool:\\n\\n' then '- c10-plugin:hello: Say hello from the C10 plugin\\n- c10-plugin:c10-plugin-skill: C10 plugin skill for registration checks\\n' before the bundled skills (from '- dataviz: …'); the message ends with '\\n\\nUserPromptSubmit hook success: c10 PluginUserPromptSubmit stdout line\\n\\nToday's date is {date}.'",
+        "userMessage": "the attribution reminder, then 'Reply with one line.'"
+      },
+      "hookRun": {
+        "event": "UserPromptSubmit",
+        "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/c10-hook.sh\" PluginUserPromptSubmit ok",
+        "stdinJson": "the UserPromptSubmit stdin of fixtures/extensions/session-start-and-prompt-submit-hooks-print.json",
+        "workingDirectory": "{ws}",
+        "environment": {
+          "CLAUDE_PLUGIN_ROOT": "{wsFwd}/c10-plugin",
+          "CLAUDE_PLUGIN_DATA": "{profileDirFwd}/plugins/data/c10-plugin-inline",
+          "CLAUDE_PROJECT_DIR": "{wsFwd}",
+          "CLAUDE_CODE_ENTRYPOINT": "sdk-cli"
+        },
+        "note": "the hook line in the request is named UserPromptSubmit, the same as a project hook's; nothing names the plugin"
+      },
+      "entriesAfterExit": {
+        "workspace": "the plugin files, unchanged",
+        "profile": [
+          ".claude.json",
+          "backups/",
+          "backups/.claude.json.backup.{epochMs}",
+          "plugins/",
+          "plugins/data/",
+          "plugins/data/c10-plugin-inline/",
+          "plugins/store/",
+          "plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json",
+          "projects/",
+          "projects/{projectKey}/",
+          "projects/{projectKey}/{sessionId}.jsonl",
+          "projects/{projectKey}/memory/",
+          "sessions/"
+        ],
+        "profileNote": "plugins/data/c10-plugin-inline/ is created empty",
+        "temporary directory": [
+          "claude/",
+          "claude/{hex16}/",
+          "claude/{hex16}/{sessionId}/",
+          "claude/{hex16}/{sessionId}/started/"
+        ],
+        "home": [
+          "hooklog/ with the plugin hook's .stdin and .meta"
+        ]
+      }
+    },
+    "invalidManifest": {
+      "notice": "none on stdout or stderr in either output format; the plugin is not loaded and the turn proceeds",
+      "error": "only init.plugin_errors (stream-json) reports it; built-in plugins and commands are all still listed",
+      "request": "no plugin skill in the listing and no hook line; otherwise as the valid case",
+      "hookRun": "none",
+      "entriesAfterExit": {
+        "workspace": "the plugin files, unchanged",
+        "profile": [
+          ".claude.json",
+          "backups/",
+          "backups/.claude.json.backup.{epochMs}",
+          "plugins/",
+          "plugins/store/",
+          "plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json",
+          "projects/",
+          "projects/{projectKey}/",
+          "projects/{projectKey}/{sessionId}.jsonl",
+          "projects/{projectKey}/memory/",
+          "sessions/"
+        ],
+        "temporary directory": [
+          "claude/",
+          "claude/fswatch-probe-{hex12}/",
+          "claude/fswatch-probe-{hex12}/probe"
+        ],
+        "home": []
+      }
+    },
+    "credentialManager": "no target added or removed",
+    "processes": "every process had ended when the comparator exited"
+  },
+  "staticReading": "a manifest that does not parse fails the load with 'Plugin {name} has a corrupt manifest file at {path}.' and 'JSON parse error: {message}' (chunk-apeq4vjx.js); stream-json showed both parts on one line, joined by a space",
+  "identity": {
+    "substitutions": {
+      "pluginVariables": "CLAUDE_PLUGIN_ROOT, CLAUDE_PLUGIN_DATA and CLAUDE_PROJECT_DIR become RYUZI_* names (ADR 0004)",
+      "profileDirectory": "plugins/data/ lies in Ryuzi's profile (ADR 0004)"
+    },
+    "undecided": {
+      "pluginFormat": "the manifest path .claude-plugin/plugin.json, the hooks/hooks.json, commands/ and skills/ layout, the inline source label <name>@inline, the inline[0] error key and the built-in plugin names (cc-plugin-*) are the comparator's plugin format and catalog; whether Ryuzi reads the same layout, a .ryuzi-plugin/ counterpart or both is not decided (raised in the F10 characterization)",
+      "flag": "--plugin-dir is the comparator's option name"
+    }
+  },
+  "normalizations": [
+    "{ws} is the workspace's absolute path with backslashes and {wsFwd} the same with forward slashes; {home} is the run directory (the workspace's parent); {profileDir} is CLAUDE_CONFIG_DIR ({home}\\profile); {dummyKey} and {mockPort} as in fixtures/print/json-result.json.",
+    "{sessionId}, {promptId}, {hookId}, {uuid} and {isoTime} vary per run and are not compared; {projectKey} is the profile's per-workspace directory as in fixtures/discovery/unknown-command.json; {hex16} as in fixtures/authorization/bash-allowed-tools-print.json.",
+    "In hook stdin, a JSON string's backslashes are escaped (\\\\ on the wire); the values are given here unescaped. {transcriptPath} is {profileDir}\\projects\\{projectKey}\\{sessionId}.jsonl.",
+    "Usage, cost, timing and ID fields of result and stream-json records are not compared; the fields listed are compared exactly, in the key order given.",
+    "The .claude.json backup (backups/.claude.json.backup.{epochMs}) and the transient claude/fswatch-probe-{hex12}/ tree in the temporary directory follow ADR 0015 and are not compared.",
+    "The hooklog directory and its files are the owned script's own output, outside the workspace; they are listed only to show which hooks ran.",
+    "{wsFwd} and {profileDirFwd} are the workspace and profile paths with forward slashes.",
+    "{date} is the local date of the request (YYYY-MM-DD).",
+    "Bundled skill names and descriptions in the listing are assets and are not copied."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout (volatile fields removed), stderr, exit status, the request's model, tool names, roles and texts, the plugin hook's stdin, working directory, variables and environment names, and every directory entry. Not covered: plugin agents, MCP servers, output styles or LSP servers from a plugin; a manifest with a schema error; a missing manifest; two --plugin-dir options; a plugin that names a missing hook script; /reload-plugins."
+}

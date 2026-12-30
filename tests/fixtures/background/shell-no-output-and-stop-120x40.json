@@ -1,0 +1,729 @@
+{
+  "case": "shell-no-output-and-stop-120x40",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "112d247e-a595-40a0-9d76-c7a1679adc1f",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set",
+  "conditions": [
+    "Pin 22c67de30d21ccd5, fullscreen. Fresh home per launch, {ws} under {home}. The profile starts with .claude.json holding hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key suffix approved and hasTrustDialogAccepted true for this workspace.",
+    "No inherited environment. PATH contains Windows system directories, Wbem and Windows PowerShell. AppData and temporary directories are under {home}. Git is limited to file transport with terminal prompts off and an SSH stub. The mock Provider and dead proxy are on loopback. No non-loopback connection was recorded.",
+    "User settings in {profile}\\settings.json are {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}. The driver waits for the composer, then waits 1500 ms before the start snapshot. It ends each launch with Ctrl+C twice.",
+    "Run 1 of pn-tasks was inside a command sandbox, where Git Bash exited with code 66. Run 2 used the same harness outside that sandbox. The running shell, its empty output view and x to stop were captured only in run 2.",
+    "The trusted workspace had {ws}\\.claude\\settings.local.json with {\"permissions\":{\"allow\":[\"Bash(*)\"]}}. The command uses Python to sleep for 40 seconds.",
+    "After BG-DONE and after each of Down, Enter and x the driver waited 1500 ms. Each Escape was followed by 1000 ms. The same keys were sent in both runs."
+  ],
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "summary": "In run 2 the shell count appears before the agents hint. Enter on the selected count opens a short view without an output box. Pressing x stops the shell, removes the count and running suffix and restores the composer. In run 1 the command failed before the view could open.",
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"],
+    "titleReply": "ok",
+    "replies": [
+      {
+        "type": "tool_use",
+        "id": "toolu_pn_tasks_1",
+        "name": "Bash",
+        "input": {
+          "command": "\"{python}\" -I -c \"import time; time.sleep(40)\"",
+          "description": "Sleep 40 seconds in background",
+          "run_in_background": true
+        }
+      },
+      "BG-DONE"
+    ],
+    "fallback": "ok"
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "Start a background sleep.",
+        "keys": ["Enter"]
+      },
+      "case": "pn-tasks",
+      "step": "bg-prompt",
+      "cursor": "hidden",
+      "inverse": [
+        [37, 2, 3]
+      ],
+      "rows": {
+        "6": "❯ Start a background sleep.",
+        "10": "● BG-DONE",
+        "35": "                                                                                                    ◐ medium · /effort",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · 1 shell · ← for agents · ↓ to manage"
+      },
+      "note": "For the collapsed call and running suffix see fixtures/authorization/bash-process-control-120x40.json $.steps[1:4].rows. Here row 12 shows 0s."
+    },
+    {
+      "input": {
+        "keys": ["Down"]
+      },
+      "case": "pn-tasks",
+      "step": "open-panel",
+      "cursor": "hidden",
+      "inverse": [
+        [39, 21, 28]
+      ],
+      "note": "Row 39 matches fixtures/authorization/bash-process-control-120x40.json $.steps[2].rows."
+    },
+    {
+      "input": {
+        "keys": ["Enter"]
+      },
+      "case": "pn-tasks",
+      "step": "open-entry",
+      "cursor": "hidden",
+      "inverse": [],
+      "rows": {
+        "28": "{boxRule}",
+        "29": "  Sleep 40 seconds in background",
+        "30": "  shell",
+        "31": "",
+        "32": "  Status:   running",
+        "33": "  Runtime:  7s",
+        "34": "  Command:  \"{python}\" -I -c \"import time; time.sleep(40)\"",
+        "35": "",
+        "36": "  Output",
+        "37": "  No output yet",
+        "38": ""
+      },
+      "note": "The controls on row 39 match fixtures/authorization/bash-process-control-120x40.json $.steps[3].rows."
+    },
+    {
+      "input": {
+        "keys": ["x"]
+      },
+      "case": "pn-tasks",
+      "step": "stop-task",
+      "cursor": "hidden",
+      "inverse": [
+        [37, 2, 3]
+      ],
+      "rows": {
+        "12": "✻ {pastVerb} for 0s · done {clock}",
+        "28": "",
+        "29": "",
+        "30": "",
+        "32": "",
+        "33": "",
+        "34": "",
+        "35": "",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+    },
+    {
+      "input": {
+        "keys": ["Escape", "Escape"]
+      },
+      "case": "pn-tasks",
+      "step": "esc-2",
+      "cursor": "hidden",
+      "inverse": [
+        [37, 2, 3]
+      ],
+      "rows": {
+        "12": "✻ {pastVerb} for 0s · done {clock}",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "note": "Both esc-1 and esc-2 keep the stop-task rows."
+    }
+  ],
+  "expected": {
+    "providerRequests": [
+      {
+        "request": 1,
+        "model": "claude-haiku-5-5",
+        "stream": true,
+        "systemTextChars": [70, 57, 3059],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "textChars": 226,
+                "markers": ["Start a background sleep."]
+              }
+            ]
+          }
+        ],
+        "tools": []
+      },
+      {
+        "request": 2,
+        "model": "claude-opus-5-5",
+        "stream": true,
+        "systemTextChars": [70, 57, 7374],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "textChars": 580
+              },
+              {
+                "type": "text",
+                "text": "Start a background sleep."
+              }
+            ]
+          },
+          {
+            "role": "system",
+            "content": [
+              {
+                "type": "text",
+                "textChars": 10361,
+                "cache_control": {
+                  "type": "ephemeral"
+                }
+              }
+            ],
+            "output_config": {
+              "effort": "medium"
+            }
+          }
+        ],
+        "tools": "expected.tools"
+      },
+      {
+        "request": 3,
+        "model": "claude-opus-5-5",
+        "stream": true,
+        "systemTextChars": [70, 57, 7374],
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "textChars": 580
+              },
+              {
+                "type": "text",
+                "text": "Start a background sleep."
+              }
+            ]
+          },
+          {
+            "role": "system",
+            "content": {
+              "textChars": 10361
+            },
+            "output_config": {
+              "effort": "medium"
+            }
+          },
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_pn_tasks_1",
+                "name": "Bash",
+                "input": {
+                  "command": "\"{python}\" -I -c \"import time; time.sleep(40)\"",
+                  "description": "Sleep 40 seconds in background",
+                  "run_in_background": true
+                }
+              }
+            ]
+          },
+          {
+            "role": "user",
+            "content": [
+              {
+                "tool_use_id": "toolu_pn_tasks_1",
+                "type": "tool_result",
+                "content": {
+                  "confirmation": "Command running in background with ID: {taskId}.",
+                  "outputFile": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+                  "instructionsChars": 229,
+                  "note": "The instructions start after the output path, period and space in request 3 of both runs and request 4 of run 1, message 3, block 0. For the template see fixtures/authorization/bash-process-control-120x40.json $.expected.toolResults.startedInBackground.content."
+                },
+                "is_error": false,
+                "cache_control": {
+                  "type": "ephemeral"
+                }
+              }
+            ]
+          }
+        ],
+        "tools": "expected.tools"
+      }
+    ],
+    "tools": [
+      {
+        "name": "Agent",
+        "descriptionChars": 3047,
+        "inputTypes": {
+          "description": "string",
+          "prompt": "string",
+          "subagent_type": "string",
+          "model": "string",
+          "effort": "string",
+          "isolation": "string"
+        },
+        "inputDescriptionChars": {
+          "description": 42,
+          "prompt": 33,
+          "subagent_type": 50,
+          "model": 358,
+          "effort": 341,
+          "isolation": 221
+        },
+        "required": ["description", "prompt"]
+      },
+      {
+        "name": "AskUserQuestion",
+        "descriptionChars": 2083,
+        "inputTypes": {
+          "questions": "array",
+          "questions[]": "object",
+          "questions[].question": "string",
+          "questions[].header": "string",
+          "questions[].options": "array",
+          "questions[].options[]": "object",
+          "questions[].options[].label": "string",
+          "questions[].options[].description": "string",
+          "questions[].options[].preview": "string",
+          "questions[].multiSelect": "boolean",
+          "answers": "object",
+          "answers.*": "string",
+          "annotations": "object",
+          "annotations.*": "object",
+          "annotations.*.preview": "string",
+          "annotations.*.notes": "string",
+          "metadata": "object",
+          "metadata.source": "string"
+        },
+        "inputDescriptionChars": {
+          "questions": 41,
+          "questions[].question": 247,
+          "questions[].header": 104,
+          "questions[].options": 228,
+          "questions[].options[].label": 130,
+          "questions[].options[].description": 131,
+          "questions[].options[].preview": 207,
+          "questions[].multiSelect": 122,
+          "answers": 50,
+          "annotations": 108,
+          "annotations.*.preview": 74,
+          "annotations.*.notes": 50,
+          "metadata": 77,
+          "metadata.source": 122
+        },
+        "required": ["questions"]
+      },
+      {
+        "name": "Bash",
+        "descriptionChars": 2669,
+        "inputTypes": {
+          "command": "string",
+          "timeout": "number",
+          "description": "string",
+          "run_in_background": "boolean",
+          "dangerouslyDisableSandbox": "boolean"
+        },
+        "inputDescriptionChars": {
+          "command": 22,
+          "timeout": 70,
+          "description": 926,
+          "run_in_background": 50,
+          "dangerouslyDisableSandbox": 90
+        },
+        "required": ["command"]
+      },
+      {
+        "name": "Edit",
+        "descriptionChars": 360,
+        "inputTypes": {
+          "file_path": "string",
+          "old_string": "string",
+          "new_string": "string",
+          "replace_all": "boolean"
+        },
+        "inputDescriptionChars": {
+          "file_path": 39,
+          "old_string": 19,
+          "new_string": 63,
+          "replace_all": 53
+        },
+        "required": ["file_path", "old_string", "new_string"]
+      },
+      {
+        "name": "Glob",
+        "descriptionChars": 140,
+        "inputTypes": {
+          "pattern": "string",
+          "path": "string"
+        },
+        "inputDescriptionChars": {
+          "pattern": 39,
+          "path": 268
+        },
+        "required": ["pattern"]
+      },
+      {
+        "name": "Grep",
+        "descriptionChars": 477,
+        "inputTypes": {
+          "pattern": "string",
+          "path": "string",
+          "glob": "string",
+          "output_mode": "string",
+          "-B": "number",
+          "-A": "number",
+          "-C": "number",
+          "context": "number",
+          "-n": "boolean",
+          "-i": "boolean",
+          "-o": "boolean",
+          "type": "string",
+          "head_limit": "number",
+          "offset": "number",
+          "multiline": "boolean"
+        },
+        "inputDescriptionChars": {
+          "pattern": 61,
+          "path": 80,
+          "glob": 76,
+          "output_mode": 246,
+          "-B": 102,
+          "-A": 101,
+          "-C": 18,
+          "context": 112,
+          "-n": 106,
+          "-i": 31,
+          "-o": 187,
+          "type": 125,
+          "head_limit": 303,
+          "offset": 140,
+          "multiline": 118
+        },
+        "required": ["pattern"]
+      },
+      {
+        "name": "ListAgents",
+        "descriptionChars": 1433,
+        "inputTypes": {
+          "channel": "string",
+          "q": "string",
+          "cursor": "string"
+        },
+        "inputDescriptionChars": {
+          "channel": 41,
+          "q": 41,
+          "cursor": 96
+        }
+      },
+      {
+        "name": "Read",
+        "descriptionChars": 790,
+        "inputTypes": {
+          "file_path": "string",
+          "offset": "integer",
+          "limit": "integer",
+          "pages": "string",
+          "allow_large": "boolean"
+        },
+        "inputDescriptionChars": {
+          "file_path": 37,
+          "offset": 92,
+          "limit": 83,
+          "pages": 113,
+          "allow_large": 281
+        },
+        "required": ["file_path"]
+      },
+      {
+        "name": "ReportFindings",
+        "descriptionChars": 574,
+        "inputTypes": {
+          "level": "string",
+          "findings": "array",
+          "findings[]": "object",
+          "findings[].file": "string",
+          "findings[].line": "integer",
+          "findings[].summary": "string",
+          "findings[].short_summary": "string",
+          "findings[].failure_scenario": "string",
+          "findings[].category": "string",
+          "findings[].severity": "string",
+          "findings[].verdict": "string",
+          "findings[].outcome": "string"
+        },
+        "inputDescriptionChars": {
+          "level": 30,
+          "findings": 60,
+          "findings[].file": 48,
+          "findings[].line": 37,
+          "findings[].summary": 23,
+          "findings[].short_summary": 96,
+          "findings[].failure_scenario": 42,
+          "findings[].category": 110,
+          "findings[].severity": 166,
+          "findings[].verdict": 57,
+          "findings[].outcome": 78
+        },
+        "required": ["findings"]
+      },
+      {
+        "name": "ScheduleWakeup",
+        "descriptionChars": 3396,
+        "inputTypes": {
+          "delaySeconds": "number",
+          "reason": "string",
+          "prompt": "string",
+          "stop": "boolean",
+          "noop": "boolean"
+        },
+        "inputDescriptionChars": {
+          "delaySeconds": 98,
+          "reason": 136,
+          "prompt": 355,
+          "stop": 154,
+          "noop": 307
+        }
+      },
+      {
+        "name": "Skill",
+        "descriptionChars": 1417,
+        "inputTypes": {
+          "skill": "string",
+          "args": "string"
+        },
+        "inputDescriptionChars": {
+          "skill": 71,
+          "args": 32
+        },
+        "required": ["skill"]
+      },
+      {
+        "name": "ToolSearch",
+        "descriptionChars": 952,
+        "inputTypes": {
+          "query": "string",
+          "max_results": "number"
+        },
+        "inputDescriptionChars": {
+          "query": 99,
+          "max_results": 48
+        },
+        "required": ["query"]
+      },
+      {
+        "name": "Workflow",
+        "descriptionChars": 3496,
+        "inputTypes": {
+          "script": "string",
+          "name": "string",
+          "description": "string",
+          "title": "string",
+          "args": null,
+          "scriptPath": "string",
+          "resumeFromRunId": "string"
+        },
+        "inputDescriptionChars": {
+          "script": 207,
+          "name": 105,
+          "description": 68,
+          "title": 62,
+          "args": 280,
+          "scriptPath": 329,
+          "resumeFromRunId": 568
+        }
+      },
+      {
+        "name": "DeferredToolPlaceholder",
+        "descriptionChars": 83,
+        "inputTypes": {},
+        "inputDescriptionChars": {}
+      },
+      {
+        "name": "Write",
+        "descriptionChars": 240,
+        "inputTypes": {
+          "file_path": "string",
+          "content": "string"
+        },
+        "inputDescriptionChars": {
+          "file_path": 71,
+          "content": 32
+        },
+        "required": ["file_path", "content"]
+      }
+    ],
+    "files": {
+      "workspace": "Only the seeded local settings file, with the same rule.",
+      "home": "Both runs retained the single line in fixtures/settings/local-settings-git-ignore-first-submission-120x40.json $.write. See also fixtures/settings/permission-default-mode-first-prompt-120x40.json $.expected.excludesFile.",
+      "profile": "The profile contains .claude.json and one backup. settings.json keeps its seeded values. Run 2 also has shell-snapshots\\login-path-{hash}.sh.",
+      "history": ["Start a background sleep."],
+      "historyKeys": ["display", "pastedContents", "timestamp", "project", "sessionId"],
+      "transcript": "{profile}\\projects\\{projectKey}\\{sessionId}.jsonl",
+      "queueOperations": [
+        {
+          "keys": ["type", "operation", "timestamp", "sessionId", "content"],
+          "operation": "enqueue",
+          "content": "<task-notification>\n<task-id>{taskId}</task-id>\n<tool-use-id>toolu_pn_tasks_1</tool-use-id>\n<output-file>{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output</output-file>\n<status>killed</status>\n<summary>Task \"Sleep 40 seconds in background\" was stopped by the user</summary>\n</task-notification>"
+        }
+      ],
+      "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output": "\n[killed]\n"
+    },
+    "exitCode": 0
+  },
+  "negativePaths": [
+    {
+      "run": 1,
+      "steps": "Same input as run 2. The command had already failed by bg-prompt. Down and Enter opened no view. x became draft text and remained through both Escape presses.",
+      "screens": [
+        {
+          "case": "pn-tasks",
+          "step": "bg-prompt",
+          "cursor": "hidden",
+          "inverse": [
+            [37, 2, 3]
+          ],
+          "rows": {
+            "8": "  Ran 1 shell command",
+            "10": "● BG-DONE",
+            "12": "✻ {pastVerb} for 0s · done {clock}",
+            "14": "● Background command \"Sleep 40 seconds in background\" failed with exit code 66",
+            "16": "● ok",
+            "18": "✻ {pastVerb} for 0s · done {clock}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "case": "pn-tasks",
+          "step": "open-panel",
+          "cursor": "hidden",
+          "inverse": [
+            [37, 2, 3]
+          ],
+          "rows": {
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "case": "pn-tasks",
+          "step": "open-entry",
+          "cursor": "hidden",
+          "inverse": [
+            [37, 2, 3]
+          ],
+          "rows": {
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "case": "pn-tasks",
+          "step": "stop-task",
+          "cursor": "hidden",
+          "inverse": [
+            [37, 3, 4]
+          ],
+          "rows": {
+            "37": "❯\u00a0x",
+            "39": "  ⏸ manual mode on"
+          }
+        }
+      ],
+      "requests": "The recorded fields of requests 1–3 match run 2 after normalization. In request 4 the system block lengths, tools and first four messages follow request 3, with cache_control removed from the tool_result. The last two messages follow. The mock answered ok.",
+      "request": 4,
+      "model": "claude-opus-5-5",
+      "stream": true,
+      "systemTextChars": [70, 57, 7374],
+      "messages": [
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "BG-DONE"
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "textChars": 941,
+              "markers": ["toolu_pn_tasks_1", "Sleep 40 seconds in background", "failed", "exit code 66"],
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ]
+        }
+      ],
+      "files": {
+        "queueOperations": [
+          {
+            "keys": ["type", "operation", "timestamp", "sessionId", "content"],
+            "operation": "enqueue",
+            "content": "<task-notification>\n<task-id>{taskId}</task-id>\n<tool-use-id>toolu_pn_tasks_1</tool-use-id>\n<output-file>{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output</output-file>\n<status>failed</status>\n<summary>Background command \"Sleep 40 seconds in background\" failed with exit code 66</summary>\n</task-notification>"
+          },
+          {
+            "keys": ["type", "operation", "timestamp", "sessionId"],
+            "operation": "dequeue"
+          }
+        ],
+        "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output": "Git Bash diagnostic followed by \\n\\n[exited with code 66]\\n",
+        "shellSnapshot": false
+      },
+      "exitCode": 0
+    }
+  ],
+  "identity": {
+    "undecided": {
+      "paths": "The local rule and git ignore entry name .claude. The task output path contains claude.",
+      "models": "claude-haiku-5-5 and claude-opus-5-5 in Provider requests."
+    }
+  },
+  "normalizations": [
+    "{home} is the run root, {ws} its ws directory and {profile} its profile directory. {dummyKey} replaces the mock credential. {mockPort} and {proxyPort} replace the loopback ports.",
+    "Rows use zero-based indices. Only the listed rows are compared, with trailing ASCII spaces removed and U+00A0 preserved. The cursor is hidden. Inverse spans use [row, first column, exclusive end].",
+    "{boxRule} is 120 copies of '─'. {pastVerb} is the varying Turn verb and {clock} the displayed completion time. The runtime of 7s is the observed value at open-entry. For requests 3 and 4 the content of the system message at index 1 was a string, represented by its textChars count.",
+    "{projectKey} is the encoded workspace directory name and {sessionId} the session UUID. {temp} is {home}\\temp, {python} the Python executable with forward slashes, {hex16} the temporary workspace hash, {taskId} the background task identifier and {hash} the login path hash.",
+    "Request numbers start at 1. Message, content and system block indices start at 0. Lengths count Unicode characters before substitutions. The tools are in wire order.",
+    "inputTypes and inputDescriptionChars follow input_schema.properties. Dots descend into properties, [] into items and .* into additionalProperties. null for Workflow.args means no type was specified. descriptionChars measures the tool description. required lists top-level required inputs.",
+    "provider.args gives the replay arguments for the captured queues. The captures omit the mock command line."
+  ],
+  "coverage": "Two runs of pn-tasks. Both showed the collapsed call and BG-DONE, sent the same tool input and result after normalization and exited 0. Only run 2 showed the running shell. Its journal has an enqueue for the kill and no dequeue or fourth request before exit. Run 1 sent a fourth request on failure. Not covered: multiple shells and their list, opening a finished shell or viewing its output, or pressing the other keys offered by the running view."
+}

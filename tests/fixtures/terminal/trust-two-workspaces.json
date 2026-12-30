@@ -1,0 +1,147 @@
+{
+  "case": "trust-two-workspaces",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "13218946-a94a-4f69-ba23-df9de577b63c",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "environment, seeded onboarding, proxy and instruction-file conditions as in invalid-project-settings-dialog.json, except that no workspace is trusted at the start",
+    "two sibling workspaces A and B, both empty, under the same home directory and profile; neither is inside a git repository",
+    "the three launches run in order: A, B, then A again"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "trustDialogRows": {
+    "1": "{ruleFullWidth}",
+    "2": " Accessing workspace:",
+    "4": " {workspace}",
+    "6": " Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source",
+    "7": " project, or work from your team). If not, take a moment to review what's in this folder first.",
+    "9": " {productName}'ll be able to read, edit, and execute files here.",
+    "11": " Security guide",
+    "13": " ❯ No, exit",
+    "14": "   Yes, I trust this folder",
+    "16": " Enter to confirm · Esc to cancel"
+  },
+  "launches": [
+    {
+      "name": "accept trust in A",
+      "cwd": "A",
+      "keys": ["Down", "Enter"],
+      "expect": {
+        "firstFrame": "the trust dialog with A's path, on the main screen; no settings line because A has no project files",
+        "afterAccept": "the alternate-screen composer: rows 1 to 3 hold the logo, '{activeModelLabel} · {billingLabel}' and the home-relative workspace, rows 5 to 8 the auto-mode notice (first composer in this profile)",
+        "then": ["Ctrl+C", "Ctrl+C"],
+        "exitCode": 0,
+        "afterExit": "main screen empty, cursor visible at row 0, column 0",
+        "providerRequests": 0,
+        "profileProjects": { "{workspaceAFwd}": { "hasTrustDialogAccepted": true, "lastGracefulShutdown": true } }
+      }
+    },
+    {
+      "name": "launch in B",
+      "cwd": "B",
+      "keys": ["Esc"],
+      "expect": {
+        "firstFrame": "the trust dialog again, with B's path: accepting A grants nothing to its sibling",
+        "exitCode": 0,
+        "afterExit": "the dialog stays; row 18 '{productName} didn't start because this folder isn't trusted.' and row 19 'Run {command} again and choose Yes, or run it in another folder.', cursor visible at row 20, column 0",
+        "providerRequests": 0,
+        "files": { "profile": ["sessions/{pid}.{hash}.key added at start and removed at exit; .claude.json not written"], "workspaces": "unchanged" }
+      }
+    },
+    {
+      "name": "relaunch in A",
+      "cwd": "A",
+      "keys": [],
+      "expect": {
+        "firstFrame": "the composer directly, with no trust dialog and no auto-mode notice; rows 1 to 3 as in the first launch. Row 35 and the footer on row 39 follow timedRows",
+        "timedRows": {
+          "rule": "times count from the composer's first frame. These rows are stated from this fixture's runs (observed). F03 measures the timed effects in general (evidence 09b62de4-c66a-4917-8174-ffe4f648ad99; its fixture is not on this branch); for a launch without input, as here, its rule gives the same rows",
+          "35": "'{padTo118}◐ medium · /effort' from the first frame until about 10 s later, then blank",
+          "39": "'  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents' while the draft is empty, until about 10 s after the first frame; then '  ⏵⏵ auto mode on (shift+tab to cycle)'",
+          "observed": "both runs: both present in the first frame, about 0.9 s after launch, and both gone in the snapshots 11.5 and 11.9 s later, by when .claude.json had been written once more"
+        },
+        "then": ["Ctrl+C", "Ctrl+C"],
+        "exitCode": 0,
+        "providerRequests": 0
+      }
+    }
+  ],
+  "profileAfterAllLaunches": {
+    "projects": "exactly one key, A's absolute path with forward slashes. Its entry has hasTrustDialogAccepted true. B has no entry, and nothing records the decline",
+    "entryKeysForA": "allowedTools [], mcpContextUris [], mcpServers {}, enabledMcpjsonServers [], disabledMcpjsonServers [], hasTrustDialogAccepted, the instruction-include flags and last-session statistics (lastGracefulShutdown, lastVersionBase, lastCost, lastDuration and similar). They are the comparator's private format, recorded and not prescribed"
+  },
+  "concurrentGrants": {
+    "evidenceId": "a0ded716-efc8-484c-a53a-c3359ad4f6dc",
+    "conditions": [
+      "the conditions above, except that HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19140, a loopback port assigned to that runner that nothing bound (no listener before or during any run), and the dummy key has 68 characters",
+      "one fresh profile per run; sibling workspaces A and B, both empty and untrusted at the start. Two conpty-capture sessions run at once, each 120x40: B's harness starts 303 to 308 ms after A's",
+      "A: the trust dialog held 3 s, then Down and Enter; B: its dialog held 6 s, then Down and Enter, so B accepts while A's composer is open",
+      "two orders, each launch ending with Ctrl+C twice: 'A exits first' (A's first press while B runs on) and 'B exits first' (B's first press while A runs on). Press times are observed, not compared: the key writes in each harness's input log, counted from the harness's first sight of that launch's composer footer ('shift+tab to cycle'), in the evidence runs (3 and 4 of 'A exits first', 1 and 2 of 'B exits first'; evidence a0ded716-efc8-484c-a53a-c3359ad4f6dc). The second press came 478 to 493 ms after the first. A exits first: A's first press at 6431 to 6434 ms, B's at 12432 to 12433 ms. B exits first: B's at 2930 to 2936 ms, A's at 13435 to 13447 ms",
+      "the profile's .claude.json was polled every 20 ms on a clock aligned to A's harness start"
+    ],
+    "expect": {
+      "dialogs": "both launches first draw the plain trust dialog of trustDialogRows with their own path; both are on screen at once",
+      "grants": "each Enter writes its own entry at once: the polls saw projects[{workspaceAFwd}] appear 4283 to 4364 ms after A's start (at A's Enter) and projects[{workspaceBFwd}] 7554 to 7613 ms after it (at B's Enter), with A's entry kept. No poll saw a state with B's entry and without A's, or with either entry gone after it appeared",
+      "composers": "A's composer is the first in the profile and shows the auto-mode notice on rows 5 to 8; B's, drawn later in the same profile, has no notice. Both show '{activeModelLabel} · {billingLabel}' and their own home-relative path (~\\A, ~\\B)",
+      "exits": "Ctrl+C twice exits each launch with 0, in either order; the launch that exits first does not disturb the other, which goes on and exits 0 later",
+      "providerRequests": 0,
+      "profileAfterBoth": { "{workspaceAFwd}": { "hasTrustDialogAccepted": true, "lastGracefulShutdown": true }, "{workspaceBFwd}": { "hasTrustDialogAccepted": true, "lastGracefulShutdown": true } },
+      "files": { "profile": ["modified .claude.json", "added backups/, backups/.claude.json.backup.{epochMs} and sessions/"], "temporary directory": ["added claude/"], "workspaces": "unchanged" }
+    },
+    "harnessNote": "in the first two runs of 'A exits first' B's hold was 9 s, and its first Ctrl+C was written 9427 and 9433 ms after the harness first saw its composer footer (times as in conditions). The press drew 'Press Ctrl-C again to exit' on row 39 12 and 13 ms later. Two more changes came before the screen was quiet. Row 35's effort notice was cleared 9842 and 9858 ms after the footer was seen, which is 9962 and 9970 ms after B's composer was first drawn: its timed end, which F03 saw between 9.9 s (last seen) and 10.1 s (gone) after the composer was first seen (slash-menu-120x40.json timedEffects, evidence 09b62de4-c66a-4917-8174-ffe4f648ad99). The hint then gave way to the footer 811 and 812 ms after the press; exit-paths.json saw 820 and 810 ms (evidence 325ce115-577a-4221-b1f8-1dc7e26da03f). The harness's wait for a quiet screen therefore ended later, and the second press came 1222 and 1223 ms after the first instead of 478 to 493 ms. The double-press window had closed, so that press drew the hint again as a first press does ('a later Ctrl+C starts over', exit-paths.json), and B did not exit. The snapshot after the first press was taken after the hint had gone, so it showed none. The harness ended B when its 30 s wait for exit ran out, so its entry kept lastGracefulShutdown false; both trust entries still had hasTrustDialogAccepted true. The output chunk times in B's raw capture show that the first press was received, which the first version of this note left open. Runs 3 and 4 moved B's hold to 12 s and are the evidence for that order",
+    "coverage": "Two runs per order in fresh profiles (runs 1 and 2 for 'B exits first', runs 3 and 4 for 'A exits first') agreed on every step's rows (spinner, clock and logo glyph frame normalized), cursor and buffer, both exit codes, the order of the projects states, the request count, the final projects entries and the net file changes. Not measured: two grants within the same 20 ms, a decline in one launch while the other accepts, a repository subfolder and its root granted at once, and more than two launches"
+  },
+  "sameMomentGrants": {
+    "evidenceId": "17928a96-be67-4cb1-b05c-e7062e97a48b",
+    "summary": "Two launches in one profile whose Down and Enter reach their trust dialogs within 1 ms of each other both keep their grants. Each write of the global state file holds a lock directory, .claude.json.lock, beside .claude.json and replaces the file by renaming a temporary file; the second grant lands 262 to 395 ms after the first, and no state without the first grant is ever seen.",
+    "relatedEvidence": "An earlier ticket's differentials could not bring the Enter writes this close: 22c1ebed-c899-4877-98b8-66fcf9911d63 had them 221 to 252 ms apart at the same start and 21 to 218 ms apart with B started 50 to 250 ms before A; an earlier ticket's parity check 7508d8bd-8b9f-4e90-ade0-040268854369 had them 15 and 16 ms apart. All kept both entries",
+    "conditions": [
+      "the conditions of concurrentGrants, except that HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19130, a loopback port assigned to this runner that nothing bound (no listener before or during either run); both launches were serialized against other runners' timed runs by a lock file in the probe directory",
+      "one fresh profile per run; sibling workspaces A and B, both empty and untrusted at the start. Both conpty-capture sessions start together (their first output files appeared 0.4 and 1.5 ms apart)",
+      "each launch waits for its trust dialog, holds it 2 s, then posts to a loopback barrier that answers both posts at once when the second arrives; each then writes Down and, 150 ms later, Enter, and waits for its composer. A holds the composer 4 s and B 7 s, then each ends with Ctrl+C twice, so A exits first",
+      "the profile directory was listed every 2 ms (largest gap 7.2 ms in run 1 and 3.4 ms in run 2) and .claude.json read every 10 ms, on the driver's clock; each harness's input log is placed on that clock by its start file, and both harnesses logged their barrier step within 0.5 ms of the release"
+    ],
+    "observedTimes": {
+      "note": "observed, not compared (ADR 0015); milliseconds after the barrier released both launches",
+      "dialogsShown": "213.4 ms apart in run 1 and 184.2 ms in run 2 (the barrier arrivals)",
+      "enterWrites": { "run 1": { "A": 161.5, "B": 161.9 }, "run 2": { "A": 163.3, "B": 163.8 } },
+      "firstGrantSeen": { "run 1": "237.4 (B)", "run 2": "240.0 (A)" },
+      "bothGrantsSeen": { "run 1": 632.6, "run 2": 501.7 },
+      "lockHeld": "21 and 23 windows over each run, 2.4 to 63.0 ms long; after the release the first grant's write held it 15.3 and 27.9 ms. The second launch's first temporary file appeared 622.3 and 500.1 ms after the release, after the first launch's writes, which fits one retry of the lock (by static reading the first retry waits 200 ms times 1 plus a random fraction)"
+    },
+    "expect": {
+      "dialogs": "both launches reach the trust dialog (each launch's required wait for 'Yes, I trust this folder' passed); its rows were not compared here",
+      "grants": "both entries are kept: the polls saw one entry, then both, and never an entry disappear. Which launch's entry comes first is not fixed (B in run 1, A in run 2)",
+      "lockAndTemporaryFiles": "while a write holds the lock, the profile shows the directory .claude.json.lock beside .claude.json and, during the write, a file .claude.json.tmp.{pid}.{hex12} (sometimes seen at size 0) that is renamed over .claude.json; the two launches' temporary files carry their own process IDs. Lock and temporary files are transient (ADR 0015): none is left after either launch exits",
+      "exits": "Ctrl+C twice exits each launch with 0; B goes on after A exits",
+      "providerRequests": 0,
+      "profileAfterBoth": {
+        "{workspaceAFwd}": { "hasTrustDialogAccepted": true, "lastGracefulShutdown": true },
+        "{workspaceBFwd}": { "hasTrustDialogAccepted": true, "lastGracefulShutdown": true }
+      },
+      "files": {
+        "profile": ["modified .claude.json", "added backups/, backups/.claude.json.backup.{epochMs} and sessions/"],
+        "temporary directory": ["added claude/"],
+        "workspaces": "unchanged"
+      }
+    },
+    "coverage": "Two runs in fresh profiles agreed on both exit codes, the final projects entries, the request count, the order of the projects states (none, one, both) and the net file changes. Not measured: the lock directory's contents, which launch waited (the listing shows the lock, not its holder), a launch stopped while it holds the lock, a decline beside an acceptance at the same moment, and more than two launches"
+  },
+  "negativePath": "Declining B leaves no state, so the next launch in B shows the dialog again (as in fixtures/terminal/trust-decline.json).",
+  "identity": {
+    "undecided": {
+      "activeModelLabel": "the comparator's built-in default model label (Opus 5.5) for an API key",
+      "profileFormat": "trust is stored in the comparator's .claude.json; Ryuzi keeps its own profile format"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/first-run-120x40.json; {workspace} is the launch's absolute workspace path and {workspaceAFwd} is A's path with forward slashes.",
+    "The header row 3 shows the workspace relative to the home directory (~\\A) because the probe's home directory is the workspaces' parent.",
+    "The hidden cursor position, byte sequences, timing and the statistics values are not compared."
+  ],
+  "coverage": "Two runs in separate fresh profiles agreed on every step, row, exit code and file change. Concurrent launches are in concurrentGrants (wave 6). Only siblings were measured: trust inherited by a child directory of a trusted folder (the bundle checks ancestors), the home directory and git roots are unmeasured."
+}

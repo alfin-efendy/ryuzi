@@ -1,0 +1,182 @@
+{
+  "case": "settings-schema-error-dialog",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "91c7c792-3041-4584-948a-05ce20da1a4a",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "summary": "A wrongly typed value opens the same Settings Error dialog as the syntax error of invalid-project-settings-dialog.json, with the key path and the type message on the problem row. Exit and Esc exit 1, Continue runs without the file. In an untrusted workspace the trust dialog comes first; accepting records trust by the time the Settings Error dialog is shown, and leaving that dialog with Exit or Esc keeps the trust.",
+  "conditions": [
+    "environment, seeded onboarding (completed onboarding for this version and the dummy key's last 20 characters approved), instruction-file and marketplace conditions as in invalid-project-settings-dialog.json; user settings hold only {\"theme\": \"auto\"}",
+    "each run has a fresh probe root under a dedicated probe directory outside the account's home directory, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any directory between it and the drive root. HOME and USERPROFILE are the probe root; the workspace is {home}\\ws; PATH holds only the Windows, System32, Wbem and Windows PowerShell directories (git is not on PATH)",
+    "HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19140, a loopback port assigned to this runner that nothing bound: no listener was seen before each launch or at any poll during it",
+    "the dummy key has the form sk-ant-api03-… (68 characters); ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL are unset; ANTHROPIC_BASE_URL points at the loopback mock (tools/mock-provider), which received no request in any launch",
+    "the project settings file is {workspace}\\.claude\\settings.json. Schema cases hold the bytes {\"model\": 42}; syntax cases hold {\"model\": \"claude-opus-4-6\", and a line break, the syntax error of invalid-project-settings-dialog.json. The file is never changed between launches",
+    "trusted: the profile's .claude.json holds projects[{workspaceFwd}].hasTrustDialogAccepted true at the start, and the three launches (exit, continue, escape) run in that order in one profile. Untrusted: no projects entry at the start; each case is one profile with the case's launch and then a relaunch",
+    "every dialog is held 1 s (the trust dialog and the Settings Error dialog) before the first key; the project settings path has 74 characters, so it takes one dialog row"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "dialog": {
+    "buffer": "main",
+    "cursorVisible": false,
+    "rows": {
+      "1": "{ruleFullWidth}",
+      "2": "  Settings Error",
+      "4": "  {projectSettingsPath}",
+      "5": "  └ {problem}",
+      "7": "  Files with errors are skipped entirely, not just the invalid settings.",
+      "9": "  ❯ 1. Fix with {assistantName}",
+      "10": "    2. Exit and fix manually",
+      "11": "    3. Continue without these settings",
+      "13": "  Enter to confirm · Esc to cancel"
+    },
+    "problem": {
+      "schema": "model: Expected string, but received number",
+      "syntax": "Invalid or malformed JSON (line 2, column 1)"
+    },
+    "comparison": "the schema dialog differs from the syntax dialog only in row 5: the key path and a colon precede the type message, and no line or column is given. Title, footer, options, hint, modes and selection behavior are the same as in invalid-project-settings-dialog.json. The rows here are one higher than that fixture's because the path takes one row (its pathWrap)",
+    "modes": "as in invalid-project-settings-dialog.json: main screen, bracketed paste, focus reporting, 2031, kitty keyboard flags 5 and modifyOtherKeys 2 set, title '{command}'"
+  },
+  "trustDialog": {
+    "rows": {
+      "1": "{ruleFullWidth}",
+      "2": " Accessing workspace:",
+      "4": " {workspace}",
+      "6": " Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source",
+      "7": " project, or work from your team). If not, take a moment to review what's in this folder first.",
+      "9": " {productName}'ll be able to read, edit, and execute files here.",
+      "11": " Security guide",
+      "13": " ❯ No, exit",
+      "14": "   Yes, I trust this folder",
+      "16": " Enter to confirm · Esc to cancel"
+    },
+    "note": "the plain dialog of trust-two-workspaces.json: no 'Trusting this folder loads …' line, with either invalid file. Whether that line is missing because the file is invalid or because it sets no environment variable was not separated"
+  },
+  "launches": {
+    "trusted": [
+      {
+        "name": "exit and fix manually",
+        "keys": ["Down", "Enter"],
+        "expect": {
+          "firstFrame": "the Settings Error dialog (schema problem row)",
+          "exitCode": 1,
+          "afterExit": "the dialog stays on the main screen as drawn, with ❯ on option 2 and nothing below it; cursor visible at row 14, column 0",
+          "modesAfterExit": "as in invalid-project-settings-dialog.json",
+          "providerRequests": 0,
+          "files": {
+            "profile": ["modified .claude.json", "added backups/, backups/.claude.json.backup.{epochMs} and sessions/"],
+            "transient": ["sessions/{pid}.{hash}.key: added by the time the dialog is drawn, removed at exit"],
+            "temporary directory": ["added claude/"],
+            "workspace": "unchanged"
+          }
+        }
+      },
+      {
+        "name": "continue without these settings",
+        "keys": ["Down", "Down", "Enter"],
+        "expect": {
+          "screen": "the alternate-screen composer: rows 1 to 3 '{logo} {productName} v{version}', '{logo} Opus 5.5 · API Usage Billing' (the built-in default model's label: the file is skipped) and '{logo} ~\\ws'; rows 5 to 8 the auto-mode notice; row 35 '{padTo118}◐ medium · /effort'; rows 36 to 38 the composer; row 39 '  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents'. The logo glyphs of rows 1 to 3 animate at start-up and may be missing in the very first frame (one of two runs); their last change came 1214 and 1257 ms after the harness first saw the composer footer, before the snapshot 1.5 s after it (observed, not compared; evidence 91c7c792-3041-4584-948a-05ce20da1a4a)",
+          "then": ["Ctrl+C", "Ctrl+C"],
+          "exitCode": 0,
+          "afterExit": "main screen empty, cursor visible at row 0, column 0",
+          "providerRequests": 0,
+          "profileProjects": { "{workspaceFwd}": { "hasTrustDialogAccepted": true, "lastGracefulShutdown": true } },
+          "files": { "profile": ["modified .claude.json"], "transient": ["sessions/{pid}.{hash}.key and sessions/{pid}.json, removed at exit; the file-watch probe in the temporary directory after the composer's first frame (ADR 0015)"], "workspace": "unchanged" }
+        }
+      },
+      {
+        "name": "escape",
+        "keys": ["Esc"],
+        "expect": {
+          "exitCode": 1,
+          "afterExit": "as for 'exit and fix manually', with ❯ still on option 1",
+          "providerRequests": 0,
+          "files": { "profile": "no net change", "transient": ["sessions/{pid}.{hash}.key"], "workspace": "unchanged" }
+        }
+      }
+    ],
+    "untrusted": [
+      {
+        "name": "accept trust, then exit and fix manually",
+        "files": ["schema", "syntax"],
+        "keys": ["Down", "Enter", "Down", "Enter"],
+        "expect": {
+          "sequence": "the trust dialog; after Down and Enter the Settings Error dialog on the main screen; then Exit. Its delay after the Enter is not compared",
+          "trustRecorded": "projects[{workspaceFwd}].hasTrustDialogAccepted true is written on the trust Enter: the snapshot taken once the Settings Error dialog had settled already holds it, and nothing more is written while that dialog is shown. Whether the write precedes the drawing was not measured",
+          "exitCode": 1,
+          "afterExit": "the Settings Error dialog stays as in the trusted 'exit and fix manually' launch, cursor visible at row 14, column 0",
+          "providerRequests": 0,
+          "profileProjects": { "{workspaceFwd}": { "hasTrustDialogAccepted": true, "lastGracefulShutdown": null } }
+        }
+      },
+      {
+        "name": "accept trust, then continue without these settings",
+        "files": ["schema", "syntax"],
+        "keys": ["Down", "Enter", "Down", "Down", "Enter"],
+        "expect": {
+          "screen": "the composer of the trusted continue launch, with the auto-mode notice",
+          "then": ["Ctrl+C", "Ctrl+C"],
+          "exitCode": 0,
+          "providerRequests": 0,
+          "profileProjects": { "{workspaceFwd}": { "hasTrustDialogAccepted": true, "lastGracefulShutdown": true } }
+        }
+      },
+      {
+        "name": "accept trust, then escape",
+        "files": ["schema", "syntax"],
+        "keys": ["Down", "Enter", "Esc"],
+        "expect": {
+          "exitCode": 1,
+          "afterExit": "the Settings Error dialog stays with ❯ on option 1, cursor visible at row 14, column 0",
+          "providerRequests": 0,
+          "profileProjects": { "{workspaceFwd}": { "hasTrustDialogAccepted": true, "lastGracefulShutdown": null } }
+        }
+      },
+      {
+        "name": "relaunch after each of the three",
+        "keys": ["Esc"],
+        "expect": {
+          "firstFrame": "the Settings Error dialog directly, with no trust dialog: the acceptance was kept although the accepting launch exited 1",
+          "exitCode": 1,
+          "providerRequests": 0,
+          "files": "no net change"
+        }
+      },
+      {
+        "name": "decline trust",
+        "files": ["schema"],
+        "keys": ["Esc"],
+        "expect": {
+          "exitCode": 0,
+          "afterExit": "the trust dialog stays; row 18 '{productName} didn't start because this folder isn't trusted.' and row 19 'Run {command} again and choose Yes, or run it in another folder.', cursor visible at row 20, column 0, as in trust-two-workspaces.json",
+          "settingsErrorDialog": "never shown",
+          "providerRequests": 0,
+          "profileProjects": "none: .claude.json is rewritten without a projects entry for the workspace",
+          "files": { "profile": ["modified .claude.json", "added backups/, backups/.claude.json.backup.{epochMs} and sessions/"], "temporary directory": ["added claude/"] }
+        }
+      }
+    ]
+  },
+  "expected": {
+    "settingsFile": "unchanged byte for byte after every launch",
+    "workspaceAfterAllLaunches": "only .claude/settings.json",
+    "providerRequests": 0
+  },
+  "negativePath": "Exit and Esc are the negative paths: exit 1 with the dialog left on screen. In an untrusted workspace, declining trust ends the launch before the settings are read for the dialog, and accepting trust is not undone by leaving the Settings Error dialog.",
+  "identity": {
+    "undecided": {
+      "projectSettingsPath": "the comparator's file is {workspace}\\.claude\\settings.json; Ryuzi's is {workspace}\\.ryuzi\\settings.json (ADR 0005, docs/adr/0005-project-settings-under-ryuzi-directory.md)",
+      "trustStorage": "trust is stored in the comparator's .claude.json; Ryuzi keeps it in ~/.ryuzi.json in its own format (ADR 0004, docs/adr/0004-own-profile-and-environment-namespace.md)",
+      "securityGuide": "the trust dialog's 'Security guide' row follows ADR 0023 (docs/adr/0023-security-guide-without-a-link.md)",
+      "activeModelLabel": "Opus 5.5 is the comparator's built-in default model label for an API key"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/first-run-120x40.json and invalid-project-settings-dialog.json; {projectSettingsPath} is {workspace}\\.claude\\settings.json and {workspaceFwd} the workspace with forward slashes.",
+    "The hidden cursor position, byte sequences, the logo glyphs' first frame and timing are not compared, except where a time is stated as observed.",
+    "Transient files (sessions/{pid}.{hash}.key, sessions/{pid}.json and the file-watch probe) are timed effects under ADR 0015 (docs/adr/0015-compare-persistent-files-not-transient-ones.md); the net changes after each launch are compared."
+  ],
+  "coverage": "Two runs per case, each in a fresh profile under a new probe directory, agreed on every step's rows (spinner, clock and the logo glyph frame normalized), cursor, buffer, exit code, request count, projects entries and net file changes. The untrusted exit, continue and escape cases ran with both files; decline ran with the schema file. Not measured: Fix with the assistant for a schema error (the syntax case is in invalid-project-settings-dialog.json), the 'Settings Warning' variant, several problems in one file, an invalid user or local file interactively (a local syntax error is in local-settings-git-ignore-write.json), a two-row path and other column counts."
+}

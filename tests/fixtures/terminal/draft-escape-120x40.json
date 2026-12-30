@@ -1,0 +1,1200 @@
+{
+  "case": "draft-escape-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "d38136c2-517b-4f53-804c-0636cd21724c",
+  "platform": "Windows",
+  "host": "conpty-capture 0.1.0 on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "conditions": [
+    "Measured 2026-12-15 inside a command sandbox. Each run has its own home, profile, temporary directory and trusted workspace. The profile is onboarded. Its settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The scenario inherits no environment variables. HOME and USERPROFILE point to the run home, CLAUDE_CONFIG_DIR to its profile, TEMP and TMP to its temp directory. The working directory is its ws subdirectory. WT_SESSION is set. HTTP_PROXY and HTTPS_PROXY point to a dead loopback proxy. NO_PROXY=127.0.0.1,localhost. NO_COLOR, DISABLE_TELEMETRY, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, DISABLE_AUTOUPDATER, CLAUDE_CODE_DISABLE_CLAUDE_MDS and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL are 1. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND uses the harness stub.",
+    "The loopback Python mock reads one queued script per main request in order. Its arguments describe the queue and routing from the case and captures. Title requests get ok. ANTHROPIC_BASE_URL points at the mock and ANTHROPIC_API_KEY holds a dummy key. The default renderer starts in manual mode. The driver waits for the composer and sleeps 1500 ms before start.",
+    "The held case sleeps 1500 ms after submission. Both retry runs use a 15000 ms optional wait, then sleep 500 ms before typing. The draft is typed without Enter."
+  ],
+  "provider": {
+    "tool": "pymock_c05b.py",
+    "args": [
+      "--port",
+      "{mockPort}",
+      "--log",
+      "{out}\\mock.jsonl",
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "{providerPlan}"
+    ]
+  },
+  "scripts": {
+    "draft-escape-held-queue-1": "@delay 8000\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_de_h1\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"DRAFT_LATE\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "draft-escape-held-queue-2": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_de_h2\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"DRAFT_DONE\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "draft-escape-held-queue-3": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_de_h3\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"DRAFT_FINAL\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "draft-escape-retry-queue-1": "@header retry-after: 8\n@status 500\n{\"type\": \"error\", \"error\": {\"type\": \"api_error\", \"message\": \"DRAFT_RETRY\"}}",
+    "draft-escape-retry-queue-2": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_de_r2\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"DRAFT_DONE\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "draft-escape-retry-queue-3": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_de_r3\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"DRAFT_FINAL\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n"
+  },
+  "variants": [
+    {
+      "variant": "draft-escape-held",
+      "runs": [
+        "draft-escape-held/run-1"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "{script:draft-escape-held-queue-1}",
+        "--queue-events",
+        "{script:draft-escape-held-queue-2}",
+        "--queue-events",
+        "{script:draft-escape-held-queue-3}"
+      ],
+      "steps": [
+        {
+          "labels": [
+            "type-active"
+          ],
+          "input": {
+            "text": "DRAFT_ACTIVE",
+            "atMs": 8947
+          }
+        },
+        {
+          "labels": [
+            "submit-active"
+          ],
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "atMs": 9377
+          }
+        },
+        {
+          "labels": [
+            "type-draft"
+          ],
+          "input": {
+            "text": "DRAFT_UNSENT",
+            "atMs": 14313
+          }
+        },
+        {
+          "labels": [
+            "draft"
+          ],
+          "rows": {
+            "6": "❯ DRAFT_ACTIVE",
+            "34": "✽ Flowing…",
+            "35": "",
+            "37": "❯ DRAFT_UNSENT",
+            "39": "as in fixtures/access/no-key-prompt-refusal-120x40.json#/cases/0/steps/2/rows/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 14
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          },
+          "observedMs": 16814
+        },
+        {
+          "labels": [
+            "key-esc"
+          ],
+          "input": {
+            "keys": [
+              "Escape"
+            ],
+            "atMs": 16816
+          }
+        },
+        {
+          "labels": [
+            "escaped"
+          ],
+          "rows": {
+            "8": "as in fixtures/terminal/esc-interrupt-then-second-prompt-120x40.json#/steps/2/rows/10",
+            "34": ""
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 14
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          },
+          "observedMs": 18726
+        },
+        {
+          "labels": [
+            "settled"
+          ],
+          "rows": {},
+          "drawnCursor": {
+            "row": 37,
+            "column": 14
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          },
+          "observedMs": 21655
+        },
+        {
+          "labels": [
+            "key-clear"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+U"
+            ],
+            "atMs": 21657
+          },
+          "rows": {
+            "35": "                                                                                          ctrl+y to paste deleted text",
+            "37": "as in fixtures/terminal/no-content-block-120x40.json#/variants/0/steps/1/rows/37",
+            "39": "as in fixtures/access/no-key-configured-model-launch-120x40.json#/cases/0/steps/2/rows/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 36,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 22140
+        },
+        {
+          "labels": [
+            "type-next"
+          ],
+          "input": {
+            "text": "DRAFT_NEXT",
+            "atMs": 22552
+          }
+        },
+        {
+          "labels": [
+            "submit-next"
+          ],
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "atMs": 22976
+          }
+        },
+        {
+          "labels": [
+            "next"
+          ],
+          "rows": {
+            "10": "❯ DRAFT_NEXT",
+            "12": "● DRAFT_DONE",
+            "14": "✻ Cogitated for 0s · done {clock}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 25814
+        },
+        {
+          "labels": [
+            "exit-1"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 25817
+          }
+        },
+        {
+          "labels": [
+            "exit-2"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 26297
+          }
+        }
+      ],
+      "expected": {
+        "providerRequests": 2,
+        "titleRequests": [
+          {
+            "seq": 1,
+            "systemCharacters": [
+              70,
+              57,
+              3059
+            ],
+            "messages[0].content[0]": {
+              "characters": 213,
+              "markers": [
+                "DRAFT_ACTIVE"
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "systemCharacters": [
+              70,
+              57,
+              3059
+            ],
+            "messages[0].content[0]": {
+              "characters": 211,
+              "markers": [
+                "DRAFT_NEXT"
+              ]
+            }
+          }
+        ],
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "DRAFT_ACTIVE"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "eventsWritten": 0,
+              "note": "No response record in the capture."
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "DRAFT_ACTIVE\n"
+                  },
+                  {
+                    "type": "text",
+                    "text": "as in fixtures/terminal/queued-prompt-120x40.json#/variants/0/expected/requests/3/history/3/text/0"
+                  },
+                  {
+                    "type": "text",
+                    "text": "DRAFT_NEXT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true
+            }
+          }
+        ],
+        "prose": {
+          "systemCharacters": [
+            70,
+            57,
+            7388
+          ],
+          "attributionReminderCharacters": 580,
+          "environmentCharacters": 10368,
+          "markers": []
+        },
+        "observedRequestMs": [
+          9541,
+          23073
+        ],
+        "observedGapsMs": [
+          13531
+        ],
+        "observedKeyTimes": [
+          {
+            "key": "Escape",
+            "mainRequestsBeforeKey": 1,
+            "fromFirstRequestMs": 7275,
+            "stepEndFromFirstRequestMs": 7772
+          }
+        ],
+        "note": "Escape preceded the first event. The draft stayed through settled. Ctrl+U cleared it before the second submission.",
+        "exitCode": 0
+      }
+    },
+    {
+      "variant": "draft-escape-retry-run-1",
+      "runs": [
+        "draft-escape-retry/run-1"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "{script:draft-escape-retry-queue-1}",
+        "--queue-events",
+        "{script:draft-escape-retry-queue-2}",
+        "--queue-events",
+        "{script:draft-escape-retry-queue-3}"
+      ],
+      "steps": [
+        {
+          "labels": [
+            "type-active"
+          ],
+          "input": {
+            "text": "DRAFT_ACTIVE",
+            "atMs": 7784
+          }
+        },
+        {
+          "labels": [
+            "submit-active"
+          ],
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "atMs": 8197
+          }
+        },
+        {
+          "labels": [
+            "type-draft"
+          ],
+          "input": {
+            "text": "DRAFT_UNSENT",
+            "atMs": 24674
+          }
+        },
+        {
+          "labels": [
+            "draft"
+          ],
+          "rows": {
+            "6": "❯ DRAFT_ACTIVE",
+            "8": "● DRAFT_DONE",
+            "10": "✻ Cogitated for 9s · done {clock}",
+            "35": "",
+            "37": "❯ DRAFT_UNSENT",
+            "39": "as in fixtures/access/no-key-prompt-refusal-120x40.json#/cases/0/steps/2/rows/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 14
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 26127
+        },
+        {
+          "labels": [
+            "key-esc"
+          ],
+          "input": {
+            "keys": [
+              "Escape"
+            ],
+            "atMs": 26130
+          },
+          "rows": {
+            "35": "as in fixtures/terminal/esc-after-armed-exit-120x40.json#/expected/cases/escarm-cd-esc2/0/rows/35"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 14
+          },
+          "cursor": {
+            "col": 118,
+            "pendingWrap": false,
+            "row": 35,
+            "visible": false
+          },
+          "observedMs": 26611
+        },
+        {
+          "labels": [
+            "escaped"
+          ],
+          "rows": {
+            "35": ""
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 14
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 35,
+            "visible": false
+          },
+          "observedMs": 28034
+        },
+        {
+          "labels": [
+            "settled"
+          ],
+          "rows": {},
+          "drawnCursor": {
+            "row": 37,
+            "column": 14
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 35,
+            "visible": false
+          },
+          "observedMs": 30950
+        },
+        {
+          "labels": [
+            "key-clear"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+U"
+            ],
+            "atMs": 30951
+          },
+          "rows": {
+            "35": "                                                                                          ctrl+y to paste deleted text",
+            "37": "as in fixtures/terminal/no-content-block-120x40.json#/variants/0/steps/1/rows/37",
+            "39": "as in fixtures/access/no-key-configured-model-launch-120x40.json#/cases/0/steps/2/rows/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 36,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 31436
+        },
+        {
+          "labels": [
+            "type-next"
+          ],
+          "input": {
+            "text": "DRAFT_NEXT",
+            "atMs": 31846
+          }
+        },
+        {
+          "labels": [
+            "submit-next"
+          ],
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "atMs": 32267
+          }
+        },
+        {
+          "labels": [
+            "next"
+          ],
+          "rows": {
+            "12": "❯ DRAFT_NEXT",
+            "14": "● DRAFT_FINAL",
+            "16": "✻ Baked for 0s · done {clock}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 35115
+        },
+        {
+          "labels": [
+            "exit-1"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 35117
+          }
+        },
+        {
+          "labels": [
+            "exit-2"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 35601
+          }
+        }
+      ],
+      "expected": {
+        "providerRequests": 3,
+        "titleRequests": [
+          {
+            "seq": 1,
+            "systemCharacters": [
+              70,
+              57,
+              3059
+            ],
+            "messages[0].content[0]": {
+              "characters": 213,
+              "markers": [
+                "DRAFT_ACTIVE"
+              ]
+            }
+          },
+          {
+            "seq": 4,
+            "systemCharacters": [
+              70,
+              57,
+              3059
+            ],
+            "messages[0].content[0]": {
+              "characters": 211,
+              "markers": [
+                "DRAFT_NEXT"
+              ]
+            }
+          }
+        ],
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "DRAFT_ACTIVE"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "status": 500,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": "same as main request 1",
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "DRAFT_ACTIVE"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": "{environment}"
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "DRAFT_DONE"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "DRAFT_NEXT"
+                  }
+                ]
+              }
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true
+            }
+          }
+        ],
+        "prose": {
+          "systemCharacters": [
+            70,
+            57,
+            7390
+          ],
+          "attributionReminderCharacters": 580,
+          "environmentCharacters": 10369,
+          "markers": []
+        },
+        "observedRequestMs": [
+          8341,
+          17843,
+          32358
+        ],
+        "observedGapsMs": [
+          9502,
+          14516
+        ],
+        "observedKeyTimes": [
+          {
+            "key": "Escape",
+            "mainRequestsBeforeKey": 2,
+            "fromFirstRequestMs": 17789,
+            "stepEndFromFirstRequestMs": 18270,
+            "fromLastResponseMs": 8283
+          }
+        ],
+        "note": "The wait for Retrying, 500 or DRAFT_RETRY missed. Main request 2 had already succeeded before typing the draft. The next submission was main request 3.",
+        "exitCode": 0
+      }
+    },
+    {
+      "variant": "draft-escape-retry-run-2",
+      "runs": [
+        "draft-escape-retry/run-2"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "{script:draft-escape-retry-queue-1}",
+        "--queue-events",
+        "{script:draft-escape-retry-queue-2}",
+        "--queue-events",
+        "{script:draft-escape-retry-queue-3}"
+      ],
+      "steps": [
+        {
+          "labels": [
+            "type-active"
+          ],
+          "input": {
+            "text": "DRAFT_ACTIVE",
+            "atMs": 4822
+          }
+        },
+        {
+          "labels": [
+            "submit-active"
+          ],
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "atMs": 5248
+          }
+        },
+        {
+          "labels": [
+            "type-draft"
+          ],
+          "input": {
+            "text": "DRAFT_UNSENT",
+            "atMs": 7254
+          }
+        },
+        {
+          "labels": [
+            "draft"
+          ],
+          "rows": {
+            "6": "❯ DRAFT_ACTIVE",
+            "34": "as in fixtures/terminal/queued-input-during-529-wait-120x40.json#/variants/0/steps/4/rows/34 with {n} = 7",
+            "37": "❯ DRAFT_UNSENT",
+            "39": "as in fixtures/access/no-key-prompt-refusal-120x40.json#/cases/0/steps/2/rows/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 14
+          },
+          "cursor": {
+            "col": 27,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          },
+          "observedMs": 8718
+        },
+        {
+          "labels": [
+            "key-esc"
+          ],
+          "input": {
+            "keys": [
+              "Escape"
+            ],
+            "atMs": 8720
+          }
+        },
+        {
+          "labels": [
+            "escaped"
+          ],
+          "rows": {
+            "8": "as in fixtures/terminal/esc-interrupt-then-second-prompt-120x40.json#/steps/2/rows/10",
+            "34": ""
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 14
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          },
+          "observedMs": 10627
+        },
+        {
+          "labels": [
+            "settled"
+          ],
+          "rows": {
+            "35": ""
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 14
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 35,
+            "visible": false
+          },
+          "observedMs": 13538
+        },
+        {
+          "labels": [
+            "key-clear"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+U"
+            ],
+            "atMs": 13539
+          },
+          "rows": {
+            "35": "                                                                                          ctrl+y to paste deleted text",
+            "37": "as in fixtures/terminal/no-content-block-120x40.json#/variants/0/steps/1/rows/37",
+            "39": "as in fixtures/access/no-key-configured-model-launch-120x40.json#/cases/0/steps/2/rows/39"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 36,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 14030
+        },
+        {
+          "labels": [
+            "type-next"
+          ],
+          "input": {
+            "text": "DRAFT_NEXT",
+            "atMs": 14447
+          }
+        },
+        {
+          "labels": [
+            "submit-next"
+          ],
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "atMs": 14863
+          }
+        },
+        {
+          "labels": [
+            "next"
+          ],
+          "rows": {
+            "10": "❯ DRAFT_NEXT",
+            "12": "● DRAFT_DONE",
+            "14": "✻ Worked for 0s · done {clock}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          },
+          "observedMs": 17707
+        },
+        {
+          "labels": [
+            "exit-1"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 17709
+          }
+        },
+        {
+          "labels": [
+            "exit-2"
+          ],
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "atMs": 18183
+          }
+        }
+      ],
+      "expected": {
+        "providerRequests": 2,
+        "titleRequests": [
+          {
+            "seq": 1,
+            "systemCharacters": [
+              70,
+              57,
+              3059
+            ],
+            "messages[0].content[0]": {
+              "characters": 213,
+              "markers": [
+                "DRAFT_ACTIVE"
+              ]
+            }
+          },
+          {
+            "seq": 3,
+            "systemCharacters": [
+              70,
+              57,
+              3059
+            ],
+            "messages[0].content[0]": {
+              "characters": 211,
+              "markers": [
+                "DRAFT_NEXT"
+              ]
+            }
+          }
+        ],
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "DRAFT_ACTIVE"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "status": 500,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "DRAFT_ACTIVE\n"
+                  },
+                  {
+                    "type": "text",
+                    "text": "as in fixtures/terminal/queued-prompt-120x40.json#/variants/0/expected/requests/3/history/3/text/0"
+                  },
+                  {
+                    "type": "text",
+                    "text": "DRAFT_NEXT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true
+            }
+          }
+        ],
+        "prose": {
+          "systemCharacters": [
+            70,
+            57,
+            7390
+          ],
+          "attributionReminderCharacters": 580,
+          "environmentCharacters": 10369,
+          "markers": []
+        },
+        "observedRequestMs": [
+          5395,
+          14934
+        ],
+        "observedGapsMs": [
+          9539
+        ],
+        "observedKeyTimes": [
+          {
+            "key": "Escape",
+            "mainRequestsBeforeKey": 1,
+            "fromFirstRequestMs": 3325,
+            "stepEndFromFirstRequestMs": 3815,
+            "fromLastResponseMs": 3324
+          }
+        ],
+        "note": "The wait for retrying in or attempt 1 matched. Escape left the draft in place and interrupted the retry. DRAFT_NEXT reached main request 2 after Ctrl+U.",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "initialRows": "Launch 1 starts with fixtures/terminal/no-content-block-120x40.json#/variants/0/steps/1/rows except for row 3 as in fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json#/cases/0/observed/launches/0/steps/0/rows/3 and row 39 as in fixtures/terminal/model-origin-display.json#/cases/0/composer/rows/39.",
+    "titleRequest": "Model and response as in fixtures/terminal/queued-prompt-120x40.json#/variants/0/expected/requests/0. Title requests use the separate ok reply. Their sequence numbers include all requests.",
+    "tools": "Every main request uses the order in fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json#/cases/0/observed/launches/0/requests/0/tools.",
+    "toolDescriptionCharacters": {
+      "tools/0/description": 3047,
+      "tools/0/input_schema/properties/description/description": 42,
+      "tools/0/input_schema/properties/prompt/description": 33,
+      "tools/0/input_schema/properties/subagent_type/description": 50,
+      "tools/0/input_schema/properties/model/description": 358,
+      "tools/0/input_schema/properties/effort/description": 341,
+      "tools/0/input_schema/properties/isolation/description": 221,
+      "tools/1/description": 2083,
+      "tools/1/input_schema/properties/questions/description": 41,
+      "tools/1/input_schema/properties/questions/items/properties/question/description": 247,
+      "tools/1/input_schema/properties/questions/items/properties/header/description": 104,
+      "tools/1/input_schema/properties/questions/items/properties/options/description": 228,
+      "tools/1/input_schema/properties/questions/items/properties/options/items/properties/label/description": 130,
+      "tools/1/input_schema/properties/questions/items/properties/options/items/properties/description/description": 131,
+      "tools/1/input_schema/properties/questions/items/properties/options/items/properties/preview/description": 207,
+      "tools/1/input_schema/properties/questions/items/properties/multiSelect/description": 122,
+      "tools/1/input_schema/properties/answers/description": 50,
+      "tools/1/input_schema/properties/annotations/description": 108,
+      "tools/1/input_schema/properties/annotations/additionalProperties/properties/preview/description": 74,
+      "tools/1/input_schema/properties/annotations/additionalProperties/properties/notes/description": 50,
+      "tools/1/input_schema/properties/metadata/description": 77,
+      "tools/1/input_schema/properties/metadata/properties/source/description": 122,
+      "tools/2/description": 2669,
+      "tools/2/input_schema/properties/command/description": 22,
+      "tools/2/input_schema/properties/timeout/description": 70,
+      "tools/2/input_schema/properties/description/description": 926,
+      "tools/2/input_schema/properties/run_in_background/description": 50,
+      "tools/2/input_schema/properties/dangerouslyDisableSandbox/description": 90,
+      "tools/3/description": 360,
+      "tools/3/input_schema/properties/file_path/description": 39,
+      "tools/3/input_schema/properties/old_string/description": 19,
+      "tools/3/input_schema/properties/new_string/description": 63,
+      "tools/3/input_schema/properties/replace_all/description": 53,
+      "tools/4/description": 140,
+      "tools/4/input_schema/properties/pattern/description": 39,
+      "tools/4/input_schema/properties/path/description": 268,
+      "tools/5/description": 477,
+      "tools/5/input_schema/properties/pattern/description": 61,
+      "tools/5/input_schema/properties/path/description": 80,
+      "tools/5/input_schema/properties/glob/description": 76,
+      "tools/5/input_schema/properties/output_mode/description": 246,
+      "tools/5/input_schema/properties/-B/description": 102,
+      "tools/5/input_schema/properties/-A/description": 101,
+      "tools/5/input_schema/properties/-C/description": 18,
+      "tools/5/input_schema/properties/context/description": 112,
+      "tools/5/input_schema/properties/-n/description": 106,
+      "tools/5/input_schema/properties/-i/description": 31,
+      "tools/5/input_schema/properties/-o/description": 187,
+      "tools/5/input_schema/properties/type/description": 125,
+      "tools/5/input_schema/properties/head_limit/description": 303,
+      "tools/5/input_schema/properties/offset/description": 140,
+      "tools/5/input_schema/properties/multiline/description": 118,
+      "tools/6/description": 1433,
+      "tools/6/input_schema/properties/channel/description": 41,
+      "tools/6/input_schema/properties/q/description": 41,
+      "tools/6/input_schema/properties/cursor/description": 96,
+      "tools/7/description": 790,
+      "tools/7/input_schema/properties/file_path/description": 37,
+      "tools/7/input_schema/properties/offset/description": 92,
+      "tools/7/input_schema/properties/limit/description": 83,
+      "tools/7/input_schema/properties/pages/description": 113,
+      "tools/7/input_schema/properties/allow_large/description": 281,
+      "tools/8/description": 574,
+      "tools/8/input_schema/properties/level/description": 30,
+      "tools/8/input_schema/properties/findings/description": 60,
+      "tools/8/input_schema/properties/findings/items/properties/file/description": 48,
+      "tools/8/input_schema/properties/findings/items/properties/line/description": 37,
+      "tools/8/input_schema/properties/findings/items/properties/summary/description": 23,
+      "tools/8/input_schema/properties/findings/items/properties/short_summary/description": 96,
+      "tools/8/input_schema/properties/findings/items/properties/failure_scenario/description": 42,
+      "tools/8/input_schema/properties/findings/items/properties/category/description": 110,
+      "tools/8/input_schema/properties/findings/items/properties/severity/description": 166,
+      "tools/8/input_schema/properties/findings/items/properties/verdict/description": 57,
+      "tools/8/input_schema/properties/findings/items/properties/outcome/description": 78,
+      "tools/9/description": 3396,
+      "tools/9/input_schema/properties/delaySeconds/description": 98,
+      "tools/9/input_schema/properties/reason/description": 136,
+      "tools/9/input_schema/properties/prompt/description": 355,
+      "tools/9/input_schema/properties/stop/description": 154,
+      "tools/9/input_schema/properties/noop/description": 307,
+      "tools/10/description": 1417,
+      "tools/10/input_schema/properties/skill/description": 71,
+      "tools/10/input_schema/properties/args/description": 32,
+      "tools/11/description": 952,
+      "tools/11/input_schema/properties/query/description": 99,
+      "tools/11/input_schema/properties/max_results/description": 48,
+      "tools/12/description": 3496,
+      "tools/12/input_schema/properties/script/description": 207,
+      "tools/12/input_schema/properties/name/description": 105,
+      "tools/12/input_schema/properties/description/description": 68,
+      "tools/12/input_schema/properties/title/description": 62,
+      "tools/12/input_schema/properties/args/description": 280,
+      "tools/12/input_schema/properties/scriptPath/description": 329,
+      "tools/12/input_schema/properties/resumeFromRunId/description": 568,
+      "tools/13/description": 83,
+      "tools/14/description": 240,
+      "tools/14/input_schema/properties/file_path/description": 71,
+      "tools/14/input_schema/properties/content/description": 32
+    },
+    "summary": "During the hold and the captured retry wait, Escape kept the unsent draft. Only the active input, the interruption marker and the next submission followed the leading reminder in the next user message.",
+    "files": {
+      "workspace": "as in fixtures/terminal/esc-before-first-event-120x40.json#/expected/files/workspace"
+    }
+  },
+  "identity": {
+    "undecided": {
+      "header": "Claude Code in the referenced header and the title model in fixtures/terminal/stream-two-chunks-120x40.json#/identity/undecided/titleRequest.",
+      "interruptionText": "Claude in fixtures/terminal/esc-interrupt-then-second-prompt-120x40.json#/steps/2/rows/10",
+      "marker": "The user interruption marker is the block at fixtures/terminal/queued-prompt-120x40.json#/variants/0/expected/requests/3/history/3/text/0"
+    }
+  },
+  "normalizations": [
+    "{out} is the run output directory. {mockPort} is the loopback mock port. {providerPlan} expands to the variant arguments. Each {script:NAME} names the corresponding scripts entry in queue order, including unused replies. The mock substitutes the requested model for {{model}}.",
+    "Requests and providerRequests count main requests only, starting at 1. Message and block indexes start at 0. observedRequestMs gives approximate arrival times from the first launch using the mock wall clock and process creation time. observedGapsMs uses consecutive arrival times on the mock monotonic clock. Times are observed milliseconds, not compared.",
+    "For each main request, prose gives character counts before normalization. systemCharacters follows system[].text in order. {attributionReminder} is messages[0].content[0].text. {environment} is messages[1].content[0].text or the later string content. Tool description counts use zero-based paths from the request root. None of these texts contains a case marker.",
+    "Input atMs is the write in the capture input log. Snapshot and step times use the capture clock. Relative key times use process creation plus capture time against mock wall times and are approximate. Step end includes settling.",
+    "Rows are zero-based changes from the initial frame or the preceding listed screen in each launch. U+00A0 and space compare alike in row references. Empty strings clear rows. Trailing spaces are ignored. References use a fixture path and JSON Pointer. drawnCursor is the inverse composer cell. cursor is the terminal cursor from the snapshot. {clock} replaces local time. For title requests systemCharacters follows system[].text and the marker list belongs to the user block. Tool cache_control is omitted.",
+    "{n} is the observed whole-second retry countdown.",
+    "{padTo100} is 100 ordinary spaces (U+0020) before the row 35 hint."
+  ],
+  "coverage": "One held run and two retry runs. All kept the draft across Escape. Only retry run 2 caught the wait. Retry run 1 completed before the draft and had an extra main request."
+}

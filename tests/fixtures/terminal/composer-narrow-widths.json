@@ -1,0 +1,99 @@
+{
+  "case": "composer-narrow-widths",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "f13118f7-2ef7-40cc-8f81-1386cb24a47e",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the probe directories, environment and seeded onboarding of fixtures/terminal/lone-esc-hold-120x40.json: trusted workspace, default fullscreen renderer, program run directly in the pseudo console",
+    "the workspace path is 38 characters long ('…\\narrow-NN\\rNN\\ws'): it fits the header at 70 and 60 columns and not at 40",
+    "one launch per run with no input until the exit: the composer's first frame, a snapshot 2.5 s after it and one 10.8-10.9 s after it, then Ctrl+C twice. Two runs per size, each in a fresh profile (narrow-70 at 70x24, narrow-60 at 60x20, narrow-40 at 40x20; runs r01 and r02 of evidenceId)"
+  ],
+  "sizes": [{ "columns": 70, "rows": 24 }, { "columns": 60, "rows": 20 }, { "columns": 40, "rows": 20 }],
+  "argv": [],
+  "stdinUtf8": null,
+  "expected": {
+    "rules": {
+      "header": "at 70 and 60 columns the header is the three-row header of 120 columns: '{logo} {productName} v{version}', '{logo} {activeModelLabel} · {billingLabel}', '{logo} {workspace}' in rows 1-3. At 40 columns the model and billing labels no longer fit one row of columns − 15 cells, so they split and the header takes four rows (0-3): the name and version, the model, the billing label, the path; the logo stands beside the last three, and the first row has 11 spaces in its place",
+      "path": "the path is cut to max(columns − 15, 20) cells as in fixtures/terminal/header-path-overflow.json: at 40 columns to 25 cells, its first 24 characters and '…'",
+      "notice": "the auto-mode notice is wrapped by words to the width, each row starting with '▎ '; at 40 columns its link is broken by characters",
+      "composer": "the bottom five rows are, from the top: the effort row ('◐ medium · /effort' ending at cell columns − 2), a full-width rule, the prompt row, a full-width rule and the footer",
+      "footer": "'  ⏵⏵ auto mode on' in the first frame; ' (shift+tab to cycle)' is added, and ' · ← for agents' too where the row has room for it (70 and 60 columns, not 40). By the snapshot at 10.8-10.9 s the agents suffix and the effort notice are gone, as at 120 columns (fixtures/terminal/relaunch-trusted-workspace.json timedEffects)"
+    },
+    "70x24": {
+      "buffer": "alternate",
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} {workspace}",
+        "5": "▎ Auto mode is now {productName}'s default permission mode.",
+        "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically.",
+        "7": "▎ {assistantName} checks each tool call for risky actions and prompt injection",
+        "8": "▎ before executing, runs the ones it assesses as lower-risk, and",
+        "9": "▎ blocks the rest.",
+        "10": "▎ {permissionModesDocsUrl}",
+        "19": "{padTo68}◐ medium · /effort",
+        "20": "{ruleFullWidth}",
+        "21": "❯ ",
+        "22": "{ruleFullWidth}",
+        "23": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+      },
+      "at11s": { "19": "", "23": "  ⏵⏵ auto mode on (shift+tab to cycle)" }
+    },
+    "60x20": {
+      "buffer": "alternate",
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} {workspace}",
+        "5": "▎ Auto mode is now {productName}'s default permission mode.",
+        "6": "▎ Auto mode lets {assistantName} handle permission prompts",
+        "7": "▎ automatically. {assistantName} checks each tool call for risky",
+        "8": "▎ actions and prompt injection before executing, runs the",
+        "9": "▎ ones it assesses as lower-risk, and blocks the rest.",
+        "10": "▎ {permissionModesDocsUrl}",
+        "15": "{padTo58}◐ medium · /effort",
+        "16": "{ruleFullWidth}",
+        "17": "❯ ",
+        "18": "{ruleFullWidth}",
+        "19": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+      },
+      "at11s": { "15": "", "19": "  ⏵⏵ auto mode on (shift+tab to cycle)" }
+    },
+    "40x20": {
+      "buffer": "alternate",
+      "rows": {
+        "0": "{pad11}{productName} v{version}",
+        "1": "{logo} {activeModelLabel}",
+        "2": "{logo} {billingLabel}",
+        "3": "{logo} {workspace[0:24]}…",
+        "5": "▎ Auto mode is now {productName}'s default",
+        "6": "▎ permission mode.",
+        "7": "▎ Auto mode lets {assistantName} handle",
+        "8": "▎ permission prompts automatically.",
+        "9": "▎ {assistantName} checks each tool call for risky",
+        "10": "▎ actions and prompt injection before",
+        "11": "▎ executing, runs the ones it assesses",
+        "12": "▎ as lower-risk, and blocks the rest.",
+        "13": "▎ {permissionModesDocsUrl[0:38]}",
+        "14": "▎ {permissionModesDocsUrl[38:]}",
+        "15": "{padTo38}◐ medium · /effort",
+        "16": "{ruleFullWidth}",
+        "17": "❯ ",
+        "18": "{ruleFullWidth}",
+        "19": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "pathCells": 25,
+      "at11s": { "15": "", "19": "  ⏵⏵ auto mode on (shift+tab to cycle)" }
+    },
+    "drawnCursor": "the inverse cell after '❯ ', column 2 of the prompt row, at every size",
+    "exit": "Ctrl+C twice exits 0 at every size with the terminal restored as in fixtures/terminal/exit-paths.json"
+  },
+  "staticReading": "the header splits the model and billing labels onto separate rows when '{model} · {billing}' is wider than max(columns − 15, 20) cells (less the width of a plan notice, which these profiles do not show); the path is cut to the same width. Whether the footer's agents suffix is dropped by a width check or by layout was not read",
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/first-run-120x40.json; {padToN} pads with spaces so that the row is N cells wide and {pad11} is 11 spaces; {permissionModesDocsUrl[a:b]} is a slice of that URL by characters. The composer prompt is ❯ followed by U+00A0, compared as a space; trailing spaces are ignored.",
+    "Rows are those of the snapshot 2.5 s after the composer's first frame; at11s lists the rows that changed by the snapshot at 10.8-10.9 s. In the first frame the footer is '  ⏵⏵ auto mode on' at every size, and the logo cells are blank in one of the two runs at each size (start-up animation); the first frame's logo cells are not compared. Byte sequences and timing are not compared."
+  ],
+  "coverage": "Two runs per size in separate fresh profiles agreed on every snapshot (visible rows with the run label normalized, buffer, drawn cursor, process state and exit code) except the first frame's logo cells. Not covered: Windows Terminal itself, widths between the measured ones and below 40 columns (where the 20-cell floor applies), heights other than those listed, the classic renderer below 80 columns, a draft or a dialog at these widths. What each run left: the profile's .claude.json, settings.json, one backup and an empty sessions/; an empty claude/ in the temporary directory; home and workspace unchanged."
+}

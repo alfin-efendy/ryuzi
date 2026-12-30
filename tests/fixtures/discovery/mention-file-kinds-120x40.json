@@ -1,0 +1,1473 @@
+{
+ "case": "mention-file-kinds-120x40",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "c3ff8ec3-55f6-42c6-908e-29faab9a00b8",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "fresh profile, home, app data, temporary and workspace directories for each run, all in one run directory under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH (System32, Windows, Wbem, WindowsPowerShell), plus Git for Windows' cmd directory where a case says git is on PATH; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; NO_PROXY=127.0.0.1,localhost; HTTPS_PROXY and HTTP_PROXY at a refusing loopback logger on the node's assigned proxy port (measured: 127.0.0.1:19130), which answers every connection with 403; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok')",
+  "seeded onboarding: before launch 1 the probe wrote the profile's .claude.json (hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters in customApiKeyResponses.approved, and hasTrustDialogAccepted true for the folders a case names, keyed by the path with forward slashes) and settings.json ({\"theme\": \"auto\"}). No onboarding screen or trust dialog was shown",
+  "launch 1 of every run is the seeded profile's first start: the composer, 8 s idle, then Ctrl+C twice. In it the comparator tried the official plugin marketplace through the proxy (CONNECT downloads.claude.ai:443, and CONNECT github.com:443 when git is on PATH), which the logger refused; the attempt is recorded in .claude.json with a retry time. The measured launches are relaunches into that profile and workspace. Precondition (fixtures/discovery/warmup-marketplace-record-120x40.json, evidence 43c5b924-c44d-453c-b6a5-bc19eee4b0ef): the measured launches' empty proxyEvents hold only because launch 1 recorded the marketplace attempt in .claude.json (officialMarketplaceAutoInstallAttempted true, a next retry time after the measured launch's start) before its Ctrl+C. On an idle machine that took under 1 s from the composer's first frame; with every logical processor busy it took up to 8.6 s, past the 8 s idle, so a run that repeats this case checks the record before the measured launch instead of relying on the idle time. Without the record the measured launch makes the attempt itself and its proxyEvents are not empty; in the two git fixtures re-run that way every row, selection and drawn cursor stayed the same. With git on PATH the attempt also runs git's SSH transport to git@github.com after the refused HTTPS clone, which does not use the proxy; this fixture's runs had no SSH stub, so where that connection went is unverified",
+  "API key profile without a claude.ai account; default model and effort; ANTHROPIC_API_KEY held a dummy key beginning 'sk-ant-api03-', sent as x-api-key with no Authorization header; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset",
+  "keys are win32-input-mode records; typed text is sent in one write",
+  "a probe watcher polled the profile's top level, sessions/ and backups/ and the temporary directory's claude/ tree about once a millisecond in every launch (as in evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc)",
+  "the workspace holds README.md ('# Kinds workspace'), .gitignore listing ignored.log, ignored.log ('ignored probe line'), blob.bin (41 bytes: 00 01 02 03, 'probe', then 00 FF FE 0A eight times), big.txt (300000 bytes: 3000 lines 'big probe line NNNNN ' and 78 'x', LF endings), empty.txt (0 bytes) and folder\\ holding a.txt and b.txt (one line each); the probe contributed no commands, skills, agents, plugins or MCP servers",
+  "not a git repository: no .git from the workspace up to the drive root, git not on PATH",
+  "git repository: before launch 1 the probe ran 'git init', set user.name 'Probe User' and user.email in the repository's own config, and ran 'git add -A' and 'git commit -m \"Add probe workspace\"' in the workspace with a fixed date, a run-local home and GIT_CONFIG_NOSYSTEM=1 (ignored.log is not committed; tracked: .gitignore, README.md, big.txt, blob.bin, empty.txt, folder/a.txt, folder/b.txt; commit '8c3aa2e Add probe workspace' on branch 'master'); git is on the comparator's PATH",
+  "launch 2 of each run reads the list; each of launches 3 to 7 types one prompt in a single write and submits it, so each mention has a fresh session",
+  "the mock answers every request with a streamed 'ok'"
+ ],
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [],
+ "stdinUtf8": null,
+ "summary": "@ mentions of an ignored file, a binary file, a text file over the Read limit, an empty file and a directory, outside git and in git: the list rows and what a submitted mention sends",
+ "contributions": {},
+ "readLimit": "static reading: the Read limits default to 262144 bytes (maxSizeBytes) and 25000 tokens (maxTokens, CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS overrides it). big.txt exceeds the byte limit; the token limit alone was not exercised",
+ "kinds": {
+  "ignored.log": "outside git the ignored file is read and attached like any other file; in git the ignored file, typed in full, is still read and attached: .gitignore only keeps it out of the suggestions",
+  "blob.bin": "the binary file is not attached: no transcript row, no Read call or result, and the prompt is sent as typed",
+  "big.txt": "the file over the Read limit (300000 bytes against 262144) is not read: the transcript shows 'Referenced big.txt (not read: too large, 293KB)', and the trailing system-role message starts with a note naming the file's absolute path and size and telling the model to read it in portions; no Read call or result is sent",
+  "empty.txt": "the empty file is read: the transcript says '(1 line)', and the Read result holds only the comparator's empty-file warning",
+  "folder": "the directory is listed with a Bash call ('ls' of its absolute path), as in fixtures/discovery/mention-breadth-120x40.json; the result holds its entries a.txt and b.txt, sorted"
+ },
+ "launches": [
+  {
+   "name": "not a git repository: launch 2 (list)",
+   "steps": [
+    {
+     "input": {
+      "text": "@"
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "31": "    + .gitignore",
+      "32": "    + big.txt",
+      "33": "    + blob.bin",
+      "34": "    + empty.txt",
+      "35": "    + folder\\",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 37,
+      "column": 3
+     },
+     "note": "the bare @ lists the folder as read from disk, the ignored ignored.log included"
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "repeat": 15
+     },
+     "selected": [
+      "+ .gitignore",
+      "+ big.txt",
+      "+ blob.bin",
+      "+ empty.txt",
+      "+ folder\\",
+      "+ ignored.log",
+      "+ README.md",
+      "{agentRow 'claude'}",
+      "{agentRow 'claude-code-guide'}",
+      "{agentRow 'Explore'}",
+      "{agentRow 'general-purpose'}",
+      "{agentRow 'Plan'}",
+      "{agentRow 'statusline-setup'}",
+      "+ .gitignore",
+      "+ big.txt"
+     ],
+     "note": "seven top-level entries, then the six built-in agents; the 14th press wraps"
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ @",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "text": "@ign",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "34": "    + ignored.log",
+      "35": "    + .gitignore",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @ign",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "outside git the ignored file is offered, before .gitignore"
+    },
+    {
+     "input": {
+      "text": "@blob",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "35": "    + blob.bin",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @blob",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "a binary file is offered like any other file"
+    },
+    {
+     "input": {
+      "text": "@big",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "35": "    + big.txt",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @big",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "a file over the Read limit is offered like any other file"
+    },
+    {
+     "input": {
+      "text": "@empty",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "35": "    + empty.txt",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @empty",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "text": "@fold",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "33": "    + folder\\",
+      "34": "    + {tiedFile 1}",
+      "35": "    + {tiedFile 2}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @fold",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "backslash paths; folder\\a.txt and folder\\b.txt match equally well, and rows 34 and 35 hold them in the order the unsorted ripgrep listing gave ({tiedFile 1} and {tiedFile 2}; both runs here drew folder\\b.txt first)"
+    }
+   ],
+   "files": {},
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "mockRequests": [],
+   "proxyEvents": []
+  },
+  {
+   "name": "not a git repository: launch 3 (@ignored.log)",
+   "steps": [
+    {
+     "input": {
+      "text": "look at @ignored.log please"
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ look at @ignored.log please",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 4000
+     },
+     "rows": {
+      "rowRange": [
+       4,
+       39
+      ],
+      "6": "❯ look at @ignored.log please",
+      "7": "  ⎿  Read ignored.log (1 line)",
+      "9": "● ok",
+      "11": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "outside git the ignored file is read and attached like any other file"
+    }
+   ],
+   "files": {
+    "profile": [
+     "added history.jsonl",
+     "added projects",
+     "added projects/{projectKey}",
+     "added projects/{projectKey}/memory",
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "mockRequests": [
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-haiku-5-5",
+     "stream": true,
+     "tools": 0,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "<session>\nlook at @ignored.log please\n</session>{titleInstruction}"
+       ]
+      }
+     ]
+    },
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-opus-5-5",
+     "stream": true,
+     "tools": 15,
+     "messages": [
+      {
+       "role": "user",
+       "content": "{readCallReminder: {\"file_path\":\"{runDirJson}\\\\ws\\\\ignored.log\"}}"
+      },
+      {
+       "role": "user",
+       "content": [
+        "{readResultReminder: \"1\\tignored probe line\\n2\\t\\n\"}",
+        "{attributionReminder}",
+        "look at @ignored.log please"
+       ]
+      },
+      {
+       "role": "system",
+       "content": [
+        "{environmentBlock: 'Is a git repository: false', 'Shell: bash'}"
+       ]
+      }
+     ]
+    }
+   ],
+   "proxyEvents": []
+  },
+  {
+   "name": "not a git repository: launch 4 (@blob.bin)",
+   "steps": [
+    {
+     "input": {
+      "text": "look at @blob.bin please"
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ look at @blob.bin please",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 4000
+     },
+     "rows": {
+      "rowRange": [
+       4,
+       39
+      ],
+      "6": "❯ look at @blob.bin please",
+      "8": "● ok",
+      "10": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "the binary file is not attached: no transcript row, no Read call or result, and the prompt is sent as typed"
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "mockRequests": [
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-haiku-5-5",
+     "stream": true,
+     "tools": 0,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "<session>\nlook at @blob.bin please\n</session>{titleInstruction}"
+       ]
+      }
+     ]
+    },
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-opus-5-5",
+     "stream": true,
+     "tools": 15,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "{attributionReminder}",
+        "look at @blob.bin please"
+       ]
+      },
+      {
+       "role": "system",
+       "content": [
+        "{environmentBlock: 'Is a git repository: false', 'Shell: bash'}"
+       ]
+      }
+     ]
+    }
+   ],
+   "proxyEvents": []
+  },
+  {
+   "name": "not a git repository: launch 5 (@big.txt)",
+   "steps": [
+    {
+     "input": {
+      "text": "look at @big.txt please"
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ look at @big.txt please",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 4000
+     },
+     "rows": {
+      "rowRange": [
+       4,
+       39
+      ],
+      "6": "❯ look at @big.txt please",
+      "7": "  ⎿  Referenced big.txt (not read: too large, 293KB)",
+      "9": "● ok",
+      "11": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "the file over the Read limit (300000 bytes against 262144) is not read: the transcript shows 'Referenced big.txt (not read: too large, 293KB)', and the trailing system-role message starts with a note naming the file's absolute path and size and telling the model to read it in portions; no Read call or result is sent"
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "mockRequests": [
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-haiku-5-5",
+     "stream": true,
+     "tools": 0,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "<session>\nlook at @big.txt please\n</session>{titleInstruction}"
+       ]
+      }
+     ]
+    },
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-opus-5-5",
+     "stream": true,
+     "tools": 15,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "{attributionReminder}",
+        "look at @big.txt please"
+       ]
+      },
+      {
+       "role": "system",
+       "content": [
+        "{tooLargeMentionNote: path '{runDir}\\ws\\big.txt', size '293KB'}\n\n{environmentBlock: 'Is a git repository: false', 'Shell: bash'}"
+       ]
+      }
+     ]
+    }
+   ],
+   "proxyEvents": []
+  },
+  {
+   "name": "not a git repository: launch 6 (@empty.txt)",
+   "steps": [
+    {
+     "input": {
+      "text": "look at @empty.txt please"
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ look at @empty.txt please",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 4000
+     },
+     "rows": {
+      "rowRange": [
+       4,
+       39
+      ],
+      "6": "❯ look at @empty.txt please",
+      "7": "  ⎿  Read empty.txt (1 line)",
+      "9": "● ok",
+      "11": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "the empty file is read: the transcript says '(1 line)', and the Read result holds only the comparator's empty-file warning"
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "mockRequests": [
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-haiku-5-5",
+     "stream": true,
+     "tools": 0,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "<session>\nlook at @empty.txt please\n</session>{titleInstruction}"
+       ]
+      }
+     ]
+    },
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-opus-5-5",
+     "stream": true,
+     "tools": 15,
+     "messages": [
+      {
+       "role": "user",
+       "content": "{readCallReminder: {\"file_path\":\"{runDirJson}\\\\ws\\\\empty.txt\"}}"
+      },
+      {
+       "role": "user",
+       "content": [
+        "{readResultReminder: \"{emptyFileWarning}\\n\"}",
+        "{attributionReminder}",
+        "look at @empty.txt please"
+       ]
+      },
+      {
+       "role": "system",
+       "content": [
+        "{environmentBlock: 'Is a git repository: false', 'Shell: bash'}"
+       ]
+      }
+     ]
+    }
+   ],
+   "proxyEvents": []
+  },
+  {
+   "name": "not a git repository: launch 7 (@folder\\)",
+   "steps": [
+    {
+     "input": {
+      "text": "look at @folder\\ please"
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ look at @folder\\ please",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 4000
+     },
+     "rows": {
+      "rowRange": [
+       4,
+       39
+      ],
+      "6": "❯ look at @folder\\ please",
+      "7": "  ⎿  Listed directory folder\\",
+      "9": "● ok",
+      "11": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "the directory is listed with a Bash call ('ls' of its absolute path), as in fixtures/discovery/mention-breadth-120x40.json; the result holds its entries a.txt and b.txt, sorted"
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "mockRequests": [
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-haiku-5-5",
+     "stream": true,
+     "tools": 0,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "<session>\nlook at @folder\\ please\n</session>{titleInstruction}"
+       ]
+      }
+     ]
+    },
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-opus-5-5",
+     "stream": true,
+     "tools": 15,
+     "messages": [
+      {
+       "role": "user",
+       "content": "{bashCallReminder: {\"command\":\"ls '{runDirJson}\\\\ws\\\\folder'\",\"description\":\"Lists files in {runDirJson}\\\\ws\\\\folder\"}}"
+      },
+      {
+       "role": "user",
+       "content": [
+        "{bashResultReminder: \"a.txt\\nb.txt\\n\"}",
+        "{attributionReminder}",
+        "look at @folder\\ please"
+       ]
+      },
+      {
+       "role": "system",
+       "content": [
+        "{environmentBlock: 'Is a git repository: false', 'Shell: bash'}"
+       ]
+      }
+     ]
+    }
+   ],
+   "proxyEvents": []
+  },
+  {
+   "name": "git repository: launch 2 (list)",
+   "steps": [
+    {
+     "input": {
+      "text": "@"
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "31": "    + .git\\",
+      "32": "    + .gitignore",
+      "33": "    + big.txt",
+      "34": "    + blob.bin",
+      "35": "    + empty.txt",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 37,
+      "column": 3
+     },
+     "note": "the bare @ lists the folder as read from disk, .git\\ and the ignored ignored.log included"
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "repeat": 15
+     },
+     "selected": [
+      "+ .git\\",
+      "+ .gitignore",
+      "+ big.txt",
+      "+ blob.bin",
+      "+ empty.txt",
+      "+ folder\\",
+      "+ ignored.log",
+      "+ README.md",
+      "{agentRow 'claude'}",
+      "{agentRow 'claude-code-guide'}",
+      "{agentRow 'Explore'}",
+      "{agentRow 'general-purpose'}",
+      "{agentRow 'Plan'}",
+      "{agentRow 'statusline-setup'}",
+      "+ .git\\"
+     ],
+     "note": "eight top-level entries, then the six built-in agents; the 15th press wraps"
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ @",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "text": "@ign",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "35": "    + .gitignore",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @ign",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "in git the ignored file is not offered, only .gitignore matches"
+    },
+    {
+     "input": {
+      "text": "@blob",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "35": "    + blob.bin",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @blob",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "a binary file is offered like any other file"
+    },
+    {
+     "input": {
+      "text": "@big",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "35": "    + big.txt",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @big",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "a file over the Read limit is offered like any other file"
+    },
+    {
+     "input": {
+      "text": "@empty",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "35": "    + empty.txt",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @empty",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "text": "@fold",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "33": "    + folder\\",
+      "34": "    + folder/a.txt",
+      "35": "    + folder/b.txt",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @fold",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "git's paths keep '/' inside, the directory row ends with '\\', and the order is git's sorted order"
+    }
+   ],
+   "files": {},
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "mockRequests": [],
+   "proxyEvents": []
+  },
+  {
+   "name": "git repository: launch 3 (@ignored.log)",
+   "steps": [
+    {
+     "input": {
+      "text": "look at @ignored.log please"
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ look at @ignored.log please",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 4000
+     },
+     "rows": {
+      "rowRange": [
+       4,
+       39
+      ],
+      "6": "❯ look at @ignored.log please",
+      "7": "  ⎿  Read ignored.log (1 line)",
+      "9": "● ok",
+      "11": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "in git the ignored file, typed in full, is still read and attached: .gitignore only keeps it out of the suggestions"
+    }
+   ],
+   "files": {
+    "profile": [
+     "added history.jsonl",
+     "added projects",
+     "added projects/{projectKey}",
+     "added projects/{projectKey}/memory",
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "mockRequests": [
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-haiku-5-5",
+     "stream": true,
+     "tools": 0,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "<session>\nlook at @ignored.log please\n</session>{titleInstruction}"
+       ]
+      }
+     ]
+    },
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-opus-5-5",
+     "stream": true,
+     "tools": 15,
+     "messages": [
+      {
+       "role": "user",
+       "content": "{readCallReminder: {\"file_path\":\"{runDirJson}\\\\ws\\\\ignored.log\"}}"
+      },
+      {
+       "role": "user",
+       "content": [
+        "{readResultReminder: \"1\\tignored probe line\\n2\\t\\n\"}",
+        "{gitStatusReminder: {\"branch\": \"master\", \"mainBranch\": \"main\", \"gitUser\": \"Probe User\", \"status\": [\"(clean)\"], \"recentCommits\": [\"8c3aa2e Add probe workspace\"]}}",
+        "{attributionReminder}",
+        "look at @ignored.log please"
+       ]
+      },
+      {
+       "role": "system",
+       "content": [
+        "{environmentBlock: 'Is a git repository: true', 'Shell: bash'}"
+       ]
+      }
+     ]
+    }
+   ],
+   "proxyEvents": []
+  },
+  {
+   "name": "git repository: launch 4 (@blob.bin)",
+   "steps": [
+    {
+     "input": {
+      "text": "look at @blob.bin please"
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ look at @blob.bin please",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 4000
+     },
+     "rows": {
+      "rowRange": [
+       4,
+       39
+      ],
+      "6": "❯ look at @blob.bin please",
+      "8": "● ok",
+      "10": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "the binary file is not attached: no transcript row, no Read call or result, and the prompt is sent as typed"
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "mockRequests": [
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-haiku-5-5",
+     "stream": true,
+     "tools": 0,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "<session>\nlook at @blob.bin please\n</session>{titleInstruction}"
+       ]
+      }
+     ]
+    },
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-opus-5-5",
+     "stream": true,
+     "tools": 15,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "{gitStatusReminder: {\"branch\": \"master\", \"mainBranch\": \"main\", \"gitUser\": \"Probe User\", \"status\": [\"(clean)\"], \"recentCommits\": [\"8c3aa2e Add probe workspace\"]}}",
+        "{attributionReminder}",
+        "look at @blob.bin please"
+       ]
+      },
+      {
+       "role": "system",
+       "content": [
+        "{environmentBlock: 'Is a git repository: true', 'Shell: bash'}"
+       ]
+      }
+     ]
+    }
+   ],
+   "proxyEvents": []
+  },
+  {
+   "name": "git repository: launch 5 (@big.txt)",
+   "steps": [
+    {
+     "input": {
+      "text": "look at @big.txt please"
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ look at @big.txt please",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 4000
+     },
+     "rows": {
+      "rowRange": [
+       4,
+       39
+      ],
+      "6": "❯ look at @big.txt please",
+      "7": "  ⎿  Referenced big.txt (not read: too large, 293KB)",
+      "9": "● ok",
+      "11": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "the file over the Read limit (300000 bytes against 262144) is not read: the transcript shows 'Referenced big.txt (not read: too large, 293KB)', and the trailing system-role message starts with a note naming the file's absolute path and size and telling the model to read it in portions; no Read call or result is sent"
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "mockRequests": [
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-haiku-5-5",
+     "stream": true,
+     "tools": 0,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "<session>\nlook at @big.txt please\n</session>{titleInstruction}"
+       ]
+      }
+     ]
+    },
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-opus-5-5",
+     "stream": true,
+     "tools": 15,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "{gitStatusReminder: {\"branch\": \"master\", \"mainBranch\": \"main\", \"gitUser\": \"Probe User\", \"status\": [\"(clean)\"], \"recentCommits\": [\"8c3aa2e Add probe workspace\"]}}",
+        "{attributionReminder}",
+        "look at @big.txt please"
+       ]
+      },
+      {
+       "role": "system",
+       "content": [
+        "{tooLargeMentionNote: path '{runDir}\\ws\\big.txt', size '293KB'}\n\n{environmentBlock: 'Is a git repository: true', 'Shell: bash'}"
+       ]
+      }
+     ]
+    }
+   ],
+   "proxyEvents": []
+  },
+  {
+   "name": "git repository: launch 6 (@empty.txt)",
+   "steps": [
+    {
+     "input": {
+      "text": "look at @empty.txt please"
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ look at @empty.txt please",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 4000
+     },
+     "rows": {
+      "rowRange": [
+       4,
+       39
+      ],
+      "6": "❯ look at @empty.txt please",
+      "7": "  ⎿  Read empty.txt (1 line)",
+      "9": "● ok",
+      "11": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "the empty file is read: the transcript says '(1 line)', and the Read result holds only the comparator's empty-file warning"
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "mockRequests": [
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-haiku-5-5",
+     "stream": true,
+     "tools": 0,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "<session>\nlook at @empty.txt please\n</session>{titleInstruction}"
+       ]
+      }
+     ]
+    },
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-opus-5-5",
+     "stream": true,
+     "tools": 15,
+     "messages": [
+      {
+       "role": "user",
+       "content": "{readCallReminder: {\"file_path\":\"{runDirJson}\\\\ws\\\\empty.txt\"}}"
+      },
+      {
+       "role": "user",
+       "content": [
+        "{readResultReminder: \"{emptyFileWarning}\\n\"}",
+        "{gitStatusReminder: {\"branch\": \"master\", \"mainBranch\": \"main\", \"gitUser\": \"Probe User\", \"status\": [\"(clean)\"], \"recentCommits\": [\"8c3aa2e Add probe workspace\"]}}",
+        "{attributionReminder}",
+        "look at @empty.txt please"
+       ]
+      },
+      {
+       "role": "system",
+       "content": [
+        "{environmentBlock: 'Is a git repository: true', 'Shell: bash'}"
+       ]
+      }
+     ]
+    }
+   ],
+   "proxyEvents": []
+  },
+  {
+   "name": "git repository: launch 7 (@folder\\)",
+   "steps": [
+    {
+     "input": {
+      "text": "look at @folder\\ please"
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ look at @folder\\ please",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 4000
+     },
+     "rows": {
+      "rowRange": [
+       4,
+       39
+      ],
+      "6": "❯ look at @folder\\ please",
+      "7": "  ⎿  Listed directory folder\\",
+      "9": "● ok",
+      "11": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "the directory is listed with a Bash call ('ls' of its absolute path), as in fixtures/discovery/mention-breadth-120x40.json; the result holds its entries a.txt and b.txt, sorted"
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "mockRequests": [
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-haiku-5-5",
+     "stream": true,
+     "tools": 0,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "<session>\nlook at @folder\\ please\n</session>{titleInstruction}"
+       ]
+      }
+     ]
+    },
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-opus-5-5",
+     "stream": true,
+     "tools": 15,
+     "messages": [
+      {
+       "role": "user",
+       "content": "{bashCallReminder: {\"command\":\"ls '{runDirJson}\\\\ws\\\\folder'\",\"description\":\"Lists files in {runDirJson}\\\\ws\\\\folder\"}}"
+      },
+      {
+       "role": "user",
+       "content": [
+        "{bashResultReminder: \"a.txt\\nb.txt\\n\"}",
+        "{gitStatusReminder: {\"branch\": \"master\", \"mainBranch\": \"main\", \"gitUser\": \"Probe User\", \"status\": [\"(clean)\"], \"recentCommits\": [\"8c3aa2e Add probe workspace\"]}}",
+        "{attributionReminder}",
+        "look at @folder\\ please"
+       ]
+      },
+      {
+       "role": "system",
+       "content": [
+        "{environmentBlock: 'Is a git repository: true', 'Shell: bash'}"
+       ]
+      }
+     ]
+    }
+   ],
+   "proxyEvents": []
+  }
+ ],
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/slash-menu-120x40.json and fixtures/discovery/mention-submit-120x40.json: {productName}, {assistantName}, {activeModelLabel} and {instructionsFile} in built-in descriptions, {ruleFullWidth}, {padTo118}, {bundledSkillDescription '/name'} and {agentRow 'name'} for a built-in agent's mention row (' selected' when the row starts with '  ❯ '). {workspace} is the launch folder and {runDir} the run directory that holds the profile, home, temporary and workspace directories, both with backslashes. {logo}, {version} and {billingLabel} follow fixtures/terminal/relaunch-trusted-workspace.json.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), as in fixtures/terminal/composer-editing-120x40.json; prompt echoes in the transcript use an ordinary space. drawnCursor is the single inverse cell the comparator draws as its cursor.",
+  "Step inputs: text is typed in one write at the cursor. afterDraft \"\" means the driver first deleted the draft that the previous step left with Backspace presses (two more than its length) and typed the text into the empty composer. A text step without afterDraft is typed into the draft the previous step left, which is empty at the start of a launch. keys are sent in order. repeat n sends the keys n times, one press at a time once the screen has settled; 'selected' lists the selection after each press. Rows are read about 500 ms after the output that followed the input settled (400 ms of quiet), unless waitMs says otherwise.",
+  "Row 35, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json. Row 35 is listed only when a menu row or notice holds it; footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch added, modified or removed, read from the step snapshots and the watcher (the key file's temporary sessions/{pid}.{hash}.key.tmp.{hex8} is left out, as in the earlier fixtures); timedTemp lists the file-watch probe claude/fswatch-probe-{hex12}/ and its file probe, read from the watcher. Both are timed effects, observed but not compared (ADR 0015); sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid}, {hash} and {hex12} and gives the order of the writes.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
+  "In mockRequests, {titleInstruction}, {attributionReminder}, {environmentBlock}, {gitStatusReminder}, {readCallReminder}, {readResultReminder}, {bashCallReminder} and {bashResultReminder} stand for comparator text that is not copied, as in fixtures/discovery/mention-submit-120x40.json and fixtures/discovery/mention-breadth-120x40.json. {emptyFileWarning} stands for the comparator's warning, inside the Read result, that the file exists but is empty. {tooLargeMentionNote: path, size} stands for the comparator's note that the mentioned file was not attached because it is too large, with the measured path and size. {gitStatusReminder: {...}} gives the measured fields as in fixtures/discovery/mention-submit-git-changes-120x40.json; its 'recentCommits' holds the one commit, whose hash comes from the probe's fixed content, author, date and message. {runDirJson} is the run directory with each backslash doubled.",
+  "{tiedFile 1} and {tiedFile 2} stand for folder\\a.txt and folder\\b.txt, which '@fold' matches equally well outside git, in the order the list draws them; either order is accepted, as in fixtures/discovery/mention-submit-120x40.json's tie normalization (the unsorted ripgrep listing).",
+  "{verb}, {seconds} and {clock} in the completion line vary and are not compared."
+ ],
+ "coverage": "Two runs of each context in fresh run directories (run-kindsno-1 and run-kindsno-2, run-kindsgit-1 and run-kindsgit-2 of this evidence; first input 1.83 to 1.86 s after the composer's first frame, watcher time) agreed on every listed row, selection, drawn cursor, file change, mock request and proxy event of the measured launches after the normalizations. Unverified: a file between 25000 tokens and 262144 bytes, an image or PDF, a binary file with a text extension, a directory with many entries or subdirectories, a symbolic link, a file that cannot be read, and what the model does with the note or the empty result."
+}

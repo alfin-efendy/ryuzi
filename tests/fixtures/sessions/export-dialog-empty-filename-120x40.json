@@ -1,0 +1,206 @@
+{
+  "case": "export-dialog-empty-filename-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "bda57d27-b1ae-49a7-a3b9-ca09ad04bb1d",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "One run (run-1) in a fresh home {home}, profile {profile} = {home}\\profile, app data, temporary directory {home}\\temp and trusted workspace {ws} = {home}\\ws. {ws} stays empty before launch; {profile} holds only .claude.json and settings.json before launch.",
+    "The profile's .claude.json holds completed onboarding (lastOnboardingVersion 2.1.337), the dummy key's approved suffix and {ws} trusted (hasTrustDialogAccepted true). User settings in {profile}\\settings.json are {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The environment is built from scratch: minimal PATH (system32, Windows, Wbem, WindowsPowerShell), HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP and TMP under {home}, CLAUDE_CONFIG_DIR {profile}, dummy key in ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL at the loopback mock, HTTPS_PROXY and HTTP_PROXY at a dead loopback port, NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND to the harness stub, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1 and WT_SESSION. EDITOR and VISUAL are {python} -I {home}\\editor_stub.py, an editor stand-in that logs its arguments and exits.",
+    "The mock is started with --reply ok --target-model claude-opus-5-5 and one queued reply: text 'Alpha reply.'. Title requests to claude-haiku-5-5 get the fixed ok.",
+    "Keys use win32-input-mode; typed text is sent in one write. The launch waits for the composer, types 'Alpha topic.', presses Enter and waits for 'Alpha reply.' (the intermediate API-error retry frame is not a listed row), idles 1500 ms, types /export, pauses 500 ms, presses Enter and waits for the export dialog, idles 1200 ms, presses Down and waits for 'Save to file', idles 800 ms, presses Enter and waits for 'File name', idles 1000 ms, then clears the proposed name with End and 40 Backspaces and idles 1500 ms before the before-enter snapshot. Enter is followed by 2000 ms before the after-enter snapshot. Two Ctrl+C presses follow the last snapshot."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "WT_SESSION": "{wtSession}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "EDITOR": "{python} -I {home}\\editor_stub.py",
+    "VISUAL": "{python} -I {home}\\editor_stub.py"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse"
+    ],
+    "scripts": "queue-1 (msg_m22_1) text 'Alpha reply.'. Request 1 to claude-opus-5-5 gets queue-1; request 2 to claude-haiku-5-5 is the title request for 'Alpha topic.' and gets the fixed reply 'ok'. No other reply is queued."
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "summary": "Enter on an empty File name in the /export dialog stays on the File name stage and shows '✘ File name is required' on row 37; the dialog does not close, no file is written and no new request is sent.",
+  "launches": [
+    {
+      "name": "k-m22-export-filename-enter",
+      "steps": [
+        {
+          "input": {
+            "text": "Alpha topic.",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": "Alpha reply."
+          },
+          "rows": {
+            "10": "✻ {verb} for {seconds}s · done {clock}"
+          },
+          "rowsFrom": "Rows 6 and 8 are fixtures/sessions/export-dialog-and-paths-120x40.json launches[0].steps[0].rows['10'] and ['12'] respectively; row 10 is this run's completion row.",
+          "note": "The reply is drawn after a temporary retry frame (not listed); row 10 varies by verb and clock placeholders."
+        },
+        {
+          "input": {
+            "text": "/export",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Export conversation",
+              "Copy to clipboard",
+              "Save to file"
+            ]
+          },
+          "rows": "As in fixtures/sessions/export-dialog-and-paths-120x40.json launches[0].steps[1].rows: the export dialog with Copy to clipboard focused."
+        },
+        {
+          "input": {
+            "keys": [
+              "Down"
+            ],
+            "waitFor": "Save to file"
+          },
+          "rows": "As in fixtures/sessions/export-dialog-and-paths-120x40.json launches[0].steps[2].rows: Save to file focused."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": "File name"
+          },
+          "rows": {
+            "37": "  > {defaultName}"
+          },
+          "rowsFrom": "Rows 33, 34, 36 and 39 are as in fixtures/sessions/export-dialog-and-paths-120x40.json launches[0].steps[3].rows; row 37 is the proposed default name for this run.",
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              37,
+              38
+            ]
+          ],
+          "note": "The File name stage shows the time-stamped default name {defaultName}."
+        },
+        {
+          "input": {
+            "keys": [
+              "End",
+              "Backspace ×40"
+            ]
+          },
+          "rows": {
+            "37": "  >"
+          },
+          "rowsFrom": "Rows 33, 34, 36 and 39 are as in fixtures/sessions/export-dialog-and-paths-120x40.json launches[0].steps[3].rows; the input is now empty.",
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              4,
+              5
+            ]
+          ],
+          "note": "End then 40 Backspaces clear the default name; the File name stage remains with an empty input."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "32": "{overlineFullWidth}",
+            "33": "  Export conversation",
+            "35": "  File name",
+            "36": "  >",
+            "37": "  ✘ File name is required"
+          },
+          "rowsFrom": "Rows 1-3 are the header rows 1-3 of fixtures/authorization/ask-user-question-three-questions-120x40.json cases[0].observed.launches[0].steps[0].rows; rows 6, 8 and 10 are as in the first step; row 39 is fixtures/sessions/export-dialog-and-paths-120x40.json launches[0].steps[3].rows['39']; rows 4-5, 7, 9, 11-31, 34 and 38 are blank.",
+          "cursorVisible": false,
+          "inverse": [
+            [
+              36,
+              4,
+              5
+            ]
+          ],
+          "note": "Enter on the empty File name does not close or advance the dialog: it adds the inline error '✘ File name is required' on row 37 and shifts the dialog rows up by one (overline moves from row 33 to row 32). No workspace file is written; no new request."
+        }
+      ],
+      "providerRequests": 2
+    }
+  ],
+  "requests": {
+    "count": 2,
+    "request1": "claude-opus-5-5: system[0..2].text lengths 70, 57, 7412; messages[0] is user with the 580-character attribution reminder at content[0].text and 'Alpha topic.' at content[1].text; messages[1] is a system-role message whose content[0].text is the 10380-character environment text; 15 tools in the order of fixtures/authorization/ask-user-question-three-questions-120x40.json cases[0].observed.launches[0].requests[0].tools, with tools[*].description lengths [3047, 2083, 2669, 360, 140, 477, 1433, 790, 574, 3396, 1417, 952, 3496, 83, 240]; no tool results. The reminder, environment text and 15 tool descriptions are longer prose and are omitted; only their places and lengths are given.",
+    "request2": "claude-haiku-5-5: title request; system[0..2].text lengths 70, 57, 3059 (system[2].text is the session-naming instruction); messages[0].content[0].text is 213 characters: '<session>\\nAlpha topic.\\n</session>' followed by a 178-character title instruction after the session excerpt; no tools; no tool results; answered 'ok'. The system text and title instruction are longer prose and are omitted; only their places and lengths are given.",
+    "prose": "No request is sent by the export dialog or by Enter on the empty name."
+  },
+  "expected": {
+    "k-m22-export-filename-enter": "Enter on the empty File name stays on the File name stage and shows the inline error '✘ File name is required' on row 37; the dialog does not close or advance. No workspace file is written or changed; no new request is sent (2 total before Enter). The comparator did not exit: after two Ctrl+C presses the wait for exit did not match and the harness terminated the process (exit code 49374, terminatedByHarness true).",
+    "files": {
+      "workspace": "empty before and after; no file written or changed",
+      "profile": "settings.json unchanged; .claude.json rewritten and backups/, history.jsonl, projects/ and sessions/ added",
+      "editorCalls": "none"
+    }
+  },
+  "identity": {
+    "substitutions": {
+      "paths": "Profile and workspace .claude names follow ADR 0004 and ADR 0005 as in fixtures/sessions/export-dialog-and-paths-120x40.json."
+    },
+    "undecided": {
+      "productName": "The window title is '✳ Claude Code'; header rows 1-2 name Claude Code v2.1.337 and Opus 5.5 · API Usage Billing; kept as captured.",
+      "exportName": "The default export name's date-time spelling and slug are the comparator's; only the pattern is recorded here."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory and HOME/USERPROFILE, {ws} is {home}\\ws, {profile} is {home}\\profile. Absolute paths use backslashes as captured. Rows and columns count from 0; trailing ASCII spaces are ignored. The composer prompt is ❯ followed by U+00A0 and result rows put U+00A0 after '⎿ '.",
+    "{dummyKey}, {mockPort}, {proxyPort}, {wtSession}, {sshStub} and {python} replace the dummy API key, the loopback mock port, the dead loopback proxy port, the fixed WT_SESSION value, the GIT_SSH_COMMAND stub and the absolute Python executable path (backslashes as captured).",
+    "{overlineFullWidth} is ▔ repeated 120 times. {defaultName} is the proposed file name: local date and time as YYYY-MM-DD-HHMMSS, then -alpha-topic.txt; the run's date and time are not recorded here. {verb}, {seconds} and {clock} replace the completion verb, elapsed seconds and local time of day on row 10 and are not compared.",
+    "Only listed rows and referenced rows are compared; unlisted rows are blank or as in the previous step. inverse lists [row, first column, exclusive end column] spans in reverse video.",
+    "Longer prose sent to the Provider is omitted and named by place and length only: the 580-character attribution reminder at request1 messages[0].content[0].text, the 10380-character environment text at request1 messages[1].content[0].text, the three system texts of each request, the 15 tool descriptions of request1, and the 3059-character naming instruction in request2 system[2].text."
+  ],
+  "coverage": "One run of k-m22-export-filename-enter (run-1); no repeat, so no run-to-run agreement to report. Not covered: a valid file name submitted, the overwrite prompt, Copy to clipboard, Esc/back navigation, a directory that cannot be created, other terminal sizes, and what the export file would contain. The intermediate 'API error · retrying in 1s · attempt 1/10' frame before 'Alpha reply.' is not part of the listed rows."
+}

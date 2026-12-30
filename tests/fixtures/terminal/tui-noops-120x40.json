@@ -1,0 +1,47 @@
+{
+  "case": "tui-noops-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "08447610-07ac-4665-9cc8-438d24119783",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the probe directories, environment and seeded onboarding of fixtures/terminal/lone-esc-hold-120x40.json: trusted workspace, no arguments, no connection opened (the loopback logger used as proxy and base URL logged none)",
+    "three cases, two runs each in fresh profiles (r01 and r02 of evidenceId): tui-noop-fs, settings.json {\"theme\":\"auto\"} (no tui key, so the default fullscreen renderer runs) and '/tui fullscreen'; tui-noop-fs-set, settings.json with \"tui\":\"fullscreen\" and '/tui fullscreen'; tui-noop-cl, settings.json with \"tui\":\"default\" (the classic renderer) and '/tui classic'",
+    "steps: the composer idles 2.5 s after its first frame; the command is typed in one write, 0.8 s, snapshot; Enter; snapshots 0.3 s and 2.3 s later; Ctrl+C twice to exit"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "expected": {
+    "rule": "/tui naming the renderer already running is a no-op for the screen: it prints '{echo}' and '  ⎿  Already using the {name} renderer.' and stays in the same renderer, without a restart. It writes settings.json only when the file's tui value does not already name that renderer: then it saves tui first and prints the same line",
+    "cases": {
+      "tui-noop-fs": {
+        "rows": { "10": "❯ /tui fullscreen", "11": "  ⎿  Already using the fullscreen renderer.", "37": "❯ ", "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents" },
+        "buffer": "alternate",
+        "settingsAfter": { "theme": "auto", "tui": "fullscreen" },
+        "note": "settings.json is rewritten with tui 'fullscreen' (two-space indented JSON) within 0.3 s of Enter, although the renderer does not change"
+      },
+      "tui-noop-fs-set": {
+        "rows": { "10": "❯ /tui fullscreen", "11": "  ⎿  Already using the fullscreen renderer.", "37": "❯ ", "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents" },
+        "buffer": "alternate",
+        "settingsAfter": "unchanged: no write to settings.json",
+        "note": "the same screen as tui-noop-fs"
+      },
+      "tui-noop-cl": {
+        "rows": { "9": "❯ /tui classic", "10": "  ⎿  Already using the classic renderer.", "12": "{ruleFullWidth}", "13": "❯ ", "14": "{ruleFullWidth}", "15": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents{padTo100}◐ medium · /effort" },
+        "buffer": "main",
+        "settingsAfter": "unchanged: no write to settings.json",
+        "note": "the classic frame of fixtures/terminal/composer-editing-classic-120x40.json moves down below the echo and result rows; 'classic' is stored as the setting value 'default'"
+      }
+    },
+    "observed": "the first output after Enter came 36-38 ms after it in fullscreen and 43-51 ms in the classic renderer; the settings write of tui-noop-fs was seen at the 0.3 s snapshot",
+    "afterExit": "Ctrl+C twice exits 0; the main screen then shows 'Resume this session with:' and 'claude --resume {sessionId}' (fullscreen rows 1-2; classic below the kept frame), as the command saved a session",
+    "negativePath": "/tui naming the other renderer saves the setting and restarts in it (fixtures/terminal/exit-paths.json); the typed command shows no slash-command menu at the 0.8 s snapshot, as the complete command with its argument is in the draft"
+  },
+  "staticReading": "the /tui handler maps 'classic' to the setting value 'default'. With R the requested renderer, it compares whether R is fullscreen with whether the session runs fullscreen (same) and whether the user settings' tui equals R (saved). Same and saved: it prints 'Already using the {name} renderer.' and returns. Otherwise it saves tui = R to the user settings; if the save fails it prints the error; then, when same, it prints the same line and returns, and when not same it checks that a switch is allowed and restarts in R. Screen-reader mode and background sessions take other branches, not exercised here",
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/first-run-120x40.json; {padToN} pads with spaces so that the text after it starts at cell N (counted from 0); the result row's '⎿' is followed by a space and U+00A0, compared as two spaces; trailing spaces are ignored. The fullscreen rows 1-8 are the header and auto-mode notice of fixtures/terminal/first-run-120x40.json, the classic rows 0-7 those of fixtures/terminal/composer-editing-classic-120x40.json."
+  ],
+  "coverage": "Two runs per case agreed on the rows and the settings file; the screens after exit differ only in the session ID. Not covered: the save failing, screen-reader mode, background sessions, /tui with no argument or an unknown one."
+}

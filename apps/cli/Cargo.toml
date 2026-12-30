@@ -1,0 +1,30 @@
+[package]
+name = "ryuzi"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+ryuzi-engine = { path = "../../crates/ryuzi-engine" }
+crossterm = "0.28.1"
+ratatui = "0.29.0"
+regex.workspace = true
+url.workspace = true
+rquickjs = "0.15.0"
+serde_json.workspace = true
+unicode-width = "0.2.0"
+unicode-segmentation.workspace = true
+unicode-normalization = "0.1.26"
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+signal-hook.workspace = true
+
+[dev-dependencies]
+ryuzi-engine = { path = "../../crates/ryuzi-engine", features = ["testing"] }
+form_urlencoded.workspace = true
+ring.workspace = true
+flate2.workspace = true
+oxiarc-lzw.workspace = true
+rcgen.workspace = true
+rustls.workspace = true

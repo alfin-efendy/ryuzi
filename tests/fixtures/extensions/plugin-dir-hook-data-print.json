@@ -1,0 +1,365 @@
+{
+  "case": "plugin-dir-hook-data-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "aad18e91-6e65-4826-a92d-ce8f19ec611b",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped in print mode",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Fresh home, workspace, profile, app data and temporary directories per launch. The working directory is {ws}. PATH contains only Windows system32, Windows, Wbem and WindowsPowerShell. The Provider is on loopback and the proxy points at a closed loopback port.",
+    "The profile starts with .claude.json containing only projects[\"{wsFwd}\"].hasTrustDialogAccepted set to true. User settings in {profileDir}\\settings.json include {\"disableAutoMode\":\"disable\"} in every launch.",
+    "The hook shell could not start in run-1 inside a command sandbox, so the expectations for hook-data-timing come from run-2 outside it.",
+    "Both runs used the same plugin files and queue. Each hook script checks its own data directory before saving stdin. A watcher checked the profile data directories after it read the entry for request 1 in the mock log.",
+    "The mock streams queue-1.sse for request 1. No follow-up or title request was captured. The title reply ok was unused. The capture omits the mock command line. The replay options in provider.args cover the SSE events only. Omit the initial @delay 500 line for replay because tools/mock-provider reads raw SSE without applying the delay.",
+    "The mock logged a 500 ms delay before the first event for request 1.",
+    "The event sequence is message_start (assistant, id msg_c10_hdt_1, model {{model}}, input_tokens 12, cache_creation_input_tokens 0, cache_read_input_tokens 0, output_tokens 1), content_block_start (empty text at index 0), one content_block_delta with text_delta containing provider.reply, content_block_stop, message_delta (end_turn, output_tokens 5), message_stop."
+  ],
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitDirFwd}/bin/sh.exe' '{guardDirFwd}/ssh-stub.sh'",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse"
+    ],
+    "reply": "C10_REPLY"
+  },
+  "contributions": {
+    "workspace": {
+      "submit-probe/.claude-plugin/plugin.json": "{\n  \"name\": \"submit-probe\",\n  \"version\": \"1.0.0\"\n}",
+      "submit-probe/hooks/hooks.json": "{\n  \"hooks\": {\n    \"UserPromptSubmit\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"bash \\\"${CLAUDE_PLUGIN_ROOT}/hook.sh\\\"\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "submit-probe/hook.sh": "#!/usr/bin/env bash\ntest -d \"$CLAUDE_PLUGIN_DATA\"\nrc=$?\nprintf \"%s\\n%s\\n\" \"$rc\" \"$CLAUDE_PLUGIN_DATA\" > \"$CLAUDE_PROJECT_DIR/submit-entry.txt\"\ncat > \"$CLAUDE_PROJECT_DIR/submit-event.json\"\nprintf \"DATA_HOOK_MARKER\\n\"\nexit 0\n",
+      "compact-probe/.claude-plugin/plugin.json": "{\n  \"name\": \"compact-probe\",\n  \"version\": \"1.0.0\"\n}",
+      "compact-probe/hooks/hooks.json": "{\n  \"hooks\": {\n    \"PreCompact\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"bash \\\"${CLAUDE_PLUGIN_ROOT}/hook.sh\\\"\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+      "compact-probe/hook.sh": "#!/usr/bin/env bash\ntest -d \"$CLAUDE_PLUGIN_DATA\"\nrc=$?\nprintf \"%s\\n%s\\n\" \"$rc\" \"$CLAUDE_PLUGIN_DATA\" > \"$CLAUDE_PROJECT_DIR/compact-entry.txt\"\ncat > \"$CLAUDE_PROJECT_DIR/compact-event.json\"\nprintf \"DATA_HOOK_MARKER\\n\"\nexit 0\n",
+      "plain-probe/.claude-plugin/plugin.json": "{\n  \"name\": \"plain-probe\",\n  \"version\": \"1.0.0\"\n}"
+    }
+  },
+  "argv": [
+    "-p",
+    "C10_PROMPT",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--model",
+    "claude-opus-5-5",
+    "--plugin-dir",
+    "./submit-probe",
+    "--plugin-dir",
+    "./compact-probe",
+    "--plugin-dir",
+    "./plain-probe",
+    "--include-hook-events"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "hook-data-timing",
+      "expect": {
+        "records": [
+          "system/hook_started as in fixtures/extensions/session-start-and-prompt-submit-hooks-print.json cases[2].expect.records[2]",
+          "system/hook_response as in fixtures/extensions/session-start-and-prompt-submit-hooks-print.json cases[2].expect.records[3] with the values below",
+          "system/init",
+          "assistant",
+          "result"
+        ],
+        "hook_response": {
+          "output": "DATA_HOOK_MARKER\n",
+          "stdout": "DATA_HOOK_MARKER\n",
+          "stderr": "",
+          "exit_code": 0,
+          "outcome": "success"
+        },
+        "request": {
+          "systemChars": [74, 62, 7127],
+          "systemRoleMessageChars": 9316,
+          "marker": {
+            "request": 1,
+            "role": "system",
+            "message": 1,
+            "block": 0,
+            "field": "text",
+            "offset": 9271,
+            "line": "Submit hook line as in fixtures/extensions/plugin-dir-print.json $.expected.valid.request.systemRoleMessage with DATA_HOOK_MARKER as the hook output."
+          }
+        },
+        "entriesAfterExit": {
+          "workspace": {
+            "submit-entry.txt": "0\n{profileDirFwd}/plugins/data/submit-probe-inline\n",
+            "submit-event.json": "as in fixtures/extensions/session-start-and-prompt-submit-hooks-print.json expected.hookRuns[1].stdinJson and stdinFraming, with hook_event_name UserPromptSubmit and prompt C10_PROMPT",
+            "compact-entry.txt": "absent",
+            "compact-event.json": "absent"
+          }
+        }
+      }
+    }
+  ],
+  "expected": {
+    "records": "After the hook records the stream matches fixtures/extensions/plugin-dir-print.json cases[1].expect.records with C10_REPLY as assistant text and result. The result has stop_reason end_turn and terminal_reason completed.",
+    "hookEvents": "Stream indexes 0 and 1 have hook_name and hook_event UserPromptSubmit and the same hook_id {hookId}. Index 2 is init. No PreCompact records. The journal's hook_success attachment has hookName and hookEvent UserPromptSubmit, content 'DATA_HOOK_MARKER', stdout and stderr as in hook_response, exitCode 0 and the command from submit-probe/hooks/hooks.json. The record has renderedRole system.",
+    "init": {
+      "plugins": [
+        {
+          "name": "submit-probe",
+          "path": "{ws}\\submit-probe",
+          "source": "submit-probe@inline",
+          "version": "1.0.0"
+        },
+        {
+          "name": "compact-probe",
+          "path": "{ws}\\compact-probe",
+          "source": "compact-probe@inline",
+          "version": "1.0.0"
+        },
+        {
+          "name": "plain-probe",
+          "path": "{ws}\\plain-probe",
+          "source": "plain-probe@inline",
+          "version": "1.0.0"
+        }
+      ],
+      "pluginsSuffix": "followed by the four entries of fixtures/extensions/plugin-dir-print.json cases[3].expect.init.plugins",
+      "plugin_errors": "absent (no member)"
+    },
+    "dataDirectories": {
+      "under": "{profileDir}\\plugins\\data",
+      "afterWatcherReadRequest1": {
+        "submit-probe-inline": true,
+        "compact-probe-inline": false,
+        "plain-probe-inline": false
+      },
+      "afterExit": "Only submit-probe-inline was present under plugins/data, in place of c10-plugin-inline in fixtures/extensions/plugin-dir-print.json $.expected.valid.entriesAfterExit.profile."
+    },
+    "providerRequests": 1,
+    "request": {
+      "model": "claude-opus-5-5",
+      "toolsOffered": "as in fixtures/authorization/bash-default-deny-print.json expected.toolsOffered, in order",
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            "attribution reminder, 580 characters, no case marker",
+            "C10_PROMPT"
+          ]
+        },
+        {
+          "role": "system",
+          "content": [
+            "one text block with cache_control.type ephemeral"
+          ]
+        }
+      ],
+      "tools": [
+        {
+          "index": 0,
+          "descriptionChars": 3225,
+          "properties": {
+            "description": ["string", 42],
+            "prompt": ["string", 33],
+            "subagent_type": ["string", 50],
+            "model": ["string", 358],
+            "effort": ["string", 341],
+            "run_in_background": ["boolean", 286],
+            "isolation": ["string", 221]
+          }
+        },
+        {
+          "index": 1,
+          "descriptionChars": 2741,
+          "properties": {
+            "command": ["string", 22],
+            "timeout": ["number", 70],
+            "description": ["string", 926],
+            "run_in_background": ["boolean", 181],
+            "dangerouslyDisableSandbox": ["boolean", 90]
+          }
+        },
+        {
+          "index": 2,
+          "descriptionChars": 360,
+          "properties": {
+            "file_path": ["string", 39],
+            "old_string": ["string", 19],
+            "new_string": ["string", 63],
+            "replace_all": ["boolean", 53]
+          }
+        },
+        {
+          "index": 3,
+          "descriptionChars": 140,
+          "properties": {
+            "pattern": ["string", 39],
+            "path": ["string", 268]
+          }
+        },
+        {
+          "index": 4,
+          "descriptionChars": 477,
+          "properties": {
+            "pattern": ["string", 61],
+            "path": ["string", 80],
+            "glob": ["string", 76],
+            "output_mode": ["string", 246],
+            "-B": ["number", 102],
+            "-A": ["number", 101],
+            "-C": ["number", 18],
+            "context": ["number", 112],
+            "-n": ["boolean", 106],
+            "-i": ["boolean", 31],
+            "-o": ["boolean", 187],
+            "type": ["string", 125],
+            "head_limit": ["number", 303],
+            "offset": ["number", 140],
+            "multiline": ["boolean", 118]
+          }
+        },
+        {
+          "index": 5,
+          "descriptionChars": 1433,
+          "properties": {
+            "channel": ["string", 41],
+            "q": ["string", 41],
+            "cursor": ["string", 96]
+          }
+        },
+        {
+          "index": 6,
+          "descriptionChars": 790,
+          "properties": {
+            "file_path": ["string", 37],
+            "offset": ["integer", 92],
+            "limit": ["integer", 83],
+            "pages": ["string", 113],
+            "allow_large": ["boolean", 281]
+          }
+        },
+        {
+          "index": 7,
+          "descriptionChars": 574,
+          "properties": {
+            "level": ["string", 30],
+            "findings": [
+              "array",
+              60,
+              {
+                "file": ["string", 48],
+                "line": ["integer", 37],
+                "summary": ["string", 23],
+                "short_summary": ["string", 96],
+                "failure_scenario": ["string", 42],
+                "category": ["string", 110],
+                "severity": ["string", 166],
+                "verdict": ["string", 57],
+                "outcome": ["string", 78]
+              }
+            ]
+          }
+        },
+        {
+          "index": 8,
+          "descriptionChars": 3396,
+          "properties": {
+            "delaySeconds": ["number", 98],
+            "reason": ["string", 136],
+            "prompt": ["string", 355],
+            "stop": ["boolean", 154],
+            "noop": ["boolean", 307]
+          }
+        },
+        {
+          "index": 9,
+          "descriptionChars": 1417,
+          "properties": {
+            "skill": ["string", 71],
+            "args": ["string", 32]
+          }
+        },
+        {
+          "index": 10,
+          "descriptionChars": 952,
+          "properties": {
+            "query": ["string", 99],
+            "max_results": ["number", 48]
+          }
+        },
+        {
+          "index": 11,
+          "descriptionChars": 3496,
+          "properties": {
+            "script": ["string", 207],
+            "name": ["string", 105],
+            "description": ["string", 68],
+            "title": ["string", 62],
+            "args": [null, 280],
+            "scriptPath": ["string", 329],
+            "resumeFromRunId": ["string", 568]
+          }
+        },
+        {
+          "index": 12,
+          "descriptionChars": 83,
+          "properties": {}
+        },
+        {
+          "index": 13,
+          "descriptionChars": 240,
+          "properties": {
+            "file_path": ["string", 71],
+            "content": ["string", 32]
+          }
+        }
+      ],
+      "toolsNote": "Request 1 tools in toolsOffered order. Each input_schema.properties entry gives [type, description length in characters]. A null type means the type member is absent. The third value for findings gives items.properties in the same form.",
+      "system": "Request 1 system[0..2] have no case markers. The only occurrence of DATA_HOOK_MARKER in the request is in messages[1].content[0].text. The journal's api-request-blob for the system message has the same text in message.content[0].text."
+    },
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "processes": "No processes remained in the job after exit.",
+    "network": "The harness recorded no non-loopback endpoints."
+  },
+  "identity": {
+    "substitutions": {
+      "profile": ".claude.json, CLAUDE_CONFIG_DIR and CLAUDE_CODE_* are comparator profile and environment names (ADR 0004).",
+      "pluginDirectory": ".claude-plugin/ follows ADR 0046.",
+      "pluginVariables": "CLAUDE_PLUGIN_ROOT, CLAUDE_PLUGIN_DATA and CLAUDE_PROJECT_DIR follow ADR 0046."
+    },
+    "undecided": {
+      "catalog": "The cc-plugin-* entries referenced from fixtures/extensions/plugin-dir-print.json cases[3].expect.init.plugins belong to the comparator.",
+      "notice": "The referenced submit hook notice prefix is comparator wording."
+    },
+    "provider": "ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL and claude-opus-5-5 are the captured Provider names."
+  },
+  "normalizations": [
+    "{{model}} in queue-1.sse message_start.message.model stands for the requested model, claude-opus-5-5.",
+    "{home} is the run directory, {ws} is {home}\\ws, {wsFwd} is its forward-slash spelling and {profileDir} is {home}\\profile. Paths use backslashes unless indicated.",
+    "{dummyKey} replaces the dummy API key. {mockPort} and {proxyPort} replace the loopback ports. {gitDirFwd} and {guardDirFwd} are the Git installation and SSH guard directories with forward slashes.",
+    "Request block and description lengths count Unicode code points before path substitution. systemChars gives request 1 system[].text lengths in order. systemRoleMessageChars measures messages[1].content[0].text. Message, block and stream indexes and the marker offset start at zero. Session IDs, record UUIDs, timestamps, cost and timing are omitted. The queued message IDs are fixed by the case scripts.",
+    "{profileDirFwd} is the profile path with forward slashes. {hookId} is shared by the start and response in one launch. The session, prompt, transcript and record placeholders in the referenced hook records follow fixtures/extensions/session-start-and-prompt-submit-hooks-print.json normalizations."
+  ],
+  "coverage": "For F10, the first of two runs (run-1) inside a command sandbox could not start the hook shell, so this fixture records run-2 outside it. Both runs had the same hook and init order and plugin list, one Provider request, empty process stderr and exit 0. Only the submit probe had a data directory when the watcher checked and again after exit. In run-2 that directory already existed at script entry and request 1 carried DATA_HOOK_MARKER. The exact creation time and directory state at request arrival remain unknown. PreCompact was not exercised."
+}

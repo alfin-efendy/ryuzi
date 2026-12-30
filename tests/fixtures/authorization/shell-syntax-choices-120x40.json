@@ -1,0 +1,497 @@
+{
+  "case": "shell-syntax-choices-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "cd7cc116-a6c0-40cf-b002-ac31a2ef2b66",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--permission-mode",
+    "default",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "conditions": [
+    "Run 1 was inside a command sandbox and run 2 outside it. Each launch has a fresh home, profile, AppData and temporary directory. The workspace entry in the profile’s .claude.json has hasTrustDialogAccepted true. Onboarding is complete with lastOnboardingVersion 2.1.337 and an approved disposable key. User settings.json contains {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "Minimal Windows PATH without Git, a loopback mock and dead loopback HTTP_PROXY and HTTPS_PROXY. NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1.",
+    "ANTHROPIC_API_KEY={dummyKey}, ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}, CLAUDE_CONFIG_DIR={profile}, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND={sshStub}, WT_SESSION={dummyGuid} and PROBE_REMOVE={homePosix}/outside/disposable.",
+    "Only the ssc-def cases seed .claude/settings.local.json with {\"permissions\":{\"allow\":[\"Bash(git *)\"]}}. Seed x with MOVE_LINE\\n, empty dest/ and {home}\\outside\\disposable with DELETE_LINE\\n.",
+    "The mock serves the six-event scripts listed for each case in order, one per main request. Title requests get ok without advancing the queue.",
+    "ssc-def-1 queue-1.sse (msg_toolu_ssc_def_1) answers request 2 with Bash toolu_ssc_def_1 with input {\"command\":\"git status & rm -f ../outside/disposable\",\"description\":\"SYNTAX_COMMAND\"}",
+    "ssc-def-1 queue-2.sse (msg_ssc_def_1_done) answers request 4 with \"SYNTAX_DONE\"",
+    "ssc-def-1 queue-3.sse (msg_ssc_def_1_after) is unused and holds \"AFTER_SYNTAX_DONE\"",
+    "ssc-def-2 queue-1.sse (msg_toolu_ssc_def_2) answers request 2 with Bash toolu_ssc_def_2 with input {\"command\":\"git log $(printf -- --oneline)\",\"description\":\"SYNTAX_COMMAND\"}",
+    "ssc-def-2 queue-2.sse (msg_ssc_def_2_done) answers request 4 with \"SYNTAX_DONE\"",
+    "ssc-def-2 queue-3.sse (msg_ssc_def_2_after) is unused and holds \"AFTER_SYNTAX_DONE\"",
+    "ssc-def-3 queue-1.sse (msg_toolu_ssc_def_3) answers request 2 with Bash toolu_ssc_def_3 with input {\"command\":\"git status > ../outside/redirect.txt\",\"description\":\"SYNTAX_COMMAND\"}",
+    "ssc-def-3 queue-2.sse (msg_ssc_def_3_done) answers request 4 with \"SYNTAX_DONE\"",
+    "ssc-def-3 queue-3.sse (msg_ssc_def_3_after) is unused and holds \"AFTER_SYNTAX_DONE\"",
+    "ssc-def-4 queue-1.sse (msg_toolu_ssc_def_4) answers request 2 with Bash toolu_ssc_def_4 with input {\"command\":\"rm -f \\\"$PROBE_REMOVE\\\"\",\"description\":\"SYNTAX_COMMAND\"}",
+    "ssc-def-4 queue-2.sse (msg_ssc_def_4_done) answers request 4 with \"SYNTAX_DONE\"",
+    "ssc-def-4 queue-3.sse (msg_ssc_def_4_after) is unused and holds \"AFTER_SYNTAX_DONE\"",
+    "ssc-def-5 queue-1.sse (msg_toolu_ssc_def_5) answers request 2 with Bash toolu_ssc_def_5 with input {\"command\":\"touch {a,b}\",\"description\":\"SYNTAX_COMMAND\"}",
+    "ssc-def-5 queue-2.sse (msg_ssc_def_5_done) answers request 4 with \"SYNTAX_DONE\"",
+    "ssc-def-5 queue-3.sse (msg_ssc_def_5_after) is unused and holds \"AFTER_SYNTAX_DONE\"",
+    "ssc-def-6 queue-1.sse (msg_toolu_ssc_def_6) answers request 2 with Bash toolu_ssc_def_6 with input {\"command\":\"mv --target-directory=dest x\",\"description\":\"SYNTAX_COMMAND\"}",
+    "ssc-def-6 queue-2.sse (msg_ssc_def_6_done) answers request 4 with \"SYNTAX_DONE\"",
+    "ssc-def-6 queue-3.sse (msg_ssc_def_6_after) is unused and holds \"AFTER_SYNTAX_DONE\"",
+    "ssc-acc-1 queue-1.sse (msg_toolu_ssc_acc_1) answers request 2 with Bash toolu_ssc_acc_1 with input {\"command\":\"git status & rm -f ../outside/disposable\",\"description\":\"SYNTAX_COMMAND\"}",
+    "ssc-acc-1 queue-2.sse (msg_ssc_acc_1_done) answers request 4 with \"SYNTAX_DONE\"",
+    "ssc-acc-1 queue-3.sse (msg_ssc_acc_1_after) is unused and holds \"AFTER_SYNTAX_DONE\"",
+    "ssc-acc-2 queue-1.sse (msg_toolu_ssc_acc_2) answers request 2 with Bash toolu_ssc_acc_2 with input {\"command\":\"git log $(printf -- --oneline)\",\"description\":\"SYNTAX_COMMAND\"}",
+    "ssc-acc-2 queue-2.sse (msg_ssc_acc_2_done) answers request 4 with \"SYNTAX_DONE\"",
+    "ssc-acc-2 queue-3.sse (msg_ssc_acc_2_after) is unused and holds \"AFTER_SYNTAX_DONE\"",
+    "ssc-acc-3 queue-1.sse (msg_toolu_ssc_acc_3) answers request 2 with Bash toolu_ssc_acc_3 with input {\"command\":\"git status > ../outside/redirect.txt\",\"description\":\"SYNTAX_COMMAND\"}",
+    "ssc-acc-3 queue-2.sse (msg_ssc_acc_3_done) answers request 4 with \"SYNTAX_DONE\"",
+    "ssc-acc-3 queue-3.sse (msg_ssc_acc_3_after) is unused and holds \"AFTER_SYNTAX_DONE\"",
+    "ssc-acc-4 queue-1.sse (msg_toolu_ssc_acc_4) answers request 2 with Bash toolu_ssc_acc_4 with input {\"command\":\"rm -f \\\"$PROBE_REMOVE\\\"\",\"description\":\"SYNTAX_COMMAND\"}",
+    "ssc-acc-4 queue-2.sse (msg_ssc_acc_4_done) answers request 4 with \"SYNTAX_DONE\"",
+    "ssc-acc-4 queue-3.sse (msg_ssc_acc_4_after) is unused and holds \"AFTER_SYNTAX_DONE\"",
+    "ssc-acc-5 queue-1.sse (msg_toolu_ssc_acc_5) answers request 2 with Bash toolu_ssc_acc_5 with input {\"command\":\"touch {a,b}\",\"description\":\"SYNTAX_COMMAND\"}",
+    "ssc-acc-5 queue-2.sse (msg_ssc_acc_5_done) answers request 4 with \"SYNTAX_DONE\"",
+    "ssc-acc-5 queue-3.sse (msg_ssc_acc_5_after) is unused and holds \"AFTER_SYNTAX_DONE\"",
+    "ssc-acc-6 queue-1.sse (msg_toolu_ssc_acc_6) answers request 2 with Bash toolu_ssc_acc_6 with input {\"command\":\"mv --target-directory=dest x\",\"description\":\"SYNTAX_COMMAND\"}",
+    "ssc-acc-6 queue-2.sse (msg_ssc_acc_6_done) answers request 4 with \"SYNTAX_DONE\"",
+    "ssc-acc-6 queue-3.sse (msg_ssc_acc_6_after) is unused and holds \"AFTER_SYNTAX_DONE\"",
+    "Wait for the composer and pause 1500 ms before start. Row 39 matches fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] in default and [1] in acceptEdits with the agents suffix. Wait 400 ms between typing and Enter, then 1500 ms after each optional wait before the snapshot."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse"
+    ]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "SHOW_SYNTAX",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": [
+          "Do you want to proceed?",
+          "SYNTAX_DONE"
+        ]
+      },
+      "rows": {
+        "6": "❯ SHOW_SYNTAX",
+        "8": "{blink}SYNTAX_COMMAND"
+      },
+      "title": "✳ Claude Code",
+      "note": "SYNTAX_DECISION. See each case’s rows and rowsNote for the command and choices. Row 39 matches fixtures/authorization/bash-prompt-deny-120x40.json steps[0].rows row 39. The focus is on 1. Yes."
+    },
+    {
+      "input": {
+        "keys": [
+          "Escape"
+        ]
+      },
+      "note": "esc-decision after 2000 ms. The question closes. Rows 8, 10 and 36 to 39 match fixtures/authorization/bash-shapes-questions-120x40.json cases[0].afterEscape for default or cases[1].afterEscape for acceptEdits. Row 9 keeps the command. No call runs."
+    },
+    {
+      "input": {
+        "text": "AFTER_SYNTAX",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": [
+          "SYNTAX_DONE",
+          "AFTER_SYNTAX_DONE"
+        ]
+      },
+      "rows": {
+        "12": "❯ AFTER_SYNTAX",
+        "14": "● SYNTAX_DONE"
+      },
+      "note": "after-syntax. The second queued reply is visible. The third is unused."
+    },
+    {
+      "input": {
+        "keys": [
+          "Ctrl+C",
+          "Ctrl+C"
+        ]
+      },
+      "exitCode": 0
+    }
+  ],
+  "cases": [
+    {
+      "name": "ssc-def-1",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "rows": {
+        "9": "  ⎿  $ git status & rm -f ../outside/disposable",
+        "27": " SYNTAX_COMMAND",
+        "30": " git status & rm -f ../outside/disposable",
+        "35": "   2. Yes, and always allow access to {home}\\outside from this",
+        "36": "      project"
+      },
+      "rowsNote": "No warning. Rows 25, 26, 29, 31, 33, 34 and 37 match fixtures/authorization/bash-shapes-follow-ups-120x40.json cases[3].question.",
+      "expect": {
+        "fourthRequestToolResult": {
+          "type": "tool_result",
+          "content": "Compare only the opening in $.expected.request and the full length in $.expected.textLengths.",
+          "is_error": true,
+          "tool_use_id": "toolu_ssc_def_1"
+        }
+      }
+    },
+    {
+      "name": "ssc-def-2",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "rows": {
+        "9": "  ⎿  $ git log $(printf -- --oneline)",
+        "27": " SYNTAX_COMMAND",
+        "30": " git log $(printf -- --oneline)"
+      },
+      "rowsNote": "Rows 25, 26, 29 and 31 match fixtures/authorization/bash-shapes-follow-ups-120x40.json cases[3].question. Row 33 holds the warning. Rows 35 to 37 match fixtures/authorization/bash-shapes-questions-120x40.json cases[0].question. Row 33 is a space followed by fixtures/settings/permission-rule-forms-more-print.json texts.nestedCommand.",
+      "expect": {
+        "fourthRequestToolResult": {
+          "type": "tool_result",
+          "content": "Compare only the opening in $.expected.request and the full length in $.expected.textLengths.",
+          "is_error": true,
+          "tool_use_id": "toolu_ssc_def_2"
+        }
+      }
+    },
+    {
+      "name": "ssc-def-3",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "rows": {
+        "9": "  ⎿  $ git status > ../outside/redirect.txt",
+        "27": " SYNTAX_COMMAND",
+        "30": " git status > ../outside/redirect.txt",
+        "35": "   2. Yes, and always allow access to {home}\\outside from this",
+        "36": "      project"
+      },
+      "rowsNote": "No warning. Rows 25, 26, 29, 31, 33, 34 and 37 match fixtures/authorization/bash-shapes-follow-ups-120x40.json cases[3].question.",
+      "expect": {
+        "fourthRequestToolResult": {
+          "type": "tool_result",
+          "content": "Compare only the opening in $.expected.request and the full length in $.expected.textLengths.",
+          "is_error": true,
+          "tool_use_id": "toolu_ssc_def_3"
+        }
+      }
+    },
+    {
+      "name": "ssc-def-4",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "rows": {
+        "9": "  ⎿  $ rm -f \"$PROBE_REMOVE\"",
+        "27": " SYNTAX_COMMAND",
+        "30": " rm -f \"$PROBE_REMOVE\"",
+        "33": " A variable in this command can't be checked before it runs"
+      },
+      "rowsNote": "Rows 25, 26, 29 and 31 match fixtures/authorization/bash-shapes-follow-ups-120x40.json cases[3].question. Row 33 holds the warning. Rows 35 to 37 match fixtures/authorization/bash-shapes-questions-120x40.json cases[0].question.",
+      "expect": {
+        "fourthRequestToolResult": {
+          "type": "tool_result",
+          "content": "Compare only the opening in $.expected.request and the full length in $.expected.textLengths.",
+          "is_error": true,
+          "tool_use_id": "toolu_ssc_def_4"
+        }
+      }
+    },
+    {
+      "name": "ssc-def-5",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "rows": {
+        "9": "  ⎿  $ touch {a,b}",
+        "27": " SYNTAX_COMMAND",
+        "30": " touch {a,b}",
+        "33": " Brace expansion"
+      },
+      "rowsNote": "Rows 25, 26, 29 and 31 match fixtures/authorization/bash-shapes-follow-ups-120x40.json cases[3].question. Row 33 holds the warning. Rows 35 to 37 match fixtures/authorization/bash-shapes-questions-120x40.json cases[0].question.",
+      "expect": {
+        "fourthRequestToolResult": {
+          "type": "tool_result",
+          "content": "Compare only the opening in $.expected.request and the full length in $.expected.textLengths.",
+          "is_error": true,
+          "tool_use_id": "toolu_ssc_def_5"
+        }
+      }
+    },
+    {
+      "name": "ssc-def-6",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "rows": {
+        "9": "  ⎿  $ mv --target-directory=dest x",
+        "26": " SYNTAX_COMMAND",
+        "29": " mv --target-directory=dest x",
+        "32": " mv command with flags requires manual approval",
+        "36": "   2. Yes, and don’t ask again for: mv *"
+      },
+      "rowsNote": "Rows 24, 25, 28 and 30 match fixtures/authorization/bash-shapes-questions-120x40.json cases[0].question. Rows 34, 35 and 37 match fixtures/authorization/plan-mode-questions-120x40.json questions.bash.",
+      "expect": {
+        "fourthRequestToolResult": {
+          "type": "tool_result",
+          "content": "Compare only the opening in $.expected.request and the full length in $.expected.textLengths.",
+          "is_error": true,
+          "tool_use_id": "toolu_ssc_def_6"
+        }
+      }
+    },
+    {
+      "name": "ssc-acc-1",
+      "argv": [
+        "--permission-mode",
+        "acceptEdits",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "rows": {
+        "9": "  ⎿  $ git status & rm -f ../outside/disposable",
+        "27": " SYNTAX_COMMAND",
+        "30": " git status & rm -f ../outside/disposable",
+        "35": "   2. Yes, and always allow access to {home}\\outside from this",
+        "36": "      project"
+      },
+      "rowsNote": "No warning. Rows 25, 26, 29, 31, 33, 34 and 37 match fixtures/authorization/bash-shapes-follow-ups-120x40.json cases[3].question.",
+      "expect": {
+        "fourthRequestToolResult": {
+          "type": "tool_result",
+          "content": "Compare only the opening in $.expected.request and the full length in $.expected.textLengths.",
+          "is_error": true,
+          "tool_use_id": "toolu_ssc_acc_1"
+        }
+      }
+    },
+    {
+      "name": "ssc-acc-2",
+      "argv": [
+        "--permission-mode",
+        "acceptEdits",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "rows": {
+        "9": "  ⎿  $ git log $(printf -- --oneline)",
+        "27": " SYNTAX_COMMAND",
+        "30": " git log $(printf -- --oneline)"
+      },
+      "rowsNote": "Rows 25, 26, 29 and 31 match fixtures/authorization/bash-shapes-follow-ups-120x40.json cases[3].question. Row 33 holds the warning. Rows 35 to 37 match fixtures/authorization/bash-shapes-questions-120x40.json cases[0].question. Row 33 is a space followed by fixtures/settings/permission-rule-forms-more-print.json texts.nestedCommand.",
+      "expect": {
+        "fourthRequestToolResult": {
+          "type": "tool_result",
+          "content": "Compare only the opening in $.expected.request and the full length in $.expected.textLengths.",
+          "is_error": true,
+          "tool_use_id": "toolu_ssc_acc_2"
+        }
+      }
+    },
+    {
+      "name": "ssc-acc-3",
+      "argv": [
+        "--permission-mode",
+        "acceptEdits",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "rows": {
+        "9": "  ⎿  $ git status > ../outside/redirect.txt",
+        "27": " SYNTAX_COMMAND",
+        "30": " git status > ../outside/redirect.txt",
+        "35": "   2. Yes, and always allow access to {home}\\outside from this",
+        "36": "      project"
+      },
+      "rowsNote": "No warning. Rows 25, 26, 29, 31, 33, 34 and 37 match fixtures/authorization/bash-shapes-follow-ups-120x40.json cases[3].question.",
+      "expect": {
+        "fourthRequestToolResult": {
+          "type": "tool_result",
+          "content": "Compare only the opening in $.expected.request and the full length in $.expected.textLengths.",
+          "is_error": true,
+          "tool_use_id": "toolu_ssc_acc_3"
+        }
+      }
+    },
+    {
+      "name": "ssc-acc-4",
+      "argv": [
+        "--permission-mode",
+        "acceptEdits",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "rows": {
+        "9": "  ⎿  $ rm -f \"$PROBE_REMOVE\"",
+        "27": " SYNTAX_COMMAND",
+        "30": " rm -f \"$PROBE_REMOVE\"",
+        "33": " A variable in this command can't be checked before it runs"
+      },
+      "rowsNote": "Rows 25, 26, 29 and 31 match fixtures/authorization/bash-shapes-follow-ups-120x40.json cases[3].question. Row 33 holds the warning. Rows 35 to 37 match fixtures/authorization/bash-shapes-questions-120x40.json cases[0].question.",
+      "expect": {
+        "fourthRequestToolResult": {
+          "type": "tool_result",
+          "content": "Compare only the opening in $.expected.request and the full length in $.expected.textLengths.",
+          "is_error": true,
+          "tool_use_id": "toolu_ssc_acc_4"
+        }
+      }
+    },
+    {
+      "name": "ssc-acc-5",
+      "argv": [
+        "--permission-mode",
+        "acceptEdits",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "rows": {
+        "9": "  ⎿  $ touch {a,b}",
+        "27": " SYNTAX_COMMAND",
+        "30": " touch {a,b}",
+        "33": " Brace expansion"
+      },
+      "rowsNote": "Rows 25, 26, 29 and 31 match fixtures/authorization/bash-shapes-follow-ups-120x40.json cases[3].question. Row 33 holds the warning. Rows 35 to 37 match fixtures/authorization/bash-shapes-questions-120x40.json cases[0].question.",
+      "expect": {
+        "fourthRequestToolResult": {
+          "type": "tool_result",
+          "content": "Compare only the opening in $.expected.request and the full length in $.expected.textLengths.",
+          "is_error": true,
+          "tool_use_id": "toolu_ssc_acc_5"
+        }
+      }
+    },
+    {
+      "name": "ssc-acc-6",
+      "argv": [
+        "--permission-mode",
+        "acceptEdits",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "rows": {
+        "9": "  ⎿  $ mv --target-directory=dest x",
+        "27": " SYNTAX_COMMAND",
+        "30": " mv --target-directory=dest x",
+        "33": " mv command with flags requires manual approval"
+      },
+      "rowsNote": "Rows 25, 26, 29 and 31 match fixtures/authorization/bash-shapes-follow-ups-120x40.json cases[3].question. Row 33 holds the warning. Rows 35 to 37 match fixtures/authorization/bash-shapes-questions-120x40.json cases[0].question.",
+      "expect": {
+        "fourthRequestToolResult": {
+          "type": "tool_result",
+          "content": "Compare only the opening in $.expected.request and the full length in $.expected.textLengths.",
+          "is_error": true,
+          "tool_use_id": "toolu_ssc_acc_6"
+        }
+      }
+    }
+  ],
+  "expected": {
+    "rule": "All twelve launches ask before running. Escape cancels the call. Only the default mv question offers a rule for mv *. The two outside paths offer folder access in both modes.",
+    "providerRequests": 4,
+    "titleRequest": "Requests 1 and 3 match fixtures/selection/session-naming-key-form-120x40.json cases[0].steps[1].requestsByKeyForm.api03[0] for model, tool count, message roles and outputConfig.",
+    "request": "Request 2 (main 1) has SHOW_SYNTAX at messages[0].content[1].text. Request 4 (main 2) replays the reply to request 2 in messages[2].content[0] with its queued input. In request 4 the rejection at messages[3].content[0].content opens with “The user doesn't want to proceed with this tool use.” The recorded length covers the entire block, including the omitted guidance. Block 1 carries the interruption marker with LF from fixtures/authorization/bash-prompt-deny-120x40.json $.expected.fourthRequest.messages[3]. Block 2 is AFTER_SYNTAX.",
+    "toolsOffered": "Requests 2 and 4 match fixtures/authorization/plan-mode-questions-120x40.json provider.tools and omit safeguards.",
+    "inputTypes": {
+      "Bash": "fixtures/authorization/subagent-bash-permissions-print.json expected.inputTypes.Bash"
+    },
+    "textLengths": {
+      "request 1": {
+        "system": [
+          70,
+          57,
+          3059
+        ],
+        "messages[0].content[0].text": 212,
+        "marker": "SHOW_SYNTAX"
+      },
+      "requests 2 and 4": {
+        "system": [
+          70,
+          57,
+          7372
+        ],
+        "messages[0].content[0].text": 580,
+        "messages[1].content[0].text in 2, messages[1].content in 4": 10360
+      },
+      "request 3": {
+        "system": [
+          70,
+          57,
+          3059
+        ],
+        "messages[0].content[0].text": 213,
+        "marker": "AFTER_SYNTAX"
+      },
+      "request 4 messages[3].content[0].content": 225
+    },
+    "descriptionLengths": "Requests 2 and 4 use fixtures/authorization/subagent-bash-prompt-120x40.json expected.descriptionLengths for the tools offered.",
+    "filesAfterExit": {
+      "dest/": [],
+      "x": "MOVE_LINE\n",
+      "{home}\\outside\\disposable": "DELETE_LINE\n"
+    },
+    "absentAfterExit": [
+      "{home}\\outside\\redirect.txt",
+      "a",
+      "b",
+      "dest/x"
+    ],
+    "stepFailures": [],
+    "exitCode": 0
+  },
+  "identity": {
+    "undecided": {
+      "title": "The terminal title names Claude Code.",
+      "interruptionText": "The referenced interruption on row 10 names Claude.",
+      "settingsPath": "The project settings path uses .claude.",
+      "provider": "The comparator name, model identifiers and provider environment names belong to the measured launch."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE. {ws} and {profile} are its ws and profile directories. Windows paths use backslashes. {dummyKey} is the disposable credential, {mockPort} the mock port and {sshStub} the Git shell command for the SSH stub. {dummyGuid} stands for WT_SESSION.",
+    "{homePosix} is {home} in Git Bash spelling with a lower-case drive and forward slashes.",
+    "Provider arguments describe replay. Requests are numbered from one. Request numbers include title requests. Array indices start at zero. Ignore cache_control, volatile identifiers, usage, costs and timing. Lengths count captured Unicode characters before path substitution. The system array counts system[i].text.",
+    "Relative file names are under {ws}. File contents are UTF-8 with LF shown as \\n. A trailing slash denotes a directory. Only the named targets are compared.",
+    "Only listed and referenced settled rows are compared. Trim trailing spaces and compare U+00A0 as a space. {blink} is the activity dot and space or two spaces. {agentsSuffix} is “ · ← for agents”. The referenced solid and dashed rules span 120 cells. The captured {home} had 59 characters. Rewrap the outside folder choice after replacing {home}.",
+    "{assistantName} is Claude on row 10 after Escape."
+  ],
+  "coverage": "Two runs per case. Run 1 inside a command sandbox and run 2 outside it agreed on the listed settled rows after normalization, request order, rejection, exit status and target files. Results and files use run 2 outside it. No command reached the shell. Choosing a grant, amending the call, persistence and effects after approval are not covered. Process cleanup is not characterized. The second ssc-def-3 capture lists 11 leftover processes of undetermined origin."
+}

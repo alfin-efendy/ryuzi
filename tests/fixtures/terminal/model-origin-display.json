@@ -1,0 +1,115 @@
+{
+  "case": "model-origin-display",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "f5ede7c0-32b8-426b-91ee-f703951bfcf0",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "environment, seeded onboarding, proxy and instruction-file conditions as in invalid-project-settings-dialog.json; the workspace is trusted through the seeded profile",
+    "user settings {\"theme\": \"auto\", \"model\": \"claude-sonnet-4-6\"} and project settings {\"model\": \"claude-opus-4-6\"} in both cases; case 'local wins' adds local settings {\"model\": \"claude-haiku-4-5\"}",
+    "each case is one launch in its own fresh profile; no prompt is submitted, so no provider request is made",
+    "runs 1 and 2 of each case used probe roots whose workspace path fits on one /status row; runs 11 and 12 used a longer probe root so that it takes two (cwdWrap)"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "Every view shows the effective model, the one that also wins in print mode, and none shows which file supplied it. /status lists the sources that contributed settings. A startup notice names the origin only when the project file supplies the model. That notice is hidden behind '1 more notice hidden (ctrl+o to expand)'.",
+  "cases": [
+    {
+      "name": "local wins",
+      "composer": {
+        "rows": {
+          "2": "{logo} Haiku 4.5 · {billingLabel}",
+          "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+        },
+        "rowsAt": "the first composer frame; row 39 then changes as timedRows states",
+        "notes": "no effort row and no auto-mode notice: this model has no effort setting, and the permission mode is manual. Ctrl+O shows no 'Using …' line",
+        "timedRows": {
+          "rule": "times count from the composer's first frame. These rows are stated from this fixture's runs (observed). F03 measures the timed effects in general (evidence 09b62de4-c66a-4917-8174-ffe4f648ad99; its fixture is not on this branch); its rule also has closing a command panel bring the suffix back before about 10 s",
+          "39": "the footer ends with ' · ← for agents' while the draft is empty, until about 10 s after the first frame; later it is '  ⏸ manual mode on · ? for shortcuts'. Closing a panel (Esc) brings the suffix back before then",
+          "observed": "all 4 runs: present in every composer frame up to 4.7 s and again when /status closed at 6.5 to 6.6 s; absent when /config closed at 9.7 to 9.8 s and when /model closed at 11.5 to 11.6 s. Times count from the snapshot that first showed the composer, which can trail the first frame by a few hundred ms"
+        }
+      },
+      "status": {
+        "keys": ["/status", "Enter"],
+        "rows": {
+          "3": "  Settings  Status   Config   Usage   Stats",
+          "16": "  Model:                      claude-haiku-4-5",
+          "17": "  Setting sources:            User settings, Shared project settings, Project local settings",
+          "28": "  ←/→ to switch · Esc to close"
+        },
+        "note": "the Status tab is selected (inverse cells at row 3, columns 11 to 18). The other rows (version, session, cwd, credentials, base URL, proxy, remote settings, policy, features, diagnostics) are not part of this case",
+        "cwdWrap": "row 10 is '  cwd:' padded to column 30, then the workspace path. The path wraps by character after 88 characters (cell 118); each continuation row starts at column 30. The probe paths contain no spaces; how a path with spaces wraps is unmeasured. The rows listed here assume a path of at most 88 characters. With a two-row path every row from 11 down moves one row lower: runs 11 and 12 (a 100-character path) showed Model on row 17, Setting sources on row 18 and the footer on row 29"
+      },
+      "config": {
+        "keys": ["Esc", "/config", "Enter", "model"],
+        "rows": {
+          "5": "  ⌕ model",
+          "7": "  ❯ Model                                    claude-haiku-4-5 ›",
+          "8": "    Switch models when a message is flagged  Switch automatically ›",
+          "10": "  ↓ to navigate · ↑ to switch tabs · Esc to clear"
+        },
+        "blankRows": "4, 6, 9 and 11 to 39; rows 0 to 3 (the scrolled transcript, the panel's top rule and the tab row) are not part of this case",
+        "note": "the search matches two settings; only the Model row shows the effective model, and neither row names its source",
+        "closing": "the first Esc clears the search, the second leaves the search field ('  ⌕ Search settings…' with the full list and '  ↑/↓ to navigate · Space to toggle · / to search · Esc to close'), and the third closes the panel. The composer footer drawn then follows timedRows"
+      },
+      "model": {
+        "keys": ["/model", "Enter"],
+        "rows": {
+          "26": "  Select model",
+          "27": "  Your pick is the default for new sessions. For other models, use --model.",
+          "35": "  ❯ 6. Haiku 4.5 ✔            Newer version available · select Haiku for Haiku 5.5",
+          "37": "  ○ Effort not supported for Haiku 4.5",
+          "39": "  ↑/↓ to navigate · s to use this session only · Enter to save · Esc to cancel"
+        },
+        "note": "rows 29 to 34 list the comparator's catalog entries 1 to 5; the effective model is focused and checked",
+        "esc": "'❯ /model' followed by '  ⎿  Kept model as Haiku 4.5' (a space and a no-break space after ⎿) in the transcript"
+      },
+      "exit": { "keys": ["Ctrl+C", "Ctrl+C"], "exitCode": 0, "afterExit": "'Resume this session with:' and '{command} --resume {sessionId}'" },
+      "files": "no settings file is written: the user, project and local files are left unchanged byte for byte; .claude.json, history.jsonl and the session file change as in other launches. Outside the profile, the launch adds .config/, .config/git/ and .config/git/ignore to the home directory. The file holds the one line '**/.claude/settings.local.json' and a LF. In all 4 runs it first showed in the snapshot after /status was submitted, together with the first history.jsonl write; what triggers it was not isolated. The bundle writes this rule to the global git ignore file named by git's core.excludesfile, or else $XDG_CONFIG_HOME/git/ignore, or else the home directory's .config/git/ignore (static reading); git is not on the probe PATH"
+    },
+    {
+      "name": "project wins",
+      "composer": {
+        "rows": {
+          "2": "{logo} Opus 4.6 · {billingLabel}",
+          "9": "  1 more notice hidden (ctrl+o to expand)",
+          "35": "{padTo118}● high · /effort",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+        },
+        "rowsAt": "the first composer frame; rows 35 and 39 then change as timedRows states",
+        "ctrlO": { "10": "  Using Opus 4.6 (from .claude\\settings.json) · /model" },
+        "timedRows": {
+          "rule": "times count from the composer's first frame. These rows are stated from this fixture's runs (observed). F03 measures the timed effects in general (evidence 09b62de4-c66a-4917-8174-ffe4f648ad99; its fixture is not on this branch). Its rule agrees with these rows; it does not cover Ctrl+O, and the early end after Ctrl+O is this fixture's own observation (F03 reports a similar early end after a command panel)",
+          "35": "'{padTo118}● high · /effort' from the first frame until about 10 s later. Once the detailed transcript (Ctrl+O) has been shown, row 35 stays blank after a second Ctrl+O, even before 10 s",
+          "39": "the footer ends with ' · ← for agents' while the draft is empty, until about 10 s after the first frame",
+          "observed": "all 4 runs: row 35 and the suffix present at 0, 1.5 and 1.9 s; after Ctrl+O at 2.4 s and a second Ctrl+O at 3.9 s, row 35 blank and the suffix present; the suffix present again when /status closed at 6.5 to 6.6 s"
+        }
+      },
+      "status": {
+        "rows": {
+          "16": "  Model:                      claude-opus-4-6",
+          "17": "  Setting sources:            User settings, Shared project settings"
+        },
+        "cwdWrap": "as in 'local wins': with a two-row path these rows were 17 and 18"
+      },
+      "exit": { "keys": ["Esc", "Ctrl+C", "Ctrl+C"], "exitCode": 0 }
+    }
+  ],
+  "negativePath": "When the local file supplies the model, no notice names the origin, and /status, /config and /model show only the value. Origin is not observable per value; 'Setting sources' lists files, not which key came from which.",
+  "staticOnly": "The bundle builds the notice for project settings ('from <file>') and for managed settings ('from managed settings') only. It shows none when --model or ANTHROPIC_MODEL is set. Managed settings, --model and ANTHROPIC_MODEL were not measured.",
+  "identity": {
+    "undecided": {
+      "labels": "Haiku 4.5, Opus 4.6, the catalog rows, prices and 'Newer version available' come from the comparator's built-in catalog; ADR 0001 displays provider-catalog IDs unchanged",
+      "settingsPath": ".claude\\settings.json is the comparator's project file name",
+      "permissionMode": "manual versus auto mode depends on the comparator's per-model auto-mode support"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/first-run-120x40.json.",
+    "Rows are absolute screen rows while the panel or picker is open; the transcript above may scroll.",
+    "The hidden cursor position, byte sequences and timing are not compared."
+  ],
+  "coverage": "Four runs per case in separate fresh profiles (two with each path length) agreed on every step, row, exit code and file change, apart from the hidden cursor position and the step in whose snapshot the about-10 s .claude.json write (F03's boot write) fell. The user-only and flag-settings origins are unmeasured interactively."
+}

@@ -1,0 +1,81 @@
+{
+  "case": "bash-allowed-tools-print",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "90b27dc3-c852-423f-9322-8ebf6125ec3b",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "conditions": [
+    "the conditions, mock script and prompt of authorization/bash-default-deny-print.json, with --allowedTools \"Bash(mkdir marker)\" added to the arguments"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["-p", "Create the marker directory.", "--allowedTools", "Bash(mkdir marker)", "--output-format", "json"],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "JSON output",
+      "argv": ["-p", "Create the marker directory.", "--allowedTools", "Bash(mkdir marker)", "--output-format", "json"],
+      "expect": {
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "Mock reply.",
+          "stop_reason": "end_turn",
+          "terminal_reason": "completed",
+          "permission_denials": [],
+          "api_error_status": null,
+          "safety_stops": 0
+        },
+        "stdoutKeys": "the 26 keys of print/json-result.json in the same order"
+      }
+    },
+    {
+      "name": "text output",
+      "argv": ["-p", "Create the marker directory.", "--allowedTools", "Bash(mkdir marker)"],
+      "expect": {
+        "stdoutUtf8": "Mock reply.\n"
+      }
+    }
+  ],
+  "expected": {
+    "rule": "A matching --allowedTools rule lets the same call run in print mode without asking: the directory is created and the model gets the command's (empty) result.",
+    "providerRequests": 2,
+    "requestModel": "claude-opus-5-5 in both requests",
+    "toolsOffered": "the 14 names of authorization/bash-default-deny-print.json in the same order; the rule does not change the list",
+    "secondRequestToolResult": {
+      "tool_use_id": "toolu_c08_000001",
+      "type": "tool_result",
+      "content": "(Bash completed with no output)",
+      "is_error": false
+    },
+    "toolResultKeyOrder": "tool_use_id, type, content, is_error, then cache_control",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "entriesAfterExit": {
+      "workspace": ["marker/"],
+      "profile": "the entries of print/json-result.json plus session-env/, session-env/{sessionId}/, shell-snapshots/ and shell-snapshots/login-path-{hex32}.sh",
+      "temporary directory": ["claude/", "claude/{hex16}/", "claude/{hex16}/{sessionId}/", "claude/{hex16}/{sessionId}/started/", "claude/{hex16}/{sessionId}/tasks/"]
+    },
+    "stillEmptyAfterExit": ["home (excluding the probe directories inside it)", "local app data", "roaming app data"],
+    "credentialManager": "no target added or removed",
+    "processes": "the command runs in Git Bash under the comparator; every process had ended when the comparator exited (the job object that held the run counted no survivor)"
+  },
+  "identity": {
+    "undecided": {
+      "toolVocabulary": "the rule form Bash(mkdir marker) and the result text '(Bash completed with no output)' use the comparator's tool vocabulary; Ryuzi's is not decided (raised with this wave's F08 entries)"
+    }
+  },
+  "normalizations": [
+    "{sessionId}, {hex16} and shell-snapshots/login-path-{hex32}.sh as in settings/permission-allow-vs-deny-print.json; the claude/{hex16}/{sessionId}/ tree is a deliberate difference (ADR 0019).",
+    "The tool_result object is compared without its cache_control member.",
+    "Usage, cost, timing and ID fields of the result object are not compared."
+  ],
+  "coverage": "Two runs per output format in separate fresh profiles agreed on stdout (volatile fields removed), stderr, exit status, both requests and every directory entry. Not covered: wildcard and prefix rule forms on the command line, --allowedTools together with settings rules, and an --allowedTools rule that does not match."
+}

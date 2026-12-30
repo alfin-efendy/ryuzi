@@ -1,0 +1,4310 @@
+{
+  "case": "agent-shell-offer-120x40",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "1b77cec1-c4c2-41e8-a19a-d92f182acdb1",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "The offline harness, one comparator process at a time, with a loopback mock Provider and a dead proxy; no sign-in, no telemetry. Each run has a fresh home, profile, app data and temporary directory.",
+    "The workspace {ws} is a git repository of one commit (README.md, branch main), but in worktree-nogit, where it is a plain folder with that file. Git for Windows' cmd folder is on the launch PATH, with the harness's git egress guard. The workspace is trusted and onboarding is done. No hook and no MCP server is configured.",
+    "User settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}. offer-denied alone has a local settings file, with permissions.deny [\"Agent(fork)\"].",
+    "The mock keeps one queue for the main conversation and one for each sub-agent, chosen by a marker in the requests that carry cc_is_subagent=true. The main queue: HELLO_DONE, the Agent call, LAUNCHED_DONE, MAIN_AFTER. The sub-agent's: after 7 s a Bash call of `pwd && git worktree list --porcelain`, in worktree-changed and fork-worktree then `echo made > made.txt`, and 3 s after its last call CHILD_REPORT. In fork-nested the fork calls Agent for a fork and for general-purpose, whose reply comes after 5 s.",
+    "Each launch waits for the composer, types 'Say hello.', waits for HELLO_DONE, types 'Delegate it.', waits for LAUNCHED_DONE (snapshot launched, 1.5 s later) and for MAIN_AFTER (snapshot ended). The offer cases end after HELLO_DONE. The resume cases go on after the snapshot ended: 'Ask it again.' is typed, the main queue goes on with ToolSearch for SendMessage, a SendMessage 'CHILD_ONE: look again.' to the sub-agent, SENT_DONE and MAIN_SECOND, and the sub-agent's with the same look at its checkout and CHILD_REPORT_2. In nested-worktree the sub-agent looks at once, calls Agent for general-purpose and says CHILD_REPORT, then CHILD_REPORT_2 once that one, which looks after 3 s, has reported. foreground-false-running takes the snapshot running about 7 s after the second prompt was submitted and tool after the Turn ended."
+  ],
+  "provider": {
+    "tool": "t78_mock.py (pymock.py with a queue for each sub-agent)",
+    "targetModel": "claude-opus-5-5",
+    "reply": "ok"
+  },
+  "comparatorEnvironment": {
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "HOME": "{run}",
+    "USERPROFILE": "{run}",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "NO_COLOR": "1",
+    "WT_SESSION": "{dummyGuid}",
+    "PATH": "{SystemRoot}\\system32;{SystemRoot};{gitCmd}"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--allowedTools",
+    "Bash,Write"
+  ],
+  "summary": "In the interactive shell the Agent tool describes the fork type and offers no run_in_background, with CLAUDE_CODE_FORK_SUBAGENT unset or true: every sub-agent runs in the background, also one whose call says run_in_background false. With the variable false there is no fork type, and run_in_background is offered and followed. A fork the Model starts shows as fork(<description>), carries the conversation's request up to its call and comes back as any background sub-agent. A sub-agent with isolation worktree or remote, a fork with worktree too, works in {ws}\\.claude\\worktrees\\agent-{agentId} as in print mode (subagent-worktree-print.json): removed when it changed nothing, else kept and named in the notice to the Model, by no row of the screen. A message to one whose worktree was removed resumes it in {ws}, with an environment update that says so. A sub-agent that one in a worktree launches works in that worktree.",
+  "launches": [
+    {
+      "case": "offer-unset",
+      "note": "Every sub-agent runs in the background: no run_in_background member. The fork type is described.",
+      "runs": 2,
+      "env": {},
+      "offer": {
+        "descriptionChars": 3047,
+        "properties": {
+          "description": {
+            "type": "string",
+            "descriptionChars": 42
+          },
+          "prompt": {
+            "type": "string",
+            "descriptionChars": 33
+          },
+          "subagent_type": {
+            "type": "string",
+            "descriptionChars": 50
+          },
+          "model": {
+            "type": "string",
+            "enum": [
+              "sonnet",
+              "opus",
+              "haiku",
+              "fable"
+            ],
+            "descriptionChars": 358
+          },
+          "effort": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "descriptionChars": 341
+          },
+          "isolation": {
+            "type": "string",
+            "enum": [
+              "worktree",
+              "remote"
+            ],
+            "descriptionChars": 221
+          }
+        },
+        "required": [
+          "description",
+          "prompt"
+        ],
+        "additionalProperties": false,
+        "namesFork": true,
+        "saysForkRunsInBackground": true,
+        "saysSubAgentsRunInBackground": true,
+        "saysRunInBackgroundFalseWaits": false,
+        "describesWorktree": true
+      }
+    },
+    {
+      "case": "offer-true",
+      "note": "As with the variable unset.",
+      "runs": 2,
+      "env": {
+        "CLAUDE_CODE_FORK_SUBAGENT": "1"
+      },
+      "offer": {
+        "descriptionChars": 3047,
+        "properties": {
+          "description": {
+            "type": "string",
+            "descriptionChars": 42
+          },
+          "prompt": {
+            "type": "string",
+            "descriptionChars": 33
+          },
+          "subagent_type": {
+            "type": "string",
+            "descriptionChars": 50
+          },
+          "model": {
+            "type": "string",
+            "enum": [
+              "sonnet",
+              "opus",
+              "haiku",
+              "fable"
+            ],
+            "descriptionChars": 358
+          },
+          "effort": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "descriptionChars": 341
+          },
+          "isolation": {
+            "type": "string",
+            "enum": [
+              "worktree",
+              "remote"
+            ],
+            "descriptionChars": 221
+          }
+        },
+        "required": [
+          "description",
+          "prompt"
+        ],
+        "additionalProperties": false,
+        "namesFork": true,
+        "saysForkRunsInBackground": true,
+        "saysSubAgentsRunInBackground": true,
+        "saysRunInBackgroundFalseWaits": false,
+        "describesWorktree": true
+      }
+    },
+    {
+      "case": "offer-false",
+      "note": "No fork type. run_in_background is offered, and a call with false waits for its sub-agent.",
+      "runs": 2,
+      "env": {
+        "CLAUDE_CODE_FORK_SUBAGENT": "0"
+      },
+      "offer": {
+        "descriptionChars": 2904,
+        "properties": {
+          "description": {
+            "type": "string",
+            "descriptionChars": 42
+          },
+          "prompt": {
+            "type": "string",
+            "descriptionChars": 33
+          },
+          "subagent_type": {
+            "type": "string",
+            "descriptionChars": 50
+          },
+          "model": {
+            "type": "string",
+            "enum": [
+              "sonnet",
+              "opus",
+              "haiku",
+              "fable"
+            ],
+            "descriptionChars": 358
+          },
+          "effort": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "descriptionChars": 274
+          },
+          "run_in_background": {
+            "type": "boolean",
+            "descriptionChars": 286
+          },
+          "isolation": {
+            "type": "string",
+            "enum": [
+              "worktree",
+              "remote"
+            ],
+            "descriptionChars": 221
+          }
+        },
+        "required": [
+          "description",
+          "prompt"
+        ],
+        "additionalProperties": false,
+        "namesFork": false,
+        "saysForkRunsInBackground": false,
+        "saysSubAgentsRunInBackground": false,
+        "saysRunInBackgroundFalseWaits": true,
+        "describesWorktree": true
+      }
+    },
+    {
+      "case": "offer-denied",
+      "note": "Variable unset, permissions.deny [\"Agent(fork)\"] in the local settings: the description leaves the fork out and run_in_background stays out.",
+      "runs": 2,
+      "env": {},
+      "offer": {
+        "descriptionChars": 2701,
+        "properties": {
+          "description": {
+            "type": "string",
+            "descriptionChars": 42
+          },
+          "prompt": {
+            "type": "string",
+            "descriptionChars": 33
+          },
+          "subagent_type": {
+            "type": "string",
+            "descriptionChars": 50
+          },
+          "model": {
+            "type": "string",
+            "enum": [
+              "sonnet",
+              "opus",
+              "haiku",
+              "fable"
+            ],
+            "descriptionChars": 358
+          },
+          "effort": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "descriptionChars": 341
+          },
+          "isolation": {
+            "type": "string",
+            "enum": [
+              "worktree",
+              "remote"
+            ],
+            "descriptionChars": 221
+          }
+        },
+        "required": [
+          "description",
+          "prompt"
+        ],
+        "additionalProperties": false,
+        "namesFork": false,
+        "saysForkRunsInBackground": false,
+        "saysSubAgentsRunInBackground": true,
+        "saysRunInBackgroundFalseWaits": false,
+        "describesWorktree": true
+      }
+    },
+    {
+      "case": "fork-unset",
+      "note": "The Model starts a fork after one Turn. Its request is the conversation's, with the same tools, up to its own call, then the call's result and the directive.",
+      "runs": 2,
+      "env": {},
+      "agentCall": {
+        "id": "toolu_t78_agent",
+        "name": "Agent",
+        "input": {
+          "description": "Side task",
+          "prompt": "CHILD_ONE: do the task.",
+          "subagent_type": "fork"
+        }
+      },
+      "requests": [
+        {
+          "seq": 2,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 4,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 5,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 6,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 7,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 8,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        }
+      ],
+      "results": [
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t78_agent",
+          "isError": false,
+          "launched": true,
+          "firstWords": "Async agent launched successfully.",
+          "keys": [
+            "agentId",
+            "output_file"
+          ],
+          "outputFile": "{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output"
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t78_look",
+          "isError": false,
+          "content": "{wsPosix}\nworktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main"
+        }
+      ],
+      "notices": [
+        {
+          "conversation": "main",
+          "beforeNotification": "{512 characters}",
+          "text": "<task-notification>\n<task-id>{agentId}</task-id>\n<tool-use-id>toolu_t78_agent</tool-use-id>\n<output-file>{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output</output-file>\n<status>completed</status>\n<summary>Agent \"Side task\" finished</summary>\n<note>{196 characters}</note>\n<result>CHILD_REPORT</result>\n<usage><subagent_tokens>17</subagent_tokens><tool_uses>1</tool_uses><duration_ms>{ms}</duration_ms></usage>\n</task-notification>"
+        }
+      ],
+      "fork": {
+        "conversationUpToItsCallIsTheMainOnes": true,
+        "sameTools": true,
+        "sameSystemAfterTheIdentityLine": true,
+        "sameModel": true,
+        "sameEffort": true,
+        "after": [
+          {
+            "role": "assistant",
+            "blocks": [
+              {
+                "toolUse": {
+                  "id": "toolu_t78_agent",
+                  "name": "Agent",
+                  "input": {
+                    "description": "Side task",
+                    "prompt": "CHILD_ONE: do the task.",
+                    "subagent_type": "fork"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "role": "user",
+            "blocks": [
+              {
+                "toolResult": "toolu_t78_agent"
+              },
+              {
+                "textChars": 988
+              }
+            ]
+          }
+        ],
+        "directiveEnds": "\nYour directive: CHILD_ONE: do the task."
+      },
+      "gitAfterExit": {
+        "worktreeList": [
+          "worktree {wsSlash}",
+          "HEAD {head}",
+          "branch refs/heads/main"
+        ],
+        "branches": [
+          "main"
+        ],
+        "worktreeFolders": {}
+      },
+      "steps": [
+        {
+          "label": "hello",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "launched",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● fork(Side task)",
+            "15": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "17": "● LAUNCHED_DONE",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "33": "{ruleFullWidth}",
+            "34": "❯ ",
+            "35": "{ruleFullWidth}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ fork  Side task{pad97}2s"
+          }
+        },
+        {
+          "label": "ended",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● fork(Side task)",
+            "15": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "17": "● LAUNCHED_DONE",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "21": "● Agent \"Side task\" finished · 10s",
+            "23": "● MAIN_AFTER",
+            "25": "✻ {verb} for 11s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        }
+      ]
+    },
+    {
+      "case": "fork-true",
+      "note": "As with the variable unset.",
+      "runs": 2,
+      "env": {
+        "CLAUDE_CODE_FORK_SUBAGENT": "1"
+      },
+      "agentCall": {
+        "id": "toolu_t78_agent",
+        "name": "Agent",
+        "input": {
+          "description": "Side task",
+          "prompt": "CHILD_ONE: do the task.",
+          "subagent_type": "fork"
+        }
+      },
+      "requests": [
+        {
+          "seq": 2,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 4,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 5,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 6,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 7,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 8,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        }
+      ],
+      "results": [
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t78_agent",
+          "isError": false,
+          "launched": true,
+          "firstWords": "Async agent launched successfully.",
+          "keys": [
+            "agentId",
+            "output_file"
+          ],
+          "outputFile": "{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output"
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t78_look",
+          "isError": false,
+          "content": "{wsPosix}\nworktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main"
+        }
+      ],
+      "notices": [
+        {
+          "conversation": "main",
+          "beforeNotification": "{512 characters}",
+          "text": "<task-notification>\n<task-id>{agentId}</task-id>\n<tool-use-id>toolu_t78_agent</tool-use-id>\n<output-file>{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output</output-file>\n<status>completed</status>\n<summary>Agent \"Side task\" finished</summary>\n<note>{196 characters}</note>\n<result>CHILD_REPORT</result>\n<usage><subagent_tokens>17</subagent_tokens><tool_uses>1</tool_uses><duration_ms>{ms}</duration_ms></usage>\n</task-notification>"
+        }
+      ],
+      "fork": {
+        "conversationUpToItsCallIsTheMainOnes": true,
+        "sameTools": true,
+        "sameSystemAfterTheIdentityLine": true,
+        "sameModel": true,
+        "sameEffort": true,
+        "after": [
+          {
+            "role": "assistant",
+            "blocks": [
+              {
+                "toolUse": {
+                  "id": "toolu_t78_agent",
+                  "name": "Agent",
+                  "input": {
+                    "description": "Side task",
+                    "prompt": "CHILD_ONE: do the task.",
+                    "subagent_type": "fork"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "role": "user",
+            "blocks": [
+              {
+                "toolResult": "toolu_t78_agent"
+              },
+              {
+                "textChars": 988
+              }
+            ]
+          }
+        ],
+        "directiveEnds": "\nYour directive: CHILD_ONE: do the task."
+      },
+      "gitAfterExit": {
+        "worktreeList": [
+          "worktree {wsSlash}",
+          "HEAD {head}",
+          "branch refs/heads/main"
+        ],
+        "branches": [
+          "main"
+        ],
+        "worktreeFolders": {}
+      },
+      "steps": [
+        {
+          "label": "hello",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "launched",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● fork(Side task)",
+            "15": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "17": "● LAUNCHED_DONE",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "33": "{ruleFullWidth}",
+            "34": "❯ ",
+            "35": "{ruleFullWidth}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ fork  Side task{pad97}2s"
+          }
+        },
+        {
+          "label": "ended",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● fork(Side task)",
+            "15": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "17": "● LAUNCHED_DONE",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "21": "● Agent \"Side task\" finished · 10s",
+            "23": "● MAIN_AFTER",
+            "25": "✻ {verb} for 10s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        }
+      ]
+    },
+    {
+      "case": "fork-false",
+      "note": "The fork type is unknown.",
+      "runs": 2,
+      "env": {
+        "CLAUDE_CODE_FORK_SUBAGENT": "0"
+      },
+      "agentCall": {
+        "id": "toolu_t78_agent",
+        "name": "Agent",
+        "input": {
+          "description": "Side task",
+          "prompt": "CHILD_ONE: do the task.",
+          "subagent_type": "fork"
+        }
+      },
+      "requests": [
+        {
+          "seq": 2,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 4,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 5,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        }
+      ],
+      "results": [
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t78_agent",
+          "isError": true,
+          "content": "Agent type 'fork' not found. Available agents: claude, claude-code-guide, Explore, general-purpose, Plan, statusline-setup"
+        }
+      ],
+      "gitAfterExit": {
+        "worktreeList": [
+          "worktree {wsSlash}",
+          "HEAD {head}",
+          "branch refs/heads/main"
+        ],
+        "branches": [
+          "main"
+        ],
+        "worktreeFolders": {}
+      },
+      "steps": [
+        {
+          "label": "hello",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "launched",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● fork(Side task)",
+            "15": "  ⎿  Error: Agent type 'fork' not found. Available agents: claude, claude-code-guide, Explore, general-purpose, Plan,",
+            "16": "     statusline-setup",
+            "18": "● LAUNCHED_DONE",
+            "20": "✻ {verb} for 0s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "ended",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● fork(Side task)",
+            "15": "  ⎿  Error: Agent type 'fork' not found. Available agents: claude, claude-code-guide, Explore, general-purpose, Plan,",
+            "16": "     statusline-setup",
+            "18": "● LAUNCHED_DONE",
+            "20": "✻ {verb} for 0s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ]
+    },
+    {
+      "case": "fork-nested",
+      "note": "A fork's own Agent call is refused for a fork and runs in the background for general-purpose.",
+      "runs": 3,
+      "env": {},
+      "agentCall": {
+        "id": "toolu_t78_agent",
+        "name": "Agent",
+        "input": {
+          "description": "Side task",
+          "prompt": "CHILD_ONE: do the task.",
+          "subagent_type": "fork"
+        }
+      },
+      "requests": [
+        {
+          "seq": 2,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 4,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 5,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 6,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 7,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 8,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 9,
+          "conversation": "NESTED_PLAIN",
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Read",
+            "Skill",
+            "ToolSearch",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 10,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 11,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        }
+      ],
+      "results": [
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t78_agent",
+          "isError": false,
+          "launched": true,
+          "firstWords": "Async agent launched successfully.",
+          "keys": [
+            "agentId",
+            "output_file"
+          ],
+          "outputFile": "{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output"
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t78_two",
+          "isError": true,
+          "content": "Fork is not available inside a forked worker. Complete your task directly using your tools."
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t78_three",
+          "isError": false,
+          "launched": true,
+          "firstWords": "Async agent launched successfully.",
+          "keys": [
+            "agentId",
+            "output_file"
+          ],
+          "outputFile": "{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId2}.output"
+        }
+      ],
+      "notices": [
+        {
+          "conversation": "CHILD_ONE",
+          "beforeNotification": "{512 characters}",
+          "text": "<task-notification>\n<task-id>{agentId2}</task-id>\n<tool-use-id>toolu_t78_three</tool-use-id>\n<output-file>{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId2}.output</output-file>\n<status>completed</status>\n<summary>Agent \"Nested task\" finished</summary>\n<note>{196 characters}</note>\n<result>NESTED_REPORT</result>\n<usage><subagent_tokens>17</subagent_tokens><tool_uses>0</tool_uses><duration_ms>{ms}</duration_ms></usage>\n</task-notification>"
+        },
+        {
+          "conversation": "main",
+          "beforeNotification": "{512 characters}",
+          "text": "<task-notification>\n<task-id>{agentId}</task-id>\n<output-file>{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output</output-file>\n<status>completed</status>\n<summary>Agent \"Side task\" finished</summary>\n<note>{196 characters}</note>\n<result>CHILD_REPORT_2</result>\n<usage><subagent_tokens>17</subagent_tokens><tool_uses>2</tool_uses><duration_ms>{ms}</duration_ms></usage>\n</task-notification>"
+        }
+      ],
+      "fork": {
+        "conversationUpToItsCallIsTheMainOnes": true,
+        "sameTools": true,
+        "sameSystemAfterTheIdentityLine": true,
+        "sameModel": true,
+        "sameEffort": true,
+        "after": [
+          {
+            "role": "assistant",
+            "blocks": [
+              {
+                "toolUse": {
+                  "id": "toolu_t78_agent",
+                  "name": "Agent",
+                  "input": {
+                    "description": "Side task",
+                    "prompt": "CHILD_ONE: do the task.",
+                    "subagent_type": "fork"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "role": "user",
+            "blocks": [
+              {
+                "toolResult": "toolu_t78_agent"
+              },
+              {
+                "textChars": 988
+              }
+            ]
+          }
+        ],
+        "directiveEnds": "\nYour directive: CHILD_ONE: do the task."
+      },
+      "gitAfterExit": {
+        "worktreeList": [
+          "worktree {wsSlash}",
+          "HEAD {head}",
+          "branch refs/heads/main"
+        ],
+        "branches": [
+          "main"
+        ],
+        "worktreeFolders": {}
+      },
+      "steps": [
+        {
+          "label": "hello",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "launched",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● fork(Side task)",
+            "15": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "17": "● LAUNCHED_DONE",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "33": "{ruleFullWidth}",
+            "34": "❯ ",
+            "35": "{ruleFullWidth}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ fork (+1)  waiting on 1 subagent · Side task · since {clock}"
+          }
+        },
+        {
+          "label": "ended",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● fork(Side task)",
+            "15": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "17": "● LAUNCHED_DONE",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "21": "● Agent \"Side task\" finished · 5s",
+            "23": "● MAIN_AFTER",
+            "25": "✻ {verb} for 5s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        }
+      ]
+    },
+    {
+      "case": "fork-worktree",
+      "note": "A fork in a worktree of its own: a second text after the directive and an environment update tell it where it works. It writes a file, so the worktree stays and the notice names it.",
+      "runs": 2,
+      "env": {},
+      "agentCall": {
+        "id": "toolu_t78_agent",
+        "name": "Agent",
+        "input": {
+          "description": "Side task",
+          "prompt": "CHILD_ONE: do the task.",
+          "subagent_type": "fork",
+          "isolation": "worktree"
+        }
+      },
+      "requests": [
+        {
+          "seq": 2,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 4,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 5,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 6,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 7,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 8,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 9,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        }
+      ],
+      "results": [
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t78_agent",
+          "isError": false,
+          "launched": true,
+          "firstWords": "Async agent launched successfully.",
+          "keys": [
+            "agentId",
+            "output_file"
+          ],
+          "outputFile": "{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output"
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t78_look",
+          "isError": false,
+          "content": "{wsPosix}/.claude/worktrees/agent-{agentId}\nworktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/agent-{agentId}\nHEAD {head}\nbranch refs/heads/worktree-agent-{agentId}\nlocked claude agent agent-{agentId} (pid {pid})"
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t78_write",
+          "isError": false,
+          "content": "(Bash completed with no output)"
+        }
+      ],
+      "notices": [
+        {
+          "conversation": "main",
+          "beforeNotification": "{512 characters}",
+          "text": "<task-notification>\n<task-id>{agentId}</task-id>\n<tool-use-id>toolu_t78_agent</tool-use-id>\n<output-file>{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output</output-file>\n<status>completed</status>\n<summary>Agent \"Side task\" finished</summary>\n<note>{196 characters}</note>\n<result>CHILD_REPORT</result>\n<usage><subagent_tokens>17</subagent_tokens><tool_uses>2</tool_uses><duration_ms>{ms}</duration_ms></usage>\n<worktree><worktreePath>{ws}\\.claude\\worktrees\\agent-{agentId}</worktreePath><worktreeBranch>worktree-agent-{agentId}</worktreeBranch></worktree>\n</task-notification>"
+        }
+      ],
+      "fork": {
+        "conversationUpToItsCallIsTheMainOnes": true,
+        "sameTools": true,
+        "sameSystemAfterTheIdentityLine": true,
+        "sameModel": true,
+        "sameEffort": true,
+        "after": [
+          {
+            "role": "assistant",
+            "blocks": [
+              {
+                "toolUse": {
+                  "id": "toolu_t78_agent",
+                  "name": "Agent",
+                  "input": {
+                    "description": "Side task",
+                    "prompt": "CHILD_ONE: do the task.",
+                    "subagent_type": "fork",
+                    "isolation": "worktree"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "role": "user",
+            "blocks": [
+              {
+                "toolResult": "toolu_t78_agent"
+              },
+              {
+                "textChars": 989
+              },
+              {
+                "textChars": 529
+              }
+            ]
+          },
+          {
+            "role": "system",
+            "blocks": [
+              {
+                "textChars": 875
+              }
+            ]
+          }
+        ],
+        "directiveEnds": "Your directive: CHILD_ONE: do the task.\n",
+        "worktreeNote": {
+          "names": [
+            "{ws}",
+            "{ws}\\.claude\\worktrees\\agent-{agentId}"
+          ],
+          "facts": [
+            "it has the conversation of a parent that works in {ws}",
+            "it works in an isolated worktree at {tree}, a separate working copy of the same repository",
+            "paths of the conversation name the parent's folder and are to be translated",
+            "read a file again before an edit when the parent may have changed it",
+            "its changes stay in the worktree"
+          ]
+        },
+        "environmentUpdate": [
+          "# Environment update",
+          " - Primary working directory: {ws}\\.claude\\worktrees\\agent-{agentId} (was {ws})",
+          "{guidance, 146 characters}",
+          "{guidance, 543 characters}",
+          " - Additional working directories added:",
+          "  - {ws}\\.claude\\worktrees\\agent-{agentId}"
+        ]
+      },
+      "gitAfterExit": {
+        "worktreeList": [
+          "worktree {wsSlash}",
+          "HEAD {head}",
+          "branch refs/heads/main",
+          "worktree {wsSlash}/.claude/worktrees/agent-{agentId}",
+          "HEAD {head}",
+          "branch refs/heads/worktree-agent-{agentId}"
+        ],
+        "branches": [
+          "main",
+          "worktree-agent-{agentId}"
+        ],
+        "worktreeFolders": {
+          "agent-{agentId}": [
+            ".git",
+            "README.md",
+            "made.txt"
+          ]
+        }
+      },
+      "steps": [
+        {
+          "label": "hello",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "launched",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● fork(Side task)",
+            "15": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "17": "● LAUNCHED_DONE",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "33": "{ruleFullWidth}",
+            "34": "❯ ",
+            "35": "{ruleFullWidth}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ fork  Side task{pad97}2s"
+          }
+        },
+        {
+          "label": "ended",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● fork(Side task)",
+            "15": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "17": "● LAUNCHED_DONE",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "21": "● Agent \"Side task\" finished · 11s",
+            "23": "● MAIN_AFTER",
+            "25": "✻ {verb} for 12s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        }
+      ]
+    },
+    {
+      "case": "fork-remote",
+      "note": "Refused before anything starts.",
+      "runs": 2,
+      "env": {},
+      "agentCall": {
+        "id": "toolu_t78_agent",
+        "name": "Agent",
+        "input": {
+          "description": "Side task",
+          "prompt": "CHILD_ONE: do the task.",
+          "subagent_type": "fork",
+          "isolation": "remote"
+        }
+      },
+      "requests": [
+        {
+          "seq": 2,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 4,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 5,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        }
+      ],
+      "results": [
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t78_agent",
+          "isError": true,
+          "content": "Fork cannot use isolation: \"remote\" — a remote session cannot inherit the conversation context. Omit isolation (or use \"worktree\"), or spawn a named agent type for remote work."
+        }
+      ],
+      "gitAfterExit": {
+        "worktreeList": [
+          "worktree {wsSlash}",
+          "HEAD {head}",
+          "branch refs/heads/main"
+        ],
+        "branches": [
+          "main"
+        ],
+        "worktreeFolders": {}
+      },
+      "steps": [
+        {
+          "label": "hello",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "launched",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● fork(Side task)",
+            "15": "  ⎿  Error: Fork cannot use isolation: \"remote\" — a remote session cannot inherit the conversation context. Omit",
+            "16": "     isolation (or use \"worktree\"), or spawn a named agent type for remote work.",
+            "18": "● LAUNCHED_DONE",
+            "20": "✻ {verb} for 0s · done {clock}",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "ended",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● fork(Side task)",
+            "15": "  ⎿  Error: Fork cannot use isolation: \"remote\" — a remote session cannot inherit the conversation context. Omit",
+            "16": "     isolation (or use \"worktree\"), or spawn a named agent type for remote work.",
+            "18": "● LAUNCHED_DONE",
+            "20": "✻ {verb} for 0s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ]
+    },
+    {
+      "case": "worktree-clean",
+      "note": "The sub-agent works in {ws}\\.claude\\worktrees\\agent-{agentId}, locked while it runs. It changes nothing: folder and branch are gone, and the notice names no worktree.",
+      "runs": 2,
+      "env": {},
+      "agentCall": {
+        "id": "toolu_t78_agent",
+        "name": "Agent",
+        "input": {
+          "description": "Side task",
+          "prompt": "CHILD_ONE: do the task.",
+          "isolation": "worktree"
+        }
+      },
+      "requests": [
+        {
+          "seq": 2,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 4,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 5,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 6,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Read",
+            "Skill",
+            "ToolSearch",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 7,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system"
+          ]
+        },
+        {
+          "seq": 8,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        }
+      ],
+      "results": [
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t78_agent",
+          "isError": false,
+          "launched": true,
+          "firstWords": "Async agent launched successfully.",
+          "keys": [
+            "agentId",
+            "output_file"
+          ],
+          "outputFile": "{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output"
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t78_look",
+          "isError": false,
+          "content": "{wsPosix}/.claude/worktrees/agent-{agentId}\nworktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/agent-{agentId}\nHEAD {head}\nbranch refs/heads/worktree-agent-{agentId}\nlocked claude agent agent-{agentId} (pid {pid})"
+        }
+      ],
+      "notices": [
+        {
+          "conversation": "main",
+          "beforeNotification": "{512 characters}",
+          "text": "<task-notification>\n<task-id>{agentId}</task-id>\n<tool-use-id>toolu_t78_agent</tool-use-id>\n<output-file>{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output</output-file>\n<status>completed</status>\n<summary>Agent \"Side task\" finished</summary>\n<note>{196 characters}</note>\n<result>CHILD_REPORT</result>\n<usage><subagent_tokens>17</subagent_tokens><tool_uses>1</tool_uses><duration_ms>{ms}</duration_ms></usage>\n</task-notification>"
+        }
+      ],
+      "gitAfterExit": {
+        "worktreeList": [
+          "worktree {wsSlash}",
+          "HEAD {head}",
+          "branch refs/heads/main"
+        ],
+        "branches": [
+          "main"
+        ],
+        "worktreeFolders": {}
+      },
+      "steps": [
+        {
+          "label": "hello",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "launched",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "17": "● LAUNCHED_DONE",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "33": "{ruleFullWidth}",
+            "34": "❯ ",
+            "35": "{ruleFullWidth}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Side task{pad86}3s"
+          }
+        },
+        {
+          "label": "ended",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "17": "● LAUNCHED_DONE",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "21": "● Agent \"Side task\" finished · 11s",
+            "23": "● MAIN_AFTER",
+            "25": "✻ {verb} for 12s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        }
+      ]
+    },
+    {
+      "case": "worktree-changed",
+      "note": "The sub-agent writes made.txt: folder and branch stay, unlocked, and the notice names both. No row of the shell names them.",
+      "runs": 2,
+      "env": {},
+      "agentCall": {
+        "id": "toolu_t78_agent",
+        "name": "Agent",
+        "input": {
+          "description": "Side task",
+          "prompt": "CHILD_ONE: do the task.",
+          "isolation": "worktree"
+        }
+      },
+      "requests": [
+        {
+          "seq": 2,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 4,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 5,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 6,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Read",
+            "Skill",
+            "ToolSearch",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 7,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system"
+          ]
+        },
+        {
+          "seq": 8,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 9,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        }
+      ],
+      "results": [
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t78_agent",
+          "isError": false,
+          "launched": true,
+          "firstWords": "Async agent launched successfully.",
+          "keys": [
+            "agentId",
+            "output_file"
+          ],
+          "outputFile": "{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output"
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t78_look",
+          "isError": false,
+          "content": "{wsPosix}/.claude/worktrees/agent-{agentId}\nworktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/agent-{agentId}\nHEAD {head}\nbranch refs/heads/worktree-agent-{agentId}\nlocked claude agent agent-{agentId} (pid {pid})"
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t78_write",
+          "isError": false,
+          "content": "(Bash completed with no output)"
+        }
+      ],
+      "notices": [
+        {
+          "conversation": "main",
+          "beforeNotification": "{512 characters}",
+          "text": "<task-notification>\n<task-id>{agentId}</task-id>\n<tool-use-id>toolu_t78_agent</tool-use-id>\n<output-file>{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output</output-file>\n<status>completed</status>\n<summary>Agent \"Side task\" finished</summary>\n<note>{196 characters}</note>\n<result>CHILD_REPORT</result>\n<usage><subagent_tokens>17</subagent_tokens><tool_uses>2</tool_uses><duration_ms>{ms}</duration_ms></usage>\n<worktree><worktreePath>{ws}\\.claude\\worktrees\\agent-{agentId}</worktreePath><worktreeBranch>worktree-agent-{agentId}</worktreeBranch></worktree>\n</task-notification>"
+        }
+      ],
+      "gitAfterExit": {
+        "worktreeList": [
+          "worktree {wsSlash}",
+          "HEAD {head}",
+          "branch refs/heads/main",
+          "worktree {wsSlash}/.claude/worktrees/agent-{agentId}",
+          "HEAD {head}",
+          "branch refs/heads/worktree-agent-{agentId}"
+        ],
+        "branches": [
+          "main",
+          "worktree-agent-{agentId}"
+        ],
+        "worktreeFolders": {
+          "agent-{agentId}": [
+            ".git",
+            "README.md",
+            "made.txt"
+          ]
+        }
+      },
+      "steps": [
+        {
+          "label": "hello",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "launched",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "17": "● LAUNCHED_DONE",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "33": "{ruleFullWidth}",
+            "34": "❯ ",
+            "35": "{ruleFullWidth}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Side task{pad86}3s"
+          }
+        },
+        {
+          "label": "ended",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "17": "● LAUNCHED_DONE",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "21": "● Agent \"Side task\" finished · 11s",
+            "23": "● MAIN_AFTER",
+            "25": "✻ {verb} for 12s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        }
+      ]
+    },
+    {
+      "case": "worktree-remote",
+      "note": "Without a remote service isolation remote works as worktree.",
+      "runs": 2,
+      "env": {},
+      "agentCall": {
+        "id": "toolu_t78_agent",
+        "name": "Agent",
+        "input": {
+          "description": "Side task",
+          "prompt": "CHILD_ONE: do the task.",
+          "isolation": "remote"
+        }
+      },
+      "requests": [
+        {
+          "seq": 2,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 4,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 5,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 6,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Read",
+            "Skill",
+            "ToolSearch",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 7,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system"
+          ]
+        },
+        {
+          "seq": 8,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        }
+      ],
+      "results": [
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t78_agent",
+          "isError": false,
+          "launched": true,
+          "firstWords": "Async agent launched successfully.",
+          "keys": [
+            "agentId",
+            "output_file"
+          ],
+          "outputFile": "{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output"
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t78_look",
+          "isError": false,
+          "content": "{wsPosix}/.claude/worktrees/agent-{agentId}\nworktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/agent-{agentId}\nHEAD {head}\nbranch refs/heads/worktree-agent-{agentId}\nlocked claude agent agent-{agentId} (pid {pid})"
+        }
+      ],
+      "notices": [
+        {
+          "conversation": "main",
+          "beforeNotification": "{512 characters}",
+          "text": "<task-notification>\n<task-id>{agentId}</task-id>\n<tool-use-id>toolu_t78_agent</tool-use-id>\n<output-file>{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output</output-file>\n<status>completed</status>\n<summary>Agent \"Side task\" finished</summary>\n<note>{196 characters}</note>\n<result>CHILD_REPORT</result>\n<usage><subagent_tokens>17</subagent_tokens><tool_uses>1</tool_uses><duration_ms>{ms}</duration_ms></usage>\n</task-notification>"
+        }
+      ],
+      "gitAfterExit": {
+        "worktreeList": [
+          "worktree {wsSlash}",
+          "HEAD {head}",
+          "branch refs/heads/main"
+        ],
+        "branches": [
+          "main"
+        ],
+        "worktreeFolders": {}
+      },
+      "steps": [
+        {
+          "label": "hello",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "launched",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "17": "● LAUNCHED_DONE",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "33": "{ruleFullWidth}",
+            "34": "❯ ",
+            "35": "{ruleFullWidth}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Side task{pad86}3s"
+          }
+        },
+        {
+          "label": "ended",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "17": "● LAUNCHED_DONE",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "21": "● Agent \"Side task\" finished · 11s",
+            "23": "● MAIN_AFTER",
+            "25": "✻ {verb} for 12s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        }
+      ]
+    },
+    {
+      "case": "worktree-nogit",
+      "note": "The workspace is no git repository.",
+      "runs": 2,
+      "env": {},
+      "agentCall": {
+        "id": "toolu_t78_agent",
+        "name": "Agent",
+        "input": {
+          "description": "Side task",
+          "prompt": "CHILD_ONE: do the task.",
+          "isolation": "worktree"
+        }
+      },
+      "requests": [
+        {
+          "seq": 2,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 4,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 5,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        }
+      ],
+      "results": [
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t78_agent",
+          "isError": true,
+          "content": "Cannot create agent worktree: not in a git repository and no WorktreeCreate hooks are configured. Configure WorktreeCreate/WorktreeRemove hooks in settings.json to use worktree isolation with other VCS systems."
+        }
+      ],
+      "gitAfterExit": {
+        "worktreeList": [],
+        "branches": [],
+        "worktreeFolders": {}
+      },
+      "steps": [
+        {
+          "label": "hello",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "launched",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Error: Cannot create agent worktree: not in a git repository and no WorktreeCreate hooks are configured. Configure",
+            "16": "     WorktreeCreate/WorktreeRemove hooks in settings.json to use worktree isolation with other VCS systems.",
+            "18": "● LAUNCHED_DONE",
+            "20": "✻ {verb} for 0s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "ended",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Error: Cannot create agent worktree: not in a git repository and no WorktreeCreate hooks are configured. Configure",
+            "16": "     WorktreeCreate/WorktreeRemove hooks in settings.json to use worktree isolation with other VCS systems.",
+            "18": "● LAUNCHED_DONE",
+            "20": "✻ {verb} for 0s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ]
+    },
+    {
+      "case": "foreground-unset",
+      "note": "run_in_background false, which the schema does not offer: the sub-agent runs in the background all the same.",
+      "runs": 2,
+      "env": {},
+      "agentCall": {
+        "id": "toolu_t78_agent",
+        "name": "Agent",
+        "input": {
+          "description": "Side task",
+          "prompt": "CHILD_ONE: do the task.",
+          "run_in_background": false
+        }
+      },
+      "requests": [
+        {
+          "seq": 2,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 4,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 5,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 6,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Read",
+            "Skill",
+            "ToolSearch",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 7,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system"
+          ]
+        },
+        {
+          "seq": 8,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        }
+      ],
+      "results": [
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t78_agent",
+          "isError": false,
+          "launched": true,
+          "firstWords": "Async agent launched successfully.",
+          "keys": [
+            "agentId",
+            "output_file"
+          ],
+          "outputFile": "{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output"
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t78_look",
+          "isError": false,
+          "content": "{wsPosix}\nworktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main"
+        }
+      ],
+      "notices": [
+        {
+          "conversation": "main",
+          "beforeNotification": "{512 characters}",
+          "text": "<task-notification>\n<task-id>{agentId}</task-id>\n<tool-use-id>toolu_t78_agent</tool-use-id>\n<output-file>{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output</output-file>\n<status>completed</status>\n<summary>Agent \"Side task\" finished</summary>\n<note>{196 characters}</note>\n<result>CHILD_REPORT</result>\n<usage><subagent_tokens>17</subagent_tokens><tool_uses>1</tool_uses><duration_ms>{ms}</duration_ms></usage>\n</task-notification>"
+        }
+      ],
+      "gitAfterExit": {
+        "worktreeList": [
+          "worktree {wsSlash}",
+          "HEAD {head}",
+          "branch refs/heads/main"
+        ],
+        "branches": [
+          "main"
+        ],
+        "worktreeFolders": {}
+      },
+      "steps": [
+        {
+          "label": "hello",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "launched",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "17": "● LAUNCHED_DONE",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "33": "{ruleFullWidth}",
+            "34": "❯ ",
+            "35": "{ruleFullWidth}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Side task{pad86}3s"
+          }
+        },
+        {
+          "label": "ended",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "17": "● LAUNCHED_DONE",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "21": "● Agent \"Side task\" finished · 11s",
+            "23": "● MAIN_AFTER",
+            "25": "✻ {verb} for 11s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        }
+      ]
+    },
+    {
+      "case": "foreground-false-running",
+      "note": "run_in_background false with the variable false: the sub-agent runs within the call, and its report is the call's result.",
+      "runs": 2,
+      "env": {
+        "CLAUDE_CODE_FORK_SUBAGENT": "0"
+      },
+      "agentCall": {
+        "id": "toolu_t78_agent",
+        "name": "Agent",
+        "input": {
+          "description": "Side task",
+          "prompt": "CHILD_ONE: do the task.",
+          "run_in_background": false
+        }
+      },
+      "requests": [
+        {
+          "seq": 2,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 4,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 5,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "Skill",
+            "ToolSearch",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 6,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system"
+          ]
+        },
+        {
+          "seq": 7,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        }
+      ],
+      "results": [
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t78_look",
+          "isError": false,
+          "content": "{wsPosix}\nworktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main"
+        },
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t78_agent",
+          "isError": false,
+          "handBack": [
+            "  CHILD_REPORT",
+            "agentId: {agentId} {guidance}",
+            "<usage>subagent_tokens: 17",
+            "tool_uses: 1",
+            "duration_ms: {ms}</usage>"
+          ]
+        }
+      ],
+      "gitAfterExit": {
+        "worktreeList": [
+          "worktree {wsSlash}",
+          "HEAD {head}",
+          "branch refs/heads/main"
+        ],
+        "branches": [
+          "main"
+        ],
+        "worktreeFolders": {}
+      },
+      "steps": [
+        {
+          "label": "hello",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "running",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Bash(pwd && git worktree list --porcelain)",
+            "16": "     Running…",
+            "17": "     (ctrl+b to run in background)",
+            "30": "{spinner} (7s · ↓ 21 tokens)",
+            "33": "{ruleFullWidth}",
+            "34": "❯ ",
+            "35": "{ruleFullWidth}",
+            "36": "  ⏸ manual mode on · esc to interrupt · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Side task{pad72}7s · ↓ 17 tokens"
+          }
+        },
+        {
+          "label": "tool",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Done (1 tool use · 17 tokens · 11s)",
+            "18": "● LAUNCHED_DONE",
+            "20": "✻ {verb} for 11s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "ended",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Done (1 tool use · 17 tokens · 11s)",
+            "18": "● LAUNCHED_DONE",
+            "20": "✻ {verb} for 11s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ]
+    },
+    {
+      "case": "resume-fork-clean",
+      "note": "A fork as in worktree-clean, which a message resumes after its worktree is gone: it goes on in {ws}, and an environment update after the message says so.",
+      "runs": 2,
+      "env": {},
+      "agentCall": {
+        "id": "toolu_t78_agent",
+        "name": "Agent",
+        "input": {
+          "description": "Side task",
+          "prompt": "CHILD_ONE: do the task.",
+          "isolation": "worktree",
+          "subagent_type": "fork"
+        }
+      },
+      "requests": [
+        {
+          "seq": 2,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 4,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 5,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 6,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 7,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 8,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 10,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 11,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 12,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "system"
+          ]
+        },
+        {
+          "seq": 13,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 14,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 15,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        }
+      ],
+      "results": [
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t78_agent",
+          "isError": false,
+          "launched": true,
+          "firstWords": "Async agent launched successfully.",
+          "keys": [
+            "agentId",
+            "output_file"
+          ],
+          "outputFile": "{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output"
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t78_look",
+          "isError": false,
+          "content": "{wsPosix}/.claude/worktrees/agent-{agentId}\nworktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/agent-{agentId}\nHEAD {head}\nbranch refs/heads/worktree-agent-{agentId}\nlocked claude agent agent-{agentId} (pid {pid})"
+        },
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t78_load",
+          "isError": false,
+          "content": "tool_reference SendMessage"
+        },
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t78_send",
+          "isError": false,
+          "keys": [
+            "success",
+            "message",
+            "resumedAgentId",
+            "pin"
+          ]
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t78_look2",
+          "isError": false,
+          "content": "{wsPosix}\nworktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main"
+        }
+      ],
+      "notices": [
+        {
+          "conversation": "main",
+          "beforeNotification": "{512 characters}",
+          "text": "<task-notification>\n<task-id>{agentId}</task-id>\n<tool-use-id>toolu_t78_agent</tool-use-id>\n<output-file>{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output</output-file>\n<status>completed</status>\n<summary>Agent \"Side task\" finished</summary>\n<note>{196 characters}</note>\n<result>CHILD_REPORT</result>\n<usage><subagent_tokens>17</subagent_tokens><tool_uses>1</tool_uses><duration_ms>{ms}</duration_ms></usage>\n</task-notification>"
+        },
+        {
+          "conversation": "main",
+          "beforeNotification": "{512 characters}",
+          "text": "<task-notification>\n<task-id>{agentId}</task-id>\n<tool-use-id>toolu_t78_send</tool-use-id>\n<output-file>{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output</output-file>\n<status>completed</status>\n<summary>Agent \"Side task\" finished</summary>\n<note>{196 characters}</note>\n<result>CHILD_REPORT_2</result>\n<usage><subagent_tokens>17</subagent_tokens><tool_uses>2</tool_uses><duration_ms>{ms}</duration_ms></usage>\n</task-notification>"
+        }
+      ],
+      "fork": {
+        "conversationUpToItsCallIsTheMainOnes": true,
+        "sameTools": true,
+        "sameSystemAfterTheIdentityLine": true,
+        "sameModel": true,
+        "sameEffort": true,
+        "after": [
+          {
+            "role": "assistant",
+            "blocks": [
+              {
+                "toolUse": {
+                  "id": "toolu_t78_agent",
+                  "name": "Agent",
+                  "input": {
+                    "description": "Side task",
+                    "prompt": "CHILD_ONE: do the task.",
+                    "isolation": "worktree",
+                    "subagent_type": "fork"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "role": "user",
+            "blocks": [
+              {
+                "toolResult": "toolu_t78_agent"
+              },
+              {
+                "textChars": 989
+              },
+              {
+                "textChars": 529
+              }
+            ]
+          },
+          {
+            "role": "system",
+            "blocks": [
+              {
+                "textChars": 875
+              }
+            ]
+          }
+        ],
+        "directiveEnds": "Your directive: CHILD_ONE: do the task.\n",
+        "worktreeNote": {
+          "names": [
+            "{ws}",
+            "{ws}\\.claude\\worktrees\\agent-{agentId}"
+          ],
+          "facts": [
+            "it has the conversation of a parent that works in {ws}",
+            "it works in an isolated worktree at {tree}, a separate working copy of the same repository",
+            "paths of the conversation name the parent's folder and are to be translated",
+            "read a file again before an edit when the parent may have changed it",
+            "its changes stay in the worktree"
+          ]
+        },
+        "environmentUpdate": [
+          "# Environment update",
+          " - Primary working directory: {ws}\\.claude\\worktrees\\agent-{agentId} (was {ws})",
+          "{guidance, 146 characters}",
+          "{guidance, 543 characters}",
+          " - Additional working directories added:",
+          "  - {ws}\\.claude\\worktrees\\agent-{agentId}"
+        ]
+      },
+      "resumed": {
+        "requestSeq": 12,
+        "environmentUpdate": [
+          "# Environment update",
+          " - Primary working directory: {ws} (was {ws}\\.claude\\worktrees\\agent-{agentId})",
+          "{guidance, 61 characters}",
+          " - Additional working directories removed:",
+          "  - {ws}\\.claude\\worktrees\\agent-{agentId}"
+        ]
+      },
+      "gitAfterExit": {
+        "worktreeList": [
+          "worktree {wsSlash}",
+          "HEAD {head}",
+          "branch refs/heads/main"
+        ],
+        "branches": [
+          "main"
+        ],
+        "worktreeFolders": {}
+      },
+      "steps": [
+        {
+          "label": "hello",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "launched",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● fork(Side task)",
+            "15": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "17": "● LAUNCHED_DONE",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "32": "{pad100}◐ medium · /effort",
+            "33": "{ruleFullWidth}",
+            "34": "❯ ",
+            "35": "{ruleFullWidth}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ fork  Side task{pad97}2s"
+          }
+        },
+        {
+          "label": "ended",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● fork(Side task)",
+            "15": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "17": "● LAUNCHED_DONE",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "21": "● Agent \"Side task\" finished · 11s",
+            "23": "● MAIN_AFTER",
+            "25": "✻ {verb} for 12s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        }
+      ]
+    },
+    {
+      "case": "resume-plain-clean",
+      "note": "The same for a general-purpose sub-agent.",
+      "runs": 2,
+      "env": {},
+      "agentCall": {
+        "id": "toolu_t78_agent",
+        "name": "Agent",
+        "input": {
+          "description": "Side task",
+          "prompt": "CHILD_ONE: do the task.",
+          "isolation": "worktree"
+        }
+      },
+      "requests": [
+        {
+          "seq": 2,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 4,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 5,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 6,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Read",
+            "Skill",
+            "ToolSearch",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 7,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system"
+          ]
+        },
+        {
+          "seq": 8,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 10,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 11,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 12,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system"
+          ]
+        },
+        {
+          "seq": 13,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 14,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 15,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        }
+      ],
+      "results": [
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t78_agent",
+          "isError": false,
+          "launched": true,
+          "firstWords": "Async agent launched successfully.",
+          "keys": [
+            "agentId",
+            "output_file"
+          ],
+          "outputFile": "{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output"
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t78_look",
+          "isError": false,
+          "content": "{wsPosix}/.claude/worktrees/agent-{agentId}\nworktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/agent-{agentId}\nHEAD {head}\nbranch refs/heads/worktree-agent-{agentId}\nlocked claude agent agent-{agentId} (pid {pid})"
+        },
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t78_load",
+          "isError": false,
+          "content": "tool_reference SendMessage"
+        },
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t78_send",
+          "isError": false,
+          "keys": [
+            "success",
+            "message",
+            "resumedAgentId",
+            "pin"
+          ]
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t78_look2",
+          "isError": false,
+          "content": "{wsPosix}\nworktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main"
+        }
+      ],
+      "notices": [
+        {
+          "conversation": "main",
+          "beforeNotification": "{512 characters}",
+          "text": "<task-notification>\n<task-id>{agentId}</task-id>\n<tool-use-id>toolu_t78_agent</tool-use-id>\n<output-file>{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output</output-file>\n<status>completed</status>\n<summary>Agent \"Side task\" finished</summary>\n<note>{196 characters}</note>\n<result>CHILD_REPORT</result>\n<usage><subagent_tokens>17</subagent_tokens><tool_uses>1</tool_uses><duration_ms>{ms}</duration_ms></usage>\n</task-notification>"
+        },
+        {
+          "conversation": "main",
+          "beforeNotification": "{512 characters}",
+          "text": "<task-notification>\n<task-id>{agentId}</task-id>\n<tool-use-id>toolu_t78_send</tool-use-id>\n<output-file>{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output</output-file>\n<status>completed</status>\n<summary>Agent \"Side task\" finished</summary>\n<note>{196 characters}</note>\n<result>CHILD_REPORT_2</result>\n<usage><subagent_tokens>17</subagent_tokens><tool_uses>2</tool_uses><duration_ms>{ms}</duration_ms></usage>\n</task-notification>"
+        }
+      ],
+      "resumed": {
+        "requestSeq": 12,
+        "environmentUpdate": [
+          "# Environment update",
+          " - Primary working directory: {ws} (was {ws}\\.claude\\worktrees\\agent-{agentId})",
+          "{guidance, 61 characters}",
+          " - Additional working directories removed:",
+          "  - {ws}\\.claude\\worktrees\\agent-{agentId}"
+        ]
+      },
+      "gitAfterExit": {
+        "worktreeList": [
+          "worktree {wsSlash}",
+          "HEAD {head}",
+          "branch refs/heads/main"
+        ],
+        "branches": [
+          "main"
+        ],
+        "worktreeFolders": {}
+      },
+      "steps": [
+        {
+          "label": "hello",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "launched",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "17": "● LAUNCHED_DONE",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "33": "{ruleFullWidth}",
+            "34": "❯ ",
+            "35": "{ruleFullWidth}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Side task{pad86}3s"
+          }
+        },
+        {
+          "label": "ended",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "17": "● LAUNCHED_DONE",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "21": "● Agent \"Side task\" finished · 15s",
+            "23": "● MAIN_AFTER",
+            "25": "✻ {verb} for 17s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        }
+      ]
+    },
+    {
+      "case": "nested-worktree",
+      "note": "The sub-agent in a worktree of its own calls Agent without isolation: that one works in the same worktree, and its first request has the same environment. Nothing changed, yet the folder and the branch stay, still locked, and the notice names them: the sub-agent had ended its first Turn before the one it launched came back.",
+      "runs": 2,
+      "env": {},
+      "agentCall": {
+        "id": "toolu_t78_agent",
+        "name": "Agent",
+        "input": {
+          "description": "Side task",
+          "prompt": "CHILD_ONE: do the task.",
+          "isolation": "worktree"
+        }
+      },
+      "requests": [
+        {
+          "seq": 2,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 4,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 5,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 6,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Read",
+            "Skill",
+            "ToolSearch",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 7,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system"
+          ]
+        },
+        {
+          "seq": 8,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 9,
+          "conversation": "NESTED_PLAIN",
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Read",
+            "Skill",
+            "ToolSearch",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 10,
+          "conversation": "NESTED_PLAIN",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system"
+          ]
+        },
+        {
+          "seq": 11,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 12,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        }
+      ],
+      "results": [
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t78_agent",
+          "isError": false,
+          "launched": true,
+          "firstWords": "Async agent launched successfully.",
+          "keys": [
+            "agentId",
+            "output_file"
+          ],
+          "outputFile": "{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output"
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t78_look",
+          "isError": false,
+          "content": "{wsPosix}/.claude/worktrees/agent-{agentId}\nworktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/agent-{agentId}\nHEAD {head}\nbranch refs/heads/worktree-agent-{agentId}\nlocked claude agent agent-{agentId} (pid {pid})"
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t78_three",
+          "isError": false,
+          "launched": true,
+          "firstWords": "Async agent launched successfully.",
+          "keys": [
+            "agentId",
+            "output_file"
+          ],
+          "outputFile": "{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId2}.output"
+        },
+        {
+          "conversation": "NESTED_PLAIN",
+          "toolUseId": "toolu_t78_look2",
+          "isError": false,
+          "content": "{wsPosix}/.claude/worktrees/agent-{agentId}\nworktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/agent-{agentId}\nHEAD {head}\nbranch refs/heads/worktree-agent-{agentId}\nlocked claude agent agent-{agentId} (pid {pid})"
+        }
+      ],
+      "notices": [
+        {
+          "conversation": "CHILD_ONE",
+          "beforeNotification": "{512 characters}",
+          "text": "<task-notification>\n<task-id>{agentId2}</task-id>\n<tool-use-id>toolu_t78_three</tool-use-id>\n<output-file>{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId2}.output</output-file>\n<status>completed</status>\n<summary>Agent \"Nested task\" finished</summary>\n<note>{196 characters}</note>\n<result>NESTED_REPORT</result>\n<usage><subagent_tokens>17</subagent_tokens><tool_uses>1</tool_uses><duration_ms>{ms}</duration_ms></usage>\n</task-notification>"
+        },
+        {
+          "conversation": "main",
+          "beforeNotification": "{512 characters}",
+          "text": "<task-notification>\n<task-id>{agentId}</task-id>\n<output-file>{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output</output-file>\n<status>completed</status>\n<summary>Agent \"Side task\" finished</summary>\n<note>{196 characters}</note>\n<result>CHILD_REPORT_2</result>\n<usage><subagent_tokens>17</subagent_tokens><tool_uses>2</tool_uses><duration_ms>{ms}</duration_ms></usage>\n<worktree><worktreePath>{ws}\\.claude\\worktrees\\agent-{agentId}</worktreePath><worktreeBranch>worktree-agent-{agentId}</worktreeBranch></worktree>\n</task-notification>"
+        }
+      ],
+      "gitAfterExit": {
+        "worktreeList": [
+          "worktree {wsSlash}",
+          "HEAD {head}",
+          "branch refs/heads/main",
+          "worktree {wsSlash}/.claude/worktrees/agent-{agentId}",
+          "HEAD {head}",
+          "branch refs/heads/worktree-agent-{agentId}",
+          "locked claude agent agent-{agentId} (pid {pid})"
+        ],
+        "branches": [
+          "main",
+          "worktree-agent-{agentId}"
+        ],
+        "worktreeFolders": {
+          "agent-{agentId}": [
+            ".git",
+            "README.md"
+          ]
+        }
+      },
+      "steps": [
+        {
+          "label": "hello",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "label": "launched",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "17": "● LAUNCHED_DONE",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "33": "{ruleFullWidth}",
+            "34": "❯ ",
+            "35": "{ruleFullWidth}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Side task{pad72}2s · ↓ 17 tokens"
+          }
+        },
+        {
+          "label": "ended",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "17": "● LAUNCHED_DONE",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "21": "● Agent \"Side task\" finished · 11s",
+            "23": "● MAIN_AFTER",
+            "25": "✻ {verb} for 18s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        }
+      ],
+      "nested": {
+        "environment": [
+          " - Primary working directory: {ws}\\.claude\\worktrees\\agent-{agentId}",
+          "{guidance, 146 characters}",
+          "{guidance, 543 characters}",
+          "{guidance, 28 characters}",
+          " - Additional working directories:",
+          "  - {ws}\\.claude\\worktrees\\agent-{agentId}"
+        ],
+        "environmentIsItsLaunchers": true
+      }
+    },
+    {
+      "case": "worktree-failed",
+      "note": "The sub-agent writes made.txt, then each further request of it is refused: folder and branch stay, and the notice of its failure names both.",
+      "runs": 4,
+      "env": {},
+      "agentCall": {
+        "id": "toolu_t78_agent",
+        "name": "Agent",
+        "input": {
+          "description": "Side task",
+          "prompt": "CHILD_ONE: do the task.",
+          "isolation": "worktree"
+        }
+      },
+      "requests": [
+        {
+          "seq": 2,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "AskUserQuestion",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 4,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 5,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 6,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system"
+          ],
+          "toolsOffered": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Read",
+            "Skill",
+            "ToolSearch",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "agentOfferIsTheFirstRequests": true
+        },
+        {
+          "seq": 7,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system"
+          ]
+        },
+        {
+          "seq": 8,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 9,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 10,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system",
+            "assistant",
+            "user"
+          ]
+        },
+        {
+          "seq": 11,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system"
+          ]
+        },
+        {
+          "seq": 12,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system"
+          ]
+        },
+        {
+          "seq": 13,
+          "conversation": "CHILD_ONE",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system"
+          ]
+        },
+        {
+          "seq": 14,
+          "conversation": "main",
+          "roles": [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+          ]
+        }
+      ],
+      "results": [
+        {
+          "conversation": "main",
+          "toolUseId": "toolu_t78_agent",
+          "isError": false,
+          "launched": true,
+          "firstWords": "Async agent launched successfully.",
+          "keys": [
+            "agentId",
+            "output_file"
+          ],
+          "outputFile": "{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output"
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t78_look",
+          "isError": false,
+          "content": "{wsPosix}/.claude/worktrees/agent-{agentId}\nworktree {wsSlash}\nHEAD {head}\nbranch refs/heads/main\n\nworktree {wsSlash}/.claude/worktrees/agent-{agentId}\nHEAD {head}\nbranch refs/heads/worktree-agent-{agentId}\nlocked claude agent agent-{agentId} (pid {pid})"
+        },
+        {
+          "conversation": "CHILD_ONE",
+          "toolUseId": "toolu_t78_write",
+          "isError": false,
+          "content": "(Bash completed with no output)"
+        }
+      ],
+      "notices": [
+        {
+          "conversation": "main",
+          "beforeNotification": "{512 characters}",
+          "text": "<task-notification>\n<task-id>{agentId}</task-id>\n<tool-use-id>toolu_t78_agent</tool-use-id>\n<output-file>{run}\\temp\\claude\\{hash}\\{session}\\tasks\\{agentId}.output</output-file>\n<status>failed</status>\n<summary>Agent \"Side task\" failed: Agent terminated early due to an API error: API Error: 400 the last request is refused (error type unknown, HTTP 400, request id req_mock_000013, model sent to the API: claude-opus-5-5)</summary>\n<note>{196 characters}</note>\n<worktree><worktreePath>{ws}\\.claude\\worktrees\\agent-{agentId}</worktreePath><worktreeBranch>worktree-agent-{agentId}</worktreeBranch></worktree>\n</task-notification>"
+        }
+      ],
+      "gitAfterExit": {
+        "worktreeList": [
+          "worktree {wsSlash}",
+          "HEAD {head}",
+          "branch refs/heads/main",
+          "worktree {wsSlash}/.claude/worktrees/agent-{agentId}",
+          "HEAD {head}",
+          "branch refs/heads/worktree-agent-{agentId}"
+        ],
+        "branches": [
+          "main",
+          "worktree-agent-{agentId}"
+        ],
+        "worktreeFolders": {
+          "agent-{agentId}": [
+            ".git",
+            "README.md",
+            "made.txt"
+          ]
+        }
+      },
+      "steps": [
+        {
+          "label": "hello",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "35": "{pad100}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "label": "launched",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "17": "● LAUNCHED_DONE",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "33": "{ruleFullWidth}",
+            "34": "❯ ",
+            "35": "{ruleFullWidth}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Side task{pad86}2s"
+          }
+        },
+        {
+          "label": "ended",
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● HELLO_DONE",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Delegate it.",
+            "14": "● Agent(Side task)",
+            "15": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "17": "● LAUNCHED_DONE",
+            "19": "✻ Waiting for 1 background agent to finish",
+            "21": "● Agent \"Side task\" failed: Agent terminated early due to an API error: API Error: 400 the last request is refused",
+            "22": "  (error type unknown, HTTP 400, request id req_mock_000013, model sent to the API: claude-opus-5-5)",
+            "24": "● MAIN_AFTER",
+            "26": "✻ {verb} for 11s · done {clock}",
+            "33": "{ruleFullWidth}",
+            "34": "❯ ",
+            "35": "{ruleFullWidth}",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  Side task{pad63}failed · 9s · ↓ 17 tokens"
+          }
+        }
+      ]
+    }
+  ],
+  "identity": {
+    "undecided": {
+      "paths": "The worktree folder, its lock reason and the file CLAUDE_BASE carry the comparator's name; Ryuzi's spellings are those of ADR 0087.",
+      "prose": "The tool's description, the fork's directive and worktree note, and the text around a launch and a notification are recorded by facts and lengths, not copied (ADR 0025, ADR 0079)."
+    }
+  },
+  "normalizations": [
+    "{run} is the run directory, {ws} = {run}\\ws, {wsSlash} the same with forward slashes and {wsPosix} its Git Bash spelling. {agentId} is the sub-agent's ID (a and 16 hexadecimal digits), {agentId2} a second one's, {head} the repository's commit, {pid} the comparator's process ID, {hash} and {session} the folders of the temporary directory, {ms} a duration.",
+    "Rows are the snapshot's from row 6 on that are not blank, counted from 0, trailing spaces removed. {ruleFullWidth} is 120 '─', {padN} N spaces, {clock} the displayed time, {verb} and {spinner} the changing words of the finished and the running row. Durations are observations. The tip row is left out.",
+    "requests are the main Model's in the order they arrived, title requests left out, seq as the mock counted them. toolsOffered is given for a conversation's first request. results are the tool results in the order they were first sent; a launch's and a hand-back's text is given by its opening words and keys. descriptionChars counts characters.",
+    "A text given as {N characters} is the comparator's prose. fork.after lists the messages after the conversation up to the fork's call."
+  ],
+  "coverage": "Two runs of each case, which agreed on everything but durations, the clock, the words of the spinner and of the finished row, the blinking bullet of a running call, the hints of rows 35 and 39 and the order of requests sent at once. Not covered: a sub-agent that commits in its worktree or is stopped in it; a worktree that cannot be made; a WorktreeCreate hook; keys typed while the worktree is made; the detailed transcript; teammates with isolation or the fork type; a fork that asks for permission.",
+  "static": "chunk-apeq4vjx.js: the fork type is on by default and off with the variable false or in coordinator mode (`Poo`). chunk-g998fret.js: `Io` refuses isolation remote for a fork and a fork inside a fork, and the row's name is the agent type's, Agent for general-purpose (`zjs`)."
+}

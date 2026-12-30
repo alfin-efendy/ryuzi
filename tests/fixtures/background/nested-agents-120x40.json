@@ -1,0 +1,307 @@
+{
+  "case": "nested-agents-120x40",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "d30904e5-fd27-4a82-88f8-d2516693582e",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "conditions": [
+    "The comparator is Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5.",
+    "Inside a command sandbox with a loopback mock Provider and a dead proxy.",
+    "Fresh home, profile, app data and temporary directories per run. The launch sets inheritEnv to []. PATH contains only Windows system directories. The working directory is {ws}.",
+    "In {profile} the .claude.json file sets hasCompletedOnboarding to true, lastOnboardingVersion to 2.1.337, the last 20 key characters approved and hasTrustDialogAccepted true for {ws}. User settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The workspace starts empty.",
+    "Wait up to 90000 ms for “for shortcuts”, “/effort” or “shift+tab to cycle”, sleep 1500 ms and take the start snapshot (fixtures/context/tool-search-120x40.json cases[0].observed.launches[0].steps[0].rows, with the prompt spacing of fixtures/background/attach-120x40.json launches[0].steps[0].rows[37]).",
+    "Provider args describe the queue in fixture notation. Title requests get ok. Scripts are in numeric queue order. Each request number identifies the request assigned to the script. Null means unused."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "WT_SESSION": "{dummyGuid}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{temp}",
+    "TMP": "{temp}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "summary": "The outer agent launches an inner agent. Both calls return asynchronous results, including the one with run_in_background false. Only the outer call and its completion appear in the main transcript.",
+  "launches": [
+    {
+      "n": 1,
+      "label": "run-1",
+      "provider": {
+        "tool": "pymock.py",
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse",
+          "--queue-events",
+          "queue-3.sse",
+          "--queue-events",
+          "queue-4.sse",
+          "--queue-events",
+          "queue-5.sse",
+          "--queue-events",
+          "queue-6.sse",
+          "--queue-events",
+          "queue-7.sse"
+        ],
+        "scripts": [
+          {
+            "id": "msg_toolu_ag_nest_1",
+            "toolUse": {
+              "id": "toolu_ag_nest_1",
+              "name": "Agent",
+              "input": {
+                "description": "Outer agent",
+                "prompt": "Spawn a nested agent.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true
+              }
+            },
+            "request": 2
+          },
+          { "id": "msg_ag_nest_main1", "text": "NEST_LAUNCHED", "request": 3 },
+          {
+            "id": "msg_toolu_ag_nest_sub1",
+            "toolUse": {
+              "id": "toolu_ag_nest_sub1",
+              "name": "Agent",
+              "input": {
+                "description": "Inner agent",
+                "prompt": "Say NESTED_DONE.",
+                "subagent_type": "general-purpose",
+                "run_in_background": false
+              }
+            },
+            "request": 4
+          },
+          { "id": "msg_ag_nest_4", "text": "NEST_R4", "request": 5 },
+          { "id": "msg_ag_nest_5", "text": "NEST_R5", "request": 6 },
+          { "id": "msg_ag_nest_6", "text": "NEST_R6", "request": 7 },
+          { "id": "msg_ag_nest_7", "text": "NEST_R7", "request": 8 }
+        ]
+      },
+      "steps": [
+        {
+          "label": "after-nest",
+          "input": [
+            { "text": "Run nested sub-agent." },
+            { "keys": ["Enter"] },
+            { "sleepMs": 10000 }
+          ],
+          "rows": {
+            "6": "❯ Run nested sub-agent.",
+            "8": "● Agent(Outer agent)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● NEST_LAUNCHED",
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "● Agent \"Outer agent\" finished · 0s",
+            "17": "● NEST_R7",
+            "19": "✻ Cooked for 0s · done {clock}",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        },
+        {
+          "label": "exit",
+          "input": [
+            { "keys": ["Ctrl+C"] },
+            { "keys": ["Ctrl+C"] },
+            { "waitExit": true, "timeoutMs": 20000 }
+          ],
+          "exitCode": 0
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "requests": {
+      "titles": "Request 1 (222 characters) follows fixtures/background/bg-launch-piped.json expected.requests[1], with the corresponding submitted prompt in messages[0].content[0] and system[0..2] lengths 70, 57, 3059.",
+      "main": "Every non-title request streams claude-opus-5-5. The main tool order follows fixtures/authorization/plan-mode-questions-120x40.json provider.tools.",
+      "subagentTools": ["Agent", "Bash", "Edit", "Glob", "Grep", "Read", "Skill", "ToolSearch", "DeferredToolPlaceholder", "Write"],
+      "prose": {
+        "main": "The lengths of system[0..2] are 70, 57, 7378. messages[1] has 10363 characters.",
+        "subagent": "The lengths of system[0..2] are 91, 62, 3096. messages[1] has 7594 characters.",
+        "initial": "All non-title requests have a 580-character reminder at messages[0].content[0]. The system message at index 1 has one text block on first use and string content in later requests for that conversation.",
+        "descriptions": "See expected.descriptionLengths for each offered tool."
+      },
+      "order": [
+        "1 title as in expected.requests.titles",
+        "2 main, user message 0 block 1 holds Run nested sub-agent.",
+        "3 main, assistant message 2 block 0 replays the outer call. User message 3 holds its launch result.",
+        "4 outer, user message 0 block 1 holds Spawn a nested agent.",
+        "5 outer, assistant message 2 block 0 replays the inner call. User message 3 holds its launch result. System message 4 block 0 has 2709 characters.",
+        "6 inner, user message 0 block 1 holds Say NESTED_DONE.",
+        "7 outer, system message 4 now has string content. Assistant message 5 block 0 holds NEST_R4. User message 6 reports the inner result NEST_R5.",
+        "8 main, assistant message 4 block 0 holds NEST_LAUNCHED. User message 5 reports the outer result NEST_R6. The reply is NEST_R7."
+      ]
+    },
+    "agentInput": {
+      "properties": {
+        "description": "string",
+        "prompt": "string",
+        "subagent_type": "string",
+        "model": "string",
+        "effort": "string",
+        "isolation": "string"
+      },
+      "required": ["description", "prompt"],
+      "additionalProperties": false,
+      "note": "Neither Agent definition lists run_in_background. Both queued calls include that boolean."
+    },
+    "toolResults": [
+      {
+        "request": 3,
+        "message": 3,
+        "block": 0,
+        "tool_use_id": "toolu_ag_nest_1",
+        "type": "tool_result",
+        "content": [
+          {
+            "type": "text",
+            "length": 1100,
+            "reference": "fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json cases[2].expect.toolResult"
+          }
+        ]
+      },
+      {
+        "request": 5,
+        "message": 3,
+        "block": 0,
+        "tool_use_id": "toolu_ag_nest_sub1",
+        "type": "tool_result",
+        "content": [
+          {
+            "type": "text",
+            "length": 1100,
+            "reference": "fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json cases[2].expect.toolResult"
+          }
+        ]
+      }
+    ],
+    "notifications": [
+      {
+        "request": 7,
+        "message": 6,
+        "block": 0,
+        "type": "text",
+        "length": 1258,
+        "markers": [
+          "<system-reminder>",
+          "[SYSTEM NOTIFICATION - NOT USER INPUT]",
+          "<task-notification>",
+          "toolu_ag_nest_sub1",
+          "completed",
+          "Agent \"Inner agent\" finished",
+          "NEST_R5"
+        ],
+        "noteLength": 196
+      },
+      {
+        "request": 8,
+        "message": 5,
+        "block": 0,
+        "type": "text",
+        "length": 1212,
+        "markers": [
+          "<system-reminder>",
+          "[SYSTEM NOTIFICATION - NOT USER INPUT]",
+          "<task-notification>",
+          "completed",
+          "Agent \"Outer agent\" finished",
+          "NEST_R6"
+        ],
+        "noteLength": 196
+      }
+    ],
+    "notice": "The outer completion in request 8 has no tool-use-id element. The inner completion carries the inner call ID.",
+    "files": {
+      "workspace": "no entries",
+      "profile": "fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json cases[2].expect.files for each agent. The .meta.json values follow.",
+      "metadata": [
+        {
+          "agentType": "general-purpose",
+          "isBuiltIn": true,
+          "launchedWithDefaults": true,
+          "description": "Inner agent",
+          "toolUseId": "toolu_ag_nest_sub1",
+          "parentAgentId": "{outerId}",
+          "spawnDepth": 2,
+          "requestShape": "background",
+          "requestNonInteractive": true,
+          "model": "claude-opus-5-5",
+          "modelNotNamed": true,
+          "pickedEffortModel": "claude-opus-5-5",
+          "finished": true
+        },
+        {
+          "agentType": "general-purpose",
+          "isBuiltIn": true,
+          "launchedWithDefaults": true,
+          "description": "Outer agent",
+          "toolUseId": "toolu_ag_nest_1",
+          "spawnDepth": 1,
+          "requestShape": "background",
+          "requestNonInteractive": true,
+          "model": "claude-opus-5-5",
+          "pickedEffortModel": "claude-opus-5-5",
+          "modelNotNamed": true,
+          "finished": true
+        }
+      ],
+      "temp": "Each corresponding .output file is empty."
+    },
+    "descriptionLengths": {
+      "Agent": [3047, 42, 33, 50, 358, 341, 221],
+      "AskUserQuestion": [2083, 41, 247, 104, 228, 130, 131, 207, 122, 50, 108, 74, 50, 77, 122],
+      "Bash": [2669, 22, 70, 926, 50, 90],
+      "Edit": [360, 39, 19, 63, 53],
+      "Glob": [140, 39, 268],
+      "Grep": [477, 61, 80, 76, 246, 102, 101, 18, 112, 106, 31, 187, 125, 303, 140, 118],
+      "ListAgents": [1433, 41, 41, 96],
+      "Read": [790, 37, 92, 83, 113, 281],
+      "ReportFindings": [574, 30, 60, 48, 37, 23, 96, 42, 110, 166, 57, 78],
+      "ScheduleWakeup": [3396, 98, 136, 355, 154, 307],
+      "Skill": [1417, 71, 32],
+      "ToolSearch": [952, 99, 48],
+      "Workflow": [3496, 207, 105, 68, 62, 280, 329, 568],
+      "DeferredToolPlaceholder": [83],
+      "Write": [240, 71, 32]
+    },
+    "identity": {
+      "undecided": {
+        "product": "Claude Code in the launch conditions and in the referenced header at row 1. Row 2 shows Opus 5.5. The Model IDs are recorded as sent."
+      }
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws subdirectory, {profile} its profile and {temp} its temp directory. {mockPort} and {proxyPort} are loopback ports, {dummyKey} the dummy credential, {dummyGuid} the WT_SESSION value and {sshStub} the Git SSH stub command.",
+    "Requests count from 1 including titles. Message, block and row numbers start at 0. Lengths count Unicode characters before substitutions. Tool results omit cache_control. Tool result locations give their first appearance. Later requests in the same conversation retain them at those indices.",
+    "Rows are selected from the snapshots with trailing ordinary spaces removed. U+00A0 is retained. {clock} replaces the displayed time. Durations, spinner glyphs and verbs are observations.",
+    "{outerId} is the outer agent ID in the inner metadata.",
+    "Each descriptionLengths array gives tools[name].description first and then the description fields under its input_schema in captured depth-first order. These lengths apply to each request offering that name."
+  ],
+  "coverage": "One run of ag-nested. One level of nesting with general-purpose agents. Further nesting was not measured."
+}

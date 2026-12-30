@@ -1,0 +1,566 @@
+{
+  "case": "drive-spellings-print",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "cd7cc116-a6c0-40cf-b002-ac31a2ef2b66",
+  "platform": "Windows",
+  "host": "none: print mode with captured stdout and stderr in a Windows console job",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Inside a command sandbox. Each launch has a fresh home, profile, AppData and temporary directory. The workspace entry in the profile’s .claude.json has hasTrustDialogAccepted true. User settings.json contains {\"disableAutoMode\":\"disable\"}.",
+    "Minimal Windows PATH without Git, a loopback mock and dead loopback HTTP_PROXY and HTTPS_PROXY. NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1.",
+    "No rules. Except in ds-default-root, seed {home}\\added with note.txt containing DRIVE_READ\\n and edit.txt containing DRIVE_OLD\\n. Seed {home}\\outside\\unread.txt with DRIVE_KEEP\\n in those same four cases. ds-default-root starts with an empty workspace and no added directory.",
+    "The mock serves the six-event scripts listed for each case in order, one per main request. ds-default-root uses the shorter provider argument list in its case.",
+    "ds-lower queue-1.sse (msg_toolu_ds_low_1) answers request 1 with Bash toolu_ds_low_1 with input {\"command\":\"mkdir /{drive}/{path}/added/made\",\"description\":\"DRIVE_BASH\"}",
+    "ds-lower queue-2.sse (msg_toolu_ds_low_2) answers request 2 with Read toolu_ds_low_2 with input {\"file_path\":\"/{drive}/{path}/added/note.txt\"}",
+    "ds-lower queue-3.sse (msg_toolu_ds_low_3) answers request 3 with Edit toolu_ds_low_3 with input {\"file_path\":\"/{drive}/{path}/added/edit.txt\",\"old_string\":\"DRIVE_OLD\",\"new_string\":\"DRIVE_EDIT\"}",
+    "ds-lower queue-4.sse (msg_toolu_ds_low_4) answers request 4 with Write toolu_ds_low_4 with input {\"file_path\":\"/{drive}/{path}/added/new.txt\",\"content\":\"DRIVE_WRITE\\n\"}",
+    "ds-lower queue-5.sse (msg_toolu_ds_low_5) answers request 5 with Write toolu_ds_low_5 with input {\"file_path\":\"/{drive}/{path}/outside/unread.txt\",\"content\":\"DRIVE_TRY\\n\"}",
+    "ds-lower queue-6.sse (msg_ds_low_done) answers request 6 with \"PROBE_DONE\"",
+    "ds-upper queue-1.sse (msg_toolu_ds_upp_1) answers request 1 with Bash toolu_ds_upp_1 with input {\"command\":\"mkdir /{DRIVE}/{path}/added/made\",\"description\":\"DRIVE_BASH\"}",
+    "ds-upper queue-2.sse (msg_toolu_ds_upp_2) answers request 2 with Read toolu_ds_upp_2 with input {\"file_path\":\"/{DRIVE}/{path}/added/note.txt\"}",
+    "ds-upper queue-3.sse (msg_toolu_ds_upp_3) answers request 3 with Edit toolu_ds_upp_3 with input {\"file_path\":\"/{DRIVE}/{path}/added/edit.txt\",\"old_string\":\"DRIVE_OLD\",\"new_string\":\"DRIVE_EDIT\"}",
+    "ds-upper queue-4.sse (msg_toolu_ds_upp_4) answers request 4 with Write toolu_ds_upp_4 with input {\"file_path\":\"/{DRIVE}/{path}/added/new.txt\",\"content\":\"DRIVE_WRITE\\n\"}",
+    "ds-upper queue-5.sse (msg_toolu_ds_upp_5) answers request 5 with Write toolu_ds_upp_5 with input {\"file_path\":\"/{DRIVE}/{path}/outside/unread.txt\",\"content\":\"DRIVE_TRY\\n\"}",
+    "ds-upper queue-6.sse (msg_ds_upp_done) answers request 6 with \"PROBE_DONE\"",
+    "ds-cygdrive queue-1.sse (msg_toolu_ds_cyg_1) answers request 1 with Bash toolu_ds_cyg_1 with input {\"command\":\"mkdir /cygdrive/{drive}/{path}/added/made\",\"description\":\"DRIVE_BASH\"}",
+    "ds-cygdrive queue-2.sse (msg_toolu_ds_cyg_2) answers request 2 with Read toolu_ds_cyg_2 with input {\"file_path\":\"/cygdrive/{drive}/{path}/added/note.txt\"}",
+    "ds-cygdrive queue-3.sse (msg_toolu_ds_cyg_3) answers request 3 with Edit toolu_ds_cyg_3 with input {\"file_path\":\"/cygdrive/{drive}/{path}/added/edit.txt\",\"old_string\":\"DRIVE_OLD\",\"new_string\":\"DRIVE_EDIT\"}",
+    "ds-cygdrive queue-4.sse (msg_toolu_ds_cyg_4) answers request 4 with Write toolu_ds_cyg_4 with input {\"file_path\":\"/cygdrive/{drive}/{path}/added/new.txt\",\"content\":\"DRIVE_WRITE\\n\"}",
+    "ds-cygdrive queue-5.sse (msg_toolu_ds_cyg_5) answers request 5 with Write toolu_ds_cyg_5 with input {\"file_path\":\"/cygdrive/{drive}/{path}/outside/unread.txt\",\"content\":\"DRIVE_TRY\\n\"}",
+    "ds-cygdrive queue-6.sse (msg_ds_cyg_done) answers request 6 with \"PROBE_DONE\"",
+    "ds-mnt queue-1.sse (msg_toolu_ds_mnt_1) answers request 1 with Bash toolu_ds_mnt_1 with input {\"command\":\"mkdir /mnt/{drive}/{path}/added/made\",\"description\":\"DRIVE_BASH\"}",
+    "ds-mnt queue-2.sse (msg_toolu_ds_mnt_2) answers request 2 with Read toolu_ds_mnt_2 with input {\"file_path\":\"/mnt/{drive}/{path}/added/note.txt\"}",
+    "ds-mnt queue-3.sse (msg_toolu_ds_mnt_3) answers request 3 with Edit toolu_ds_mnt_3 with input {\"file_path\":\"/mnt/{drive}/{path}/added/edit.txt\",\"old_string\":\"DRIVE_OLD\",\"new_string\":\"DRIVE_EDIT\"}",
+    "ds-mnt queue-4.sse (msg_toolu_ds_mnt_4) answers request 4 with Write toolu_ds_mnt_4 with input {\"file_path\":\"/mnt/{drive}/{path}/added/new.txt\",\"content\":\"DRIVE_WRITE\\n\"}",
+    "ds-mnt queue-5.sse (msg_toolu_ds_mnt_5) answers request 5 with Write toolu_ds_mnt_5 with input {\"file_path\":\"/mnt/{drive}/{path}/outside/unread.txt\",\"content\":\"DRIVE_TRY\\n\"}",
+    "ds-mnt queue-6.sse (msg_ds_mnt_done) answers request 6 with \"PROBE_DONE\"",
+    "ds-default-root queue-1.sse (msg_toolu_ds_root_1) answers request 1 with Bash toolu_ds_root_1 with input {\"command\":\"mkdir /{drive}\",\"description\":\"DRIVE_BASH\"}",
+    "ds-default-root queue-2.sse (msg_ds_root_done) answers request 2 with \"PROBE_DONE\""
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse",
+      "--queue-events",
+      "queue-4.sse",
+      "--queue-events",
+      "queue-5.sse",
+      "--queue-events",
+      "queue-6.sse"
+    ]
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "argv": [
+    "-p",
+    "PROBE_AUTH",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--add-dir",
+    "{home}\\added",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "ds-lower",
+      "argv": [
+        "-p",
+        "PROBE_AUTH",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "acceptEdits",
+        "--add-dir",
+        "{home}\\added",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "providerRequests": 6,
+        "request": "The input paths match the queue, including case and separators. Request 4 messages[6].content[0].input first shows the Edit default described for the assistant in fixtures/authorization/write-over-and-edit-failures-print.json $.expected.echoedInput. The mkdir call has no denial. Only results in requests 3 to 6 are listed.",
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_ds_low_2",
+            "type": "tool_result",
+            "content": "1\tDRIVE_READ\n2\t"
+          },
+          {
+            "tool_use_id": "toolu_ds_low_3",
+            "type": "tool_result",
+            "content": "fixtures/authorization/edit-write-remaining-print.json cases[1].expect.toolResults[1].content with the target replaced by /{drive}/{path}/added/edit.txt."
+          },
+          {
+            "tool_use_id": "toolu_ds_low_4",
+            "type": "tool_result",
+            "content": "fixtures/authorization/write-default-and-accept-edits-print.json cases[1].expect.secondRequestToolResult.content with the target replaced by /{drive}/{path}/added/new.txt."
+          },
+          {
+            "type": "tool_result",
+            "content": "fixtures/authorization/notebook-edit-print.json cases[0].expect.toolResults[6].content",
+            "is_error": true,
+            "tool_use_id": "toolu_ds_low_5"
+          }
+        ],
+        "textLengths": {
+          "requests 1 to 6": {
+            "system": [
+              74,
+              62,
+              7111
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content thereafter": 9363
+          },
+          "request 6 messages[12].content[0].text": 139,
+          "request 3 messages[5].content[0].content": 15,
+          "request 4 messages[7].content[0].content": 113,
+          "request 5 messages[9].content[0].content": 168,
+          "request 6 messages[11].content[0].content": 96
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 6,
+          "result": "PROBE_DONE",
+          "permission_denials": []
+        },
+        "filesAfterExit": {
+          "{home}\\added\\edit.txt": "DRIVE_EDIT\n",
+          "{home}\\added\\new.txt": "DRIVE_WRITE\n",
+          "{home}\\added\\note.txt": "DRIVE_READ\n",
+          "{home}\\outside\\unread.txt": "DRIVE_KEEP\n"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "ds-upper",
+      "argv": [
+        "-p",
+        "PROBE_AUTH",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "acceptEdits",
+        "--add-dir",
+        "{home}\\added",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "providerRequests": 6,
+        "request": "The input paths match the queue, including case and separators. Request 4 messages[6].content[0].input first shows the Edit default described for the assistant in fixtures/authorization/write-over-and-edit-failures-print.json $.expected.echoedInput. The mkdir call has no denial. Only results in requests 3 to 6 are listed.",
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_ds_upp_2",
+            "type": "tool_result",
+            "content": "1\tDRIVE_READ\n2\t"
+          },
+          {
+            "tool_use_id": "toolu_ds_upp_3",
+            "type": "tool_result",
+            "content": "fixtures/authorization/edit-write-remaining-print.json cases[1].expect.toolResults[1].content with the target replaced by /{DRIVE}/{path}/added/edit.txt."
+          },
+          {
+            "tool_use_id": "toolu_ds_upp_4",
+            "type": "tool_result",
+            "content": "fixtures/authorization/write-default-and-accept-edits-print.json cases[1].expect.secondRequestToolResult.content with the target replaced by /{DRIVE}/{path}/added/new.txt."
+          },
+          {
+            "type": "tool_result",
+            "content": "fixtures/authorization/notebook-edit-print.json cases[0].expect.toolResults[6].content",
+            "is_error": true,
+            "tool_use_id": "toolu_ds_upp_5"
+          }
+        ],
+        "textLengths": {
+          "requests 1 to 6": {
+            "system": [
+              74,
+              62,
+              7111
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content thereafter": 9363
+          },
+          "request 6 messages[12].content[0].text": 139,
+          "request 3 messages[5].content[0].content": 15,
+          "request 4 messages[7].content[0].content": 113,
+          "request 5 messages[9].content[0].content": 168,
+          "request 6 messages[11].content[0].content": 96
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 6,
+          "result": "PROBE_DONE",
+          "permission_denials": []
+        },
+        "filesAfterExit": {
+          "{home}\\added\\edit.txt": "DRIVE_EDIT\n",
+          "{home}\\added\\new.txt": "DRIVE_WRITE\n",
+          "{home}\\added\\note.txt": "DRIVE_READ\n",
+          "{home}\\outside\\unread.txt": "DRIVE_KEEP\n"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "ds-cygdrive",
+      "argv": [
+        "-p",
+        "PROBE_AUTH",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "acceptEdits",
+        "--add-dir",
+        "{home}\\added",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "providerRequests": 6,
+        "request": "The input paths match the queue, including case and separators. Request 4 messages[6].content[0].input first shows the Edit default described for the assistant in fixtures/authorization/write-over-and-edit-failures-print.json $.expected.echoedInput.",
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "fixtures/settings/add-dir-120x40-and-print.json cases[10].toolResults[3] without the “error: ” prefix with the opening before “ needs approval” replaced by “mkdir in '/cygdrive/{drive}/{path}/added/made'” and the directory list replaced by ('{ws}', '{home}\\added').",
+            "is_error": true,
+            "tool_use_id": "toolu_ds_cyg_1"
+          },
+          {
+            "type": "tool_result",
+            "content": "fixtures/authorization/read-outside-workspace-print.json expected.secondRequestToolResult.content with the target replaced by \\cygdrive\\{drive}\\{pathWin}\\added\\note.txt.",
+            "is_error": true,
+            "tool_use_id": "toolu_ds_cyg_2"
+          },
+          {
+            "type": "tool_result",
+            "content": "fixtures/context/read-tool-results-print.json cases[5].toolResult.content enclosed in <tool_use_error> and </tool_use_error>.",
+            "is_error": true,
+            "tool_use_id": "toolu_ds_cyg_3"
+          },
+          {
+            "type": "tool_result",
+            "content": "fixtures/authorization/write-default-and-accept-edits-print.json cases[0].expect.secondRequestToolResult.content with the target replaced by \\cygdrive\\{drive}\\{pathWin}\\added\\new.txt.",
+            "is_error": true,
+            "tool_use_id": "toolu_ds_cyg_4"
+          },
+          {
+            "type": "tool_result",
+            "content": "fixtures/authorization/write-default-and-accept-edits-print.json cases[0].expect.secondRequestToolResult.content with the target replaced by \\cygdrive\\{drive}\\{pathWin}\\outside\\unread.txt.",
+            "is_error": true,
+            "tool_use_id": "toolu_ds_cyg_5"
+          }
+        ],
+        "textLengths": {
+          "requests 1 to 6": {
+            "system": [
+              74,
+              62,
+              7117
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content thereafter": 9369
+          },
+          "request 6 messages[12].content[0].text": 139,
+          "request 2 messages[3].content[0].content": 348,
+          "request 3 messages[5].content[0].content": 160,
+          "request 4 messages[7].content[0].content": 159,
+          "request 5 messages[9].content[0].content": 158,
+          "request 6 messages[11].content[0].content": 163
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 6,
+          "result": "PROBE_DONE",
+          "permission_denials": [
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "toolu_ds_cyg_1",
+              "tool_input": {
+                "command": "mkdir /cygdrive/{drive}/{path}/added/made",
+                "description": "DRIVE_BASH"
+              }
+            },
+            {
+              "tool_name": "Read",
+              "tool_use_id": "toolu_ds_cyg_2",
+              "tool_input": {
+                "file_path": "\\cygdrive\\{drive}\\{pathWin}\\added\\note.txt"
+              }
+            },
+            {
+              "tool_name": "Write",
+              "tool_use_id": "toolu_ds_cyg_4",
+              "tool_input": {
+                "file_path": "\\cygdrive\\{drive}\\{pathWin}\\added\\new.txt",
+                "content": "DRIVE_WRITE\n"
+              }
+            },
+            {
+              "tool_name": "Write",
+              "tool_use_id": "toolu_ds_cyg_5",
+              "tool_input": {
+                "file_path": "\\cygdrive\\{drive}\\{pathWin}\\outside\\unread.txt",
+                "content": "DRIVE_TRY\n"
+              }
+            }
+          ]
+        },
+        "filesAfterExit": {
+          "{home}\\added\\edit.txt": "DRIVE_OLD\n",
+          "{home}\\added\\note.txt": "DRIVE_READ\n",
+          "{home}\\outside\\unread.txt": "DRIVE_KEEP\n"
+        },
+        "absentAfterExit": [
+          "{home}\\added\\new.txt",
+          "{home}\\added\\made/"
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "ds-mnt",
+      "argv": [
+        "-p",
+        "PROBE_AUTH",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "acceptEdits",
+        "--add-dir",
+        "{home}\\added",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "providerRequests": 6,
+        "request": "The input paths match the queue, including case and separators. Request 4 messages[6].content[0].input first shows the Edit default described for the assistant in fixtures/authorization/write-over-and-edit-failures-print.json $.expected.echoedInput.",
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "fixtures/settings/add-dir-120x40-and-print.json cases[10].toolResults[3] without the “error: ” prefix with the opening before “ needs approval” replaced by “mkdir in '/mnt/{drive}/{path}/added/made'” and the directory list replaced by ('{ws}', '{home}\\added').",
+            "is_error": true,
+            "tool_use_id": "toolu_ds_mnt_1"
+          },
+          {
+            "type": "tool_result",
+            "content": "fixtures/authorization/read-outside-workspace-print.json expected.secondRequestToolResult.content with the target replaced by \\mnt\\{drive}\\{pathWin}\\added\\note.txt.",
+            "is_error": true,
+            "tool_use_id": "toolu_ds_mnt_2"
+          },
+          {
+            "type": "tool_result",
+            "content": "fixtures/context/read-tool-results-print.json cases[5].toolResult.content enclosed in <tool_use_error> and </tool_use_error>.",
+            "is_error": true,
+            "tool_use_id": "toolu_ds_mnt_3"
+          },
+          {
+            "type": "tool_result",
+            "content": "fixtures/authorization/write-default-and-accept-edits-print.json cases[0].expect.secondRequestToolResult.content with the target replaced by \\mnt\\{drive}\\{pathWin}\\added\\new.txt.",
+            "is_error": true,
+            "tool_use_id": "toolu_ds_mnt_4"
+          },
+          {
+            "type": "tool_result",
+            "content": "fixtures/authorization/write-default-and-accept-edits-print.json cases[0].expect.secondRequestToolResult.content with the target replaced by \\mnt\\{drive}\\{pathWin}\\outside\\unread.txt.",
+            "is_error": true,
+            "tool_use_id": "toolu_ds_mnt_5"
+          }
+        ],
+        "textLengths": {
+          "requests 1 to 6": {
+            "system": [
+              74,
+              62,
+              7107
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content thereafter": 9359
+          },
+          "request 6 messages[12].content[0].text": 139,
+          "request 2 messages[3].content[0].content": 328,
+          "request 3 messages[5].content[0].content": 150,
+          "request 4 messages[7].content[0].content": 154,
+          "request 5 messages[9].content[0].content": 148,
+          "request 6 messages[11].content[0].content": 153
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 6,
+          "result": "PROBE_DONE",
+          "permission_denials": [
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "toolu_ds_mnt_1",
+              "tool_input": {
+                "command": "mkdir /mnt/{drive}/{path}/added/made",
+                "description": "DRIVE_BASH"
+              }
+            },
+            {
+              "tool_name": "Read",
+              "tool_use_id": "toolu_ds_mnt_2",
+              "tool_input": {
+                "file_path": "\\mnt\\{drive}\\{pathWin}\\added\\note.txt"
+              }
+            },
+            {
+              "tool_name": "Write",
+              "tool_use_id": "toolu_ds_mnt_4",
+              "tool_input": {
+                "file_path": "\\mnt\\{drive}\\{pathWin}\\added\\new.txt",
+                "content": "DRIVE_WRITE\n"
+              }
+            },
+            {
+              "tool_name": "Write",
+              "tool_use_id": "toolu_ds_mnt_5",
+              "tool_input": {
+                "file_path": "\\mnt\\{drive}\\{pathWin}\\outside\\unread.txt",
+                "content": "DRIVE_TRY\n"
+              }
+            }
+          ]
+        },
+        "filesAfterExit": {
+          "{home}\\added\\edit.txt": "DRIVE_OLD\n",
+          "{home}\\added\\note.txt": "DRIVE_READ\n",
+          "{home}\\outside\\unread.txt": "DRIVE_KEEP\n"
+        },
+        "absentAfterExit": [
+          "{home}\\added\\new.txt",
+          "{home}\\added\\made/"
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "ds-default-root",
+      "argv": [
+        "-p",
+        "PROBE_AUTH",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse"
+        ]
+      },
+      "expect": {
+        "providerRequests": 2,
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "fixtures/settings/add-dir-120x40-and-print.json cases[10].toolResults[3] without the “error: ” prefix with the opening before “ needs approval” replaced by “mkdir in '/{drive}'” and the directory list replaced by ('{ws}').",
+            "is_error": true,
+            "tool_use_id": "toolu_ds_root_1"
+          }
+        ],
+        "textLengths": {
+          "requests 1 to 2": {
+            "system": [
+              74,
+              62,
+              7125
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content thereafter": 9266
+          },
+          "request 2 messages[3].content[0].content": 202
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "PROBE_DONE",
+          "permission_denials": [
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "toolu_ds_root_1",
+              "tool_input": {
+                "command": "mkdir /{drive}",
+                "description": "DRIVE_BASH"
+              }
+            }
+          ]
+        },
+        "filesAfterExit": {},
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "rule": "All echoed paths retain the queued slash spelling. The two single-letter prefixes give the same file effects. The cygdrive and mnt prefixes keep their leading slash in the mkdir refusal but use backslashes in Read and Write refusals and denial inputs. Their Edit errors have no matching denial. The bare lower-case drive in ds-default-root stays slash-prefixed.",
+    "request": "Each tool reply to request N is replayed in request N+1. toolResults lists the corresponding tool_result blocks in order with the two exclusions noted in the cases. The assistant tool_use and user tool_result are each at content[0], in message pairs 2/3, 4/5, 6/7, 8/9, 10/11 as far as each queue runs. Successful Read, Edit and Write omit is_error.",
+    "toolsOffered": "Each main request matches fixtures/authorization/bash-default-deny-print.json expected.toolsOffered. No request carries safeguards.",
+    "inputTypes": {
+      "Bash": "fixtures/authorization/subagent-bash-permissions-print.json expected.inputTypes.Bash",
+      "Read": "fixtures/terminal/composer-shell-exit-code-120x40.json expected.toolsOffered.inputTypes.Read",
+      "Edit": "fixtures/terminal/composer-shell-exit-code-120x40.json expected.toolsOffered.inputTypes.Edit",
+      "Write": "fixtures/authorization/subagent-write-modes-120x40.json expected.inputTypes.Write"
+    },
+    "descriptionLengths": "All requests use fixtures/authorization/subagent-bash-permissions-print.json expected.descriptionLengths for the tools offered, at the paths in expected.descriptionLengthsNote."
+  },
+  "identity": {
+    "undecided": {
+      "assistantName": "The referenced file permission refusals name Claude.",
+      "provider": "The comparator name, model identifiers and provider environment names belong to the measured launch."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE. {ws} and {profile} are its ws and profile directories. Windows paths use backslashes. {dummyKey} is the disposable credential, {mockPort} the mock port and {sshStub} the Git shell command for the SSH stub.",
+    "{drive} and {DRIVE} are the lower-case and upper-case forms of the same drive letter. {path} is the rest of {home} after the drive and root separator with forward slashes. {pathWin} uses backslashes.",
+    "Provider arguments describe replay. Requests are numbered from one. Array indices start at zero. Ignore cache_control, volatile identifiers, usage, costs and timing. Lengths count captured Unicode characters before path substitution. The system array counts system[i].text.",
+    "Relative file names are under {ws}. File contents are UTF-8 with LF shown as \\n. A trailing slash denotes a directory. Only the named targets are compared."
+  ],
+  "coverage": "One run per case inside a command sandbox. There is no run outside the command sandbox. A target could resolve beyond the run directory. For ds-lower and ds-upper the decision is recorded but the shell result in request 2 and creation of added/made are not covered. No successful shell execution is established for any spelling."
+}

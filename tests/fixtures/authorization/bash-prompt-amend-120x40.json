@@ -1,0 +1,260 @@
+{
+  "case": "bash-prompt-amend-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "4a59283d-3655-42b3-a497-d6a9af3ca79b",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["--permission-mode", "default"],
+  "stdinUtf8": null,
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
+    "the environment is built from scratch: a minimal PATH (system32, Windows, Wbem, WindowsPowerShell; no git), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c08w8probeA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19110 (the node's assigned port), NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1 and WT_SESSION=0c08c08c-0000-4000-8000-c08c08c00008",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, and GIT_SSH_COMMAND naming a stub (Git for Windows' sh running a one-line script) that appends its arguments to a log and exits 255. Git is not on the launch PATH; the Bash tool runs Git for Windows' bash from its default location. The stub logged no line in any run",
+    "127.0.0.1:19110 is held by a logger that refuses every request with 403; no comparator process connected to it in any run of this fixture",
+    "onboarding is seeded: the profile's .claude.json has hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the key's last 20 characters approved in customApiKeyResponses and the workspace's projects entry {\"hasTrustDialogAccepted\": true}; the profile's settings.json is {\"theme\": \"auto\"}. There is no permission rule",
+    "the mock (tools/mock-provider --reply ok --target-model claude-opus-5-5 with one --queue-events script per queued turn) answers requests for other models (the session-title requests to claude-haiku-5-5) at once with a streamed 'ok', and the claude-opus-5-5 requests with the queued six-event turns in order: a tool_use turn (the shape of authorization/bash-default-deny-print.json) or a text turn",
+    "the scenario of evidenceId's runs waits for the composer, submits the prompt, waits for the question row, waits 1.2 s more and snapshots; each key is followed by 0.8 s (1.2 s after Tab and after typed text, 2.5 s after Esc or Enter that closes a prompt) before the snapshot. The pace is not part of the contract: the timed rows (normalizations) cover any pace",
+    "keys are win32-input-mode records; typed text is sent as key records too; terminal queries are left unanswered"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse", "--queue-events", "queue-3.sse"],
+    "scripts": "queue-1: Bash tool_use toolu_c08_080901 {\"command\": \"mkdir marker\", \"description\": \"Create a marker directory\"}; queue-2: Bash tool_use toolu_c08_080902 {\"command\": \"mkdir marker2\", \"description\": \"Create the second marker directory\"}; queue-3: the text 'Second answer.'"
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "Create the marker directory.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "6": "❯ Create the marker directory.",
+        "8": "{blink}Creating a marker directory",
+        "9": "  ⎿  $ mkdir marker",
+        "25": "{ruleFullWidth}",
+        "26": " Bash command",
+        "27": " Create a marker directory",
+        "29": "{dashedRuleFullWidth}",
+        "30": " mkdir marker",
+        "31": "{dashedRuleFullWidth}",
+        "33": " Do you want to proceed?",
+        "34": " ❯ 1. Yes",
+        "35": "   2. Yes, and always allow access to {ws} from this project",
+        "36": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+        "37": "   4. No",
+        "39": " Esc to cancel · Tab to amend"
+      },
+      "title": "✳ {productName}",
+      "drawnCursor": null,
+      "note": "the prompt of authorization/bash-prompt-deny-120x40.json"
+    },
+    {
+      "input": {
+        "keys": ["Down", "Down", "Down"]
+      },
+      "rows": {
+        "34": "   1. Yes",
+        "37": " ❯ 4. No",
+        "39": " Esc to cancel · Tab to amend"
+      },
+      "note": "focus on 2 and 3 shows ' Esc to cancel' alone, as in authorization/bash-prompt-deny-120x40.json"
+    },
+    {
+      "input": {
+        "keys": ["Tab"]
+      },
+      "rows": {
+        "37": " ❯ 4. No, and tell Claude what to do differently",
+        "39": " Esc to cancel"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 10
+      },
+      "note": "Tab turns the focused No row into a one-line input: the label becomes 'No, ' and the rest of the row is a placeholder until text is typed. The command shown in the prompt is not editable; ' · Tab to amend' is gone from the hint row"
+    },
+    {
+      "input": {
+        "text": "Use marker2 instead."
+      },
+      "rows": {
+        "37": " ❯ 4. No, Use marker2 instead."
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 30
+      }
+    },
+    {
+      "input": {
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "8": "{blink}Creating the second marker directory",
+        "9": "  ⎿  1 action not run · rejected",
+        "10": "  ⎿  $ mkdir marker2",
+        "27": " Create the second marker directory",
+        "30": " mkdir marker2",
+        "34": " ❯ 1. Yes",
+        "37": "   4. No",
+        "39": " Esc to cancel · Tab to amend"
+      },
+      "drawnCursor": null,
+      "note": "the first call is not run. The denial and the typed text go to the provider at once in a new request (no title request first, no '[Request interrupted …]' block), and the reply's tool_use for marker2 opens a second prompt of its own, with the same four choices and focus back on 1. The amended action is the model's new call; the prompt never changes the pending command"
+    },
+    {
+      "input": {
+        "keys": ["Esc"]
+      },
+      "rows": {
+        "8": "  Did not run 2 calls",
+        "9": "  ⎿  $ mkdir marker",
+        "10": "  ⎿  Interrupted · What should Claude do instead?",
+        "11": "  ⎿  1 action not run · rejected",
+        "25": "",
+        "26": "",
+        "27": "",
+        "29": "",
+        "30": "",
+        "31": "",
+        "33": "",
+        "34": "",
+        "35": "",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      },
+      "title": "✳ {productName}",
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "note": "the second call is not run and no request is sent; the composer returns. The workspace stays empty. Row 35 stays blank because a prompt has been shown (timed rows rule)"
+    },
+    {
+      "input": {
+        "text": "Second prompt.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "13": "❯ Second prompt.",
+        "15": "● Second answer.",
+        "17": "✻ {pastVerb} for {seconds}s · done {clock}"
+      }
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C", "Ctrl+C"]
+      },
+      "exitCode": 0
+    }
+  ],
+  "cases": [
+    {
+      "name": "the second prompt denied with No",
+      "keys": "as the steps, but on the second prompt Down, Down, Down and Enter instead of Esc",
+      "expect": "the rows, drawn cursor, requests, tool_results and directory entries of the steps. Focus on '4. No' shows ' Esc to cancel · Tab to amend'"
+    },
+    {
+      "name": "Tab on Yes, then Enter with text",
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"],
+        "scripts": "queue-1: the Bash tool_use toolu_c08_080901 of the steps; queue-2: the text 'Amend done.'"
+      },
+      "keys": "after the prompt: Tab, the text 'Then report the path.', Enter",
+      "rows": {
+        "after Tab": { "34": " ❯ 1. Yes, and tell Claude what to do next", "39": " Esc to cancel" },
+        "after the text": { "34": " ❯ 1. Yes, Then report the path." },
+        "after Enter": { "8": "  Ran 1 shell command", "10": "❯ Then report the path.", "12": "● Amend done.", "14": "✻ {pastVerb} for {seconds}s · done {clock}", "35": "", "36": "{ruleFullWidth}", "37": "❯ ", "38": "{ruleFullWidth}", "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}" }
+      },
+      "drawnCursor": { "after Tab": { "row": 34, "column": 11 }, "after the text": { "row": 34, "column": 32 }, "after Enter": { "row": 37, "column": 2 } },
+      "expect": "the command runs (marker/ is created) and one request is sent at once: its last user message holds the tool_result {\"tool_use_id\": \"toolu_c08_080901\", \"type\": \"tool_result\", \"content\": \"(Bash completed with no output)\", \"is_error\": false} followed by a text block 'Then report the path.'. The typed text is drawn as a user prompt row. Three requests in all: title, tool_use, result"
+    },
+    {
+      "name": "Tab toggles, and No with an empty input",
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"],
+        "scripts": "queue-1: the Bash tool_use toolu_c08_080901; queue-2: the text 'Second answer.' (not reached)"
+      },
+      "keys": "after the prompt: Tab, Tab, Down, Down, Down, Tab, Enter, Esc",
+      "rows": {
+        "after the first Tab": { "34": " ❯ 1. Yes, and tell Claude what to do next", "39": " Esc to cancel" },
+        "after the second Tab": { "34": " ❯ 1. Yes", "39": " Esc to cancel · Tab to amend" },
+        "after Tab on No": { "37": " ❯ 4. No, and tell Claude what to do differently", "39": " Esc to cancel" },
+        "after Enter": { "8": "  Did not run 1 call", "9": "  ⎿  $ mkdir marker", "10": "  ⎿  Interrupted · What should Claude do instead?", "35": "", "37": "❯ ", "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}" }
+      },
+      "expect": "a second Tab closes the input and restores the plain row and hint. Enter on an empty No input is a plain No: nothing runs, no request is sent, and the session transcript records the tool_result with the 'STOP what you are doing and wait for the user to tell you how to proceed.' text of authorization/bash-prompt-deny-120x40.json, toolUseResult 'User rejected tool use', and a user text '[Request interrupted by user for tool use]'. The final Esc on the composer changes nothing. Two requests: title, tool_use"
+    }
+  ],
+  "expected": {
+    "rule": "Tab to amend adds text to the answer; it does not edit the pending call. On a Yes choice the call runs and the text is sent with its result as the user's next message; on No the call is denied and the text is sent as the denial's reason; both send the request at once. An amended target arrives only as a new call from the model, which is prompted like any other",
+    "providerRequests": "steps: five (title, tool_use, the denial with feedback, title, second answer). The third request's last user message is one tool_result block; the fifth adds the plain denial of the second call",
+    "thirdRequest": {
+      "toolResult": { "type": "tool_result", "content": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). To tell you how to proceed, the user said:\nUse marker2 instead.", "is_error": true, "tool_use_id": "toolu_c08_080901" }
+    },
+    "fifthRequest": {
+      "lastUserMessage": [
+        { "type": "tool_result", "content": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.", "is_error": true, "tool_use_id": "toolu_c08_080902" },
+        { "type": "text", "text": "[Request interrupted by user for tool use]\n" },
+        { "type": "text", "text": "Second prompt." }
+      ]
+    },
+    "toolsOffered": "15 names, as authorization/bash-prompt-deny-120x40.json; no request carries a safeguards member",
+    "files": {
+      "workspace": "no entries in the denial cases; marker/ in the Yes case",
+      "credentialManager": "no target added or removed"
+    },
+    "processesLeft": "none: 1 s after the comparator exited, no process of its Windows process tree was running (entries whose process ID had been reused by an unrelated process are excluded)",
+    "staticReading": "chunk-kjvk014p.js: Tab toggles the feedback input ('amend') only while a Yes or No choice with a feedback form has focus; the input placeholders are 'and tell Claude what to do next' (Yes) and 'and tell Claude what to do differently' (No)"
+  },
+  "identity": {
+    "undecided": {
+      "feedbackPlaceholders": "'tell Claude what to do next' and 'tell Claude what to do differently' name the comparator's assistant ({assistantName})",
+      "rejectionText": "the tool_result texts, including 'To tell you how to proceed, the user said:', are the comparator's provider-facing strings",
+      "autoMode": "choice 3 depends on the comparator's server-side safety check; whether Ryuzi offers it is not decided (ADR 0025 says no auto mode)"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in authorization/bash-prompt-deny-120x40.json: {blink}, {pastVerb}, {seconds}, {clock}, {productName}, {assistantName}, {ruleFullWidth}, {dashedRuleFullWidth}, {ws}; header rows 1 to 3 as there.",
+    "Rows not listed are blank or unchanged from the previous step. Trailing spaces are ignored. A drawn cursor is an inverse one-cell span. The terminal cursor stays hidden in the alternate buffer.",
+    "Timed rows follow the F03 rule (evidence 09b62de4-c66a-4917-8174-ffe4f648ad99, written out in terminal/esc-during-tool-call-120x40.json): the footer on row 39 ends with ' · ← for agents' while the draft is empty, and row 35 shows the effort notice (right-aligned '◐ medium · /effort', as there), until the window ends. The window is counted from the composer's first frame: the first frame that draws the composer, with '❯' on row 37, '  ⏸ manual mode on' on row 39 and the effort notice on row 35; ' · ? for shortcuts · ← for agents' joins row 39 in a frame 0.06–0.15 s later. One redraw ends the window: it erases the notice and then, 22–42 ms later, the suffix. In an idle composer that came 9.965–9.974 s and 9.993–10.008 s after the composer's first frame; over every run with the composer on screen when the window ended (an idle composer, a composer back from a prompt closed early, and the mode cycle) the suffix went 9.984–10.011 s after it (timedRowsWindow; observed minimum–maximum, not compared). A step record is not a reference: how soon a harness records the composer depends on its settle, and the first step record that showed a composer footer (timedRowsWindow.observed.stepRecords) came 0.88–1.78 s after the composer's first frame in timedRowsWindow's first evidence and 1.22–4.50 s after it in its second. A permission prompt ends the effort notice early, as a command panel does: once a prompt has replaced the composer, row 35 stays blank after the prompt closes, even before the window ends; the suffix comes back with the composer (every run of timedRows.evidenceId and of 265b3998-1556-40ef-8b4f-caed01e58494, and timedRowsWindow's prompt cases). {agentsSuffix} matches the suffix or nothing, and {effortNotice} the notice or a blank row 35. How soon a frame comes after the composer's first frame depends on how soon each key is sent, and the pace is not part of this fixture, so {agentsSuffix} is written on every composer footer. Every composer frame listed here follows a prompt, so its row 35 is ''.",
+    "Frames are compared after the screen settled; byte sequences, repaint order and timing within a step are not compared."
+  ],
+  "timedRows": {
+    "evidenceId": "56714b98-0768-4aa0-b010-97d372698ba8",
+    "conditions": [
+      "the conditions above, except that HTTPS_PROXY and HTTP_PROXY pointed at 127.0.0.1:19111 (the re-measuring node's assigned port, held by a logger that refuses every request; nothing connected to it) and the runs used another probe root on the same drive",
+      "the case 'Tab on Yes, then Enter with text' at the fast pace: the capture settles each step after 250 ms of quiet (at most 800 ms), each key is sent as soon as its step settled, a waitFor step waits for the question row and for 'Amend done.', and each listed frame is snapshotted 300 ms after its step settled"
+    ],
+    "observed": "two runs (f9-amend-yes) agreed with each other and with this fixture on every listed row, drawn cursor, request, tool_result and directory entry, once the timed rows were set aside. 'After Enter' came 5.50 and 6.14 s after the composer's first frame, with ' · ← for agents' on row 39 and a blank row 35; the suffix was last seen 8.47–8.60 s and gone by 9.44 s. The verifier's run (evidence 265b3998-1556-40ef-8b4f-caed01e58494, t-e9-amend-yes, frame T3) drew the same at 8.19 s. In evidenceId's two runs the frame came 16.06–16.22 s after the composer's first frame, without the suffix",
+    "timing": "seconds on the harness clock from the first step record that showed the composer, which follows the composer's first frame by up to one settle; observed minimum–maximum values, not compared"
+  },
+  "timedRowsWindow": {
+    "evidenceIds": ["978bd883-de51-42c3-bddd-9c972dd8e666", "f5eb8c91-a1fc-43ab-a6f8-1be46391e579"],
+    "conditions": [
+      "978bd883-de51-42c3-bddd-9c972dd8e666: wave 9's conditions with the proxy variables at 127.0.0.1:19130; w9-e8-idle (the composer left idle, a snapshot after every 100 ms wait), w9-e8-prompt-early (a Bash prompt closed with Esc as soon as it was drawn), w9-e8-prompt (a Bash prompt held, then Esc) and w9-e8-cycle (six Shift+Tab presses, ten 200 ms waits with a snapshot after each), three runs each; every step but the waits settled after 400 ms of quiet, the wait for the composer included",
+      "f5eb8c91-a1fc-43ab-a6f8-1be46391e579: the same four cases (fx-idle, fx-prompt-early, fx-prompt, fx-cycle), three runs each, re-measured by a fix node with the proxy variables at 127.0.0.1:19131 (held by a logger that refuses every request; it recorded nothing from the probes) and the wait for the composer recorded without settle, so its step record came 0–1 ms after the composer's first frame; every case held the shared serial lock",
+      "times come from the raw output: raw.vt replayed chunk by chunk through a screen model that matched every step record's screen in all 24 captures, so a time is the arrival of the chunk after which the screen showed the change. The same replay of wave 8's fast mode cycle (56714b98-0768-4aa0-b010-97d372698ba8, f10-mode-cycle, two runs) is listed too"
+    ],
+    "observed": {
+      "composerFirstFrame": "'❯' on row 37, '  ⏸ manual mode on' on row 39 and the effort notice on row 35; ' · ? for shortcuts · ← for agents' joined row 39 0.06–0.15 s later",
+      "idle": "the notice was erased 9.965–9.974 s and the suffix 9.993–10.008 s after the composer's first frame (six runs)",
+      "promptClosedEarly": "Esc went to the prompt 3.36–5.19 s after the composer's first frame, and the composer was back 3.45–5.33 s after it with the suffix and a blank row 35; the suffix was erased 9.984–9.992 s after it (six runs)",
+      "promptHeld": "Esc went to the prompt 12.03–13.83 s after the composer's first frame, and the composer came back 12.12–13.92 s after it with neither row (six runs)",
+      "modeCycle": "Shift+Tab went out 1.22–2.21 s and 7.88–8.85 s after the composer's first frame, then every 6.63–7.06 s; the switches to accept edits and to plan mode kept both rows, and in plan mode the notice was erased 9.952–9.975 s and the suffix 9.991–10.011 s after it (six runs). In 56714b98-0768-4aa0-b010-97d372698ba8's fast cycle the first five presses came 1.10–9.69 s after it, the switches to accept edits, plan, auto, default and accept edits kept both rows, and the notice was erased 9.973–9.975 s and the suffix 9.996 s after it",
+      "allCases": "the suffix was erased 9.984–10.011 s after the composer's first frame in every run that had the composer on screen when the window ended, 22–42 ms after the notice where the notice was still drawn; counted from the first frame that showed the suffix instead, 9.836–9.919 s",
+      "stepRecords": "the first step record whose screen showed a composer footer (row 39 holding 'for shortcuts', 'shift+tab to cycle', 'esc to interrupt' or 'to manage', as the author's window.py reads it) came 0.88–1.78 s after the composer's first frame in 978bd883-de51-42c3-bddd-9c972dd8e666's runs and 1.22–4.50 s after it in f5eb8c91-a1fc-43ab-a6f8-1be46391e579's; this fixture's earlier restatement counted the window from that record (last seen 8.17–8.79 s, gone 8.37–9.52 s), which put its end about 1 s early"
+    },
+    "timing": "seconds after the composer's first frame, from chunk arrival times on the capture's clock; observed minimum–maximum values, not compared"
+  },
+  "coverage": "Two runs each of the steps (e9-amend-no-esc), the No variant (e9-amend-no-no), the Yes case (e9-amend-yes) and the toggle case (e9-tab-toggle), in separate fresh profiles, agreed on every settled frame, exit status, every request's model, tool names, roles and tool_results, and every directory entry. Two more runs of the Yes case at the fast pace (timedRows) agreed with them apart from the timed rows. An independent verifier (evidence 3d855b3b-d6e6-49a3-b6a0-6eb65457ee3d) found that the window's earlier restatement was counted from a harness step record; timedRowsWindow states it from the raw output, where the twelve re-measured runs agreed with each other and with 978bd883-de51-42c3-bddd-9c972dd8e666's twelve. Not covered: Tab on choices 2 and 3 (where the hint is hidden), multi-line feedback, Esc inside an open input, editing the typed text, and feedback on Edit or Write prompts."
+}

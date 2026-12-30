@@ -1,0 +1,392 @@
+{
+  "case": "settings-key-order-and-detailed-view-120x40",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "702f0772-818a-450e-85a4-e79d8ee96f05",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost (ConPTY), 120 columns x 40 rows",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every batch)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "summary": "The points an earlier ticket queued for F09. When /model ARG or /permissions add rewrites the user file, the file is written once as two-space JSON with a final LF, with its keys reordered: env, permissions, model and theme in that order, then the unknown key c09Unknown; inside permissions an existing allow comes before an existing ask, and a key the change adds (allow after a lone ask) goes last; the order inside env is kept. /model ARG also sends one request without tools to the new model ('Hi', not streamed) before saving. With a project model of claude-haiku-4-5 the origin notice '▎ Using Haiku 4.5 (from .claude\\settings.json) · /model' is alone on row 5, and the Ctrl+O detailed view keeps it on row 5. With a project model of claude-opus-4-6 in auto mode, the auto-mode notice takes rows 5 to 8 and row 9 reads '  1 more notice hidden (ctrl+o to expand)'; Ctrl+O shows the origin notice on row 10 without the bar. In the detailed view, Ctrl+C returns to the normal view and keeps a draft (a second Ctrl+C clears it), Ctrl+D once or twice within 300 ms does nothing, and a paste is not added to the composer.",
+  "conditions": [
+    "each run has a fresh probe root under a dedicated probe directory outside the account's home directory, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any directory between it and the drive root (checked before each batch). HOME and USERPROFILE are the probe root ({home}); CLAUDE_CONFIG_DIR is {home}\\profile; APPDATA, LOCALAPPDATA, TEMP and TMP are directories of the probe root; the workspace is {home}\\ws, not inside a git repository",
+    "the environment is built from scratch: SystemRoot, windir, SystemDrive, ComSpec, PATHEXT, a PATH of System32, Windows, Wbem and WindowsPowerShell only, NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, NO_PROXY=127.0.0.1,localhost and WT_SESSION set to a fixed value",
+    "HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19140, the loopback port assigned to this runner, which nothing bound: no listener was seen before each run or at any poll during it",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a logging stub that exits 255; the stub logged nothing",
+    "the profile's .claude.json is seeded with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters approved, and projects[{workspaceFwd}].hasTrustDialogAccepted true",
+    "the dummy key has the form sk-ant-api03-… (68 characters); ANTHROPIC_BASE_URL names tools/mock-provider on a free loopback port, replying 'ok'",
+    "conpty-capture at 120x40; each case waits for the composer, then types or presses keys one at a time, each followed by a 1,200 to 3,000 ms wait and a snapshot; the session ends with two Ctrl+C",
+    "the user files are written byte for byte as given in cases[].seed (one line, no final newline); the other cases have the user file {\"theme\": \"auto\"}"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": [],
+  "screens": {
+    "modelSaved": {
+      "case": "order-model-mixed",
+      "step": "after-model",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 4.6 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Auto mode is now Claude Code's default permission mode.",
+        "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "8": "▎ https://code.claude.com/docs/en/permission-modes",
+        "10": "❯ /model claude-opus-4-6",
+        "11": "  ⎿ \u00a0Set model to Opus 4.6 and saved as your default for new sessions",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "permAddClosed": {
+      "case": "order-perm-add-mixed",
+      "step": "close",
+      "cursor": "hidden",
+      "rows": {
+        "10": "❯ /permissions",
+        "11": "  ⎿ \u00a0Added allow rule Bash(echo c09)"
+      }
+    },
+    "originRow5": {
+      "case": "origin-row5",
+      "step": "composer",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Haiku 4.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Using Haiku 4.5 (from .claude\\settings.json) · /model",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      }
+    },
+    "originRow5Detailed": {
+      "case": "origin-row5",
+      "step": "ctrlo",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Haiku 4.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Using Haiku 4.5 (from .claude\\settings.json) · /model",
+        "38": "{boxRule}",
+        "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+      }
+    },
+    "originRow5Back": {
+      "case": "origin-row5",
+      "step": "back",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Haiku 4.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Using Haiku 4.5 (from .claude\\settings.json) · /model",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      }
+    },
+    "originAfterAutoNotice": {
+      "case": "origin-after-auto-notice",
+      "step": "composer",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 4.6 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Auto mode is now Claude Code's default permission mode.",
+        "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "8": "▎ https://code.claude.com/docs/en/permission-modes",
+        "9": "  1 more notice hidden (ctrl+o to expand)",
+        "35": "                                                                                                      ● high · /effort",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle){agentsSuffix}"
+      }
+    },
+    "originAfterAutoNoticeDetailed": {
+      "case": "origin-after-auto-notice",
+      "step": "ctrlo",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 4.6 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Auto mode is now Claude Code's default permission mode.",
+        "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "8": "▎ https://code.claude.com/docs/en/permission-modes",
+        "10": "  Using Opus 4.6 (from .claude\\settings.json) · /model",
+        "38": "{boxRule}",
+        "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+      }
+    },
+    "ctrlcEmptyDetailed": {
+      "case": "detailed-ctrlc-empty",
+      "step": "ctrlo",
+      "cursor": "hidden",
+      "rows": {
+        "38": "{boxRule}",
+        "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+      }
+    },
+    "ctrlcEmptyAfter": {
+      "case": "detailed-ctrlc-empty",
+      "step": "ctrlc",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Haiku 4.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Using Haiku 4.5 (from .claude\\settings.json) · /model",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      }
+    },
+    "draftTyped": {
+      "case": "detailed-ctrlc-draft",
+      "step": "draft",
+      "cursor": "hidden",
+      "rows": {
+        "36": "{boxRule}",
+        "37": "❯\u00a0c09 draft",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on"
+      }
+    },
+    "draftDetailed": {
+      "case": "detailed-ctrlc-draft",
+      "step": "ctrlo",
+      "cursor": "hidden",
+      "rows": {
+        "38": "{boxRule}",
+        "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+      }
+    },
+    "draftAfterCtrlC": {
+      "case": "detailed-ctrlc-draft",
+      "step": "ctrlc",
+      "cursor": "hidden",
+      "rows": {
+        "36": "{boxRule}",
+        "37": "❯\u00a0c09 draft",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on"
+      }
+    },
+    "draftAfterSecondCtrlC": {
+      "case": "detailed-ctrlc-draft",
+      "step": "ctrlc-again",
+      "cursor": "hidden",
+      "rows": {
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+    },
+    "ctrlDOnce": {
+      "case": "detailed-ctrld",
+      "step": "ctrld",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Haiku 4.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Using Haiku 4.5 (from .claude\\settings.json) · /model",
+        "38": "{boxRule}",
+        "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+      }
+    },
+    "ctrlDTwice": {
+      "case": "detailed-ctrld",
+      "step": "ctrld2",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Haiku 4.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Using Haiku 4.5 (from .claude\\settings.json) · /model",
+        "38": "{boxRule}",
+        "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+      }
+    },
+    "ctrlDBack": {
+      "case": "detailed-ctrld",
+      "step": "back",
+      "cursor": "hidden",
+      "rows": {
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+    },
+    "pasteDetailed": {
+      "case": "detailed-paste",
+      "step": "pasted",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Haiku 4.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Using Haiku 4.5 (from .claude\\settings.json) · /model",
+        "38": "{boxRule}",
+        "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+      }
+    },
+    "pasteBack": {
+      "case": "detailed-paste",
+      "step": "back",
+      "cursor": "hidden",
+      "rows": {
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      }
+    }
+  },
+  "stdinUtf8": null,
+  "cases": [
+    {
+      "name": "order-model-simple",
+      "seed": {
+        "user": "{\"theme\": \"auto\", \"model\": \"claude-sonnet-4-6\"}"
+      },
+      "steps": "type '/model claude-opus-4-6'; Enter",
+      "writes": {
+        "user": "{\n  \"model\": \"claude-opus-4-6\",\n  \"theme\": \"auto\"\n}\n"
+      },
+      "requests": "one: claude-opus-4-6, no tools, one message 'Hi', not streamed"
+    },
+    {
+      "name": "order-model-mixed",
+      "seed": {
+        "user": "{\"c09Unknown\": 1, \"theme\": \"auto\", \"model\": \"claude-sonnet-4-6\", \"env\": {\"C09_B\": \"b\", \"C09_A\": \"a\"}, \"permissions\": {\"ask\": [\"Bash(echo a)\"], \"allow\": [\"Bash(echo b)\"]}}"
+      },
+      "steps": "as order-model-simple",
+      "writes": {
+        "user": "{\n  \"env\": {\n    \"C09_B\": \"b\",\n    \"C09_A\": \"a\"\n  },\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(echo b)\"\n    ],\n    \"ask\": [\n      \"Bash(echo a)\"\n    ]\n  },\n  \"model\": \"claude-opus-4-6\",\n  \"theme\": \"auto\",\n  \"c09Unknown\": 1\n}\n"
+      },
+      "requests": "as order-model-simple"
+    },
+    {
+      "name": "order-perm-add-mixed",
+      "seed": {
+        "user": "as order-model-mixed"
+      },
+      "steps": "'/permissions'; Down; Enter; type 'Bash(echo c09)'; Enter; Down ×2 (User settings); Enter; Esc",
+      "writes": {
+        "user": "{\n  \"env\": {\n    \"C09_B\": \"b\",\n    \"C09_A\": \"a\"\n  },\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(echo b)\",\n      \"Bash(echo c09)\"\n    ],\n    \"ask\": [\n      \"Bash(echo a)\"\n    ]\n  },\n  \"model\": \"claude-sonnet-4-6\",\n  \"theme\": \"auto\",\n  \"c09Unknown\": 1\n}\n"
+      },
+      "requests": "none"
+    },
+    {
+      "name": "order-perm-add-ask-only",
+      "seed": {
+        "user": "{\"c09Unknown\": 1, \"theme\": \"auto\", \"model\": \"claude-sonnet-4-6\", \"permissions\": {\"ask\": [\"Bash(echo a)\"]}, \"env\": {\"C09_B\": \"b\", \"C09_A\": \"a\"}}"
+      },
+      "steps": "as order-perm-add-mixed",
+      "writes": {
+        "user": "{\n  \"env\": {\n    \"C09_B\": \"b\",\n    \"C09_A\": \"a\"\n  },\n  \"permissions\": {\n    \"ask\": [\n      \"Bash(echo a)\"\n    ],\n    \"allow\": [\n      \"Bash(echo c09)\"\n    ]\n  },\n  \"model\": \"claude-sonnet-4-6\",\n  \"theme\": \"auto\",\n  \"c09Unknown\": 1\n}\n"
+      },
+      "requests": "none"
+    },
+    {
+      "name": "origin-row5",
+      "seed": {
+        "project": "{\"model\": \"claude-haiku-4-5\"}"
+      },
+      "steps": "Ctrl+O; Ctrl+O",
+      "writes": {},
+      "result": "manual mode (the footer reads '⏸ manual mode on'); the origin notice is on row 5 in the normal view, the detailed view and after returning"
+    },
+    {
+      "name": "origin-after-auto-notice",
+      "seed": {
+        "project": "{\"model\": \"claude-opus-4-6\"}"
+      },
+      "steps": "Ctrl+O; Ctrl+O",
+      "writes": {},
+      "result": "auto mode; the auto notice on rows 5 to 8, the hidden-notice line on row 9; in the detailed view the origin notice is on row 10, indented two cells with no bar"
+    },
+    {
+      "name": "detailed-ctrlc-empty",
+      "seed": {
+        "project": "{\"model\": \"claude-haiku-4-5\"}"
+      },
+      "steps": "Ctrl+O; Ctrl+C",
+      "writes": {},
+      "result": "Ctrl+C leaves the detailed view; the session stays open"
+    },
+    {
+      "name": "detailed-ctrlc-draft",
+      "seed": {
+        "project": "{\"model\": \"claude-haiku-4-5\"}"
+      },
+      "steps": "type 'c09 draft'; Ctrl+O; Ctrl+C; Ctrl+C",
+      "writes": {},
+      "result": "the first Ctrl+C returns to the normal view with the draft kept; the second clears it"
+    },
+    {
+      "name": "detailed-ctrld",
+      "seed": {
+        "project": "{\"model\": \"claude-haiku-4-5\"}"
+      },
+      "steps": "Ctrl+O; Ctrl+D; Ctrl+D, 300 ms, Ctrl+D; Ctrl+O",
+      "writes": {},
+      "result": "the detailed view stays and the process keeps running; Ctrl+O returns to an empty composer"
+    },
+    {
+      "name": "detailed-paste",
+      "seed": {
+        "project": "{\"model\": \"claude-haiku-4-5\"}"
+      },
+      "steps": "Ctrl+O; paste 'c09 pasted text' (bracketed); Ctrl+O; Ctrl+C",
+      "writes": {},
+      "result": "the detailed view is unchanged by the paste; the composer is empty on return"
+    }
+  ],
+  "expected": {
+    "exitCode": 0,
+    "files": "each rewriting case writes the user file once (the poller saw the seed, then the result); no project or local file is written; no excludes file appears",
+    "keyOrder": "observed, not traced to code: env, permissions, model, theme, then the unknown key; inside permissions allow before ask when both exist before the change, and an added key after the existing ones; inside env the seed's order"
+  },
+  "negativePath": "Ctrl+C with an empty draft in the detailed view, Ctrl+D once and twice within 300 ms in the detailed view, and a paste there, none of which ends the session or changes the draft.",
+  "identity": {
+    "undecided": {
+      "productName": "the notices name the comparator ('Auto mode is now Claude Code's default permission mode.'); Ryuzi's wording follows its identity rules",
+      "settingsPaths": "the origin notice names the comparator's .claude\\settings.json; Ryuzi's names .ryuzi\\settings.json (ADR 0005)",
+      "modelCheck": "the request /model sends before saving is the comparator's; whether Ryuzi checks a model this way is an earlier ticket's decision"
+    }
+  },
+  "timedEffects": {
+    "agentsSuffix": "the composer footer's ' · ← for agents' suffix is timed and written {agentsSuffix} where a screen shows it",
+    "row35": "row 35 shows the effort indicator ('● high · /effort' for claude-opus-4-6) for a time after start-up; it is compared run against run at the same steps, not as a fixed value"
+  },
+  "normalizations": [
+    "{home} is the probe root, {workspaceFwd} the workspace with forward slashes, {profile} the configuration directory, {mockPort} a free loopback port, {boxRule} a row of 120 '─', {agentsSuffix} the timed footer suffix.",
+    "Row and cursor numbers count from 0. Trailing ASCII spaces are dropped; U+00A0 is written \\u00a0. A hidden cursor's position is not compared, only that it is hidden, and a screen's cursor is then written \"hidden\"."
+  ],
+  "coverage": "Ten cases, two runs each in fresh profiles; the runs agreed on every snapshot's rows and inverse spans, a visible cursor's position, the exit status, every request, the settings files and their change sequence and every entry added to the probe root. Not measured: rewrites of the project and local files, other writers (/config, the trust and consent paths), nested unknown keys, arrays of objects, a file with comments or a BOM, Ctrl+D with a draft in the detailed view, the 'v to open in notepad' key, and other column counts."
+}

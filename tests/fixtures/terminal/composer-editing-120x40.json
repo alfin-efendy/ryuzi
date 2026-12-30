@@ -1,0 +1,216 @@
+{
+  "case": "composer-editing-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "63a758f8-64af-427f-a463-b13f62cf97c7",
+  "earlierEvidence": {
+    "859ebc3c-f161-4558-ad5d-ab21de1e6a0e": "launch 2 of its two runs measured the steps at pacing A only and agrees with runs 1-2 here; its launch 3 backs timedEffects"
+  },
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the environment of fixtures/terminal/first-run-120x40.json: no EDITOR or VISUAL variable, so the external editor is Notepad",
+    "each run has its own profile, home, app data, temporary directory and workspace under a probe root on another drive than the account's home. No ancestor of them holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git",
+    "launch 1 completes onboarding and trusts the workspace, then exits with Ctrl+C twice. The steps below are launch 2 of the same profile. The timed hints (timedEffects) are launch 3 of the earlier evidence 859ebc3c, in the same kind of profile",
+    "the loopback mock answers every model request with a streamed text reply 'ok'",
+    "keys are win32-input-mode records; pastes are bracketed (DECSET 2004 was set) with CR line breaks; one step writes the kitty sequence CSI 13;2u directly",
+    "launch 2 ran at two input pacings, two runs each. Each input waits until the output has been quiet for a set time, so step times follow from the app's output. Pacing A (runs 1-2, as in the earlier evidence): 1.5 s of quiet after the composer frame, then 0.5 s after each input and 1.0 s after each paste. The first input came 1.59-1.61 s after the composer's first frame and the next ones 0.52-1.04 s apart: Ctrl+J at 2.12-2.13 s, Down 4.63-4.67 s after Ctrl+J, submit at 10.27-10.30 s. Pacing B (runs 3-4): 0.3 s of quiet after the composer frame, then 0.25 s after each input and 0.4 s after each paste. The first input came 0.41 s after the first frame and the next ones 0.27-0.44 s apart: Ctrl+J at 0.68 s, Down 2.58-2.64 s after Ctrl+J, submit at 4.80-4.86 s, then no input until the agents suffix was erased. In both, each Shift+Enter is followed by 1.5 s of quiet and the Ctrl+C after the kitty newline comes 1.5 s after it"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "layout": {
+    "fixedRows": {
+      "39": "footer: '  ⏵⏵ auto mode on (shift+tab to cycle)', then ' · esc to interrupt' in a frame drawn while a request runs, then ' · ← for agents' while the draft is empty and the agents suffix has not expired. The suffix expires about 10.0 s after the composer's first frame (fixtures/terminal/first-run-120x40.json timedEffects); runs 3-4 erased it 9991 and 9992 ms after the first frame, with a reply already on screen. A timed hint ('  paste again to expand', '  Press Ctrl-C again to exit') takes the whole row while it lasts",
+      "38": "{ruleFullWidth}"
+    },
+    "draft": "Draft lines end at row 37 and grow upward. The first line starts with '❯' and a no-break space; later lines are indented by two spaces. Text wraps at 116 cells (columns − 4). A word longer than the line is broken at the edge; it starts on a new line only if that needs fewer breaks.",
+    "aboveDraft": "a {ruleFullWidth} row, and above it an indicator row whose text ends at cell 118: the effort notice '◐ medium · /effort', the hint 'ctrl+g to edit in Notepad', or blank. Which one it shows depends on time (timedEffects)",
+    "cursor": "the terminal cursor stays hidden; the drawn cursor is one inverse cell"
+  },
+  "steps": [
+    { "input": { "text": "漢字テスト 👍 one" }, "draftRows": ["❯\u00a0漢字テスト 👍 one"], "drawnCursor": { "draftRow": 0, "column": 19 }, "footer": "  ⏵⏵ auto mode on (shift+tab to cycle)", "note": "the CJK characters and the emoji each take two cells; the agents suffix goes with the empty draft" },
+    {
+      "input": { "keys": ["Ctrl+J"] },
+      "draftRows": ["❯\u00a0漢字テスト 👍 one", ""],
+      "drawnCursor": { "draftRow": 1, "column": 2 },
+      "indicator": { "timed": "'ctrl+g to edit in Notepad', drawn within 0.2 s of this key and shown until 5.0 s after it (timedEffects.editorHint)", "observed": "the hint was drawn 8-20 ms after the key and was on screen at the snapshots, 325-589 ms after it, in all four runs" }
+    },
+    { "input": { "text": "two\\" }, "draftRows": ["❯\u00a0漢字テスト 👍 one", "  two\\"], "drawnCursor": { "draftRow": 1, "column": 6 } },
+    {
+      "input": { "keys": ["Enter"] },
+      "draftRows": ["❯\u00a0漢字テスト 👍 one", "  two", ""],
+      "drawnCursor": { "draftRow": 2, "column": 2 },
+      "indicator": { "timed": "the editor hint until 5.0 s after Ctrl+J: this second newline does not restart it (timedEffects.editorHint)", "observed": "the hint, with this key 605-1138 ms after Ctrl+J, in all four runs" },
+      "note": "a trailing backslash plus Enter removes the backslash and inserts a newline instead of submitting. The hint moves up with the indicator row"
+    },
+    { "input": { "text": "three ✨" }, "draftRows": ["❯\u00a0漢字テスト 👍 one", "  two", "  three ✨"], "drawnCursor": { "draftRow": 2, "column": 10 } },
+    { "input": { "keys": ["Left", "Left"] }, "drawnCursor": { "draftRow": 2, "column": 7 }, "note": "one Left steps over the whole wide character" },
+    { "input": { "keys": ["Home"] }, "drawnCursor": { "draftRow": 2, "column": 2 } },
+    { "input": { "keys": ["Up"] }, "drawnCursor": { "draftRow": 1, "column": 2 } },
+    { "input": { "keys": ["End"] }, "drawnCursor": { "draftRow": 1, "column": 5 } },
+    {
+      "input": { "keys": ["Down"] },
+      "drawnCursor": { "draftRow": 2, "column": 5 },
+      "indicator": { "timed": "'ctrl+g to edit in Notepad' until 5.0 s after Ctrl+J, then the effort notice it displaced, '◐ medium · /effort' (timedEffects.editorHint and effortNotice). Both pacings press Ctrl+J while the effort notice still shows", "observed": "pacing A: the effort notice; Down came 4.63-4.67 s after Ctrl+J, and the hint was replaced 5009 ms after Ctrl+J in both runs, before the step's output settled. Pacing B: the hint; Down came 2.58-2.64 s after Ctrl+J" },
+      "note": "the column is kept, so the cursor lands after 'thr'"
+    },
+    {
+      "input": { "paste": "pasted line one ABCDEFGHIJ×14\\npasted line two with 漢字 and 👍\\npasted line three" },
+      "draftRows": [
+        "❯\u00a0漢字テスト 👍 one",
+        "  two",
+        "  thrpasted line one ABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFG",
+        "  HIJABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJ",
+        "  pasted line two with 漢字 and 👍",
+        "  pasted line threeee ✨"
+      ],
+      "drawnCursor": { "draftRow": 5, "column": 19 },
+      "note": "a paste with at most two line breaks is inserted inline at the cursor; no placeholder, no paste hint. For the length limit see pasteLengthLimit"
+    },
+    { "input": { "keys": ["Ctrl+End"] }, "note": "no visible change" },
+    {
+      "input": { "paste": "block line 1 漢字\\n… five lines …\\nblock line 5 漢字" },
+      "draftRows": ["…", "  pasted line three[Pasted text #1 +4 lines]ee ✨"],
+      "drawnCursor": { "draftRow": 5, "column": 44 },
+      "footer": { "timed": "'  paste again to expand' for 8.0 s after the paste, or until submit (timedEffects.pasteHint)", "observed": "the paste hint at snapshots 417-1017 ms after the paste in all four runs" },
+      "note": "more than two line breaks: the paste becomes a placeholder that counts its line breaks"
+    },
+    {
+      "input": { "keys": ["Enter"] },
+      "transcript": [
+        "❯ 漢字テスト 👍 one",
+        "  two",
+        "  thrpasted line one ABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGH",
+        "  IJABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJ",
+        "  pasted line two with 漢字 and 👍",
+        "  pasted line three",
+        "  block line 1 漢字",
+        "  block line 2 漢字",
+        "  block line 3 漢字",
+        "  block line 4 漢字",
+        "  block line 5 漢字",
+        "  ee ✨",
+        "",
+        "● ok",
+        "",
+        "✻ {verb} for {seconds}s · done {clock}"
+      ],
+      "draftRows": ["❯\u00a0"],
+      "footer": {
+        "timed": "a frame drawn while the request runs has '  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt'. That footer is drawn only if a frame comes before the reply: when the first frame after Enter already holds the reply, it is never drawn. After the reply, '  ⏵⏵ auto mode on (shift+tab to cycle)'. Each is followed by ' · ← for agents' while the agents suffix has not expired (layout, row 39)",
+        "observed": "in all four runs a frame came before the reply: the request footer was drawn 0.13-0.14 s after Enter and the reply 22-38 ms later. Pacing A, submit 10.27-10.30 s after the first frame: neither footer had the suffix. Pacing B, submit 4.80-4.86 s after it: '… · esc to interrupt · ← for agents', then '… (shift+tab to cycle) · ← for agents' until the suffix was erased 9991 and 9992 ms after the first frame"
+      },
+      "indicator": { "timed": "an editor hint ends at once, because the draft is down to one line, and the effort notice shows again if the hint displaced it. Without a hint showing, the effort notice stays until its period ends (timedEffects.effortNotice)", "observed": "the effort notice in all four runs. In pacing B the editor hint was still up at Enter, 4.1-4.2 s after Ctrl+J; the effort notice replaced it with the request footer" },
+      "note": "the draft is submitted with the placeholder expanded. The echo starts at row 6 under the header, uses an ordinary space after ❯, and wraps so that no row is wider than 119 cells (the composer allows 118). The composer returns to one empty line. The request footer ends the paste hint",
+      "provider": "two requests at submit: the small model for the session title (claude-haiku-5-5 here, under the key form in keyForm), then the main model (claude-opus-5-5 here). Both carry the draft with the placeholder replaced by a wrapped copy of the paste: 'pasted line three' + '\\n\\n<pasted_content id=\"{pasteId}\">\\n' + the five pasted lines joined by '\\n' + '\\n</pasted_content id=\"{pasteId}\">\\n\\n' + 'ee ✨'. The closing tag repeats the id. {pasteId} is four lowercase hexadecimal digits, the same in both tags and both requests and different in every run (5601, dd11, 953f, 4aa3). The title request puts the draft inside '<session>' and '</session>' lines. The transcript echo shows the pasted lines without the tags or the blank lines",
+      "files": {
+        "profile": ["added history.jsonl", "added projects/{workspaceKey}/{sessionId}.jsonl", "added projects/{workspaceKey}/memory/ (empty)", "modified .claude.json"],
+        "transientNotCompared": "history.jsonl.lock, and in run 2 also .claude.json.lock, appeared with the reply and were gone by the next snapshot, 0.3-1.1 s later. The rewrites of sessions/{pid}.json are in transientFiles"
+      }
+    },
+    { "input": { "text": "shift" }, "draftRows": ["❯\u00a0shift"] },
+    { "input": { "keys": ["Shift+Enter"] }, "result": "submitted: the transcript gains '❯ shift', '● ok' and a completion line, and the draft is empty", "note": "under win32-input-mode, Shift+Enter reaches the app as a plain Enter" },
+    { "input": { "text": "kitty" }, "draftRows": ["❯\u00a0kitty"] },
+    {
+      "input": { "raw": "CSI 13;2u" },
+      "draftRows": ["❯\u00a0kitty", ""],
+      "drawnCursor": { "draftRow": 1, "column": 2 },
+      "indicator": { "timed": "'ctrl+g to edit in Notepad', drawn within 0.2 s of the draft getting its second line and shown for 5.0 s (timedEffects.editorHint)", "observed": "the hint was drawn 8-13 ms after the key and was on screen at the step snapshot, 1.5 s after it, in all four runs. The effort notice was showing when the key came, in all four runs" },
+      "note": "the kitty encoding of Shift+Enter inserts a newline"
+    },
+    {
+      "input": { "keys": ["Ctrl+C"] },
+      "draftRows": ["❯\u00a0"],
+      "footer": { "timed": "'  Press Ctrl-C again to exit' for about 0.8 s after the press (fixtures/terminal/exit-paths.json timedEffects.ctrlCHint)", "observed": "the Ctrl-C hint at snapshots 325-587 ms after the press in all four runs" },
+      "indicator": { "timed": "the editor hint goes with the second line at once. The effort notice shows again only if it was still showing when the hint was drawn; otherwise the row is blank (timedEffects.effortNotice)", "observed": "the effort notice in all four runs, with Ctrl+C 1.5 s after the kitty newline and 14.2-15.7 s after the first frame; the notice had been showing when the kitty newline came" },
+      "note": "Ctrl+C on a non-empty draft clears it and arms exit"
+    },
+    {
+      "input": { "keys": ["Ctrl+C"] },
+      "exitCode": 0,
+      "buffer": "main",
+      "mainScreen": ["", "Resume this session with:", "{command} --resume {sessionId}"],
+      "cursor": { "visible": true, "row": 3, "column": 0 },
+      "files": { "profile": ["modified .claude.json", "modified projects/{workspaceKey}/{sessionId}.jsonl"] }
+    }
+  ],
+  "keyForm": {
+    "observed": "every launch of evidenceId, 859ebc3c and 82100534 had ANTHROPIC_API_KEY set to a dummy key of the form 'sk-ant-api03-' followed by a run label and filler, ANTHROPIC_BASE_URL set to the loopback mock, and no ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL or ANTHROPIC_DEFAULT_HAIKU_MODEL (read from the probe drivers and the scenario files). Each submit sent the title request to claude-haiku-5-5 and the main request to claude-opus-5-5, in all four runs",
+    "rule": "the title request goes to claude-haiku-5-5 when the key is an Anthropic API key of this form ('sk-ant-' with 'api' in characters 8-10) and ANTHROPIC_AUTH_TOKEN is unset. Static reading: with a custom base URL and another key form, or with ANTHROPIC_AUTH_TOKEN set, both requests go to the main model; ANTHROPIC_SMALL_FAST_MODEL or ANTHROPIC_DEFAULT_HAIKU_MODEL substitutes its own model for the title request. Those variants were not measured",
+    "analysis": "325ce115-577a-4221-b1f8-1dc7e26da03f, _ana/keyform.json (key prefix and request models per launch; no new probe)"
+  },
+  "transientFiles": {
+    "rule": "ADR 0015: observed, not compared. These files are left out of the step file lists above; only the files left after exit are compared",
+    "evidenceId": "63a758f8-64af-427f-a463-b13f62cf97c7",
+    "reReadIn": "325ce115-577a-4221-b1f8-1dc7e26da03f, _ana/existing-composer120.json (wave 4 re-read of launch 2 of the four runs and of launches 2 and 3 of 859ebc3c; no new probe)",
+    "reference": "milliseconds from the arrival of the chunk holding the composer's first frame, which came 392-427 ms after start. A change seen in a snapshot is written (previous snapshot, this snapshot]",
+    "observed": {
+      "sessions/{pid}.{hash}.key": "present in the first snapshot, 1-2 ms after the first frame; removed in the exit step",
+      "sessions/{pid}.json": "present in the first snapshot. Rewritten with status 'idle' in the first step, within (2, 1583] and (1, 1600] at pacing A and (2, 401] and (2, 404] at pacing B; with status 'busy' when the request starts, within (10347, 10408] and (10368, 10431] at pacing A and (4930, 4993] and (4877, 4939] at pacing B; with status 'idle' after the reply, within (10438, 11462], (10470, 11502], (5015, 5333] and (4973, 5297]; and again in the Shift+Enter step. Removed in the exit step with the key file",
+      "temp claude/fswatch-probe-{hex12}/probe": "at pacing B added within (2, 401] and (2, 404] and removed within (401, 680] and (404, 681]; at pacing A not caught, because the first step snapshot came 1.6 s after the first frame. In launch 3 of 859ebc3c, with Ctrl+J 13 ms after the first frame: added within (13, 92] and (80, 296], removed within (316, 527] and (302, 514]. The empty claude/ directory remains",
+      ".claude.json boot write": "one write in the step interval that holds about 10 s after the first frame: (9250, 10269] and (9272, 10291] at pacing A, (5333, 9991] and (5297, 9992] at pacing B; see fixtures/terminal/first-run-120x40.json timedEffects.bootWrite"
+    }
+  },
+  "timedEffects": {
+    "evidenceId": "859ebc3c-f161-4558-ad5d-ab21de1e6a0e",
+    "conditions": [
+      "launch 3 of each run of that evidence, in the profile and workspace of its launch 2: 'a' and Ctrl+J as soon as the composer shows, then no input for 9.9 s, then a bracketed paste of five lines ('block line 1' to 'block line 5', four line breaks), then no input for 11 s, then Ctrl+C three times about 0.48 s apart. A snapshot every 200 ms",
+      "times are milliseconds on the harness clock between the input write and the arrival of the output chunk that draws or erases the text"
+    ],
+    "editorHint": {
+      "text": "ctrl+g to edit in Notepad, ending at cell 118 of the indicator row",
+      "onset": "drawn 92 and 104 ms after Ctrl+J made the draft two lines. Here Ctrl+J came 16 and 15 ms after the composer's first frame. In the steps above (evidence 63a758f8, Ctrl+J 0.68-2.13 s after the first frame) the hint was drawn 8-20 ms after Ctrl+J and 8-13 ms after the kitty newline; both fall within the onset tolerance",
+      "expiry": "replaced by the effort notice 5088 and 5103 ms after Ctrl+J (4996 and 4999 ms after it was drawn). In the steps above (evidence 63a758f8, pacing A) a second newline 1.13-1.14 s after the first did not restart it: it went 5009 ms after the first in both runs",
+      "early": "it goes at once when the draft returns to one line: on Ctrl+C (the Ctrl+C step above) or on submit (pacing B)"
+    },
+    "effortNotice": {
+      "text": "{padTo118}◐ medium · /effort",
+      "behavior": "the editor hint takes the indicator row. If the effort notice is still showing when the hint is drawn, the notice comes back for a fresh period when the hint ends: erased 10003 and 10001 ms after it came back, about 15.5 s after start. If the notice has already expired, nothing comes back and the row is blank once the hint ends. Without a hint it expires about 10 s after the first frame (fixtures/terminal/first-run-120x40.json timedEffects)",
+      "coverage": "in every run of this fixture, the effort notice was showing whenever an editor hint was drawn. That an expired notice does not come back follows from the static reading and from the idle expiry in fixtures/terminal/first-run-120x40.json; the evidence runs here do not include that case"
+    },
+    "pasteHint": {
+      "row": 39,
+      "text": "  paste again to expand",
+      "onset": "drawn with the placeholder 22 and 23 ms after the paste",
+      "expiry": "the footer '  ⏵⏵ auto mode on (shift+tab to cycle)' is redrawn 8015 and 8014 ms after the paste (7993 and 7991 ms after the hint was drawn); the placeholder stays",
+      "end": "submitting the draft also ends it"
+    },
+    "tolerance": "onsets within 0.2 s of the input; the editor hint lasts 4.8 to 5.2 s, the paste hint 7.8 to 8.2 s, the returned effort notice 9.8 to 10.2 s",
+    "staticReading": "the editor hint is an immediate notification with a 5000 ms timeout that is removed when the condition that posted it stops holding; an immediate notification puts the current one back in the queue with a fresh timeout. The paste hint shows for 8000 ms when the pasted text is at most 100000 characters long"
+  },
+  "pasteLengthLimit": {
+    "evidenceId": "82100534-43c8-45c7-bf69-de7e880fa94b",
+    "conditions": [
+      "the environment and probe root above",
+      "each paste goes into an empty draft about 10 ms after the composer's first frame, in its own relaunch (launches 2 and 3) of a profile and workspace prepared by launch 1",
+      "the pasted text is one line of 'x' characters, bracketed, with no line break; then no input for 10 s, a snapshot every 500 ms, then Ctrl+C three times"
+    ],
+    "steps": [
+      {
+        "input": { "paste": "800 characters" },
+        "draftRows": ["❯\u00a0{116 x}", "  {116 x}", "  {116 x}", "  {116 x}", "  {116 x}", "  {116 x}", "  {104 x}"],
+        "drawnCursor": { "draftRow": 6, "column": 106 },
+        "footer": "  ⏵⏵ auto mode on (shift+tab to cycle)",
+        "note": "inserted inline, with no hint"
+      },
+      {
+        "input": { "paste": "801 characters" },
+        "draftRows": ["❯\u00a0[Pasted text #1]"],
+        "drawnCursor": { "draftRow": 0, "column": 18 },
+        "footer": { "timed": "'  paste again to expand' for 8.0 s after the paste (timedEffects.pasteHint)", "observed": "drawn 27 and 35 ms after the paste, replaced by '  ⏵⏵ auto mode on (shift+tab to cycle)' 8031 and 8039 ms after it" },
+        "note": "more than 800 characters: the paste becomes a placeholder. With no line break it carries no '+N lines' suffix"
+      }
+    ],
+    "staticReading": "a paste becomes a placeholder when it is longer than 800 characters or has more line breaks than min(rows − 10, 2), which is 2 at 40 rows",
+    "coverage": "Two runs in separate fresh profiles agreed. Only these two lengths, without line breaks, were measured."
+  },
+  "normalizations": [
+    "Placeholders as in first-run-120x40.json. {N x} is a run of N 'x' characters. {verb} is a random completion verb; {seconds}, {clock}, {sessionId}, {workspaceKey} and {pasteId} vary.",
+    "The composer prompt is ❯ followed by a no-break space (U+00A0), written \\u00a0 in draftRows; the transcript echo uses an ordinary space.",
+    "draftRow 0 is the first draft line; absolute rows follow from the layout.",
+    "A step field written as {timed, observed} depends on elapsed time. Compare it by its 'timed' rule at the step's own time, counted from the composer's first frame or from the key the rule names. 'observed' records what the evidence runs showed at their step times and is not compared. Every other step field is compared as stated.",
+    "Byte sequences are not compared. Timing is compared only for timedEffects, within its tolerance, and through the timed rules above. keyForm.observed and transientFiles are recorded, not compared (ADR 0015 for the files)."
+  ],
+  "coverage": "Four runs in separate fresh profiles, two per pacing, agreed on every step of launch 2 after the normalizations: draft rows, drawn cursor, transcript, exit code, main screen, file changes and model requests. Each timed field matched its rule at its own step time in all four runs. Launch 2 of the earlier evidence 859ebc3c agrees with pacing A. In launch 3 of 859ebc3c, the snapshot taken with Ctrl+J, within 15 ms of the first frame, differed in whether the title animation and a temporary file-watch probe had started yet. Unverified: whether Windows Terminal itself delivers Shift+Enter as a win32 record or as CSI 13;2u through its console host, and the classic renderer."
+}

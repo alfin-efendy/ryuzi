@@ -1,0 +1,195 @@
+{
+  "case": "mcp-panel-connected-120x40",
+  "family": "F11",
+  "status": "characterized",
+  "evidenceId": "b92a9a24-31e4-4e70-95ff-f4fc3a4a7b0d",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, pinned binary (SHA-256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Measured in the Antigravity CLI command sandbox with the offline harness. Each run has its own home, profile, app data, temporary directory and trusted workspace. The working directory is {ws}. HOME and USERPROFILE are {root}, CLAUDE_CONFIG_DIR is {profile}, APPDATA and LOCALAPPDATA are {root}\\AppData\\Roaming and {root}\\AppData\\Local, and TEMP and TMP are {root}\\temp.",
+    "System PATH with Windows, System32, Wbem and Windows PowerShell. Git uses an SSH stub, GIT_ALLOW_PROTOCOL=file and GIT_TERMINAL_PROMPT=0. DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1. HTTP_PROXY and HTTPS_PROXY point to the dead proxy http://127.0.0.1:{proxyPort} with NO_PROXY=127.0.0.1,localhost. ANTHROPIC_API_KEY={dummyKey}, ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort} and CLAUDE_CODE_DISABLE_CLAUDE_MDS=1. WT_SESSION={wtSession} and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1.",
+    "The earliest profile backup of .claude.json records completed onboarding (hasCompletedOnboarding true, lastOnboardingVersion 2.1.337), dummy key approval and workspace trust (hasTrustDialogAccepted true). The user file {profile}\\settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "{root}\\mcp_probe.py is the measurement's Python stdio server. It logs received and sent JSON-RPC messages to {root}\\out\\mcp_probe.log.",
+    "The server named probe offers the tools, prompt, resource and instructions in protocols/mcp-stdio-tools-prompts-and-resources-print.json (peerTranscript).",
+    "Keys are win32-input-mode records. The harness sends each text step as a single input and ends each launch with Ctrl+C twice.",
+    "The server config in {ws}\\mcp-config.json matches fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json $.peer.config. The mock has \"Done.\" queued. No prompt is submitted."
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["--permission-mode", "default", "--mcp-config", "mcp-config.json", "--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "summary": "mc-tty-panel opens a connected stdio server in /mcp, views its tools and returns through the server details and list to the composer.",
+  "steps": [
+    {
+      "input": {
+        "waitFor": ["for shortcuts", "/effort", "shift+tab to cycle"],
+        "waitMs": 1500
+      },
+      "rows": {
+        "35": "                                                                                                    ◐ medium · /effort",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+      }
+    },
+    {
+      "input": {
+        "text": "/mcp",
+        "waitMs": 1500
+      },
+      "rows": {
+        "31": "  ❯ /mcp                        Manage MCP servers",
+        "32": "    /probe:hello (MCP)          Greet by name. (arguments: name)",
+        "33": "    /fewer-permission-prompts   Pre-approve safe read-only commands based on your usage",
+        "34": "    /doctor                     Health-check your setup and fix issues: installation, unused extensions, duplicated or",
+        "35": "                                bloated memory files, slow hooks, updates, permissions",
+        "36": "{ruleFullWidth}",
+        "37": "❯ /mcp",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on"
+      }
+    },
+    {
+      "input": {
+        "keys": ["Enter"],
+        "waitMs": 2000
+      },
+      "rows": {
+        "35": "  ❯ ✔ probe   2 tools"
+      },
+      "note": "Other list rows match fixtures/protocols/mcp-panel-authenticate-120x40.json $.steps[2].rows."
+    },
+    {
+      "input": {
+        "keys": ["Enter"],
+        "waitMs": 2000
+      },
+      "rows": {
+        "26": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+        "27": "  probe",
+        "28": "  MCP server",
+        "30": "  Status:           ✔ connected",
+        "31": "  Config location:  Dynamically configured",
+        "32": "  Capabilities:     2 tools · 1 resource · 1 prompt",
+        "34": "  ❯ View tools",
+        "35": "    Reconnect",
+        "36": "    Disable in this project",
+        "37": "    Back",
+        "39": "  ↑/↓ to navigate · Enter to select · Esc to go back"
+      }
+    },
+    {
+      "input": {
+        "keys": ["Enter"],
+        "waitMs": 2000
+      },
+      "rows": {
+        "32": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+        "33": "  Tools for probe",
+        "34": "  2 tools",
+        "36": "  ❯ echo",
+        "37": "    fail",
+        "39": "  ↑/↓ to navigate · Enter to view · Esc to go back"
+      }
+    },
+    {
+      "input": {
+        "keys": ["Escape"],
+        "waitMs": 1000
+      },
+      "rows": {
+        "26": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+        "27": "  probe",
+        "28": "  MCP server",
+        "30": "  Status:           ✔ connected",
+        "31": "  Config location:  Dynamically configured",
+        "32": "  Capabilities:     2 tools · 1 resource · 1 prompt",
+        "34": "  ❯ View tools",
+        "35": "    Reconnect",
+        "36": "    Disable in this project",
+        "37": "    Back",
+        "39": "  ↑/↓ to navigate · Enter to select · Esc to go back"
+      }
+    },
+    {
+      "input": {
+        "keys": ["Escape"],
+        "waitMs": 1000
+      },
+      "rows": "As in fixtures/protocols/mcp-panel-authenticate-120x40.json $.steps[6].rows, returning here to the connected list in $.steps[2].rows."
+    },
+    {
+      "input": {
+        "keys": ["Escape"],
+        "waitMs": 1000
+      },
+      "rows": {
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      }
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C", "Ctrl+C"]
+      },
+      "result": "Exit 0."
+    }
+  ],
+  "expected": {
+    "serverInitialize": {
+      "firstRequest": "The stdio server received the server/discover body in fixtures/protocols/mcp-panel-authenticate-120x40.json $.expected.startupExchange[0].body.",
+      "initialize": {
+        "method": "initialize",
+        "params": {
+          "protocolVersion": "2025-11-25",
+          "capabilities": {
+            "roots": {
+              "listChanged": true
+            },
+            "elicitation": {
+              "form": {},
+              "url": {}
+            }
+          },
+          "clientInfo": {
+            "name": "claude-code",
+            "title": "Claude Code",
+            "version": "2.1.337",
+            "description": "{productDescription}",
+            "websiteUrl": "{productUrl}"
+          }
+        },
+        "jsonrpc": "2.0",
+        "id": 0
+      },
+      "note": "Only server/discover declares the tasks extension. Subsequent startup messages match fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json $.peerTranscript from initialize onward."
+    },
+    "serverMethods": ["server/discover", "initialize", "notifications/initialized", "tools/list", "prompts/list", "resources/list"],
+    "providerRequests": 0,
+    "exitCode": 0
+  },
+  "identity": {
+    "settled": {
+      "clientInfo": "The name, title, version, description and websiteUrl in server/discover and initialize identify Claude Code and Anthropic (ADR 0037).",
+      "serverDiscover": "ADR 0037 covers the server/discover probe.",
+      "profile": "CLAUDE_CONFIG_DIR and the comparator's .claude.json identify its profile (ADRs 0004 and 0037).",
+      "environment": "CLAUDE_CODE_* names refer to the comparator. ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL name the Provider (ADR 0004)."
+    },
+    "undecided": {
+      "panelTexts": "Row 37 of the list names the comparator's documentation at https://code.claude.com/docs/en/mcp."
+    }
+  },
+  "normalizations": [
+    "{root} is the run directory, {ws} its ws subdirectory and {profile} its profile subdirectory, with backslashes. {python} is the absolute path of the Python executable.",
+    "{dummyKey} replaces the API key. {mockPort} and {proxyPort} replace the mock and dead proxy ports. {wtSession} replaces the WT_SESSION value.",
+    "{productDescription} and {productUrl} replace clientInfo.description and clientInfo.websiteUrl as in fixtures/protocols/mcp-client-lifecycle-print.json.",
+    "Rows are zero-based. Only listed rows are compared. The space immediately after ❯ in the composer is nonbreaking. waitFor arrays give alternative matches. waitMs is the driver delay before the snapshot. {ruleFullWidth} stands for 120 copies of ─. Row 35's effort reminder and the agents suffix on row 39 are timed observations."
+  ],
+  "coverage": "One run of mc-tty-panel. The first two Escape snapshots repeat the server details and server list respectively. This covers the connected panel, where mcp-panel-authenticate-120x40.json covers sign-in. Tool details and disabling the server were not exercised. Not covered here: HTTP or SSE servers and sign-in, server requests for sampling, elicitation or roots, list-changed notifications, reconnecting, timeouts, result size limits or images, --strict-mcp-config, other mcp add scopes, variables in .mcp.json, permission choice 2 or project approval choice 2."
+}

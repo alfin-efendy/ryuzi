@@ -1,0 +1,514 @@
+{
+  "case": "file-mention",
+  "family": "F03",
+  "status": "characterized",
+  "evidenceId": "d4940acf-7396-4b11-9b3a-5c1d20c9c0c3",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the environment of fixtures/terminal/first-run-120x40.json: fresh profile, home, app data, temporary and workspace directories for each run, all under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; a dummy API key; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok'); a loopback responder on the mandated proxy address that answers only the two startup reachability checks",
+    "every measured launch is a relaunch in a profile and workspace prepared by a first launch that completed onboarding (theme Auto, key approved) and trusted the workspace",
+    "API key profile without a claude.ai account; default model and effort; default fullscreen renderer; only built-in commands and bundled skills",
+    "keys are win32-input-mode records; typed text is sent in one write",
+    "the workspace is a git repository (git on PATH; git init, git add -A, no commit) holding README.md, notes.txt, secret.log, .gitignore (one line: secret.log), src/lib.rs, src/app/main.rs, src/app/util.rs and docs/guide.md. git ls-files lists the seven files other than secret.log",
+    "two measured relaunches per run: steps, then agentListAndQuery; nothing is submitted",
+    "with git on PATH the onboarding launch also tried to reach github.com (refused by the responder) and left an empty plugins/marketplaces directory in the profile; the measured relaunches made no proxy connection"
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "@ mentions: rows, order, filtering, inserted text and dismissal",
+  "steps": [
+    {
+      "input": {
+        "text": "look at @"
+      },
+      "rows": {
+        "rowRange": [
+          31,
+          39
+        ],
+        "31": "    + .git\\",
+        "32": "    + .gitignore",
+        "33": "    + docs\\",
+        "34": "    + notes.txt",
+        "35": "    + README.md",
+        "36": "{ruleFullWidth}",
+        "37": "❯ look at @",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 11
+      },
+      "note": "with nothing after @ the list shows the workspace's top level as read from disk, ignored entries and .git included, then the built-in agents. Nothing is selected yet"
+    },
+    {
+      "input": {
+        "keys": [
+          "Down"
+        ],
+        "repeat": 9
+      },
+      "selected": [
+        "+ .git\\",
+        "+ .gitignore",
+        "+ docs\\",
+        "+ notes.txt",
+        "+ README.md",
+        "+ secret.log",
+        "+ src\\",
+        "{agentRow 'claude'}",
+        "{agentRow 'claude-code-guide'}"
+      ],
+      "rowsAfterSixthPress": {
+        "rowRange": [
+          31,
+          35
+        ],
+        "31": "    + notes.txt",
+        "32": "    + README.md",
+        "33": "  ❯ + secret.log",
+        "34": "    + src\\",
+        "35": "{agentRow 'claude'}"
+      },
+      "note": "the window keeps the selection on the middle row as in the command menu. Agent rows are '* name (agent)' and a description cut with '…'"
+    },
+    {
+      "input": {
+        "keys": [
+          "Esc"
+        ]
+      },
+      "rows": {
+        "rowRange": [
+          31,
+          39
+        ],
+        "36": "{ruleFullWidth}",
+        "37": "❯ look at @",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 11
+      },
+      "note": "Esc closes the list; the draft and cursor stay"
+    },
+    {
+      "input": {
+        "text": "sec"
+      },
+      "rows": {
+        "rowRange": [
+          31,
+          39
+        ],
+        "36": "{ruleFullWidth}",
+        "37": "❯ look at @sec",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "note": "typing reopens the search. The ignored file is not offered for any query: no rows and no 'no match' message"
+    },
+    {
+      "input": {
+        "text": "ret.log"
+      },
+      "rows": {
+        "rowRange": [
+          31,
+          39
+        ],
+        "36": "{ruleFullWidth}",
+        "37": "❯ look at @secret.log",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "note": "not even when its full name is typed"
+    },
+    {
+      "input": {
+        "keys": [
+          "Backspace"
+        ],
+        "repeat": 10
+      },
+      "rows": {
+        "rowRange": [
+          31,
+          39
+        ],
+        "31": "    + .git\\",
+        "32": "    + .gitignore",
+        "33": "    + docs\\",
+        "34": "    + notes.txt",
+        "35": "    + README.md",
+        "36": "{ruleFullWidth}",
+        "37": "❯ look at @",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "note": "back to the bare @, the top-level listing returns"
+    },
+    {
+      "input": {
+        "text": "main"
+      },
+      "rows": {
+        "rowRange": [
+          31,
+          39
+        ],
+        "35": "    + src/app/main.rs",
+        "36": "{ruleFullWidth}",
+        "37": "❯ look at @main",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 15
+      },
+      "note": "a query matches path names anywhere in the tracked files; results use forward slashes"
+    },
+    {
+      "input": {
+        "keys": [
+          "Tab"
+        ]
+      },
+      "rows": {
+        "rowRange": [
+          31,
+          39
+        ],
+        "35": "    + src/app/main.rs",
+        "36": "{ruleFullWidth}",
+        "37": "❯ look at @src/app/main.rs",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 26
+      },
+      "note": "Tab replaces the query with the only match, adds no space and leaves the list open"
+    },
+    {
+      "input": {
+        "text": " and @gu"
+      },
+      "rows": {
+        "rowRange": [
+          31,
+          39
+        ],
+        "34": "    + docs/guide.md",
+        "35": "{agentRow 'claude-code-guide'}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ look at @src/app/main.rs and @gu",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "note": "files first, then agents whose name matches"
+    },
+    {
+      "input": {
+        "keys": [
+          "Esc"
+        ]
+      },
+      "rows": {
+        "rowRange": [
+          31,
+          39
+        ],
+        "36": "{ruleFullWidth}",
+        "37": "❯ look at @src/app/main.rs and @gu",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 34
+      },
+      "note": "the unfinished mention stays as typed"
+    },
+    {
+      "input": {
+        "text": " then @src"
+      },
+      "rows": {
+        "rowRange": [
+          31,
+          39
+        ],
+        "31": "    + src\\",
+        "32": "    + src/app\\",
+        "33": "    + src/lib.rs",
+        "34": "    + src/app/main.rs",
+        "35": "    + src/app/util.rs",
+        "36": "{ruleFullWidth}",
+        "37": "❯ look at @src/app/main.rs and @gu then @src",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "note": "a top-level directory ends with '\\'; a nested directory uses '/' inside and '\\' at the end"
+    },
+    {
+      "input": {
+        "keys": [
+          "Down",
+          "Down"
+        ]
+      },
+      "selected": "+ src/app\\"
+    },
+    {
+      "input": {
+        "keys": [
+          "Enter"
+        ]
+      },
+      "rows": {
+        "rowRange": [
+          31,
+          39
+        ],
+        "36": "{ruleFullWidth}",
+        "37": "❯ look at @src/app/main.rs and @gu then @src/app\\",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 50
+      },
+      "note": "Enter inserts the selected path and one space and closes the list; a directory is not opened"
+    },
+    {
+      "input": {
+        "text": " @READ"
+      },
+      "rows": {
+        "rowRange": [
+          31,
+          39
+        ],
+        "35": "    + README.md",
+        "36": "{ruleFullWidth}",
+        "37": "❯ look at @src/app/main.rs and @gu then @src/app\\  @READ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "note": "matching ignores case"
+    },
+    {
+      "input": {
+        "keys": [
+          "Down",
+          "Enter"
+        ]
+      },
+      "rows": {
+        "rowRange": [
+          31,
+          39
+        ],
+        "36": "{ruleFullWidth}",
+        "37": "❯ look at @src/app/main.rs and @gu then @src/app\\  @README.md",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 62
+      }
+    },
+    {
+      "input": {
+        "keys": [
+          "Ctrl+C",
+          "Ctrl+C"
+        ]
+      },
+      "exitCode": 0,
+      "files": {
+        "profile": [
+          "modified .claude.json"
+        ]
+      },
+      "timedFiles": [
+        "removed sessions/{pid}.json",
+        "removed sessions/{pid}.{hash}.key"
+      ],
+      "note": "nothing was submitted; the workspace is unchanged"
+    }
+  ],
+  "mockRequests": [],
+  "proxyEventsDuringRelaunch": [],
+  "agentListAndQuery": {
+    "conditions": [
+      "a second measured relaunch in each run, in the same profile and workspace after the steps above; nothing is submitted"
+    ],
+    "steps": [
+      {
+        "input": {
+          "text": "look at @"
+        },
+        "rows": {
+          "rowRange": [
+            31,
+            39
+          ],
+          "31": "    + .git\\",
+          "32": "    + .gitignore",
+          "33": "    + docs\\",
+          "34": "    + notes.txt",
+          "35": "    + README.md",
+          "36": "{ruleFullWidth}",
+          "37": "❯ look at @",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+        },
+        "note": "the same list as in the first step"
+      },
+      {
+        "input": {
+          "keys": [
+            "Down"
+          ],
+          "repeat": 16
+        },
+        "selected": [
+          "+ .git\\",
+          "+ .gitignore",
+          "+ docs\\",
+          "+ notes.txt",
+          "+ README.md",
+          "+ secret.log",
+          "+ src\\",
+          "{agentRow 'claude'}",
+          "{agentRow 'claude-code-guide'}",
+          "{agentRow 'Explore'}",
+          "{agentRow 'general-purpose'}",
+          "{agentRow 'Plan'}",
+          "{agentRow 'statusline-setup'}",
+          "+ .git\\",
+          "+ .gitignore",
+          "+ docs\\"
+        ],
+        "note": "the seven top-level entries, then all six agents; the 14th press wraps to the first entry"
+      },
+      {
+        "input": {
+          "keys": [
+            "Esc"
+          ]
+        },
+        "rows": {
+          "rowRange": [
+            31,
+            39
+          ],
+          "36": "{ruleFullWidth}",
+          "37": "❯ look at @",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+        }
+      },
+      {
+        "input": {
+          "text": "se"
+        },
+        "rows": {
+          "rowRange": [
+            31,
+            39
+          ],
+          "33": "    + docs/guide.md",
+          "34": "{agentRow 'statusline-setup'}",
+          "35": "{agentRow 'general-purpose'}",
+          "36": "{ruleFullWidth}",
+          "37": "❯ look at @se",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+        },
+        "note": "the query matches one tracked file, then the two agents whose names match. Here the description starts at column 33, because the longest label in this list is 'statusline-setup (agent)' (24 cells)"
+      },
+      {
+        "input": {
+          "keys": [
+            "Down"
+          ],
+          "repeat": 6
+        },
+        "selected": [
+          "+ docs/guide.md",
+          "{agentRow 'statusline-setup'}",
+          "{agentRow 'general-purpose'}",
+          "+ docs/guide.md",
+          "{agentRow 'statusline-setup'}",
+          "{agentRow 'general-purpose'}"
+        ],
+        "note": "the fourth press wraps to the first match"
+      },
+      {
+        "input": {
+          "keys": [
+            "Esc"
+          ]
+        },
+        "rows": {
+          "rowRange": [
+            31,
+            39
+          ],
+          "36": "{ruleFullWidth}",
+          "37": "❯ look at @se",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+        },
+        "note": "the query stays as typed"
+      },
+      {
+        "input": {
+          "keys": [
+            "Ctrl+C",
+            "Ctrl+C",
+            "Ctrl+C"
+          ]
+        },
+        "exitCode": 0,
+        "files": {
+          "profile": [
+            "modified .claude.json"
+          ]
+        },
+        "timedFiles": [
+          "removed sessions/{pid}.json",
+          "removed sessions/{pid}.{hash}.key"
+        ]
+      }
+    ]
+  },
+  "agents": "the agent rows come from the comparator's built-in agents. Six exist in this mode and follow the files in case-insensitive alphabetical order: claude, claude-code-guide, Explore, general-purpose, Plan and statusline-setup (see agentListAndQuery). Their descriptions are not Ryuzi's to copy; only the row form is recorded: '* ' at cell 4, the name and ' (agent)', then the description, cut to 60 cells ending with '…'. The description column is 6 + the longest label in the current suggestion list + 3: 34 for the bare @ list (longest 'claude-code-guide (agent)', 25 cells), even while only shorter labels are visible, and 33 for '@se' (longest 'statusline-setup (agent)', 24 cells). In every measured list with agent rows the longest label was an agent's, so whether a longer file label moves the column was not measured",
+  "staticReading": "not measured: with a query, paths come from git ls-files when the workspace is a git repository and from a ripgrep listing otherwise, so .gitignore is honoured only through those; the bare @ lists the directory with no filter; at most 15 suggestions are kept",
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/first-run-120x40.json and fixtures/discovery/slash-menu-120x40.json ({productName}, {assistantName}, {activeModelLabel}, {instructionsFile}, {command}, {workspace}, {ruleFullWidth}, {padTo118}). Command menu rows not listed follow fixtures/discovery/slash-menu-120x40.json.",
+    "{logo}, {version} and {billingLabel} follow fixtures/terminal/relaunch-trusted-workspace.json. {verb}, {seconds} and {clock} in completion lines, {sessionId}, {projectKey} (the profile's per-workspace directory), {pid}, {hash} and {timestamp} vary and are not compared. sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid}, {hash} and {timestamp} in a backup name.",
+    "A step without rows describes only the fields it lists. Trailing spaces are ignored. The hidden terminal cursor is not compared; drawnCursor is the inverse cell.",
+    "Byte sequences, repaint order and timing are not compared.",
+    "Rows are keyed by screen row. A plain rows object lists every non-blank row except the header rows 1-3 and the composer rules on rows 36 and 38, which keep the layout of fixtures/terminal/relaunch-trusted-workspace.json unless listed ('' means blank); unlisted rows are blank. With rowRange [a, b] only rows a to b are described: unlisted rows in the range are blank and rows outside it are as in the previous step. With complete: true every non-blank row of the screen is listed.",
+    "Row 35, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time. They follow timedEffects in fixtures/discovery/slash-menu-120x40.json and are not compared per step. Row 35 is listed only when a menu row, a 'No commands match' row or 'esc again to clear' holds it; otherwise it holds the effort notice or nothing. Footer rows are listed without the suffix. File lists leave out the boot write, backups and the transient .claude.json.lock and .claude.json.tmp.* files of a write.",
+    "Agent rows are recorded as {agentRow 'name'}, or {agentRow 'name' selected}, where their text would copy bundled agent descriptions: four spaces (or '  ❯ ' when selected), '* ', the name and ' (agent)', padded to the description column given in agents, then the description cut to 60 cells ending with '…'.",
+    "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch or step added, modified or removed. They are timed effects, observed but not compared (ADR 0015), and stay out of files. sessionFiles in fixtures/discovery/slash-menu-120x40.json gives their timeline: in the fullscreen renderer the key file is written before the first screen (the composer in a relaunch, the theme picker in a first launch), sessions/{pid}.json is created without a status before the composer's first frame, in first launches too, and rewritten with status idle shortly after that frame and again when the status, the name or the session ID changes, and both are removed at exit. The times sessionFiles gives are the smallest and largest values observed, not bounds. Whether a step's snapshot shows a rewrite depends on when the snapshot is taken. Each launch also adds, rewrites and removes the file-watch probe claude/fswatch-probe-{hex12}/probe in the temporary directory within the first second after the composer's first frame, before the first step, so no step lists it (sessionFiles.fswatchProbe in fixtures/discovery/slash-menu-120x40.json gives the times observed). It is observed but not compared (ADR 0015)."
+  ],
+  "coverage": "Two runs in fresh directories under a probe root outside the account's home directory (run-mention-1 of this evidence, first input 1.4 s after the composer was first seen, and run-mention-2, first input 12.5 s after, once the timed effects had expired) agreed on every captured screen, drawn cursor and file change, with zero requests to the mock and no proxy traffic during the relaunches, after the timed normalizations. Earlier evidence (55d5188c-2442-484f-8159-be70761a6d4c, and the first measurement 078800e2-193b-4b5e-aa2b-b2ee90962327) kept the profile, home and temporary directories under the account's home directory, outside the probe discipline; it is superseded, and the account name has been redacted from it. Unverified: a workspace that is not a git repository (ripgrep path), more than 15 matches, quoted paths with spaces, and what is sent when a mention is submitted."
+}

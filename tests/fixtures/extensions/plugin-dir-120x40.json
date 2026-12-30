@@ -1,0 +1,521 @@
+{
+  "case": "plugin-dir-120x40",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "9375433b-0a6a-4064-828c-7fec6197e08a",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
+    "the environment is built from scratch: a minimal PATH (system32, Windows, Wbem, WindowsPowerShell; no git), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c10w7probeA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19160, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and C10_HOOK_LOG={home}\\hooklog, a variable only the owned hook script reads",
+    "Git for Windows is installed at its default location and is not on PATH; the comparator finds its bash there and runs every command hook with it",
+    "127.0.0.1:19160 is held by a logger that refuses every request with 403; each launch lists the requests it logged from the comparator",
+    "the profile is seeded with completed onboarding (theme auto), the dummy key's approved tail and the trusted workspace; settings.json is {\"theme\": \"auto\"}; no --permission-mode is passed, so the session starts in this build's interactive default, auto mode",
+    "the mock (tools/mock-provider --reply ok --target-model claude-opus-5-5 --respond \"reply:Mock reply.\") answers claude-opus-5-5 with 'Mock reply.' and the session-naming request (claude-haiku-5-5) with 'ok'",
+    "keys are win32-input-mode records; typed text is sent in one write; each settled snapshot is read 0.8 to 2.5 s after the input",
+    "the plugin directory c10-plugin lies inside the workspace and is passed as --plugin-dir ./c10-plugin; its hook runs the owned script with event label PluginUserPromptSubmit and action ok"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "C10_HOOK_LOG": "{home}\\hooklog",
+    "WT_SESSION": "{wtSession}"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--plugin-dir",
+    "./c10-plugin"
+  ],
+  "stdinUtf8": null,
+  "contributions": "as in fixtures/extensions/plugin-dir-print.json: valid for the first launch, invalidManifest for the second",
+  "launches": [
+    {
+      "name": "valid plugin",
+      "contributions": "valid",
+      "steps": [
+        {
+          "input": {
+            "text": "/c10"
+          },
+          "rows": {
+            "rowRange": [
+              34,
+              39
+            ],
+            "34": "  ❯ /c10-plugin:hello              (c10-plugin) Say hello from the C10 plugin",
+            "35": "    …gin-skill (c10-plugin-skill)  (c10-plugin) C10 plugin skill for registration checks",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /c10",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              6,
+              7
+            ]
+          ],
+          "note": "description column 35: 4 + '/c10-plugin:c10-plugin-skill' (28 cells) + 3; the skill row's name cell is cut from the left with '…'"
+        },
+        {
+          "input": {
+            "keys": [
+              "Down"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              34,
+              35
+            ],
+            "34": "    /c10-plugin:hello              (c10-plugin) Say hello from the C10 plugin",
+            "35": "  ❯ …gin-skill (c10-plugin-skill)  (c10-plugin) C10 plugin skill for registration checks"
+          },
+          "cursorVisible": false
+        },
+        {
+          "input": {
+            "keys": [
+              "Esc"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              34,
+              39
+            ],
+            "36": "{ruleFullWidth}",
+            "37": "❯ /c10",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              6,
+              7
+            ]
+          ],
+          "note": "Esc closes the menu and keeps the draft. Row 35 is timed and not compared (see normalizations): closing the menu brings the effort notice back until it expires, about 10 s after the composer's first frame, so whether a snapshot after Esc shows it depends on when Esc came. In the four runs of the main and re-measured evidence Esc came 7501 to 7534 ms after the composer was first seen; the snapshot just after it (7983 to 8020 ms) showed the notice and the step's later snapshots (from 9191 ms) did not. A verifier's snapshot about 2 s after Esc showed the notice (26ea8902-daa8-4a1e-9f86-53da27a8dbf1)"
+        },
+        {
+          "input": {
+            "text": "/",
+            "afterDraft": ""
+          },
+          "rows": {
+            "rowRange": [
+              31,
+              39
+            ],
+            "31": "  ❯ /add-dir                       Add a working directory",
+            "32": "    /auto-mode-setup               Teach auto mode about your environment",
+            "33": "    /autocompact                   Set how full the context gets before auto-summarizing",
+            "34": "    /background                    Send this session to the background and free the terminal",
+            "35": "    /branch                        Create a branch of the current conversation at this point",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              3,
+              4
+            ]
+          ],
+          "note": "built-in commands still head the menu; their description column is also 35"
+        },
+        {
+          "input": {
+            "text": "Reply with one line.",
+            "afterDraft": "",
+            "then": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              9,
+              15
+            ],
+            "10": "❯ Reply with one line.",
+            "12": "● Mock reply.",
+            "14": "✻ {verb} for 0s · done {clock}"
+          },
+          "cursorVisible": false,
+          "note": "the plugin hook runs before the request (its log and the request's hook line show it); the transcript shows no hook line"
+        }
+      ],
+      "requests": [
+        {
+          "model": "claude-haiku-5-5",
+          "tools": 0,
+          "purpose": "session naming"
+        },
+        {
+          "model": "claude-opus-5-5",
+          "tools": 15,
+          "toolsNote": "the 14 print names plus AskUserQuestion after Agent",
+          "systemRoleMessageEnds": "\\n\\nUserPromptSubmit hook success: c10 PluginUserPromptSubmit stdout line\\n\\nToday's date is {date}."
+        }
+      ],
+      "hookRun": {
+        "event": "UserPromptSubmit",
+        "permission_mode": "auto",
+        "environment": {
+          "CLAUDE_PLUGIN_ROOT": "{wsFwd}/c10-plugin",
+          "CLAUDE_PLUGIN_DATA": "{profileDirFwd}/plugins/data/c10-plugin-inline",
+          "CLAUDE_CODE_ENTRYPOINT": "cli"
+        }
+      },
+      "proxy": [
+        "CONNECT downloads.claude.ai:443, refused by the logger"
+      ],
+      "exitCode": 0
+    },
+    {
+      "name": "invalid manifest",
+      "contributions": "invalidManifest",
+      "steps": [
+        {
+          "input": {
+            "text": "/"
+          },
+          "rows": {
+            "rowRange": [
+              31,
+              39
+            ],
+            "31": "  ❯ /add-dir                    Add a working directory",
+            "32": "    /auto-mode-setup            Teach auto mode about your environment",
+            "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+            "34": "    /background                 Send this session to the background and free the terminal",
+            "35": "    /branch                     Create a branch of the current conversation at this point",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              3,
+              4
+            ]
+          ],
+          "note": "built-ins listed; description column 32 (the longest built-in name is 25 cells)"
+        },
+        {
+          "input": {
+            "text": "/c10",
+            "afterDraft": ""
+          },
+          "rows": {
+            "rowRange": [
+              35,
+              39
+            ],
+            "35": "  No commands match \"/c10\"",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /c10",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              6,
+              7
+            ]
+          ]
+        },
+        {
+          "input": {
+            "text": "/plugin",
+            "afterDraft": "",
+            "then": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              30,
+              39
+            ],
+            "30": "{overlineFullWidth}",
+            "31": "  Plugins  Discover   Installed   Built-in   Marketplaces   Errors (1)",
+            "33": "  ⚠ Couldn't load marketplace 'anthropic-plugin-directory': Anthropic Directory is unavailable: it could not be",
+            "34": "    reached; check your network connection.",
+            "36": "  Git is required to install marketplaces.",
+            "37": "  Install git and restart Claude Code.",
+            "39": "  ←/→ to switch · Esc to close"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              31,
+              10,
+              20
+            ]
+          ],
+          "note": "the panel opens on Discover; the Errors tab counts the plugin's error"
+        },
+        {
+          "input": {
+            "keys": [
+              "Tab"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              29,
+              39
+            ],
+            "29": "{overlineFullWidth}",
+            "30": "  Plugins  Discover   Installed   Built-in   Marketplaces   Errors (1)",
+            "32": "  ⌕ Search installed items…",
+            "34": "    Needs attention",
+            "35": "  ❯ ✘ inline[0]          Plugin  couldn't load · 1 error · inline",
+            "37": "    All 10 built-in plugins →",
+            "39": "  ↑/↓ to navigate · ←/→ to switch · Space to toggle · f to favorite · / to search · Enter to select · Esc to close"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              30,
+              21,
+              32
+            ]
+          ]
+        },
+        {
+          "input": {
+            "keys": [
+              "Tab"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              14,
+              39
+            ],
+            "14": "{overlineFullWidth}",
+            "15": "  Plugins  Discover   Installed   Built-in   Marketplaces   Errors (1)",
+            "17": "  ⌕ Search built-in plugins…",
+            "19": "    Interface",
+            "20": "  ❯ ✔ Example prompts    The example in an empty prompt",
+            "21": "    ✔ Spinner tips       The tip line under the spinner",
+            "22": "    ✔ Spinner verbs      The words beside the spinner",
+            "23": "    ✔ Tab title mark     The busy mark in the tab title",
+            "24": "    ✔ Terminal progress  The busy bar while Claude works",
+            "26": "    Commands",
+            "27": "    ✔ Diff               /diff, changed files and hunks",
+            "28": "    ✔ Extras             /stickers and other extras",
+            "30": "    What Claude sees",
+            "31": "    ✔ AGENTS.md          AGENTS.md as project instructions",
+            "33": "    Skills and agents",
+            "34": "    ✔ Plugin authoring   How to write and debug plugins",
+            "36": "    Security",
+            "37": "    ✔ Privacy            Blocks your email as a client ID",
+            "39": "  ↑/↓ to navigate · ←/→ to switch · Space to toggle · f to favorite · / to search · Enter to select · Esc to close"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              15,
+              33,
+              43
+            ]
+          ]
+        },
+        {
+          "input": {
+            "keys": [
+              "Tab"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              29,
+              39
+            ],
+            "29": "{overlineFullWidth}",
+            "30": "  Plugins  Discover   Installed   Built-in   Marketplaces   Errors (1)",
+            "32": "  ✘ Couldn't load marketplace 'anthropic-plugin-directory': Anthropic Directory is unavailable: it could not be",
+            "33": "    reached; check your network connection",
+            "35": "  ❯ + Add marketplace",
+            "36": "    ⚠ Anthropic Directory   not loaded",
+            "37": "      Built in",
+            "39": "  ↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to close"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              30,
+              44,
+              58
+            ]
+          ]
+        },
+        {
+          "input": {
+            "keys": [
+              "Tab"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              27,
+              39
+            ],
+            "27": "{overlineFullWidth}",
+            "28": "  Plugins  Discover   Installed   Built-in   Marketplaces   Errors (1)",
+            "30": "  ❯ ✘ Anthropic Directory",
+            "31": "      Anthropic Directory is unavailable: it could not be reached; check your network connection",
+            "32": "    ✘ inline[0]",
+            "33": "      Failed to load plugin: Plugin c10-plugin has a corrupt manifest file at {wsCut}",
+            "35": "  ✘ Anthropic Directory is unavailable: it could not be reached; check your network connection",
+            "37": "  Reopen /plugin later to try again. Enter opens it in Marketplaces, where you can update it now or turn it off.",
+            "39": "  ↑/↓ to navigate · ←/→ to switch · Enter to resolve · Esc to close"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              28,
+              59,
+              71
+            ]
+          ],
+          "note": "{wsCut} is the start of the workspace path, cut so that the row ends with '…' in 0-based column 117; columns 118 and 119 are blank. The count (1) covers the plugin error only, while the tab lists both errors"
+        },
+        {
+          "input": {
+            "keys": [
+              "Esc"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              9,
+              39
+            ],
+            "10": "❯ /plugin",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ]
+        },
+        {
+          "input": {
+            "text": "Reply with one line.",
+            "then": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              9,
+              17
+            ],
+            "10": "❯ /plugin",
+            "12": "❯ Reply with one line.",
+            "14": "● Mock reply.",
+            "16": "✻ {verb} for 0s · done {clock}"
+          },
+          "cursorVisible": false
+        }
+      ],
+      "startupNotice": "none: composer-idle shows only the header, the auto mode notice and the empty composer",
+      "requests": [
+        {
+          "model": "claude-haiku-5-5",
+          "tools": 0
+        },
+        {
+          "model": "claude-opus-5-5",
+          "tools": 15,
+          "note": "no plugin skill and no hook line"
+        }
+      ],
+      "hookRun": "none",
+      "proxy": [
+        "CONNECT downloads.claude.ai:443 at start",
+        "CONNECT api.anthropic.com:443 and CONNECT storage.googleapis.com:443 when /plugin opened; all refused by the logger"
+      ],
+      "exitCode": 0
+    }
+  ],
+  "headerRows": {
+    "rows": {
+      "rowRange": [
+        0,
+        8
+      ],
+      "1": " ▐▛███▛█   Claude Code v2.1.337",
+      "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+      "3": " ▝▝   ▝▝   ~\\ws",
+      "5": "▎ Auto mode is now Claude Code's default permission mode.",
+      "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+      "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "8": "▎ https://code.claude.com/docs/en/permission-modes"
+    },
+    "note": "rows 0 to 8 of every snapshot of both launches, from the composer's first settled snapshot until the second Ctrl+C ended the session, except the logo cells during the start-up animation (logoAnimation); the steps do not repeat them. They are the header (logo, product and version; model and billing; the workspace, shown as ~\\ws because the home directory is its parent) and the auto mode notice, as in fixtures/terminal/first-run-120x40.json, whose placeholders give their Ryuzi form. The same rows head every snapshot of fixtures/extensions/hooks-panel-120x40.json and fixtures/extensions/plugin-panel-offline-120x40.json (re-measurement ed9ad429-e7b5-4c3a-80ab-1296b7811a1e: 318 snapshots in 10 launches)",
+    "logoAnimation": "the logo cells (rows 1 to 3, columns 0 to 9) animate during start-up and are not compared in snapshots taken less than 2 s after the composer's first frame, as the start-up logo of fixtures/selection/model-picker-save-during-startup-notice-120x40.json. In the 22 launches of 3c622792-2ba5-4d75-a3ae-d7f200e024f3 (the two panel fixtures, with the composer's first frame marked as in their timedRowsObserved.clock) the logo cells differed from these rows in snapshots up to 1641 ms after the first frame, and were blank in 9 of the 22 first frames; from then until the second Ctrl+C every snapshot matched these rows, and before then the other cells of rows 0 to 8 matched. These are observed values, not bounds"
+  },
+  "timedRowsObserved": {
+    "rule": "row 35 (the effort notice '{padTo118}◐ medium · /effort') and the footer suffix ' · ← for agents' depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json; they are not compared (see normalizations)",
+    "observed": "in the main evidence and the re-measurement, the effort notice and, with an empty draft, the suffix were seen up to 8699 ms after the composer was first seen and were gone from 9034 ms on. The invalid-manifest snapshot 800 ms after the first '/' was deleted fell in between: the notice and the suffix were back in the main evidence's runs 1 and 3 (8630 and 8699 ms) and the re-measurement's run-1 (8672 ms), and absent in the main evidence's run 2 (9034 ms) and the re-measurement's run-2 (9103 ms). These are observed values, not bounds",
+    "note": "that snapshot is not a step; every row it has outside row 35 and the suffix agreed in all five runs"
+  },
+  "exit": "two Ctrl+C presses; exit status 0 in every run",
+  "identity": {
+    "substitutions": {
+      "branding": "the header, the auto mode notice's product name, and 'restart Claude Code' in the Discover tab follow Ryuzi's identity (ADR 0001)"
+    },
+    "undecided": {
+      "pluginFormat": "as in fixtures/extensions/plugin-dir-print.json",
+      "marketplace": "the official marketplace 'anthropic-plugin-directory' (shown as Anthropic Directory) and the built-in plugin catalog are the vendor's; Ryuzi's counterpart is not decided (raised in the F10 characterization)"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in fixtures/discovery/plugin-contributions-120x40.json: {ruleFullWidth}, and {padTo118}, which pads with spaces so that the row is 118 cells wide (fixtures/terminal/first-run-120x40.json); {overlineFullWidth} is ▔ repeated to the full width; {verb} and {clock} in the completion line.",
+    "{ws}, {wsFwd} and {profileDirFwd} as in fixtures/extensions/plugin-dir-print.json; {wtSession} is the fixed WT_SESSION value of the driver.",
+    "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank, except row 35 under the timed rule below. Trailing spaces are ignored. inverse lists [row, from, to] cell spans drawn in reverse video inside the range. Rows 0 to 8 are headerRows in every snapshot, except the logo cells during the start-up animation (headerRows.logoAnimation), and are not repeated in the steps.",
+    "Row 35 and the footer suffix ' · ← for agents' depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json, as in fixtures/discovery/plugin-contributions-120x40.json. While the composer is on screen, row 35 is listed only when a menu row or notice holds it; otherwise it holds the effort notice or nothing and is not compared. A panel that replaces the composer (/plugin) draws its own row 35, which is compared. Footer rows are listed without the suffix. timedRowsObserved gives the times seen in these launches.",
+    "Step inputs: text is typed in one write. afterDraft \"\" means the previous draft was deleted with Backspace first. then lists keys pressed after the text."
+  ],
+  "remeasure": {
+    "evidenceId": "ed9ad429-e7b5-4c3a-80ab-1296b7811a1e",
+    "cases": [
+      "valid plugin",
+      "invalid manifest"
+    ],
+    "conditions": [
+      "the conditions, contributions and step script of this fixture, two runs per launch (run-1 and run-2), each in a fresh probe root under its own probe directory; the refusing logger held the runner's assigned port"
+    ],
+    "observed": "the runs agreed with each other and with every step of both launches under the normalizations above: rows, cursor visibility and reverse-video spans, rows 0 to 8 (headerRows) in every snapshot, the Errors tab's cut path ending with '…' in 0-based column 117, the requests (claude-haiku-5-5 with 0 tools, claude-opus-5-5 with 15), the plugin hook's run and variables, the proxy log and exit status 0. In the valid launch's Esc step the effort notice showed 8020 and 7995 ms after the composer was first seen and was gone by 9235 and 9215 ms; the settled snapshot showed row 35 blank in both runs. No non-loopback endpoint, no Credential Manager change and no process left"
+  },
+  "coverage": "Two runs per launch in separate fresh profiles agreed on every settled snapshot's rows outside the timed row 35 and footer suffix, cursor visibility and reverse-video spans, the exit status, the requests' models, tool names and roles, the hook's stdin and variables, the proxy log and every directory entry except backups/ and sessions/ (ADR 0015); the invalid-manifest launch ran a third time. A re-measurement (remeasure) ran both launches twice more. Not covered: enabling or disabling the plugin from the Installed tab, Enter on an error row, /reload-plugins, and an 80x24 terminal."
+}

@@ -1,0 +1,478 @@
+{
+  "case": "print-purge-two-profiles",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "fce6fc79-71d1-431e-82ae-355dda90099b",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Offline inside a command sandbox. AppData and the temporary directory are under each home. PATH contains Windows system directories, Wbem and Windows PowerShell. The mock Provider and dead proxy use loopback. No non-loopback endpoint or leftover process was recorded.",
+    "Five chained runs in order, one per label. Each has its own home, working directory and mock. Steps 4–7 share one run. CLAUDE_CONFIG_DIR is fixed per run. All steps use profile A except step 3. The separate default profiles have disableAutoMode set to disable and trust for their own workspace.",
+    "Step 1 seeds both named profiles under its home. Each .claude.json starts with only projects[{wsFwd}].hasTrustDialogAccepted true. Before steps 2 and 3 the respective profile also gets trust for that step’s workspace and its settings are written again. The three seed workspaces have distinct absolute paths.",
+    "The purge operands name the first workspace, even though the commands start in two other directories. Stdin is empty except for the two confirmation answers. No title request was recorded. The fixed title reply is ok."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profileA}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "{providerPlan}"
+    ],
+    "reply": "ok",
+    "events": "Six events per queued reply as in fixtures/sessions/print-title-and-persistence.json#/provider/events."
+  },
+  "argv": [
+    "purge",
+    "{ws}"
+  ],
+  "stdinUtf8": "",
+  "filesUnderTest": {
+    "{profileA}\\settings.json": {
+      "disableAutoMode": "disable",
+      "env": {
+        "PROBE_PROFILE": "PROFILE_A_MARKER"
+      }
+    },
+    "{profileB}\\settings.json": {
+      "disableAutoMode": "disable",
+      "env": {
+        "PROBE_PROFILE": "PROFILE_B_MARKER"
+      }
+    }
+  },
+  "steps": [
+    {
+      "n": 1,
+      "label": "purge-seed-a",
+      "workingDirectory": "{ws}",
+      "environment": {
+        "CLAUDE_CONFIG_DIR": "{profileA}"
+      },
+      "argv": [
+        "-p",
+        "PURGE_A_HISTORY",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "queue-1.sse"
+      ],
+      "queue": [
+        {
+          "file": "queue-1.sse",
+          "id": "msg_p46_pa1",
+          "text": "PURGE_A_REPLY",
+          "request": 1
+        }
+      ],
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "stdout": "Framing and keys as in fixtures/print/json-result.json#/expected/stdoutFraming and fixtures/print/json-result.json#/expected/stdoutJsonTemplate.",
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 1,
+          "session_id": "{S1}",
+          "result": "PURGE_A_REPLY"
+        },
+        "providerRequests": 1,
+        "requestMessages": "Request 1 as in fixtures/sessions/print-create.json#/expected/requestMessages. messages[0].content[0] is a 580-character reminder, [0].content[1] is PURGE_A_HISTORY and [1].content[0] is 9262 characters. Top-level system lengths are 74, 62, 7119.",
+        "sessionFile": {
+          "path": "{profileA}/projects/{projectKey}/{S1}.jsonl",
+          "records": "The pre-purge inventory identifies the file by name, size and hash. Its contents were not retained."
+        }
+      }
+    },
+    {
+      "n": 2,
+      "label": "purge-seed-keep",
+      "workingDirectory": "{keepWs}",
+      "environment": {
+        "CLAUDE_CONFIG_DIR": "{profileA}"
+      },
+      "argv": [
+        "-p",
+        "PURGE_KEEP",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "queue-1.sse"
+      ],
+      "queue": [
+        {
+          "file": "queue-1.sse",
+          "id": "msg_p46_pk1",
+          "text": "PURGE_KEEP_REPLY",
+          "request": 1
+        }
+      ],
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "stdout": "Framing and keys as in fixtures/print/json-result.json#/expected/stdoutFraming and fixtures/print/json-result.json#/expected/stdoutJsonTemplate.",
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 1,
+          "session_id": "{S2}",
+          "result": "PURGE_KEEP_REPLY"
+        },
+        "providerRequests": 1,
+        "requestMessages": "Request 1 as in fixtures/sessions/print-create.json#/expected/requestMessages. messages[0].content[0] is a 580-character reminder, [0].content[1] is PURGE_KEEP and [1].content[0] is 9265 characters. Top-level system lengths are 74, 62, 7122.",
+        "sessionFile": {
+          "path": "{profileA}/projects/{keepKey}/{S2}.jsonl",
+          "records": "The 24 records follow fixtures/sessions/print-create.json#/expected/sessionFile/records with this prompt and reply."
+        }
+      }
+    },
+    {
+      "n": 3,
+      "label": "purge-seed-b",
+      "workingDirectory": "{wsB}",
+      "environment": {
+        "CLAUDE_CONFIG_DIR": "{profileB}"
+      },
+      "argv": [
+        "-p",
+        "PURGE_B_HISTORY",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "queue-1.sse"
+      ],
+      "queue": [
+        {
+          "file": "queue-1.sse",
+          "id": "msg_p46_pb1",
+          "text": "PURGE_B_REPLY",
+          "request": 1
+        }
+      ],
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "stdout": "Framing and keys as in fixtures/print/json-result.json#/expected/stdoutFraming and fixtures/print/json-result.json#/expected/stdoutJsonTemplate.",
+        "result": {
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 1,
+          "session_id": "{S3}",
+          "result": "PURGE_B_REPLY"
+        },
+        "providerRequests": 1,
+        "requestMessages": "Request 1 as in fixtures/sessions/print-create.json#/expected/requestMessages. messages[0].content[0] is a 580-character reminder, [0].content[1] is PURGE_B_HISTORY and [1].content[0] is 9262 characters. Top-level system lengths are 74, 62, 7119.",
+        "sessionFile": {
+          "path": "{profileB}/projects/{keyB}/{S3}.jsonl",
+          "records": "The 24 records follow fixtures/sessions/print-create.json#/expected/sessionFile/records with this prompt and reply."
+        }
+      }
+    },
+    {
+      "n": 4,
+      "label": "purge-decline",
+      "workingDirectory": "{declineWs}",
+      "argv": [
+        "purge",
+        "--help"
+      ],
+      "stdinUtf8": "",
+      "providerPlan": [],
+      "queue": [],
+      "expected": {
+        "exitCode": 0,
+        "stdoutBytes": 472,
+        "usage": "Usage: claude purge [options] [path]",
+        "options": [
+          "--all",
+          "--dry-run",
+          "-h, --help",
+          "-i, --interactive",
+          "-y, --yes"
+        ],
+        "stdoutLineChars": [
+          36,
+          0,
+          78,
+          48,
+          0,
+          8,
+          78,
+          73,
+          45,
+          50,
+          45
+        ],
+        "stderrUtf8": "",
+        "providerRequests": 0
+      }
+    },
+    {
+      "n": 5,
+      "label": "purge-decline",
+      "workingDirectory": "{declineWs}",
+      "argv": [
+        "import",
+        "--help"
+      ],
+      "stdinUtf8": "",
+      "expected": {
+        "exitCode": 0,
+        "stdoutBytes": 424,
+        "stdout": "See fixtures/settings/local-import-scope-print.json#/cases/0/expect/usage and its sibling fields source, options and stdoutLineChars.",
+        "stderrUtf8": "",
+        "providerRequests": 0
+      }
+    },
+    {
+      "n": 6,
+      "label": "purge-decline",
+      "workingDirectory": "{declineWs}",
+      "argv": [
+        "purge",
+        "--dry-run",
+        "{ws}"
+      ],
+      "stdinUtf8": "",
+      "expected": {
+        "exitCode": 0,
+        "stdoutBytes": 568,
+        "stdoutUtf8": "\nPurge plan for {ws}:\n\n  dir:    {profileA}\\projects\\{projectKey}\n           project transcripts (.jsonl) and memory/\n  config: projects[\"{wsFwd}\"]\n           project entry in ~/.claude.json (trust, history, MCP servers)\n\n\nPurging deletes data only on this computer, not anything stored by Anthropic.\nDry run: 2 item(s) would be deleted.\n",
+        "stderrBytes": 212,
+        "stderrUtf8": "backups/ may still contain this project entry in old .claude.json snapshots ({profileA}\\backups); at most 5 are kept and they rotate out automatically\n",
+        "providerRequests": 0
+      }
+    },
+    {
+      "n": 7,
+      "label": "purge-decline",
+      "workingDirectory": "{declineWs}",
+      "argv": [
+        "purge",
+        "{ws}"
+      ],
+      "stdinUtf8": "n\n",
+      "expected": {
+        "exitCode": 1,
+        "stdoutBytes": 665,
+        "stdoutUtf8Template": "Step 6 up to but excluding the Dry run line, followed by prompt with no final LF.",
+        "prompt": "Delete 2 item(s) for {ws} from this computer? This can't be undone. [y/N] ",
+        "stderrBytes": 242,
+        "stderrUtf8Template": "Step 6 stderr followed by the line below.",
+        "stderrSuffix": "Stopped. Nothing was deleted.\n",
+        "providerRequests": 0
+      }
+    },
+    {
+      "n": 8,
+      "label": "purge-accept-stdin",
+      "workingDirectory": "{acceptWs}",
+      "argv": [
+        "purge",
+        "{ws}"
+      ],
+      "stdinUtf8": "y\n",
+      "providerPlan": [],
+      "queue": [],
+      "expected": {
+        "exitCode": 0,
+        "stdoutBytes": 750,
+        "stdoutUtf8Template": "Step 7 stdout including its trailing space, followed immediately by stdoutSuffix.",
+        "stdoutSuffix": "Purged 2 items for {ws}.\n",
+        "stderrBytes": 212,
+        "stderrUtf8Template": "Identical to step 6.",
+        "providerRequests": 0
+      }
+    }
+  ],
+  "expected": {
+    "requestTools": "Each seed sent one streamed request for claude-opus-5-5 with messages[1].output_config.effort medium. Order, input keys and JSON types, tool and input description lengths as in fixtures/sessions/print-torn-record-variants.json#/mainRequests. No case markers in descriptions, system blocks or reminders.",
+    "beforePurge": {
+      "profileA": {
+        "files": {
+          ".claude.json": {
+            "bytes": 1305,
+            "sha256Prefix": "e180561929f60543"
+          },
+          "settings.json": {
+            "bytes": 95,
+            "sha256Prefix": "61f25e48e935b2c7"
+          },
+          "plugins/store/cc-plugin-agents-md_builtin-{hash}.json": {
+            "bytes": 92,
+            "sha256Prefix": "5085b842753d3d0b"
+          },
+          "projects/{projectKey}/{S1}.jsonl": {
+            "bytes": 153743,
+            "sha256Prefix": "e8b231f329c66916"
+          },
+          "projects/{keepKey}/{S2}.jsonl": {
+            "bytes": 153779,
+            "sha256Prefix": "53d3d659fa13d2a8"
+          }
+        },
+        "markerCounts": {
+          "PROFILE_A_MARKER": 1,
+          "PROFILE_B_MARKER": 0,
+          "PURGE_A_HISTORY": 4,
+          "PURGE_A_REPLY": 1,
+          "PURGE_B_HISTORY": 0,
+          "PURGE_B_REPLY": 0,
+          "PURGE_KEEP": 5,
+          "PURGE_KEEP_REPLY": 1
+        }
+      },
+      "profileB": {
+        "files": {
+          ".claude.json": {
+            "bytes": 1302,
+            "sha256Prefix": "99f991e15280f165"
+          },
+          "settings.json": {
+            "bytes": 95,
+            "sha256Prefix": "f4f70d61a7cf2bb3"
+          },
+          "plugins/store/cc-plugin-agents-md_builtin-{hash}.json": {
+            "bytes": 92,
+            "sha256Prefix": "40828aa116c0c4ea"
+          },
+          "projects/{keyB}/{S3}.jsonl": {
+            "bytes": 153742,
+            "sha256Prefix": "fe4bcddc7f984fad"
+          }
+        },
+        "markerCounts": {
+          "PROFILE_A_MARKER": 0,
+          "PROFILE_B_MARKER": 1,
+          "PURGE_A_HISTORY": 0,
+          "PURGE_A_REPLY": 0,
+          "PURGE_B_HISTORY": 4,
+          "PURGE_B_REPLY": 1,
+          "PURGE_KEEP": 0,
+          "PURGE_KEEP_REPLY": 0
+        }
+      }
+    },
+    "afterPreviewAndDecline": {
+      "profileA": {
+        "added": [],
+        "removed": [],
+        "modified": [],
+        "unchanged": 5
+      },
+      "profileB": {
+        "added": [],
+        "removed": [],
+        "modified": [],
+        "unchanged": 4
+      },
+      "markerCounts": "Both inventories and all marker counts match beforePurge."
+    },
+    "afterAccept": {
+      "profileA": {
+        "added": [
+          "state/deleted-transcripts/{hash1}",
+          "state/deleted-transcripts/{hash2}"
+        ],
+        "eachAdded": {
+          "bytes": 0,
+          "sha256Prefix": "e3b0c44298fc1c14"
+        },
+        "removed": [
+          "projects/{projectKey}/{S1}.jsonl"
+        ],
+        "modified": [
+          ".claude.json"
+        ],
+        "claudeJson": {
+          "bytes": 1187,
+          "sha256Prefix": "9f72a002ce181ac3",
+          "change": "Only projects changed. The {wsFwd} key was removed and {keepWsFwd} still has hasTrustDialogAccepted true."
+        },
+        "projectKeys": [
+          "{keepWsFwd}"
+        ],
+        "unchanged": [
+          "settings.json",
+          "plugins/store/cc-plugin-agents-md_builtin-{hash}.json",
+          "projects/{keepKey}/{S2}.jsonl"
+        ],
+        "markerCounts": {
+          "PROFILE_A_MARKER": 1,
+          "PROFILE_B_MARKER": 0,
+          "PURGE_A_HISTORY": 0,
+          "PURGE_A_REPLY": 0,
+          "PURGE_B_HISTORY": 0,
+          "PURGE_B_REPLY": 0,
+          "PURGE_KEEP": 5,
+          "PURGE_KEEP_REPLY": 1
+        }
+      },
+      "profileB": {
+        "added": [],
+        "removed": [],
+        "modified": [],
+        "unchanged": 4,
+        "projectKeys": [
+          "{wsFwd}",
+          "{wsBFwd}"
+        ],
+        "markerCounts": "Identical to beforePurge.profileB.markerCounts."
+      },
+      "backups": "Outside the inventories, A retains two backups/.claude.json.backup.{epochMs} files. One contains both project keys and matches the pre-purge .claude.json hash. B retains one backup."
+    }
+  },
+  "negativePath": "The n answer exits 1. The first file comparison is after both the preview and refusal.",
+  "identity": {
+    "undecided": {
+      "product": "Claude Code in comparator and help, claude in Usage.",
+      "paths": "~/.claude.json in the plan and .claude.json in the backup warning.",
+      "vendor": "Anthropic in the local deletion notice.",
+      "model": "claude-opus-5-5 in seed arguments and requests."
+    }
+  },
+  "normalizations": [
+    "{home} is the current run root. {ws}, {keepWs}, {wsB}, {declineWs} and {acceptWs} are the ws directories under the five homes in order. {profileA} and {profileB} are profile-a and profile-b under the first home. {wsFwd}, {keepWsFwd} and {wsBFwd} use forward slashes for the three project keys in .claude.json. Other absolute paths in streams and argv use backslashes.",
+    "{projectKey}, {keepKey} and {keyB} encode those workspaces as in fixtures/sessions/print-create.json#/expected/sessionFile/projectKey. {S1}, {S2} and {S3} replace the Session IDs from seed stdout in order. {hash} replaces the plugin suffix, {hash1} and {hash2} the distinct tombstone names and {epochMs} the backup suffix.",
+    "Inventories are relative to each profile and omit backups, locks and transient logs. SHA-256 prefixes are the first 16 hex digits of the captured bytes. Compare equality within the sequence. PURGE_KEEP includes the substring in PURGE_KEEP_REPLY.",
+    "{dummyKey} replaces the dummy credential, {mockPort} and {proxyPort} the loopback ports and {sshStub} the Git SSH stub command.",
+    "Requests start at 1 per mock. Message, block and record indices start at 0. Text lengths count Unicode characters and byte counts use UTF-8 before substitutions.",
+    "Help stdoutLineChars counts each line without its LF, including empty lines. The command signature is listed in fixtures/cli/root-help.json#/expected/stdoutStructure/commandSignaturesInOrder.",
+    "provider.args gives replay options. The mock command line was not captured. {providerPlan} expands to the options on the first step of each label. Queue paths are relative to that run."
+  ],
+  "coverage": "f15/R21. One purge-two-profiles sequence, one run each of purge-seed-a, purge-seed-keep, purge-seed-b, purge-decline and purge-accept-stdin. No independent repeat. The help streams agree with help-probe launches 1 and 2. Profile B trusted the target, but its Session belonged to {wsB}. Deleting a path with a Session at that same path in both profiles, the dry-run file delta alone, --all, --interactive, --yes and uninstall were not measured."
+}

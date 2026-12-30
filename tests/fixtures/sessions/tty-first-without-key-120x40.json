@@ -1,0 +1,193 @@
+{
+  "case": "tty-first-without-key-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "12fa24c4-f9b0-49fc-aaf7-5af90bd70ace",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "size": {"columns": 120, "rows": 40},
+  "argv": ["--continue", "--model", "claude-haiku-4-5"],
+  "stdinUtf8": null,
+  "conditions": [
+    "Offline harness inside a command sandbox. Each run has a fresh {home} containing its profile, app data, temporary directory and empty workspace {ws}. The working directory is {ws}.",
+    "The seeded .claude.json has hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, one approved 20-character key suffix and projects[{ws}].hasTrustDialogAccepted true. User settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "Minimal Windows PATH without git, dead loopback HTTP and HTTPS proxy, NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 and DISABLE_AUTOUPDATER=1. ANTHROPIC_AUTH_TOKEN is unset and no apiKeyHelper is configured.",
+    "Git egress guard with GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND set to the harness SSH stub.",
+    "One loopback mock per run. Title requests would receive ok. None was recorded.",
+    "Launch 1 starts fresh. For launch 2 copy the first run's saved profile except .claude.json, settings.json and backups. Remap the project directory to the new workspace's project key, retaining paths in saved records.",
+    "ANTHROPIC_API_KEY is empty for launch 1. Launch 2 overrides it with the dummy key.",
+    "Each launch waits up to 90000 ms for one of 'for shortcuts', '/effort' or 'shift+tab to cycle', waits 1500 ms and takes start. Both exit sequences send Ctrl+C twice and wait up to 20000 ms for exit."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-haiku-4-5", "{providerPlan}"],
+    "events": "Each queue file streams message_start (assistant, requested model, input_tokens 12, output_tokens 1, cache_creation_input_tokens and cache_read_input_tokens 0), content_block_start (empty text at index 0), one text_delta in content_block_delta, content_block_stop, message_delta (end_turn, output_tokens 5), message_stop."
+  },
+  "summary": "With the key restored, --continue redraws the refused prompt and login message. The next request includes both prompts in one user message and omits the refusal.",
+  "launches": [
+    {
+      "n": 1,
+      "label": "tty-nokey-1",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-haiku-4-5"],
+      "comparatorEnvironment": {"ANTHROPIC_API_KEY": ""},
+      "providerPlan": [],
+      "queue": [],
+      "steps": [
+        {
+          "input": {
+            "waitFor": "composer"
+          },
+          "snapshot": "start",
+          "rows": {
+            "3": " ▝▝   ▝▝   ~\\ws"
+          },
+          "screen": "Row 1 follows fixtures/access/no-key-configured-model-launch-120x40.json#/cases/0/steps/0/rows/1. The model, notice, composer and footer follow fixtures/access/no-key-prompt-refusal-120x40.json#/cases/0/steps/0/rows. No absolute run path appears.",
+          "cursor": {"row": 1, "col": 7, "visible": false}
+        },
+        {
+          "input": {
+            "text": "TTY_NOKEY_INPUT",
+            "keys": ["Enter"],
+            "required": false,
+            "timeoutMs": 3000,
+            "waitFor": ["Not logged in", "Invalid API key", "/login", "API key"],
+            "sleepMs": 500
+          },
+          "snapshot": "no-key-turn",
+          "rows": {
+            "6": "❯ TTY_NOKEY_INPUT"
+          },
+          "screen": "Rows 7 and 35–39 as in fixtures/access/no-key-prompt-refusal-120x40.json#/cases/0/steps/1/rows, including the login notice and resend placeholder.",
+          "cursor": {"row": 39, "col": 119, "visible": false}
+        },
+        {
+          "input": {"keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true},
+          "snapshot": "no-key-exit",
+          "buffer": "main",
+          "afterExit": "fixtures/access/no-key-prompt-refusal-120x40.json#/cases/0/steps/6/afterExit with {command} = claude and the same {sessionId} as the new file.",
+          "cursor": {"row": 3, "col": 0, "visible": true},
+          "exitCode": 0
+        }
+      ],
+      "providerRequests": 0,
+      "sessionFile": {
+        "path": "{profile}/projects/{projectKey}/{sessionId}.jsonl",
+        "records": 27,
+        "order": [
+          "mode, permission-mode, atis-latch, api-request-route (credential none), file-history-snapshot",
+          "user TTY_NOKEY_INPUT (message.role user, parentUuid null)",
+          "attachment ×10 (environment, model, deferred_tools_delta, agent_listing_delta, skill_listing, total_tokens_reminder, session_context, date, remote_session_change, prompt_snapshot)",
+          "api-request-shape, api-request-blob (user, the first nine blocks of launch 2's message 0), api-request",
+          "assistant (message.role assistant, apiError no_credential) as in fixtures/access/no-key-prompt-refusal-120x40.json#/cases/0/steps/1/note, last-prompt (lastPrompt TTY_NOKEY_INPUT, leafUuid record 19)",
+          "mode, permission-mode, atis-latch, api-request-route (none), cost-state ×2"
+        ],
+        "uuidChain": [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 19]
+      }
+    },
+    {
+      "n": 2,
+      "label": "tty-nokey-2-reopen",
+      "workingDirectory": "{ws}",
+      "argv": ["--continue", "--model", "claude-haiku-4-5"],
+      "comparatorEnvironment": {"ANTHROPIC_API_KEY": "{dummyKey}"},
+      "providerPlan": ["--queue-events", "queue-1.sse"],
+      "queue": [{"file": "queue-1.sse", "id": "msg_c5_2", "text": "TTY_NOKEY_REPLY"}],
+      "steps": [
+        {
+          "input": null,
+          "snapshot": "no-key-reopen",
+          "screen": "Also seen at start. Rows 3, 6 and 7 match no-key-turn. The notice and placeholder are gone. Rows 36, 38 and 39 are unchanged.",
+          "rows": {
+            "35": "",
+            "37": "❯\u00a0"
+          },
+          "cursor": {"row": 39, "col": 51, "visible": false}
+        },
+        {
+          "input": {
+            "text": "TTY_NOKEY_NEXT",
+            "keys": ["Enter"],
+            "waitFor": "TTY_NOKEY_REPLY",
+            "timeoutMs": 30000,
+            "required": false,
+            "sleepMs": 1500
+          },
+          "snapshot": "turn-next",
+          "screen": "Rows 6 and 7 remain. Row 13 matches fixtures/sessions/killed-action-continue-120x40.json#/launches/1/steps/1/rows/16.",
+          "rows": {
+            "9": "❯ TTY_NOKEY_NEXT",
+            "11": "● TTY_NOKEY_REPLY"
+          },
+          "cursor": {"row": 39, "col": 119, "visible": false},
+          "request": {
+            "model": "claude-haiku-4-5",
+            "messages": [
+              "Request 1 has one user message at index 0, with 12 text blocks. Reminder blocks 0–7 have 847, 167, 470, 2953, 6325, 86, 64 and 581 characters respectively.",
+              "Block 8 is TTY_NOKEY_INPUT. Reminder blocks 9 and 10 have 230 and 87 characters. Block 11 is TTY_NOKEY_NEXT with cache_control ephemeral. Both prompts have zero trailing LF. No refusal or synthetic assistant is sent."
+            ],
+            "systemLengths": [70, 57, 28696],
+            "tools": "Order as in fixtures/authorization/plan-mode-questions-120x40.json#/provider/tools. Input keys, types and description lengths as in fixtures/sessions/print-create-record-layouts.json#/expected/requestTools except for the differences below.",
+            "descriptionLengths": [7075, 1828, 10961, 1094, 386, 881, 1433, 1782, 574, 3396, 1417, 953, 3480, 83, 618],
+            "inputs": "Agent omits run_in_background. Bash.run_in_background has a 50-character description. AskUserQuestion, ToolSearch and DeferredToolPlaceholder input_schema match fixtures/authorization/ask-user-question-single-and-other-120x40.json#/cases/0/observed/definitions.",
+            "askUserQuestionDescriptionLengths": "questions 41, items.question 247, header 104, options 228, options.items.label 130, description 131, preview 207, multiSelect 122, answers 50, annotations 108, additionalProperties.preview 74, notes 50, metadata 77, metadata.source 122."
+          }
+        },
+        {
+          "input": {"keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true},
+          "exitCode": 0,
+          "afterExit": "The main screen has the same two rows, session ID and cursor as no-key-exit."
+        }
+      ],
+      "providerRequests": 1,
+      "sessionFile": {
+        "path": "{profile}/projects/{projectKey}/{sessionId}.jsonl",
+        "records": 46,
+        "appended": 19,
+        "appendedOrder": [
+          "file-history-snapshot, api-request-route ×2 (credential none then key)",
+          "user TTY_NOKEY_NEXT (message.role user, parentUuid record 19), api-request-blob (user), api-request",
+          "attachment environment, attachment total_tokens_reminder, assistant TTY_NOKEY_REPLY (message.role assistant), attachment prompt_snapshot, system (subtype turn_duration)",
+          "last-prompt (lastPrompt TTY_NOKEY_NEXT, leafUuid record 37), mode, permission-mode, atis-latch, api-request-route ×2 (none then key), cost-state ×2"
+        ],
+        "uuidChain": [30, 33, 34, 35, 36, 37]
+      }
+    }
+  ],
+  "expected": {
+    "sessionFile": "Each uuid is represented by its record index in the complete file. parentUuid names the preceding record with a uuid, starting with null. Other records do not advance the chain. uuidChain lists the new records with uuid per launch. All routes have provider customEndpoint. Both file-history-snapshot records lack sessionId.",
+    "history": "{profile}/history.jsonl has TTY_NOKEY_INPUT after launch 1 and TTY_NOKEY_INPUT followed by TTY_NOKEY_NEXT after launch 2.",
+    "refusalRecordKeys": "As in fixtures/sessions/print-resume-without-key.json#/expected/refusalRecordKeys with session_id immediately after madeBy. It equals sessionId."
+  },
+  "identity": {
+    "substitute": ["{productName}", "{version}", "{command}"],
+    "undecided": {
+      "comparator": "Claude Code in comparator",
+      "refusal": "The login command and refusal wording follow fixtures/access/no-key-prompt-refusal-120x40.json#/identity/undecided/refusal.",
+      "placeholder": "See fixtures/access/no-key-prompt-refusal-120x40.json#/identity/undecided/placeholder.",
+      "billingLabel": "See fixtures/access/no-key-prompt-refusal-120x40.json#/identity/undecided/billingLabel."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws child and {profile} its profile child. {projectKey} follows fixtures/sessions/print-create.json#/expected/sessionFile/projectKey. {mockPort} is the loopback mock port and {dummyKey} the harness key.",
+    "{sshStub} stands for the command that runs the harness SSH stub.",
+    "{providerPlan} expands to the listed arguments for that run. Queue filenames are relative to that run's mock.",
+    "{sessionId} names the same session in the exit hint, file stem, records with sessionId and request header. Record indexes stand for uuids and preserve parentUuid and leafUuid equality across copied files. The synthetic message ID, generated stream IDs and timestamps are not compared.",
+    "In the referenced rows {productName} is Claude Code, {version} is 2.1.337 and {command} is claude. The logo, billing label, rule and padding follow the referenced access fixtures.",
+    "Rows and cursor coordinates are zero-based. Ignore trailing spaces. The referenced refusal row has a space and a no-break space after ⎿. The composer uses a no-break space after ❯. {verb} and {clock} replace the completion verb and time of day.",
+    "Record, message and block indexes are zero-based. Request numbers start at 1 per mock. Lengths count Unicode characters before path substitution unless marked otherwise. Omitted descriptions, system and reminder texts contain no case markers."
+  ],
+  "coverage": "F06. One run each of tty-nokey-1 and tty-nokey-2-reopen, one two-launch sequence. The restored rows agree with the first refusal. No independent repeat, expiry measurement or interactive --resume by ID. All launches finished in the sandbox with no leftover processes or non-loopback endpoints reported."
+}

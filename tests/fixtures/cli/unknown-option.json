@@ -1,0 +1,19 @@
+{
+  "case": "unknown-option",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "67e9d317-ddf4-4adf-87e6-4b86f3869949",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": ["fresh profile and workspace", "no provider keys supplied", "color disabled", "piped stdin, stdout and stderr"],
+  "argv": ["--no-such-option"],
+  "stdinUtf8": "",
+  "expected": {
+    "stdoutUtf8": "",
+    "stderrUtf8": "error: unknown option '--no-such-option'\n",
+    "exitCode": 1,
+    "stillEmptyAfterExit": ["workspace", "home", "configuration", "local app data", "roaming app data", "temporary directory"]
+  },
+  "normalizations": [],
+  "coverage": "No close long option exists for this spelling, so no suggestion line follows. Near misses are not covered."
+}

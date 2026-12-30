@@ -1,0 +1,249 @@
+{
+  "case": "ask-user-question-edit-ctrlg-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "f832b3a9-3080-47c5-b23d-3ee343cca59d",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost (ConPTY), 120 columns x 40 rows",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--permission-mode", "default", "--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "conditions": [
+    "Two interactive runs in fresh probe roots, one for row 3 and one for row 4, each with {home}\\ws as the trusted workspace, {profile} as CLAUDE_CONFIG_DIR, {home}\\AppData\\Roaming and {home}\\AppData\\Local, and {home}\\temp as TEMP and TMP; HOME and USERPROFILE are {home}; the launch inherits no environment variables.",
+    "The environment is built from scratch: a minimal Windows PATH holding only the Windows, System32, Wbem and WindowsPowerShell directories, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, HTTPS_PROXY and HTTP_PROXY at the unused loopback proxy port {proxyPort}, NO_PROXY=127.0.0.1,localhost, NO_COLOR=1, GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND={sshStub}, ANTHROPIC_API_KEY={dummyKey} (form sk-ant-api03-…), ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, WT_SESSION={wtSession}, and EDITOR and VISUAL={editorCommand}.",
+    "The profile's .claude.json holds hasCompletedOnboarding true, lastOnboardingVersion \"2.1.337\", customApiKeyResponses.approved [the last 20 characters of the dummy key], customApiKeyResponses.rejected [], and projects[\"{workspaceFwd}\"].hasTrustDialogAccepted true. The user settings file {profile}\\settings.json holds {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}. The workspace is empty before the launch.",
+    "The mock Provider is tools/mock-provider on loopback: --reply ok --target-model claude-opus-5-5 with queue-1.sse, queue-2.sse and queue-3.sse in that order. The default reply is 'ok'. Each queue file holds one six-event reply; queue-1 ends in tool_use and holds the AskUserQuestion tool_use, while queue-2 and queue-3 hold the text replies 'CHAT-DONE' and 'AFTER-CHAT-DONE' and end in end_turn.",
+    "Each run waits for the composer, types 'Ask me.' and presses Enter, waits for 'Which color?', sleeps 1500 ms, presses Down two times (row3-other) or three times (row4-chat), sleeping 1200 ms after each, and snapshots before-ctrlg; presses Ctrl+G, sleeps 2500 ms and snapshots after-ctrlg; then sends Ctrl+C twice.",
+    "The editor stand-in is {home}\\editor_stub.py; run with {python} -I, it appends one JSON line carrying its working directory and arguments to {home}\\out\\editor_calls.jsonl and exits without editing anything."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "DISABLE_TELEMETRY": "1",
+    "EDITOR": "{editorCommand}",
+    "VISUAL": "{editorCommand}",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "GIT_TERMINAL_PROMPT": "0",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_COLOR": "1",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "WT_SESSION": "{wtSession}"
+  },
+  "summary": "On '3. Type something.' Ctrl+G starts the configured editor once on a temporary prompt file; since the stand-in exits without writing, the dialog stays open unchanged. On '4. Chat about this' Ctrl+G does nothing, although row 39 names the editor; the rows stay identical and no editor starts.",
+  "cases": [
+    {
+      "name": "row3-other",
+      "scriptedReplies": [
+        {
+          "toolUse": {
+            "id": "toolu_k15_1",
+            "name": "AskUserQuestion",
+            "input": {
+              "questions": [
+                {
+                  "question": "Which color?",
+                  "header": "Color",
+                  "options": [
+                    { "label": "Red", "description": "Red option" },
+                    { "label": "Blue", "description": "Blue option" }
+                  ],
+                  "multiSelect": false
+                }
+              ]
+            }
+          }
+        },
+        { "text": "CHAT-DONE" },
+        { "text": "AFTER-CHAT-DONE" }
+      ],
+      "steps": [
+        {
+          "input": { "text": "Ask me.", "keys": ["Enter"], "waitFor": "Which color?" },
+          "label": "dialog",
+          "note": "the single-question dialog of fixtures/authorization/ask-user-question-stopped-120x40.json case s3-chat (c-dialog); row 39 has no editor hint here; the hint appears at before-ctrlg after two Down keys, naming Python.exe because EDITOR and VISUAL are the stand-in"
+        },
+        {
+          "input": { "keys": ["Down", "Down"] },
+          "label": "before-ctrlg",
+          "rows": {
+            "6": "❯ Ask me.",
+            "26": "{ruleFullWidth}",
+            "27": " ☐ Color",
+            "29": "Which color?",
+            "31": "  1. Red",
+            "32": "     Red option",
+            "33": "  2. Blue",
+            "34": "     Blue option",
+            "35": "❯ 3. Type something.",
+            "36": "{ruleFullWidth}",
+            "37": "  4. Chat about this",
+            "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Python.exe · Esc to cancel"
+          },
+          "note": "the focus is on '3. Type something.' and row 39 shows the editor hint"
+        },
+        {
+          "input": { "keys": ["Ctrl+G"] },
+          "label": "after-ctrlg",
+          "rows": "identical to the before-ctrlg rows, cell for cell",
+          "note": "the editor stand-in exited without writing, so the dialog is unchanged"
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+          "exitCode": 49374,
+          "terminatedByHarness": true,
+          "note": "ended by the harness after the exit keys while the dialog was open; result exit atMs 38269"
+        }
+      ],
+      "observed": {
+        "launches": [
+          {
+            "requests": [
+              {
+                "n": 1,
+                "model": "claude-opus-5-5",
+                "messageCount": 2,
+                "toolsOffered": "the 15 names of fixtures/authorization/ask-user-question-stopped-120x40.json cases[0].observed.launches[0].requests[0].tools, in that order",
+                "messages": [
+                  "messages[0] user: content[0] is the attribution reminder (580 characters, text as fixtures/authorization/ask-user-question-stopped-120x40.json cases[0].observed.launches[0].requests[0].newMessages[0].content[0].text); content[1] is the text 'Ask me.'",
+                  "messages[1] system: content[0].text is the environment block (10364 characters), not repeated here; system[0..2].text lengths are 70, 57 and 7380"
+                ],
+                "reply": "queue-1.sse"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "providerRequests": "1: request 1 is answered by queue-1.sse (AskUserQuestion); queue-2.sse and queue-3.sse were queued and never used",
+        "editorCalls": [
+          {
+            "cwd": "{ws}",
+            "argv": ["{home}\\temp\\claude\\claude-prompt-{uuid}.md"]
+          }
+        ],
+        "files": {
+          "workspace": "unchanged and empty; no .claude/",
+          "profile": "{profile}\\settings.json unchanged; {profile}\\.claude.json modified by start-up and exit metadata; a session file is written under {profile}\\projects\\{projectKey}\\ with 34 records after exit"
+        }
+      }
+    },
+    {
+      "name": "row4-chat",
+      "scriptedReplies": [
+        {
+          "toolUse": {
+            "id": "toolu_k15_1",
+            "name": "AskUserQuestion",
+            "input": {
+              "questions": [
+                {
+                  "question": "Which color?",
+                  "header": "Color",
+                  "options": [
+                    { "label": "Red", "description": "Red option" },
+                    { "label": "Blue", "description": "Blue option" }
+                  ],
+                  "multiSelect": false
+                }
+              ]
+            }
+          }
+        },
+        { "text": "CHAT-DONE" },
+        { "text": "AFTER-CHAT-DONE" }
+      ],
+      "steps": [
+        {
+          "input": { "text": "Ask me.", "keys": ["Enter"], "waitFor": "Which color?" },
+          "label": "dialog",
+          "note": "the same dialog as in row3-other"
+        },
+        {
+          "input": { "keys": ["Down", "Down", "Down"] },
+          "label": "before-ctrlg",
+          "rows": {
+            "6": "❯ Ask me.",
+            "26": "{ruleFullWidth}",
+            "27": " ☐ Color",
+            "29": "Which color?",
+            "31": "  1. Red",
+            "32": "     Red option",
+            "33": "  2. Blue",
+            "34": "     Blue option",
+            "35": "  3. Type something.",
+            "36": "{ruleFullWidth}",
+            "37": "❯ 4. Chat about this",
+            "39": "Enter to select · ↑/↓ to navigate · ctrl+g to edit in Python.exe · Esc to cancel"
+          },
+          "note": "the focus is on '4. Chat about this' and row 39 still shows the editor hint"
+        },
+        {
+          "input": { "keys": ["Ctrl+G"] },
+          "label": "after-ctrlg",
+          "rows": "identical to the before-ctrlg rows, cell for cell"
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+          "exitCode": 49374,
+          "terminatedByHarness": true,
+          "note": "ended by the harness after the exit keys while the dialog was open; result exit atMs 39566"
+        }
+      ],
+      "observed": {
+        "launches": [
+          {
+            "requests": [
+              {
+                "n": 1,
+                "model": "claude-opus-5-5",
+                "messageCount": 2,
+                "toolsOffered": "the 15 names of fixtures/authorization/ask-user-question-stopped-120x40.json cases[0].observed.launches[0].requests[0].tools, in that order",
+                "messages": [
+                  "messages[0] user: content[0] is the attribution reminder (580 characters); content[1] is the text 'Ask me.'",
+                  "messages[1] system: content[0].text is the environment block (10363 characters), not repeated here; system[0..2].text lengths are 70, 57 and 7378"
+                ],
+                "reply": "queue-1.sse"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "providerRequests": "1: request 1 is answered by queue-1.sse (AskUserQuestion); queue-2.sse and queue-3.sse were queued and never used",
+        "editorCalls": [],
+        "files": {
+          "workspace": "unchanged and empty; no .claude/",
+          "profile": "{profile}\\settings.json unchanged; {profile}\\.claude.json modified by start-up and exit metadata; a session file is written under {profile}\\projects\\{projectKey}\\ with 26 records after exit",
+          "editorLog": "no editor_calls.jsonl is written: the editor stand-in never starts"
+        }
+      }
+    }
+  ],
+  "identity": {
+    "undecided": {
+      "productName": "the header names the comparator ('Claude Code v2.1.337'); Ryuzi's wording is undecided",
+      "settingsPaths": "the comparator keeps its profile and editor temp file under its own .claude directory; Ryuzi's paths are its own",
+      "models": "claude-opus-5-5 and claude-haiku-5-5 are the comparator's built-in model choices"
+    }
+  },
+  "normalizations": [
+    "{home} is the run folder (also HOME and USERPROFILE), {ws} its workspace {home}\\ws, {profile} the configuration folder {home}\\profile, {workspaceFwd} the workspace with forward slashes, {projectKey} the workspace folder name under projects, {sessionId} the session UUID, {uuid} the random UUID in the editor prompt file name, {mockPort} the loopback mock Provider port, {proxyPort} the unused loopback proxy port, {dummyKey} the dummy API key, {wtSession} the fixed WT_SESSION value, {sshStub} the harness SSH stub command, {python} the harness Python executable and {editorCommand} the command line {python} -I {home}\\editor_stub.py {home}\\out\\editor_calls.jsonl.",
+    "{ruleFullWidth} is a row of 120 '─' (U+2500). Rows are 0-based. Trailing ASCII spaces are dropped; U+00A0 is written \\u00a0.",
+    "Rows not listed are blank or unchanged; the header rows are the standard three rows of fixtures/authorization/ask-user-question-stopped-120x40.json cases[0].observed.launches[0].steps[0].rows. Clock times, spinner verbs and durations are not part of this case."
+  ],
+  "coverage": "Two run folders (k-m15-other and k-m15-chat, each run-1), one run per row; no repeat. Both agree on the dialog frame, row 39's editor hint and the single request; they differ at Ctrl+G as the cases show. Not covered: an editor that writes the temp file, keys other than Ctrl+G at these rows, another editor name, and other terminal sizes."
+}

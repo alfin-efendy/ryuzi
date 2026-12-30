@@ -1,0 +1,110 @@
+{
+  "case": "webfetch-domain-wildcards-print",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "8b6f9fd9-f385-44c2-ba1b-cf80d1206e81",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped, stdin at end of file",
+  "summary": "With the domain check off (skipWebFetchPreflight, ADR 0042), WebFetch(domain:*) allows or denies every host. '*.0.0.1' matches 127.0.0.1 and '127.0.0.*' does too, but '*.127.0.0.1' does not match its apex, '127.*.1' does not match across two labels, and a rule with a port does not match. A trailing dot in the rule is ignored. A host without a dot (localhost, c09host) is checked against the rules first: no rule gives the not-granted text and a deny gives the denial, while an allow, including domain:*, reaches the fetch, which refuses the host without a request. An http:// URL is checked by its host and fetched over https:// on the same port: the HTTPS page server answers it, and a plain-HTTP server on that port makes the fetch fail with the TLS error.",
+  "conditions": [
+    "each run has a fresh probe root under a dedicated probe directory outside the account's home directory, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any directory between it and the drive root. HOME and USERPROFILE are the probe root ({home}); the workspace is {home}\\ws, not inside a git repository; CLAUDE_CONFIG_DIR is {home}\\profile",
+    "the environment is built from scratch: PATH holds only the System32 and Windows directories (git is not on PATH), NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost",
+    "HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19140, the loopback port assigned to this runner, which nothing bound: no listener was seen before each run or at any poll during it",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a logging stub that exits 255; the stub logged nothing",
+    "the page is served on 127.0.0.1 at a free port ({pagePort}) by the runner's own loopback server, over HTTPS with a leaf certificate for IP 127.0.0.1 and DNS localhost from a test CA made for this wave; NODE_EXTRA_CA_CERTS names that CA's certificate, copied into the probe root as {home}\\ca\\c09-test-ca.pem. GET /c09.txt answers 200 text/plain 'C09 loopback page.' LF 'The marker word is heron.' LF. The localhost cases also bind [::1] on the same port; the 'plain' case serves plain HTTP on the port instead",
+    "the user file always holds \"skipWebFetchPreflight\": true plus the case's rules, so no domain check is sent to the comparator's vendor (ADR 0042)",
+    "the dummy key has the form sk-ant-api03-… (68 characters). The mock answers the first request for claude-opus-5-5 with a WebFetch tool_use (id toolu_c09_010001, {\"url\": \"{url}\", \"prompt\": \"What is the marker word?\"}), and every later request with its default text reply 'Mock reply.'",
+    "the profile's .claude.json holds only projects[{workspaceFwd}].hasTrustDialogAccepted true"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "NODE_EXTRA_CA_CERTS": "{home}\\ca\\c09-test-ca.pem"
+  },
+  "argv": ["-p", "Fetch the page.", "--output-format", "json"],
+  "stdinUtf8": "",
+  "urls": {
+    "ip": "https://127.0.0.1:{pagePort}/c09.txt",
+    "httpIp": "http://127.0.0.1:{pagePort}/c09.txt",
+    "localhost": "https://localhost:{pagePort}/c09.txt",
+    "dotless": "https://c09host/c09.txt"
+  },
+  "outcomes": {
+    "fetched": {
+      "providerRequests": "3: claude-opus-5-5 (14 tools), the helper call to claude-haiku-5-5 with no tools, then claude-opus-5-5",
+      "pageRequests": "exactly one GET /c09.txt from 127.0.0.1 over HTTPS, with Accept 'text/markdown, text/html, */*', User-Agent 'Claude-User (claude-code/2.1.337; +https://support.anthropic.com/)', Accept-Encoding 'gzip, compress, deflate, br', Host '127.0.0.1:{pagePort}', Connection keep-alive",
+      "toolResult": "Mock reply.",
+      "isError": false,
+      "permissionDenials": []
+    },
+    "notGranted": {
+      "providerRequests": "2, both to claude-opus-5-5 (14 tools)",
+      "pageRequests": "none",
+      "toolResult": "Claude requested permissions to use WebFetch, but you haven't granted it yet.",
+      "isError": true,
+      "permissionDenials": ["WebFetch"]
+    },
+    "denied": {
+      "providerRequests": "2, both to claude-opus-5-5",
+      "pageRequests": "none",
+      "toolResult": "WebFetch denied access to domain:{host}.",
+      "isError": true,
+      "permissionDenials": ["WebFetch"]
+    },
+    "dotlessRefused": {
+      "providerRequests": "2, both to claude-opus-5-5",
+      "pageRequests": "none, on either address",
+      "toolResult": "WebFetch cannot fetch localhost or other hostnames without a dot. To reach a local server, use Bash with curl instead.",
+      "isError": true,
+      "permissionDenials": []
+    },
+    "tlsFailed": {
+      "providerRequests": "2, both to claude-opus-5-5",
+      "pageRequests": "none answered: the plain-HTTP server logged one 'code 400, message Bad request version …' for the TLS client hello",
+      "toolResult": "error:100000f7:SSL routines:OPENSSL_internal:WRONG_VERSION_NUMBER",
+      "isError": true,
+      "permissionDenials": []
+    }
+  },
+  "cases": [
+    { "name": "allow domain:*", "url": "ip", "files": {"user": {"allow": ["WebFetch(domain:*)"]}}, "outcome": "fetched" },
+    { "name": "deny domain:*", "url": "ip", "files": {"user": {"deny": ["WebFetch(domain:*)"]}}, "outcome": "denied", "host": "127.0.0.1" },
+    { "name": "allow domain:*.0.0.1", "url": "ip", "files": {"user": {"allow": ["WebFetch(domain:*.0.0.1)"]}}, "outcome": "fetched", "note": "the leading '*.' matches the label '127'" },
+    { "name": "allow domain:*.127.0.0.1", "url": "ip", "files": {"user": {"allow": ["WebFetch(domain:*.127.0.0.1)"]}}, "outcome": "notGranted", "note": "'*.' needs at least one more label; the apex does not match" },
+    { "name": "allow domain:127.0.0.*", "url": "ip", "files": {"user": {"allow": ["WebFetch(domain:127.0.0.*)"]}}, "outcome": "fetched" },
+    { "name": "allow domain:127.*.1", "url": "ip", "files": {"user": {"allow": ["WebFetch(domain:127.*.1)"]}}, "outcome": "notGranted", "note": "a '*' inside the name does not cross a dot" },
+    { "name": "allow domain:127.0.0.1, deny domain:*.0.0.1", "url": "ip", "files": {"user": {"allow": ["WebFetch(domain:127.0.0.1)"], "deny": ["WebFetch(domain:*.0.0.1)"]}}, "outcome": "denied", "host": "127.0.0.1" },
+    { "name": "allow domain:127.0.0.1. (trailing dot)", "url": "ip", "files": {"user": {"allow": ["WebFetch(domain:127.0.0.1.)"]}}, "outcome": "fetched" },
+    { "name": "allow domain:127.0.0.1:{pagePort}", "url": "ip", "files": {"user": {"allow": ["WebFetch(domain:127.0.0.1:{pagePort})"]}}, "outcome": "notGranted" },
+    { "name": "localhost, no rule", "url": "localhost", "files": {}, "outcome": "notGranted" },
+    { "name": "localhost, allow domain:localhost", "url": "localhost", "files": {"user": {"allow": ["WebFetch(domain:localhost)"]}}, "outcome": "dotlessRefused" },
+    { "name": "localhost, allow domain:*", "url": "localhost", "files": {"user": {"allow": ["WebFetch(domain:*)"]}}, "outcome": "dotlessRefused" },
+    { "name": "localhost, deny domain:localhost", "url": "localhost", "files": {"user": {"deny": ["WebFetch(domain:localhost)"]}}, "outcome": "denied", "host": "localhost" },
+    { "name": "c09host, allow domain:c09host", "url": "dotless", "files": {"user": {"allow": ["WebFetch(domain:c09host)"]}}, "outcome": "dotlessRefused", "note": "the page server saw no request; by static reading the refusal comes before any connection" },
+    { "name": "http://, allow domain:127.0.0.1, HTTPS server", "url": "httpIp", "files": {"user": {"allow": ["WebFetch(domain:127.0.0.1)"]}}, "outcome": "fetched", "note": "the page request arrived over TLS on the same port" },
+    { "name": "http://, allow domain:127.0.0.1, plain-HTTP server", "url": "httpIp", "files": {"user": {"allow": ["WebFetch(domain:127.0.0.1)"]}}, "page": "plain", "outcome": "tlsFailed" },
+    { "name": "http://, no rule", "url": "httpIp", "files": {}, "outcome": "notGranted" },
+    { "name": "http://, deny domain:127.0.0.1", "url": "httpIp", "files": {"user": {"deny": ["WebFetch(domain:127.0.0.1)"]}}, "outcome": "denied", "host": "127.0.0.1" }
+  ],
+  "expected": {
+    "stdoutJson": "subtype success, is_error false, result 'Mock reply.'; permission_denials as each outcome says; other fields as in fixtures/print/json-result.json",
+    "stderrUtf8": "empty in every case",
+    "exitCode": 0,
+    "files": "the user file is unchanged byte for byte; no project or local file is created, and no excludes file is written"
+  },
+  "negativePath": "'*.127.0.0.1', '127.*.1' and a rule with a port (not granted), deny domain:* and a wildcard deny over an exact allow, a dotless host with an allow (refused by the fetch, not by a rule), and the http:// URL against a plain-HTTP server.",
+  "staticReading": "The fetch (chunk-apeq4vjx.js) refuses a URL whose host has no dot with the dotlessRefused text before any request, and rewrites http: to https: before the preflight and the request. Rule matching (chunk-1p5983y6.js) lowercases the host and strips trailing dots; 'domain:*' matches every host, '*.' needs at least one more label, and other '*' patterns are globs with '.' and ':' as separators.",
+  "identity": {
+    "undecided": {
+      "toolResultText": "the not-granted text names the comparator ('Claude requested …'); Ryuzi's wording follows its identity rules",
+      "dotlessHosts": "whether Ryuzi refuses hosts without a dot after an allow, as the comparator does, is a decision for an earlier ticket",
+      "httpUpgrade": "whether Ryuzi upgrades http:// to https:// on the same port, as the comparator does, is a decision for an earlier ticket"
+    }
+  },
+  "normalizations": [
+    "{home} is the probe root, {workspaceFwd} the workspace with forward slashes, {pagePort} and {mockPort} free loopback ports chosen per run.",
+    "The result object's usage, cost, timing, modelUsage, session_id and uuid are not compared; claude/fswatch-probe-{hex}/ and webfetch-{id} entries are transient (ADR 0015)."
+  ],
+  "coverage": "Eighteen cases, two runs each in fresh profiles; the runs agreed on stdout (volatile fields removed), stderr, exit status, every request's model and tool count, the tool results, the page requests and server errors, the settings files and every directory entry added or changed. Not measured: the domain preflight (ADR 0042 keeps it off), redirects, IPv6 literals, internationalized names, uppercase hosts in the URL, rules in other files and interactive prompts for these forms."
+}

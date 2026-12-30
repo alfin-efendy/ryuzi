@@ -1,0 +1,229 @@
+{
+  "case": "notebook-edit-write-tools-print",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "a8827271-f9a4-48ce-8dc7-f1fd83ef3639",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "conditions": [
+    "fresh profile, home, application-data and temporary folders per run; the profile's .claude.json trusts the workspace (interactive runs also carry completed onboarding and the approved key tail, and user settings {\"theme\": \"auto\"})",
+    "environment: DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, HTTPS_PROXY and HTTP_PROXY at a loopback port where nothing listens, NO_PROXY=127.0.0.1,localhost, ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}, ANTHROPIC_API_KEY={dummyKey}; a case's own variables are listed under its environment",
+    "the workspace holds nb.ipynb, second.ipynb and UPPER.IPYNB, each the notebook given in startingNotebookUtf8 (one-space indentation, final LF)",
+    "the mock Provider answers claude-sonnet-4-6 from scriptedCalls in order, one tool call per reply, then the text 'Done.'; one run"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": [
+    "-p",
+    "Change the notebooks.",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--model",
+    "claude-sonnet-4-6"
+  ],
+  "stdinUtf8": "",
+  "mockTargetModel": "claude-sonnet-4-6",
+  "startingNotebookUtf8": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": null,\n   \"id\": \"c1\",\n   \"metadata\": {},\n   \"outputs\": [],\n   \"source\": [\n    \"print('alpha')\"\n   ]\n  }\n ],\n \"metadata\": {},\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n",
+  "startingNotebookSha256": "536574aa57dafa9502a04d051aa48251b4dfd24cd7bc16103de60308c151b20a",
+  "summary": "Edit and Write called on notebook paths in a print run in acceptEdits mode: Edit before and after a Read, Write after a Read, Write on a notebook never read, Edit on a notebook whose extension is upper case.",
+  "expected": {
+    "editOnNotebook": "Edit on an existing .ipynb path with a non-empty old_string is refused with is_error and '<tool_use_error>File is a Jupyter Notebook. Use the NotebookEdit to edit this file.</tool_use_error>', the same before the file was read (call 1) and after a Read of it (call 3); the file is not changed.",
+    "writeAfterRead": "Write on a notebook that was read replaces the file with the given content: 'The file {ws}\\nb.ipynb has been updated successfully. (file state is current in your context — no need to Read it back)' (call 4).",
+    "writeUnread": "Write on an existing notebook never read is refused with is_error and '<tool_use_error>File has not been read yet. Read it first before writing to it.</tool_use_error>'; the file is not changed (call 5).",
+    "upperCaseExtension": "a path ending in .IPYNB is read as a notebook (the Read result is the cell text) but Edit is not refused: 'The file {ws}\\UPPER.IPYNB has been updated successfully.' and the file's text is edited in place (calls 6 and 7).",
+    "permissions": "acceptEdits mode asks nothing and denies nothing: permission_denials is empty and the run exits 0 after 8 main requests.",
+    "tokenNote": "with claude-sonnet-4-6 every tool_result carries a system-reminder with a total_tokens line: appended after a blank line to a string content, added as a second text block to a list content. It is recorded as sent."
+  },
+  "calls": [
+    {
+      "call": 1,
+      "tool": "Edit",
+      "input": {
+        "file_path": "{ws}\\nb.ipynb",
+        "old_string": "alpha",
+        "new_string": "beta"
+      },
+      "toolResult": {
+        "type": "tool_result",
+        "content": "<tool_use_error>File is a Jupyter Notebook. Use the NotebookEdit to edit this file.</tool_use_error>\n\n<system-reminder>\n<total_tokens>14999983 tokens left</total_tokens>\n</system-reminder>",
+        "is_error": true,
+        "tool_use_id": "toolu_p23_1"
+      },
+      "isError": true,
+      "fileChanges": []
+    },
+    {
+      "call": 2,
+      "tool": "Read",
+      "input": {
+        "file_path": "{ws}\\nb.ipynb"
+      },
+      "toolResult": {
+        "tool_use_id": "toolu_p23_2",
+        "type": "tool_result",
+        "content": [
+          {
+            "text": "<cell id=\"c1\">print('alpha')</cell id=\"c1\">\n",
+            "type": "text"
+          },
+          {
+            "type": "text",
+            "text": "<system-reminder>\n<total_tokens>14999983 tokens left</total_tokens>\n</system-reminder>"
+          }
+        ]
+      },
+      "isError": false,
+      "fileChanges": []
+    },
+    {
+      "call": 3,
+      "tool": "Edit",
+      "input": {
+        "file_path": "{ws}\\nb.ipynb",
+        "old_string": "alpha",
+        "new_string": "beta"
+      },
+      "toolResult": {
+        "type": "tool_result",
+        "content": "<tool_use_error>File is a Jupyter Notebook. Use the NotebookEdit to edit this file.</tool_use_error>\n\n<system-reminder>\n<total_tokens>14999983 tokens left</total_tokens>\n</system-reminder>",
+        "is_error": true,
+        "tool_use_id": "toolu_p23_3"
+      },
+      "isError": true,
+      "fileChanges": []
+    },
+    {
+      "call": 4,
+      "tool": "Write",
+      "input": {
+        "file_path": "{ws}\\nb.ipynb",
+        "content": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": null,\n   \"id\": \"c1\",\n   \"metadata\": {},\n   \"outputs\": [],\n   \"source\": [\n    \"print('gamma')\"\n   ]\n  }\n ],\n \"metadata\": {},\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n"
+      },
+      "toolResult": {
+        "tool_use_id": "toolu_p23_4",
+        "type": "tool_result",
+        "content": "The file {ws}\\nb.ipynb has been updated successfully. (file state is current in your context — no need to Read it back)\n\n<system-reminder>\n<total_tokens>14999983 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "isError": false,
+      "fileChanges": [
+        {
+          "file": "nb.ipynb",
+          "sha256Before": "536574aa57dafa9502a04d051aa48251b4dfd24cd7bc16103de60308c151b20a",
+          "sha256After": "4c8d491f8f8d9c0625df29c0f2dbee93f5ac9e80ae48a82aaeeca5f7b6e0e8a7",
+          "contentAfter": "the starting notebook with 'gamma' in the cell"
+        }
+      ]
+    },
+    {
+      "call": 5,
+      "tool": "Write",
+      "input": {
+        "file_path": "{ws}\\second.ipynb",
+        "content": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": null,\n   \"id\": \"c1\",\n   \"metadata\": {},\n   \"outputs\": [],\n   \"source\": [\n    \"print('delta')\"\n   ]\n  }\n ],\n \"metadata\": {},\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n"
+      },
+      "toolResult": {
+        "type": "tool_result",
+        "content": "<tool_use_error>File has not been read yet. Read it first before writing to it.</tool_use_error>\n\n<system-reminder>\n<total_tokens>14999983 tokens left</total_tokens>\n</system-reminder>",
+        "is_error": true,
+        "tool_use_id": "toolu_p23_5"
+      },
+      "isError": true,
+      "fileChanges": []
+    },
+    {
+      "call": 6,
+      "tool": "Read",
+      "input": {
+        "file_path": "{ws}\\UPPER.IPYNB"
+      },
+      "toolResult": {
+        "tool_use_id": "toolu_p23_6",
+        "type": "tool_result",
+        "content": [
+          {
+            "text": "<cell id=\"c1\">print('alpha')</cell id=\"c1\">\n",
+            "type": "text"
+          },
+          {
+            "type": "text",
+            "text": "<system-reminder>\n<total_tokens>14999983 tokens left</total_tokens>\n</system-reminder>"
+          }
+        ]
+      },
+      "isError": false,
+      "fileChanges": []
+    },
+    {
+      "call": 7,
+      "tool": "Edit",
+      "input": {
+        "file_path": "{ws}\\UPPER.IPYNB",
+        "old_string": "alpha",
+        "new_string": "beta"
+      },
+      "toolResult": {
+        "tool_use_id": "toolu_p23_7",
+        "type": "tool_result",
+        "content": "The file {ws}\\UPPER.IPYNB has been updated successfully.\n\n<system-reminder>\n<total_tokens>14999983 tokens left</total_tokens>\n</system-reminder>"
+      },
+      "isError": false,
+      "fileChanges": [
+        {
+          "file": "UPPER.IPYNB",
+          "sha256Before": "536574aa57dafa9502a04d051aa48251b4dfd24cd7bc16103de60308c151b20a",
+          "sha256After": "c02c0ea33b68b276bc9cb8e2a6440efae03f374d7656677cf61b1394b469f5a9",
+          "contentAfter": "the starting notebook with 'beta' in the cell"
+        }
+      ]
+    }
+  ],
+  "observed": {
+    "exitCode": 0,
+    "stderrUtf8": "",
+    "stdoutJson": {
+      "type": "result",
+      "subtype": "success",
+      "is_error": false,
+      "num_turns": 8,
+      "result": "Done.",
+      "permission_denials": []
+    },
+    "mainRequests": 8,
+    "models": [
+      "claude-sonnet-4-6"
+    ],
+    "filesAfterExit": {
+      "nb.ipynb": {
+        "sha256Before": "536574aa57dafa9502a04d051aa48251b4dfd24cd7bc16103de60308c151b20a",
+        "sha256After": "4c8d491f8f8d9c0625df29c0f2dbee93f5ac9e80ae48a82aaeeca5f7b6e0e8a7",
+        "changed": true,
+        "utf8": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": null,\n   \"id\": \"c1\",\n   \"metadata\": {},\n   \"outputs\": [],\n   \"source\": [\n    \"print('gamma')\"\n   ]\n  }\n ],\n \"metadata\": {},\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n"
+      },
+      "second.ipynb": {
+        "sha256Before": "536574aa57dafa9502a04d051aa48251b4dfd24cd7bc16103de60308c151b20a",
+        "sha256After": "536574aa57dafa9502a04d051aa48251b4dfd24cd7bc16103de60308c151b20a",
+        "changed": false,
+        "utf8": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": null,\n   \"id\": \"c1\",\n   \"metadata\": {},\n   \"outputs\": [],\n   \"source\": [\n    \"print('alpha')\"\n   ]\n  }\n ],\n \"metadata\": {},\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n"
+      },
+      "UPPER.IPYNB": {
+        "sha256Before": "536574aa57dafa9502a04d051aa48251b4dfd24cd7bc16103de60308c151b20a",
+        "sha256After": "c02c0ea33b68b276bc9cb8e2a6440efae03f374d7656677cf61b1394b469f5a9",
+        "changed": true,
+        "utf8": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": null,\n   \"id\": \"c1\",\n   \"metadata\": {},\n   \"outputs\": [],\n   \"source\": [\n    \"print('beta')\"\n   ]\n  }\n ],\n \"metadata\": {},\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n"
+      }
+    }
+  },
+  "normalizations": [
+    "{ws} is the workspace's absolute path with backslashes; {root} is the run folder.",
+    "calls[n].toolResult is the tool_result the next main request carries last, without its cache_control member.",
+    "calls[n].fileChanges lists the notebooks whose bytes changed between the request that brought the call's reply and the next request (the three files were hashed every 4 ms during the run); an empty list means no notebook changed.",
+    "Usage, cost, timing and ID fields of the result object are left out of stdoutJson."
+  ],
+  "coverage": "One run. Only the comparator is recorded."
+}

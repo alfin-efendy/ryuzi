@@ -1,0 +1,263 @@
+{
+  "case": "plugin-filesystem-boundary-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "d46a3e6d-de23-4544-a664-986597f0635e",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Linked run 1, dotspace and cacheblocker ran inside a command sandbox. Linked run 2 ran outside it and supplies the junction expectation.",
+    "Each run starts in {ws} with its own home, profile, workspace, AppData and temp directories. Launches within a run share them. HOME and USERPROFILE are {home}, APPDATA and LOCALAPPDATA are {home}\\AppData\\Roaming and {home}\\AppData\\Local, and TEMP and TMP are {home}\\temp. PATH contains system32, Windows, Wbem and WindowsPowerShell in that order. The mock Provider is on loopback and the proxy points to a closed loopback port.",
+    "The initial .claude.json backup has only projects[\"{wsFwd}\"].hasTrustDialogAccepted set to true. No known marketplace, installed record or cache at the initial snapshot.",
+    "Before the add each run attempted a junction from {home}\\fs-market\\plugins\\linked to {home}\\outside-plugin. Only linked run 2 had a junction. No project settings were present before install. No keys, -p or --model.",
+    "provider.args lists case-supplied options. The mock command line was not captured. The title fallback ok was unused. No replies were queued and no request was recorded."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [],
+    "reply": "ok",
+    "queue": []
+  },
+  "contributions": {
+    "userSettings": "{\r\n  \"disableAutoMode\": \"disable\"\r\n}",
+    "{home}/fs-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"fs-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"linked\",\n      \"source\": \"./plugins/linked\"\n    },\n    {\n      \"name\": \"dotspace\",\n      \"source\": \"./plugins/. /dotspace\"\n    },\n    {\n      \"name\": \"good\",\n      \"source\": \"./plugins/good\"\n    }\n  ]\n}",
+    "{home}/fs-market/plugins/good/.claude-plugin/plugin.json": "{\n  \"name\": \"good\",\n  \"version\": \"1.0.0\"\n}",
+    "{home}/fs-market/plugins/good/commands/good.md": "GOOD_FS_MARKER\n",
+    "{home}/outside-plugin/.claude-plugin/plugin.json": "{\n  \"name\": \"linked\",\n  \"version\": \"1.0.0\"\n}",
+    "{home}/outside-plugin/commands/link.md": "OUTSIDE_PLUGIN_MARKER\n"
+  },
+  "argv": [
+    "plugin",
+    "marketplace",
+    "add",
+    "{home}\\fs-market"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "plugin-fs-boundary-linked",
+      "prep": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "{home}\\fs-market"
+          ],
+          "stdoutUtf8": "As in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/0/stdoutUtf8 with fs-market in place of c10-market.",
+          "stdoutBytes": 95,
+          "stdoutLineLengths": [
+            90
+          ],
+          "stderrBytes": 0,
+          "stderrUtf8": "",
+          "exitCode": 0
+        }
+      ],
+      "fixture": {
+        "junction": {
+          "ok": true,
+          "isjunction": true
+        }
+      },
+      "argv": [
+        "plugin",
+        "install",
+        "linked@fs-market",
+        "--scope",
+        "project"
+      ],
+      "expect": {
+        "stdoutUtf8": "As in fixtures/extensions/plugin-marketplace-project-install-bytes-print.json#/cases/0/launches/1/stdoutUtf8 with linked@fs-market in both positions.",
+        "stdoutBytes": 108,
+        "stdoutLineLengths": [
+          105
+        ],
+        "stderrUtf8": "",
+        "stderrBytes": 0,
+        "exitCode": 0,
+        "files": {
+          "projectSettings": {
+            "enabledPlugins": {
+              "linked@fs-market": true
+            }
+          },
+          "installedPlugins": "As in fixtures/extensions/plugin-marketplace-project-install-bytes-print.json#/cases/0/launches/1/files/profile/1 with linked@fs-market and cache path {profileDir}\\plugins\\cache\\fs-market\\linked\\1.0.0. The record has projectPath {ws}.",
+          "installedBytes": 516,
+          "cache": [
+            ".claude-plugin/plugin.json",
+            "commands/link.md"
+          ],
+          "outsideMarkerInCache": [
+            "fs-market/linked/1.0.0/commands/link.md"
+          ]
+        }
+      }
+    },
+    {
+      "name": "plugin-fs-boundary-dotspace",
+      "prep": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "{home}\\fs-market"
+          ],
+          "stdoutUtf8": "As in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/0/stdoutUtf8 with fs-market in place of c10-market.",
+          "stdoutBytes": 95,
+          "stdoutLineLengths": [
+            90
+          ],
+          "stderrBytes": 0,
+          "stderrUtf8": "",
+          "exitCode": 0
+        }
+      ],
+      "contributions": {
+        "{home}/fs-market/plugins/. /dotspace/.claude-plugin/plugin.json": "{\"name\": \"dotspace\", \"version\": \"1.0.0\"}"
+      },
+      "fixture": {
+        "pathPrefix": "\\\\?\\",
+        "dotspace": {
+          "ext_created": true,
+          "ext_exists": true
+        }
+      },
+      "argv": [
+        "plugin",
+        "install",
+        "dotspace@fs-market",
+        "--scope",
+        "project"
+      ],
+      "expect": {
+        "stdoutUtf8": "As in fixtures/extensions/plugin-marketplace-entry-paths-print.json#/expected/outside/stdoutUtf8 for dotspace@fs-market.",
+        "stdoutBytes": 42,
+        "stdoutLineLengths": [
+          41
+        ],
+        "stderrBytes": 404,
+        "stderr": {
+          "line": 1,
+          "length": 400,
+          "functionalText": "As in fixtures/extensions/plugin-marketplace-entry-paths-print.json#/expected/outside/stderr/functionalText with dotspace@fs-market in both positions.",
+          "explanation": {
+            "offset": [
+              157,
+              400
+            ],
+            "length": 243,
+            "markers": [
+              "backslash-containing",
+              "link-traversing"
+            ]
+          }
+        },
+        "exitCode": 1,
+        "files": {
+          "projectSettings": "As in fixtures/extensions/plugin-marketplace-entry-paths-print.json#/expected/projectFailure. The user settings are compared with the state after the add.",
+          "installedPlugins": "absent",
+          "cache": "absent",
+          "outsideMarkerInCache": []
+        }
+      }
+    },
+    {
+      "name": "plugin-fs-boundary-cacheblocker",
+      "prep": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "{home}\\fs-market"
+          ],
+          "stdoutUtf8": "As in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/0/stdoutUtf8 with fs-market in place of c10-market.",
+          "stdoutBytes": 95,
+          "stdoutLineLengths": [
+            90
+          ],
+          "stderrBytes": 0,
+          "stderrUtf8": "",
+          "exitCode": 0
+        }
+      ],
+      "beforeInstall": {
+        "{profileDir}/plugins/cache": "CACHE_BLOCKER"
+      },
+      "argv": [
+        "plugin",
+        "install",
+        "good@fs-market",
+        "--scope",
+        "project"
+      ],
+      "expect": {
+        "stdoutUtf8": "As in fixtures/extensions/plugin-marketplace-entry-paths-print.json#/expected/outside/stdoutUtf8 for good@fs-market.",
+        "stdoutBytes": 38,
+        "stdoutLineLengths": [
+          37
+        ],
+        "stderrUtf8": "× Failed to install plugin \"good@fs-market\": ENOTDIR: not a directory, mkdir '{profileDir}\\plugins\\cache\\temp_local_{epochMs}_{suffix}'\n",
+        "stderrBytes": 216,
+        "stderr": {
+          "line": 1,
+          "length": 214,
+          "first60": "× Failed to install plugin \"good@fs-market\": ENOTDIR: not a ",
+          "len": 138
+        },
+        "exitCode": 1,
+        "files": {
+          "projectSettings": "As in fixtures/extensions/plugin-marketplace-entry-paths-print.json#/expected/projectFailure. The user settings are compared with the state after the add.",
+          "installedPlugins": "absent",
+          "cache": {
+            "isFile": true,
+            "size": 13,
+            "content": "CACHE_BLOCKER"
+          },
+          "outsideMarkerInCache": []
+        }
+      }
+    }
+  ],
+  "expected": {
+    "files": "Linked cache entries are relative to the recorded installPath. The cached command contains OUTSIDE_PLUGIN_MARKER and LF. The other two installs wrote only enabledPlugins with value {} in project settings.",
+    "requests": [],
+    "network": "No non-loopback endpoint was recorded.",
+    "processes": "No leftover process was recorded."
+  },
+  "identity": {
+    "substitutions": {
+      "pluginFiles": ".claude-plugin/ and the profile plugins/ layout follow ADR 0046.",
+      "profile": ".claude.json, CLAUDE_CONFIG_DIR and CLAUDE_CODE_* follow ADR 0004.",
+      "projectSettingsPath": ".claude/settings.json and .claude/settings.local.json follow ADR 0005."
+    },
+    "provider": "ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL are captured environment names."
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} is {home}\\ws and {profileDir} is {home}\\profile. {wsFwd} is the workspace with forward slashes. File labels use / and decoded Windows paths use backslashes.",
+    "{dummyKey} replaces the API key. {mockPort} and {proxyPort} replace the loopback ports. {sshStub} replaces the shell and SSH stub paths in GIT_SSH_COMMAND.",
+    "Stream byte counts include the final LF. Lines start at 1. Line lengths and half-open offsets count Unicode characters before path substitution, excluding LF. Array indices start at 0.",
+    "{epochMs} and {suffix} replace the 13 digits and six-character suffix of the temporary cache name. The linked registry byte count includes the original paths.",
+    "For cacheblocker only, stderr.len counts characters after replacing the home with the five characters {run}. stderr.length uses the original path. Both exclude LF."
+  ],
+  "coverage": "f10/R58. Two linked runs agreed on the add. Run 1 could not create the junction inside a command sandbox (Access is denied.) and does not measure a linked install. Run 2 outside it installed the linked entry. One run each for dotspace and cacheblocker. The linked result covers a project install after a directory add. The user install in fixtures/extensions/plugin-marketplace-entry-paths-print.json#/cases/3/variants/3/expect was refused and copied no marker. Only the extended path was exercised for the literal dot and space. No repeat with a working junction."
+}

@@ -1,0 +1,165 @@
+{
+  "case": "esc-during-tool-call-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "c4a4d416-cdab-4d5d-a9d3-040e56808e78",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor; the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on (CLAUDE_CODE_DISABLE_CLAUDE_MDS is not set)",
+    "the environment is built from scratch: a minimal PATH (system32, Windows, Wbem, WindowsPowerShell), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05w3AA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19140 and NO_COLOR=1",
+    "127.0.0.1:19140 is owned by the probe. During the first launch it terminates CONNECT to api.anthropic.com:443 and platform.claude.com:443 with a probe CA (NODE_EXTRA_CA_CERTS) and answers the two reachability GETs; it refuses every other request with 403 (each first launch also tried CONNECT downloads.claude.ai:443). During the measured relaunch it logs and refuses everything; it saw no connection in any measured relaunch",
+    "a first launch in the same run completes the theme, custom-key approval, security notes and workspace trust, then exits with Ctrl+C twice; only the relaunch (no arguments) is described here",
+    "the loopback mock (tools/mock-provider) answers requests for other models (the session-title request to claude-haiku-5-5) at once with a streamed 'ok'; plans given with --respond apply, in order, to requests for claude-opus-5-5 only",
+    "the session-title request is a helper request. With a base URL other than Anthropic's, the comparator sends helper requests to claude-haiku-5-5 only while ANTHROPIC_AUTH_TOKEN is unset and the key (not a /login managed key) starts with 'sk-ant-' and has 'api' as its 8th-10th characters; with any other key form, or with ANTHROPIC_AUTH_TOKEN set, they go to the main model, claude-opus-5-5, and take that model's --respond plans in turn. ANTHROPIC_SMALL_FAST_MODEL, or else ANTHROPIC_DEFAULT_HAIKU_MODEL, names the helper model instead (static reading, chunk-48dbct1s.js and chunk-gx03qqms.js). Every run here had such a key and none of those variables, and every claude-haiku-5-5 request it logged was the session-naming request, one per submitted prompt, sent with the main request (wave-4 key-form sweep, read from each run's driver and request log)",
+    "the profile's settings.json holds a probe-local allow rule: {\"permissions\":{\"allow\":[\"Bash(ping -n 30 127.0.0.1)\",\"Bash(echo c05w3-marker)\"]}}",
+    "the first claude-opus-5-5 request is answered at once with a queued script of six events (not held): message_start (id msg_c05w3_tool_ping), content_block_start of a tool_use block (id toolu_c05w3_000001, name Bash), one input_json_delta with {\"command\": \"ping -n 30 127.0.0.1\", \"description\": \"Ping the loopback address for thirty seconds\"}, content_block_stop, message_delta (stop_reason tool_use, output_tokens 20) and message_stop. The next request gets 'Second answer.' at once",
+    "a process sampler (Toolhelp32 snapshots, 25 ms requested, about 35 ms achieved) records every descendant of the harness with the last time it was seen and the first time it was missing",
+    "Esc is pressed about 7.4 s after the command row first appears (7.47 and 7.42 s in the two runs), while ping is running. The first version of this fixture said about 3 s, but an independent check found that its runs also pressed Esc about 7.2 s after the command row",
+    "keys are win32-input-mode records; terminal queries are left unanswered"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "tool_ping.sse",
+      "--respond",
+      "reply",
+      "--respond",
+      "reply:Second answer."
+    ]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "Ping the loopback address.",
+        "keys": [
+          "Enter"
+        ]
+      },
+      "rows": {
+        "6": "❯ Ping the loopback address.",
+        "8": "{blink}Pinging the loopback address for thirty seconds{elapsedSuffix}",
+        "9": "  ⎿  $ ping -n 30 127.0.0.1{toolSuffix}",
+        "10": "{backgroundHint}",
+        "34": "{spinner} {verb}… ({seconds}s · ↓ 20 tokens)",
+        "35": "{effortNotice}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt{agentsSuffix}"
+      },
+      "title": "{titleSpinner} {productName}",
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "note": "the allow rule lets the command run without a prompt. The tool row is the tool's description in the -ing form, with elapsed seconds once that timed suffix shows; its first two cells ({blink}) alternate between '● ' and two spaces while it runs. The command row counts output lines; ping's output itself is not shown",
+      "compareAt": "the last frame before Esc, about 7.4 s after the command row first appears",
+      "timed": {
+        "elapsedSuffix": "' · {seconds}s' after the description is absent at first; its first byte was written 2.95 and 2.96 s after the command row's in the two runs, and it then counts up",
+        "toolSuffix": "' ({seconds}s · {n} lines)' after the command, first written 3.47 and 3.42 s after the command row",
+        "backgroundHint": "row 10 '     (ctrl+b to run in background)', first written 3.46 and 3.40 s after the command row",
+        "spinner": "row 34 shows the verb alone at first and reaches '({seconds}s · ↓ 20 tokens)' as the count steps up after the tool_use stream (see the token-count rule in terminal/thinking-and-tool-blocks-120x40.json); the frame before Esc always shows 20",
+        "note": "the onset times are observations from the raw output and are not compared; before them the rows end after the description and after the command, and row 10 is blank"
+      }
+    },
+    {
+      "input": {
+        "keys": [
+          "Esc"
+        ]
+      },
+      "rows": {
+        "8": "  No result recorded for 1 call",
+        "9": "  ⎿  $ ping -n 30 127.0.0.1",
+        "10": "  ⎿  Interrupted · What should Claude do instead?",
+        "34": "",
+        "35": "{effortNotice}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle){agentsSuffix}"
+      },
+      "title": "✳ {productName}",
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "process": "the command's process tree is ended at once, not left to finish its 30 s. PING.EXE and its bash.exe parents were last seen 105 and 97 ms and first missing 139 and 131 ms after the key's write in the two runs; a ps.exe child of the comparator was first seen 71 and 64 ms after the key. These delays are observations and are not compared",
+      "note": "the prompt stays, the tool group becomes 'No result recorded for 1 call' with the command, and the interruption row follows it; the composer keeps focus with its empty draft"
+    },
+    {
+      "input": {
+        "text": "Second prompt.",
+        "keys": [
+          "Enter"
+        ]
+      },
+      "rows": {
+        "12": "❯ Second prompt.",
+        "14": "● Second answer.",
+        "16": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "note": "the reply arrives at once; the rows above are kept"
+    },
+    {
+      "input": {
+        "keys": [
+          "Ctrl+C",
+          "Ctrl+C"
+        ]
+      },
+      "exitCode": 0,
+      "buffer": "main",
+      "mainScreen": {
+        "1": "Resume this session with:",
+        "2": "{command} --resume {sessionId}"
+      },
+      "note": "the first Ctrl+C shows '  Press Ctrl-C again to exit' on row 39; the second exits"
+    }
+  ],
+  "expected": {
+    "providerRequests": "one title and one main request per prompt: four in all. No request is sent when Esc is pressed: the tool result is not reported until the next prompt",
+    "secondRequest": {
+      "messages": [
+        "user: the per-session reminder, then 'Ping the loopback address.'",
+        "system: the environment block (not compared)",
+        "assistant: the tool_use block (id toolu_c05w3_000001, the command and description as sent)",
+        "user: a tool_result for toolu_c05w3_000001 with is_error true and the content 'The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.', then a text block '[Request interrupted by user for tool use]\\n', then 'Second prompt.'"
+      ],
+      "note": "ping's partial output is not sent; the result is the fixed rejection text"
+    },
+    "files": {
+      "workspace": "no entries",
+      "home": "no entries outside the probe directories",
+      "credentialManager": "no target added or removed"
+    }
+  },
+  "identity": {
+    "undecided": {
+      "interruptionText": "'What should Claude do instead?' names the comparator's assistant ({assistantName})",
+      "rejectionText": "the tool_result text and the marker are the comparator's provider-facing strings"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in terminal/stream-two-chunks-120x40.json: {spinner} is one animation frame of · ✢ ✳ ✶ ✻ ✽ *; {titleSpinner} is ◐ or ◑; {verb} is a random present-participle verb and {pastVerb} a random past-tense verb; {seconds} is elapsed whole seconds; {clock} is local time as h:mm AM/PM; {sessionId} is the session UUID; {productName} is the comparator's name in the title. {logo}, {version}, {activeModelLabel}, {billingLabel}, {workspace} ('~\\workspace' here), {command}, {ruleFullWidth} and {padTo118} are as in terminal/first-run-120x40.json.",
+    "Rows not listed are blank or unchanged from the previous step. Trailing spaces are ignored. The composer prompt is ❯ followed by U+00A0. In rows that start with '  ⎿', the space after ⎿ is U+00A0 in committed rows and in tip rows and U+0020 while a tool runs; both are compared as a space.",
+    "Timed rows: row 35 shows the effort notice '{padTo118}◐ medium · /effort' from the composer's first frame until about 10 s later, and the footer ends with ' · ← for agents' only while the draft is empty and only until about 10 s after that frame. This is the rule F03 recorded for the composer (evidence 09b62de4-c66a-4917-8174-ffe4f648ad99). Neither row is tied to the Turn's events. {effortNotice} matches the notice or a blank row 35 and {agentsSuffix} matches the suffix or nothing; they are written in every step where either state can occur under the stated conditions, and a step that gives row 35 as '' or the footer without {agentsSuffix} always comes more than 10 s after the composer's first frame. In the runs of this fixture the notice and the suffix were last seen 9.86 and 9.80 s and gone by 10.12 and 10.06 s after the composer's first frame (frames about 0.26 s apart).",
+    "A drawn cursor is an inverse one-cell span (NO_COLOR leaves no other style). The terminal cursor stays hidden in the alternate buffer.",
+    "Frames are compared after the screen settled; byte sequences, repaint order and timing within a step are not compared unless a step gives a time.",
+    "{blink} is '● ' or two spaces; {n} is the output line count so far. {elapsedSuffix} is ' · {seconds}s' or nothing, {toolSuffix} is ' ({seconds}s · {n} lines)' or nothing, and {backgroundHint} is '     (ctrl+b to run in background)' or a blank row: each is absent until its onset in step 0 and shown after it while the command runs."
+  ],
+  "coverage": "Two runs in separate fresh profiles (runs tty-int-tool-1 and tty-int-tool-2) agreed on every listed row, title, drawn cursor, exit status, the second request's history and the ping process ending. They re-measure evidence c2a21a21-bc86-4bbd-a89d-b10451d97b5d. An exploratory run of that earlier batch with the command 'sleep 30' did not run it: the comparator refused a standalone sleep with a tool_use_error before execution, so a loopback ping was used. Not covered: a command that ignores termination, background (ctrl+b) commands, a permission prompt, and tools other than Bash."
+}

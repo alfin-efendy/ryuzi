@@ -1,0 +1,53 @@
+{
+  "case": "plugin-agents-inline-and-installed-print",
+  "family": "engine-session-and-turn",
+  "status": "characterized",
+  "platform": "Windows",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Fresh trusted Workspace and profile per case, direct print launch, hidden console, loopback harness mock Provider with a dummy key",
+    "Each plugin declares one agent; no hooks or tool servers. The mock replies Done.",
+    "Marketplace source is a local directory; add and install run in the same isolated profile before the print launch."
+  ],
+  "contributions": {
+    "pluginManifest": {"version": "0.0.1", "description": "Agent listing probe"},
+    "agents/probe-agent.md": "---\nname: probe-agent\ndescription: Plugin agent for listing checks\ntools: Read, Glob\n---\nReply with one line.\n",
+    "marketplace": {"name": "probe-market", "owner": {"name": "Probe"}, "plugins": [{"name": "market-probe", "source": "./plugins/market-probe", "description": "Agent listing probe"}]}
+  },
+  "cases": [
+    {
+      "name": "inline",
+      "plugin": "inline-probe",
+      "argv": ["-p", "Reply with one line.", "--plugin-dir", "./inline-probe"],
+      "expect": {
+        "agentLine": "- inline-probe:probe-agent: Plugin agent for listing checks (Tools: Read, Glob)",
+        "position": 4,
+        "agentTypes": ["claude", "Explore", "general-purpose", "inline-probe:probe-agent", "Plan", "statusline-setup"],
+        "heading": "<heading: 41 characters>",
+        "followingProse": "<list prose: 133 characters>",
+        "requestCount": 1,
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "installed",
+      "plugin": "market-probe",
+      "prep": [
+        ["plugin", "marketplace", "add", "./probe-market"],
+        ["plugin", "install", "market-probe@probe-market", "--scope", "user"]
+      ],
+      "userSettings": {"enabledPlugins": {"market-probe@probe-market": true}},
+      "argv": ["-p", "Reply with one line."],
+      "expect": {
+        "agentLine": "- market-probe:probe-agent: Plugin agent for listing checks (Tools: Read, Glob)",
+        "position": 4,
+        "agentTypes": ["claude", "Explore", "general-purpose", "market-probe:probe-agent", "Plan", "statusline-setup"],
+        "heading": "<heading: 41 characters>",
+        "followingProse": "<list prose: 133 characters>",
+        "requestCount": 1,
+        "exitCode": 0
+      }
+    }
+  ],
+  "coverage": "One fresh run per case; both first print requests included the plugin agent. The installed case's add and install exited 0 and made no Provider requests; user settings enabled the plugin. No leftover processes, non-loopback endpoints or stderr. Position is one-based. Raw captures remain outside the repository. See also plugin-dir-agents-hooks-mcp-print.json for an earlier inline agent recording."
+}

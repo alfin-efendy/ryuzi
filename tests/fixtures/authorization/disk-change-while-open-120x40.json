@@ -1,0 +1,1723 @@
+{
+  "case": "disk-change-while-open-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "983b30e8-b8e1-4171-b49a-f5714d2b9945",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--permission-mode",
+    "default",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "conditions": [
+    "Inside a command sandbox. Each case starts with a fresh home, profile, AppData, temporary directory and trusted workspace. The workspace entry sets hasTrustDialogAccepted to true. The .claude.json seed sets hasCompletedOnboarding to true, lastOnboardingVersion to 2.1.337 and customApiKeyResponses.approved for the disposable key.",
+    "Minimal Windows PATH without Git. A dead loopback proxy for HTTP_PROXY and HTTPS_PROXY, NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1.",
+    "ANTHROPIC_API_KEY={dummyKey}, ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}, CLAUDE_CONFIG_DIR={profile}, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND={sshStub} and WT_SESSION={dummyGuid}.",
+    "Wait for the composer and pause 1500 ms. Start rows 35–38 use fixtures/authorization/mode-cycle-no-auto-120x40.json steps[0].rows with U+00A0 after ❯. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers in mode order default, acceptEdits, plan with the agents suffix. Pause 300 ms between typing and Enter.",
+    "User settings are in {profile}\\settings.json. File names are workspace relative unless absolute.",
+    "Before launch, target.txt contains 'DISK_OLD\\nTAIL\\n'.",
+    "A local helper sees the first named question snapshot, waits 100 ms and writes or deletes the target. The scenario waits 1500 ms before the second snapshot. It uses a fixed delay, with no completion handshake.",
+    "For a write the helper sets mtime to the later of the write time and the prior mtime plus two seconds.",
+    "Use only the first N --queue-events pairs for a queue of N replies. No further scripts were queued.",
+    "Replay uses provider.args on the loopback mock. Each case lists its replies in queue order under provider.scripts. The request number identifies the request each reply answers.",
+    "The top-level steps describe c7-write-gone. Each other case gives its own steps from a fresh launch."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse"
+    ]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "DISK_DURING_ASK",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": [
+          "Do you want",
+          "Allow",
+          "DISK_DONE"
+        ]
+      },
+      "label": "DISK_ASK",
+      "atMs": 8947,
+      "rows": {
+        "6": "❯ DISK_DURING_ASK",
+        "10": "● Write(target.txt)",
+        "24": "{ruleFullWidth}",
+        "28": "{dashedRuleFullWidth}",
+        "29": "  1 -DISK_OLD",
+        "30": "  2 -TAIL",
+        "31": "  1 +WRITE_NEW",
+        "32": "{dashedRuleFullWidth}",
+        "33": "",
+        "34": " Do you want to overwrite target.txt?",
+        "38": ""
+      },
+      "note": "Rows 35–37 and 39 match fixtures/authorization/edit-prompt-120x40.json steps[0].rows. Rows 8, 26 match fixtures/authorization/edit-prompt-120x40.json steps[0].rows at 8, 25, respectively. Row 25 matches fixtures/authorization/write-over-and-edit-failures-120x40.json steps[0].rows[26]."
+    },
+    {
+      "input": null,
+      "label": "DISK_CHANGED_ASK",
+      "atMs": 10872,
+      "note": "Same rows as $.steps[0]."
+    },
+    {
+      "input": {
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": [
+          "DISK_DONE"
+        ]
+      },
+      "label": "DISK_ANSWER",
+      "atMs": 16699,
+      "rows": {
+        "11": "  ⎿  Error: File content has changed since it was last read. This commonly happens when a linter or formatter run via",
+        "12": "     Bash rewrites the file. Call Read on this file to refresh, then retry the edit.",
+        "14": "● DISK_DONE",
+        "35": ""
+      },
+      "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix."
+    },
+    {
+      "input": {
+        "keys": [
+          "Ctrl+C",
+          "Ctrl+C"
+        ]
+      },
+      "exitCode": 0
+    }
+  ],
+  "cases": [
+    {
+      "name": "c7-write-gone",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c7_wg_r",
+            "tool": "Read",
+            "input": {
+              "file_path": "{ws}\\target.txt"
+            },
+            "messageId": "msg_toolu_c7_wg_r",
+            "request": 2
+          },
+          {
+            "id": "toolu_c7_wg_w",
+            "tool": "Write",
+            "input": {
+              "file_path": "{ws}\\target.txt",
+              "content": "WRITE_NEW\n"
+            },
+            "messageId": "msg_toolu_c7_wg_w",
+            "request": 3
+          },
+          {
+            "text": "DISK_DONE",
+            "messageId": "msg_toolu_c7_wg_done",
+            "request": 4
+          }
+        ]
+      },
+      "helper": {
+        "afterSnapshot": "DISK_ASK",
+        "target": "{ws}\\target.txt",
+        "action": "write",
+        "before_bytes": "DISK_OLD\nTAIL\n",
+        "beforeMtimeMs": -220,
+        "mutatedMs": 9112,
+        "after_bytes": "DISK_CHANGED\nTAIL\n",
+        "afterMtimeMs": 9113
+      },
+      "expect": {
+        "providerRequests": 4,
+        "titleRequests": [
+          1
+        ],
+        "request": "Request 3 replays reply 2 at messages[2].content[0] with its result at messages[3].content[0]. Request 4 replays reply 3 at messages[4].content[0] with its result at messages[5].content[0].",
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c7_wg_r",
+            "type": "tool_result",
+            "content": "1\tDISK_OLD\n2\tTAIL\n3\t"
+          },
+          {
+            "type": "tool_result",
+            "content": "File content has changed since it was last read.",
+            "is_error": true,
+            "tool_use_id": "toolu_c7_wg_w"
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c7_wg_r": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          },
+          "toolu_c7_wg_w": {
+            "decision": "accept",
+            "source": "user_temporary",
+            "grantScope": "once",
+            "reasonCode": "unknown"
+          }
+        },
+        "transcript": {
+          "toolu_c7_wg_w": {
+            "toolResultFileRefusal": {
+              "reason": "changed_since_read"
+            }
+          }
+        },
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 216,
+            "marker": "DISK_DURING_ASK"
+          },
+          "requests 2, 3, 4": {
+            "system": [
+              70,
+              57,
+              7380
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3, 4": 10364
+          },
+          "request 3 messages[3].content[0].content": {
+            "length": 20,
+            "markers": [
+              "DISK_OLD"
+            ]
+          },
+          "request 4 messages[5].content[0].content": 185
+        },
+        "filesAfterExit": {
+          "target.txt": "DISK_CHANGED\nTAIL\n"
+        }
+      }
+    },
+    {
+      "name": "c7-write-del",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c7_wd_r",
+            "tool": "Read",
+            "input": {
+              "file_path": "{ws}\\target.txt"
+            },
+            "messageId": "msg_toolu_c7_wd_r",
+            "request": 2
+          },
+          {
+            "id": "toolu_c7_wd_w",
+            "tool": "Write",
+            "input": {
+              "file_path": "{ws}\\target.txt",
+              "content": "WRITE_NEW\n"
+            },
+            "messageId": "msg_toolu_c7_wd_w",
+            "request": 3
+          },
+          {
+            "text": "DISK_DONE",
+            "messageId": "msg_toolu_c7_wd_done",
+            "request": 4
+          }
+        ]
+      },
+      "helper": {
+        "afterSnapshot": "DISK_ASK",
+        "target": "{ws}\\target.txt",
+        "action": "delete",
+        "before_bytes": "DISK_OLD\nTAIL\n",
+        "beforeMtimeMs": -211,
+        "mutatedMs": 9361,
+        "after_bytes": null,
+        "afterMtimeMs": null
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "DISK_DURING_ASK",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "DISK_DONE"
+            ]
+          },
+          "label": "DISK_ASK",
+          "atMs": 9201,
+          "note": "Same rows as $.steps[0]."
+        },
+        {
+          "input": null,
+          "label": "DISK_CHANGED_ASK",
+          "atMs": 11133,
+          "note": "Same rows as $.steps[0]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "DISK_DONE"
+            ]
+          },
+          "label": "DISK_ANSWER",
+          "atMs": 17360,
+          "rows": {
+            "11": "  ⎿  Wrote 1 line to target.txt",
+            "12": "      1 WRITE_NEW",
+            "14": "● DISK_DONE",
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 4,
+        "titleRequests": [
+          1
+        ],
+        "request": "Request 3 replays reply 2 at messages[2].content[0] with its result at messages[3].content[0]. Request 4 replays reply 3 at messages[4].content[0] with its result at messages[5].content[0].",
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c7_wd_r",
+            "type": "tool_result",
+            "content": "1\tDISK_OLD\n2\tTAIL\n3\t"
+          },
+          {
+            "tool_use_id": "toolu_c7_wd_w",
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/write-default-and-accept-edits-print.json cases[1].expect.secondRequestToolResult.content with the queued file_path."
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c7_wd_r": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          },
+          "toolu_c7_wd_w": {
+            "decision": "accept",
+            "source": "user_temporary",
+            "grantScope": "once",
+            "reasonCode": "unknown"
+          }
+        },
+        "transcript": {},
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 216,
+            "marker": "DISK_DURING_ASK"
+          },
+          "requests 2, 3, 4": {
+            "system": [
+              70,
+              57,
+              7378
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3, 4": 10363
+          },
+          "request 3 messages[3].content[0].content": {
+            "length": 20,
+            "markers": [
+              "DISK_OLD"
+            ]
+          },
+          "request 4 messages[5].content[0].content": {
+            "length": 172,
+            "markers": [
+              "file state is current"
+            ]
+          }
+        },
+        "filesAfterExit": {
+          "target.txt": "WRITE_NEW\n"
+        }
+      }
+    },
+    {
+      "name": "c7-edit-r-gone",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c7_erg_r",
+            "tool": "Read",
+            "input": {
+              "file_path": "{ws}\\target.txt"
+            },
+            "messageId": "msg_toolu_c7_erg_r",
+            "request": 2
+          },
+          {
+            "id": "toolu_c7_erg_e",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\target.txt",
+              "old_string": "DISK_OLD",
+              "new_string": "EDIT_NEW",
+              "replace_all": false
+            },
+            "messageId": "msg_toolu_c7_erg_e",
+            "request": 3
+          },
+          {
+            "text": "DISK_DONE",
+            "messageId": "msg_toolu_c7_erg_done",
+            "request": 4
+          }
+        ]
+      },
+      "helper": {
+        "afterSnapshot": "DISK_ASK",
+        "target": "{ws}\\target.txt",
+        "action": "write",
+        "before_bytes": "DISK_OLD\nTAIL\n",
+        "beforeMtimeMs": -257,
+        "mutatedMs": 10665,
+        "after_bytes": "DISK_CHANGED\nTAIL\n",
+        "afterMtimeMs": 10666
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "DISK_DURING_ASK",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "DISK_DONE"
+            ]
+          },
+          "label": "DISK_ASK",
+          "atMs": 10511,
+          "rows": {
+            "6": "❯ DISK_DURING_ASK",
+            "24": "{ruleFullWidth}",
+            "28": "{dashedRuleFullWidth}",
+            "29": " 1 -DISK_OLD",
+            "30": " 1 +EDIT_NEW",
+            "31": " 2  TAIL",
+            "32": "{dashedRuleFullWidth}",
+            "33": "",
+            "38": ""
+          },
+          "note": "Rows 35–37 and 39 match fixtures/authorization/edit-prompt-120x40.json steps[0].rows. Rows 8, 10, 25, 26, 34 match fixtures/authorization/edit-prompt-120x40.json steps[0].rows at 8, 10, 24, 25, 34, respectively."
+        },
+        {
+          "input": null,
+          "label": "DISK_CHANGED_ASK",
+          "atMs": 12441,
+          "note": "Same rows as steps[0] of this case."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "DISK_DONE"
+            ]
+          },
+          "label": "DISK_ANSWER",
+          "atMs": 18284,
+          "rows": {
+            "11": "  ⎿  Error: File content has changed since it was last read. This commonly happens when a linter or formatter run via",
+            "12": "     Bash rewrites the file. Call Read on this file to refresh, then retry the edit.",
+            "14": "● DISK_DONE",
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 4,
+        "titleRequests": [
+          1
+        ],
+        "request": "Request 3 replays reply 2 at messages[2].content[0] with its result at messages[3].content[0]. Request 4 replays reply 3 at messages[4].content[0] with its result at messages[5].content[0].",
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c7_erg_r",
+            "type": "tool_result",
+            "content": "1\tDISK_OLD\n2\tTAIL\n3\t"
+          },
+          {
+            "type": "tool_result",
+            "content": "File content has changed since it was last read.",
+            "is_error": true,
+            "tool_use_id": "toolu_c7_erg_e"
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c7_erg_r": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          },
+          "toolu_c7_erg_e": {
+            "decision": "accept",
+            "source": "user_temporary",
+            "grantScope": "once",
+            "reasonCode": "unknown"
+          }
+        },
+        "transcript": {
+          "toolu_c7_erg_e": {
+            "toolResultFileRefusal": {
+              "reason": "changed_since_read"
+            }
+          }
+        },
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 216,
+            "marker": "DISK_DURING_ASK"
+          },
+          "requests 2, 3, 4": {
+            "system": [
+              70,
+              57,
+              7382
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3, 4": 10365
+          },
+          "request 3 messages[3].content[0].content": {
+            "length": 20,
+            "markers": [
+              "DISK_OLD"
+            ]
+          },
+          "request 4 messages[5].content[0].content": 185
+        },
+        "filesAfterExit": {
+          "target.txt": "DISK_CHANGED\nTAIL\n"
+        }
+      }
+    },
+    {
+      "name": "c7-edit-r-kept",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c7_erk_r",
+            "tool": "Read",
+            "input": {
+              "file_path": "{ws}\\target.txt"
+            },
+            "messageId": "msg_toolu_c7_erk_r",
+            "request": 2
+          },
+          {
+            "id": "toolu_c7_erk_e",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\target.txt",
+              "old_string": "DISK_OLD",
+              "new_string": "EDIT_NEW",
+              "replace_all": false
+            },
+            "messageId": "msg_toolu_c7_erk_e",
+            "request": 3
+          },
+          {
+            "text": "DISK_DONE",
+            "messageId": "msg_toolu_c7_erk_done",
+            "request": 4
+          }
+        ]
+      },
+      "helper": {
+        "afterSnapshot": "DISK_ASK",
+        "target": "{ws}\\target.txt",
+        "action": "write",
+        "before_bytes": "DISK_OLD\nTAIL\n",
+        "beforeMtimeMs": -240,
+        "mutatedMs": 9558,
+        "after_bytes": "DISK_OLD\nTAIL_CHANGED\n",
+        "afterMtimeMs": 9558
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "DISK_DURING_ASK",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "DISK_DONE"
+            ]
+          },
+          "label": "DISK_ASK",
+          "atMs": 9376,
+          "note": "Same rows as cases[2].steps[0]."
+        },
+        {
+          "input": null,
+          "label": "DISK_CHANGED_ASK",
+          "atMs": 11294,
+          "note": "Same rows as cases[2].steps[0]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "DISK_DONE"
+            ]
+          },
+          "label": "DISK_ANSWER",
+          "atMs": 17453,
+          "rows": {
+            "12": "      1 -DISK_OLD",
+            "13": "      1 +EDIT_NEW",
+            "14": "      2  TAIL_CHANGED",
+            "16": "● DISK_DONE",
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix. Row 11 matches fixtures/authorization/write-over-and-edit-failures-120x40.json steps[1].rows[11] with a nonbreaking space after the branch."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 4,
+        "titleRequests": [
+          1
+        ],
+        "request": "Request 3 replays reply 2 at messages[2].content[0] with its result at messages[3].content[0]. Request 4 replays reply 3 at messages[4].content[0] with its result at messages[5].content[0].",
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c7_erk_r",
+            "type": "tool_result",
+            "content": "1\tDISK_OLD\n2\tTAIL\n3\t"
+          },
+          {
+            "tool_use_id": "toolu_c7_erk_e",
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/edit-write-remaining-print.json cases[1].expect.toolResults[1].content with the queued file_path, followed by the disk-change note counted in textLengths."
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c7_erk_r": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          },
+          "toolu_c7_erk_e": {
+            "decision": "accept",
+            "source": "user_temporary",
+            "grantScope": "once",
+            "reasonCode": "unknown"
+          }
+        },
+        "transcript": {},
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 216,
+            "marker": "DISK_DURING_ASK"
+          },
+          "requests 2, 3, 4": {
+            "system": [
+              70,
+              57,
+              7382
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3, 4": 10365
+          },
+          "request 3 messages[3].content[0].content": {
+            "length": 20,
+            "markers": [
+              "DISK_OLD"
+            ]
+          },
+          "request 4 messages[5].content[0].content": {
+            "length": 326,
+            "markers": [
+              "modified on disk"
+            ]
+          }
+        },
+        "filesAfterExit": {
+          "target.txt": "EDIT_NEW\nTAIL_CHANGED\n"
+        }
+      }
+    },
+    {
+      "name": "c7-edit-r-two",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c7_ert_r",
+            "tool": "Read",
+            "input": {
+              "file_path": "{ws}\\target.txt"
+            },
+            "messageId": "msg_toolu_c7_ert_r",
+            "request": 2
+          },
+          {
+            "id": "toolu_c7_ert_e",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\target.txt",
+              "old_string": "DISK_OLD",
+              "new_string": "EDIT_NEW",
+              "replace_all": false
+            },
+            "messageId": "msg_toolu_c7_ert_e",
+            "request": 3
+          },
+          {
+            "text": "DISK_DONE",
+            "messageId": "msg_toolu_c7_ert_done",
+            "request": 4
+          }
+        ]
+      },
+      "helper": {
+        "afterSnapshot": "DISK_ASK",
+        "target": "{ws}\\target.txt",
+        "action": "write",
+        "before_bytes": "DISK_OLD\nTAIL\n",
+        "beforeMtimeMs": -241,
+        "mutatedMs": 9623,
+        "after_bytes": "DISK_OLD\nDISK_OLD\n",
+        "afterMtimeMs": 9623
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "DISK_DURING_ASK",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "DISK_DONE"
+            ]
+          },
+          "label": "DISK_ASK",
+          "atMs": 9465,
+          "note": "Same rows as cases[2].steps[0]."
+        },
+        {
+          "input": null,
+          "label": "DISK_CHANGED_ASK",
+          "atMs": 11386,
+          "note": "Same rows as cases[2].steps[0]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "DISK_DONE"
+            ]
+          },
+          "label": "DISK_ANSWER",
+          "atMs": 17436,
+          "note": "Same rows as cases[2].steps[2]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 4,
+        "titleRequests": [
+          1
+        ],
+        "request": "Request 3 replays reply 2 at messages[2].content[0] with its result at messages[3].content[0]. Request 4 replays reply 3 at messages[4].content[0] with its result at messages[5].content[0].",
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c7_ert_r",
+            "type": "tool_result",
+            "content": "1\tDISK_OLD\n2\tTAIL\n3\t"
+          },
+          {
+            "type": "tool_result",
+            "content": "File content has changed since it was last read.",
+            "is_error": true,
+            "tool_use_id": "toolu_c7_ert_e"
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c7_ert_r": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          },
+          "toolu_c7_ert_e": {
+            "decision": "accept",
+            "source": "user_temporary",
+            "grantScope": "once",
+            "reasonCode": "unknown"
+          }
+        },
+        "transcript": {
+          "toolu_c7_ert_e": {
+            "toolResultFileRefusal": {
+              "reason": "changed_since_read"
+            }
+          }
+        },
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 216,
+            "marker": "DISK_DURING_ASK"
+          },
+          "requests 2, 3, 4": {
+            "system": [
+              70,
+              57,
+              7380
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3, 4": 10364
+          },
+          "request 3 messages[3].content[0].content": {
+            "length": 20,
+            "markers": [
+              "DISK_OLD"
+            ]
+          },
+          "request 4 messages[5].content[0].content": 185
+        },
+        "filesAfterExit": {
+          "target.txt": "DISK_OLD\nDISK_OLD\n"
+        }
+      }
+    },
+    {
+      "name": "c7-edit-r-two-all",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c7_erta_r",
+            "tool": "Read",
+            "input": {
+              "file_path": "{ws}\\target.txt"
+            },
+            "messageId": "msg_toolu_c7_erta_r",
+            "request": 2
+          },
+          {
+            "id": "toolu_c7_erta_e",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\target.txt",
+              "old_string": "DISK_OLD",
+              "new_string": "EDIT_NEW",
+              "replace_all": true
+            },
+            "messageId": "msg_toolu_c7_erta_e",
+            "request": 3
+          },
+          {
+            "text": "DISK_DONE",
+            "messageId": "msg_toolu_c7_erta_done",
+            "request": 4
+          }
+        ]
+      },
+      "helper": {
+        "afterSnapshot": "DISK_ASK",
+        "target": "{ws}\\target.txt",
+        "action": "write",
+        "before_bytes": "DISK_OLD\nTAIL\n",
+        "beforeMtimeMs": -257,
+        "mutatedMs": 9838,
+        "after_bytes": "DISK_OLD\nDISK_OLD\n",
+        "afterMtimeMs": 9839
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "DISK_DURING_ASK",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "DISK_DONE"
+            ]
+          },
+          "label": "DISK_ASK",
+          "atMs": 9681,
+          "note": "Same rows as cases[2].steps[0]."
+        },
+        {
+          "input": null,
+          "label": "DISK_CHANGED_ASK",
+          "atMs": 11608,
+          "note": "Same rows as cases[2].steps[0]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "DISK_DONE"
+            ]
+          },
+          "label": "DISK_ANSWER",
+          "atMs": 17751,
+          "rows": {
+            "12": "      1 -DISK_OLD",
+            "13": "      2 -DISK_OLD",
+            "14": "      1 +EDIT_NEW",
+            "15": "      2 +EDIT_NEW",
+            "17": "● DISK_DONE",
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix. Row 11 matches fixtures/authorization/write-over-and-edit-failures-120x40.json steps[3].rows[26] with a nonbreaking space after the branch."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 4,
+        "titleRequests": [
+          1
+        ],
+        "request": "Request 3 replays reply 2 at messages[2].content[0] with its result at messages[3].content[0]. Request 4 replays reply 3 at messages[4].content[0] with its result at messages[5].content[0].",
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c7_erta_r",
+            "type": "tool_result",
+            "content": "1\tDISK_OLD\n2\tTAIL\n3\t"
+          },
+          {
+            "tool_use_id": "toolu_c7_erta_e",
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/write-over-and-edit-failures-print.json cases[1].expect.toolResults[6].content with the queued file_path, through the second sentence only."
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c7_erta_r": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          },
+          "toolu_c7_erta_e": {
+            "decision": "accept",
+            "source": "user_temporary",
+            "grantScope": "once",
+            "reasonCode": "unknown"
+          }
+        },
+        "transcript": {},
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 216,
+            "marker": "DISK_DURING_ASK"
+          },
+          "requests 2, 3, 4": {
+            "system": [
+              70,
+              57,
+              7388
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3, 4": 10368
+          },
+          "request 3 messages[3].content[0].content": {
+            "length": 20,
+            "markers": [
+              "DISK_OLD"
+            ]
+          },
+          "request 4 messages[5].content[0].content": {
+            "length": 360,
+            "markers": [
+              "modified on disk"
+            ]
+          }
+        },
+        "filesAfterExit": {
+          "target.txt": "EDIT_NEW\nEDIT_NEW\n"
+        }
+      }
+    },
+    {
+      "name": "c7-edit-r-del",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c7_erd_r",
+            "tool": "Read",
+            "input": {
+              "file_path": "{ws}\\target.txt"
+            },
+            "messageId": "msg_toolu_c7_erd_r",
+            "request": 2
+          },
+          {
+            "id": "toolu_c7_erd_e",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\target.txt",
+              "old_string": "DISK_OLD",
+              "new_string": "EDIT_NEW",
+              "replace_all": false
+            },
+            "messageId": "msg_toolu_c7_erd_e",
+            "request": 3
+          },
+          {
+            "text": "DISK_DONE",
+            "messageId": "msg_toolu_c7_erd_done",
+            "request": 4
+          }
+        ]
+      },
+      "helper": {
+        "afterSnapshot": "DISK_ASK",
+        "target": "{ws}\\target.txt",
+        "action": "delete",
+        "before_bytes": "DISK_OLD\nTAIL\n",
+        "beforeMtimeMs": -220,
+        "mutatedMs": 9612,
+        "after_bytes": null,
+        "afterMtimeMs": null
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "DISK_DURING_ASK",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "DISK_DONE"
+            ]
+          },
+          "label": "DISK_ASK",
+          "atMs": 9468,
+          "note": "Same rows as cases[2].steps[0]."
+        },
+        {
+          "input": null,
+          "label": "DISK_CHANGED_ASK",
+          "atMs": 11389,
+          "note": "Same rows as cases[2].steps[0]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "DISK_DONE"
+            ]
+          },
+          "label": "DISK_ANSWER",
+          "atMs": 17434,
+          "rows": {
+            "11": "  ⎿  Error: String not found in file. Failed to apply edit.",
+            "13": "● DISK_DONE",
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 4,
+        "titleRequests": [
+          1
+        ],
+        "request": "Request 3 replays reply 2 at messages[2].content[0] with its result at messages[3].content[0]. Request 4 replays reply 3 at messages[4].content[0] with its result at messages[5].content[0].",
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c7_erd_r",
+            "type": "tool_result",
+            "content": "1\tDISK_OLD\n2\tTAIL\n3\t"
+          },
+          {
+            "type": "tool_result",
+            "content": "String not found in file. Failed to apply edit.",
+            "is_error": true,
+            "tool_use_id": "toolu_c7_erd_e"
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c7_erd_r": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          },
+          "toolu_c7_erd_e": {
+            "decision": "accept",
+            "source": "user_temporary",
+            "grantScope": "once",
+            "reasonCode": "unknown"
+          }
+        },
+        "transcript": {
+          "toolu_c7_erd_e": {
+            "toolResultFileRefusal": {
+              "reason": "text_not_found"
+            }
+          }
+        },
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 216,
+            "marker": "DISK_DURING_ASK"
+          },
+          "requests 2, 3, 4": {
+            "system": [
+              70,
+              57,
+              7380
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3, 4": 10364
+          },
+          "request 3 messages[3].content[0].content": {
+            "length": 20,
+            "markers": [
+              "DISK_OLD"
+            ]
+          },
+          "request 4 messages[5].content[0].content": 47
+        },
+        "filesAfterExit": {
+          "target.txt": null
+        }
+      }
+    },
+    {
+      "name": "c7-edit-nr-gone",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c7_enrg_e",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\target.txt",
+              "old_string": "DISK_OLD",
+              "new_string": "EDIT_NEW",
+              "replace_all": false
+            },
+            "messageId": "msg_toolu_c7_enrg_e",
+            "request": 2
+          },
+          {
+            "text": "DISK_DONE",
+            "messageId": "msg_toolu_c7_enrg_done",
+            "request": 3
+          }
+        ]
+      },
+      "helper": {
+        "afterSnapshot": "DISK_ASK",
+        "target": "{ws}\\target.txt",
+        "action": "write",
+        "before_bytes": "DISK_OLD\nTAIL\n",
+        "beforeMtimeMs": -203,
+        "mutatedMs": 9363,
+        "after_bytes": "DISK_CHANGED\nTAIL\n",
+        "afterMtimeMs": 9364
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "DISK_DURING_ASK",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "DISK_DONE"
+            ]
+          },
+          "label": "DISK_ASK",
+          "atMs": 9198,
+          "rows": {
+            "6": "❯ DISK_DURING_ASK",
+            "24": "{ruleFullWidth}",
+            "28": "{dashedRuleFullWidth}",
+            "29": " 1 -DISK_OLD",
+            "30": " 1 +EDIT_NEW",
+            "31": " 2  TAIL",
+            "32": "{dashedRuleFullWidth}",
+            "33": "",
+            "38": ""
+          },
+          "note": "Rows 35–37 and 39 match fixtures/authorization/edit-prompt-120x40.json steps[0].rows. Rows 8, 25, 26, 34 match fixtures/authorization/edit-prompt-120x40.json steps[0].rows at 10, 24, 25, 34, respectively."
+        },
+        {
+          "input": null,
+          "label": "DISK_CHANGED_ASK",
+          "atMs": 11110,
+          "note": "Same rows as steps[0] of this case."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "DISK_DONE"
+            ]
+          },
+          "label": "DISK_ANSWER",
+          "atMs": 17323,
+          "rows": {
+            "9": "  ⎿  Error: String not found in file. Failed to apply edit.",
+            "11": "● DISK_DONE",
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 3,
+        "titleRequests": [
+          1
+        ],
+        "request": "Request 3 replays reply 2 at messages[2].content[0] with its result at messages[3].content[0].",
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "String not found in file. Failed to apply edit.",
+            "is_error": true,
+            "tool_use_id": "toolu_c7_enrg_e"
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c7_enrg_e": {
+            "decision": "accept",
+            "source": "user_temporary",
+            "grantScope": "once",
+            "reasonCode": "unknown"
+          }
+        },
+        "transcript": {
+          "toolu_c7_enrg_e": {
+            "toolResultFileRefusal": {
+              "reason": "text_not_found"
+            }
+          }
+        },
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 216,
+            "marker": "DISK_DURING_ASK"
+          },
+          "requests 2, 3": {
+            "system": [
+              70,
+              57,
+              7384
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3": 10366
+          },
+          "request 3 messages[3].content[0].content": 47
+        },
+        "filesAfterExit": {
+          "target.txt": "DISK_CHANGED\nTAIL\n"
+        }
+      }
+    },
+    {
+      "name": "c7-edit-nr-kept",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c7_enrk_e",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\target.txt",
+              "old_string": "DISK_OLD",
+              "new_string": "EDIT_NEW",
+              "replace_all": false
+            },
+            "messageId": "msg_toolu_c7_enrk_e",
+            "request": 2
+          },
+          {
+            "text": "DISK_DONE",
+            "messageId": "msg_toolu_c7_enrk_done",
+            "request": 3
+          }
+        ]
+      },
+      "helper": {
+        "afterSnapshot": "DISK_ASK",
+        "target": "{ws}\\target.txt",
+        "action": "write",
+        "before_bytes": "DISK_OLD\nTAIL\n",
+        "beforeMtimeMs": -217,
+        "mutatedMs": 9028,
+        "after_bytes": "DISK_OLD\nTAIL_CHANGED\n",
+        "afterMtimeMs": 9028
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "DISK_DURING_ASK",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "DISK_DONE"
+            ]
+          },
+          "label": "DISK_ASK",
+          "atMs": 8873,
+          "note": "Same rows as cases[7].steps[0]."
+        },
+        {
+          "input": null,
+          "label": "DISK_CHANGED_ASK",
+          "atMs": 10781,
+          "note": "Same rows as cases[7].steps[0]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "DISK_DONE"
+            ]
+          },
+          "label": "DISK_ANSWER",
+          "atMs": 17320,
+          "rows": {
+            "10": "      1 -DISK_OLD",
+            "11": "      1 +EDIT_NEW",
+            "12": "      2  TAIL_CHANGED",
+            "14": "● DISK_DONE",
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix. Row 9 matches fixtures/authorization/write-over-and-edit-failures-120x40.json steps[1].rows[11] with a nonbreaking space after the branch."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 3,
+        "titleRequests": [
+          1
+        ],
+        "request": "Request 3 replays reply 2 at messages[2].content[0] with its result at messages[3].content[0].",
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c7_enrk_e",
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/edit-write-remaining-print.json cases[1].expect.toolResults[1].content with the queued file_path."
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c7_enrk_e": {
+            "decision": "accept",
+            "source": "user_temporary",
+            "grantScope": "once",
+            "reasonCode": "unknown"
+          }
+        },
+        "transcript": {},
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 216,
+            "marker": "DISK_DURING_ASK"
+          },
+          "requests 2, 3": {
+            "system": [
+              70,
+              57,
+              7384
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3": 10366
+          },
+          "request 3 messages[3].content[0].content": 119
+        },
+        "filesAfterExit": {
+          "target.txt": "EDIT_NEW\nTAIL_CHANGED\n"
+        }
+      }
+    },
+    {
+      "name": "c7-edit-nr-two",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c7_enrt_e",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\target.txt",
+              "old_string": "DISK_OLD",
+              "new_string": "EDIT_NEW",
+              "replace_all": false
+            },
+            "messageId": "msg_toolu_c7_enrt_e",
+            "request": 2
+          },
+          {
+            "text": "DISK_DONE",
+            "messageId": "msg_toolu_c7_enrt_done",
+            "request": 3
+          }
+        ]
+      },
+      "helper": {
+        "afterSnapshot": "DISK_ASK",
+        "target": "{ws}\\target.txt",
+        "action": "write",
+        "before_bytes": "DISK_OLD\nTAIL\n",
+        "beforeMtimeMs": -224,
+        "mutatedMs": 8931,
+        "after_bytes": "DISK_OLD\nDISK_OLD\n",
+        "afterMtimeMs": 8932
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "DISK_DURING_ASK",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "DISK_DONE"
+            ]
+          },
+          "label": "DISK_ASK",
+          "atMs": 8745,
+          "note": "Same rows as cases[7].steps[0]."
+        },
+        {
+          "input": null,
+          "label": "DISK_CHANGED_ASK",
+          "atMs": 10672,
+          "note": "Same rows as cases[7].steps[0]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "DISK_DONE"
+            ]
+          },
+          "label": "DISK_ANSWER",
+          "atMs": 16408,
+          "rows": {
+            "9": "  ⎿  Error: Found 2 matches of the string to replace, but replace_all is false. To replace all occurrences, set",
+            "10": "     replace_all to true. To replace only one occurrence, please provide more context to uniquely identify the instance.",
+            "11": "     String: DISK_OLD",
+            "13": "● DISK_DONE",
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 3,
+        "titleRequests": [
+          1
+        ],
+        "request": "Request 3 replays reply 2 at messages[2].content[0] with its result at messages[3].content[0].",
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "Found 2 matches of the string to replace, but replace_all is false.",
+            "is_error": true,
+            "tool_use_id": "toolu_c7_enrt_e"
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c7_enrt_e": {
+            "decision": "accept",
+            "source": "user_temporary",
+            "grantScope": "once",
+            "reasonCode": "unknown"
+          }
+        },
+        "transcript": {
+          "toolu_c7_enrt_e": {
+            "toolResultFileRefusal": {
+              "reason": "text_repeated",
+              "matches": 2
+            }
+          }
+        },
+        "textLengths": {
+          "request 1": {
+            "messages[0].content[0].text": 216,
+            "marker": "DISK_DURING_ASK"
+          },
+          "requests 2, 3": {
+            "system": [
+              70,
+              57,
+              7382
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 2, messages[1].content in 3": 10365
+          },
+          "request 3 messages[3].content[0].content": {
+            "length": 232,
+            "markers": [
+              "DISK_OLD"
+            ]
+          }
+        },
+        "filesAfterExit": {
+          "target.txt": "DISK_OLD\nDISK_OLD\n"
+        }
+      }
+    }
+  ],
+  "expected": {
+    "rule": "Every question retained its original preview across the mutation. After a Read, a changed Write target and Edits with zero or two matches and replace_all false returned an unwrapped change error. Deletion allowed recreation by Write but left Edit without a match. Edit preserved the changed tail or replaced both matches with replace_all true, reporting a disk change. Without Read, zero and two matches returned distinct errors and the unique match succeeded without the note.",
+    "titleRequest": "The numbered title requests match fixtures/terminal/title-model-120x40.json expected.titleRequest for roles, system lengths and format. Title requests consume no queued reply. Replay uses ok. The markers in textLengths identify the prompt included.",
+    "request": "The first main request carries the prompt in messages[0].content[1]. toolResults lists each result once at its first appearance. Successful results omit is_error.",
+    "toolResultsNote": "For the changed-since-read error and the repeated-string error after approval, content gives the opening sentence. For edits reporting other disk changes it identifies the success text before the note. textLengths counts each full result. The final String line for the repeated match names DISK_OLD.",
+    "echoedInput": "The replayed Edit input starts with replace_all, false when omitted, as in fixtures/authorization/write-over-and-edit-failures-print.json expected.echoedInput.",
+    "toolsOffered": "All main requests match fixtures/authorization/plan-mode-questions-120x40.json provider.tools.",
+    "inputTypes": "See fixtures/background/shell-no-output-and-stop-120x40.json expected.tools[3].inputTypes for Edit, [7] for Read and [14] for Write.",
+    "descriptionLengths": "All main requests use fixtures/authorization/subagent-bash-prompt-120x40.json expected.descriptionLengths.",
+    "transcriptNote": "transcriptDecisions gives permissionDecision by tool_use_id in user records. transcript lists toolResultFileRefusal, toolDenialKind and toolDenialBeforeRun where present. Unlisted decision and denial fields are absent.",
+    "loopbackOnly": "The connection samples recorded no non-loopback endpoint.",
+    "processesLeft": "Every launch recorded an empty leftoverProcesses list."
+  },
+  "identity": {
+    "undecided": {
+      "provider": "Claude Code, its model identifiers and the provider environment names identify the measured launch."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE. {ws} and {profile} are its ws and profile directories. Absolute paths use backslashes.",
+    "{dummyKey} replaces the disposable credential, {mockPort} the loopback port and {sshStub} the guarded SSH command. {dummyGuid} replaces WT_SESSION.",
+    "Each queued reply represents a six-event script in order. Request numbers start at 1. Message and block indices start at 0. Ignore cache_control. Lengths count Unicode characters before substitutions. system lists system[i].text lengths.",
+    "Only listed fields are compared. filesAfterExit gives UTF-8 bytes as text. Null means absent.",
+    "Compare listed settled rows and references from row zero. Omit unchanged rows, header, clocks and activity lines. Preserve U+00A0. Composer rows 36–38 use fixtures/authorization/mode-cycle-no-auto-120x40.json steps[0].rows with U+00A0 after ❯. The agents suffix is the one at start. {ruleFullWidth} and {dashedRuleFullWidth} are 120 copies of ─ and ╌ respectively.",
+    "Helper times are milliseconds relative to launch creation, rounded to the nearest millisecond. Null bytes and mtime mean absent. atMs uses the capture clock. Timing values are observations only."
+  ],
+  "coverage": "One run per variant (10 total) inside a command sandbox. No repeat runs to compare. All previews agreed before and after the helper within each launch. Without Read only the zero-, one- and two-match Edits with replace_all false were measured. No deletion or replace_all true control without Read, no unchanged-file control and no Write without Read."
+}

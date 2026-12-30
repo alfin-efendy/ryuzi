@@ -1,0 +1,293 @@
+{
+  "case": "print-resume-without-key",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "12fa24c4-f9b0-49fc-aaf7-5af90bd70ace",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Offline harness inside a command sandbox. Each run has a fresh {home} containing its profile, app data, temporary directory and empty workspace {ws}. The working directory is {ws}.",
+    "The seeded .claude.json holds only projects[{ws}].hasTrustDialogAccepted true. User settings.json holds {\"disableAutoMode\":\"disable\"}. No workspace files are seeded.",
+    "Minimal Windows PATH without git, dead loopback HTTP and HTTPS proxy, NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 and DISABLE_AUTOUPDATER=1. ANTHROPIC_AUTH_TOKEN is unset and no apiKeyHelper is configured.",
+    "Git egress guard with GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND set to the harness SSH stub.",
+    "One loopback mock per run. Title requests would receive ok. None was recorded.",
+    "Seed the chosen session ID with the dummy key. Continue from each preceding run in order, including the four refusals. Copy the preceding run's saved profile except .claude.json, settings.json and backups. Copy the project directory under the new workspace's project key. The saved records retain their original paths.",
+    "The key is the empty string on the refusal launches. Each step's ANTHROPIC_API_KEY overrides the top-level value. The dummy key is restored for the final launch."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "{providerPlan}"],
+    "events": "Each queue file streams message_start (assistant, requested model, input_tokens 12, output_tokens 1, cache_creation_input_tokens and cache_read_input_tokens 0), content_block_start (empty text at index 0), one text_delta in content_block_delta, content_block_stop, message_delta (end_turn, output_tokens 5), message_stop."
+  },
+  "argv": ["-c", "-p", "NOKEY_TEXT", "--model", "claude-opus-5-5"],
+  "stdinUtf8": "",
+  "steps": [
+    {
+      "n": 1,
+      "label": "nokey-res-0-seed",
+      "workingDirectory": "{ws}",
+      "argv": ["--session-id", "{U}", "-p", "NOKEY_BASE", "--output-format", "json", "--model", "claude-opus-5-5"],
+      "comparatorEnvironment": {"ANTHROPIC_API_KEY": "{dummyKey}"},
+      "providerPlan": ["--queue-events", "queue-1.sse"],
+      "queue": [{"file": "queue-1.sse", "id": "msg_c3_0", "text": "NOKEY_BASE_REPLY"}],
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "sessionId": "{U}",
+        "result": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "terminal_reason": "completed",
+          "session_id": "{U}",
+          "result": "NOKEY_BASE_REPLY"
+        },
+        "providerRequests": 1,
+        "stdoutLength": 1692,
+        "stdoutHead60": "{\"duration_api_ms\":31,\"stop_reason\":\"end_turn\",\"session_id\":",
+        "sessionFile": {
+          "path": "{profile}/projects/{projectKey}/{U}.jsonl",
+          "created": true,
+          "recordCount": 24,
+          "records": "As in fixtures/sessions/print-create.json#/expected/sessionFile/records with credential key, NOKEY_BASE and NOKEY_BASE_REPLY.",
+          "uuidChain": [3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 18, 19],
+          "parentUuid": null,
+          "leafUuid": 19
+        },
+        "requestMessages": "Seed request 1 has NOKEY_BASE at messages[0].content[1] and the forms of fixtures/sessions/print-reopen-environment-update.json#/cases/envmove/steps/0/expected. The reply is NOKEY_BASE_REPLY."
+      }
+    },
+    {
+      "n": 2,
+      "label": "nokey-res-1-text",
+      "workingDirectory": "{ws}",
+      "argv": ["-c", "-p", "NOKEY_TEXT", "--model", "claude-opus-5-5"],
+      "comparatorEnvironment": {"ANTHROPIC_API_KEY": ""},
+      "providerPlan": [],
+      "queue": [],
+      "expected": {
+        "exitCode": 1,
+        "stderrUtf8": "",
+        "sessionId": "{U}",
+        "providerRequests": 0,
+        "stdoutLength": 34,
+        "stdout": "As in fixtures/print/input-and-value-errors.json#/cases/7/expect/stdoutUtf8.",
+        "sessionFile": {
+          "path": "{profile}/projects/{projectKey}/{U}.jsonl",
+          "appended": 14,
+          "recordCount": 38,
+          "appendedOrder": [
+            "queue-operation ×2, api-request-route ×2 (credential key then none)",
+            "user NOKEY_TEXT, attachment environment, api-request-blob (system, content[0] 196 characters), api-request",
+            "assistant (apiError no_credential), last-prompt, mode, api-request-route ×2 (key then none), cost-state"
+          ],
+          "uuidChain": [28, 29, 32],
+          "parentUuid": 19,
+          "leafUuid": 32
+        }
+      }
+    },
+    {
+      "n": 3,
+      "label": "nokey-res-2-json",
+      "workingDirectory": "{ws}",
+      "argv": ["-c", "-p", "NOKEY_JSON", "--output-format", "json", "--model", "claude-opus-5-5"],
+      "comparatorEnvironment": {"ANTHROPIC_API_KEY": ""},
+      "providerPlan": [],
+      "queue": [],
+      "expected": {
+        "exitCode": 1,
+        "stderrUtf8": "",
+        "sessionId": "{U}",
+        "result": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": true,
+          "terminal_reason": "api_error",
+          "session_id": "{U}",
+          "api_error": "no_credential",
+          "result": "Refusal text of fixtures/access/no-key-prompt-refusal-120x40.json#/cases/0/steps/1/rows/7 without the row prefix"
+        },
+        "providerRequests": 0,
+        "stdoutLength": 1573,
+        "stdoutHead60": "{\"duration_api_ms\":31,\"stop_reason\":\"stop_sequence\",\"session",
+        "sessionFile": {
+          "path": "{profile}/projects/{projectKey}/{U}.jsonl",
+          "appended": 14,
+          "recordCount": 52,
+          "appendedOrder": [
+            "Step 2's order without mode and with an extra api-request-blob (user) before the system blob.",
+            "User NOKEY_JSON. The user blob holds NOKEY_TEXT with one LF and NOKEY_JSON with none. The system block has 394 characters."
+          ],
+          "uuidChain": [42, 43, 47],
+          "parentUuid": 32,
+          "leafUuid": 47
+        }
+      }
+    },
+    {
+      "n": 4,
+      "label": "nokey-res-3-stream",
+      "workingDirectory": "{ws}",
+      "argv": ["-c", "-p", "NOKEY_STREAM", "--output-format", "stream-json", "--verbose", "--model", "claude-opus-5-5"],
+      "comparatorEnvironment": {"ANTHROPIC_API_KEY": ""},
+      "providerPlan": [],
+      "queue": [],
+      "expected": {
+        "exitCode": 1,
+        "stderrUtf8": "",
+        "sessionId": "{U}",
+        "result": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": true,
+          "terminal_reason": "api_error",
+          "session_id": "{U}",
+          "api_error": "no_credential",
+          "result": "Refusal text of fixtures/access/no-key-prompt-refusal-120x40.json#/cases/0/steps/1/rows/7 without the row prefix"
+        },
+        "providerRequests": 0,
+        "stdoutLength": 6058,
+        "stdoutHead60": "{\"type\":\"system\",\"subtype\":\"init\",\"cwd\":\"{home}\\\\ws\",\"sessio",
+        "sessionFile": {
+          "path": "{profile}/projects/{projectKey}/{U}.jsonl",
+          "appended": 14,
+          "recordCount": 66,
+          "appendedOrder": "Step 3's order with user NOKEY_STREAM. The user blob has NOKEY_TEXT, NOKEY_JSON and NOKEY_STREAM with 1, 1 and 0 trailing LF. The system block has 594 characters.",
+          "uuidChain": [56, 57, 61],
+          "parentUuid": 47,
+          "leafUuid": 61
+        },
+        "stdoutRecords": [
+          {
+            "type": "system",
+            "subtype": "init",
+            "cwd": "{ws}",
+            "session_id": "{U}",
+            "apiKeySource": "none"
+          },
+          {
+            "type": "assistant",
+            "session_id": "{U}",
+            "error": "authentication_failed",
+            "is_api_error_message": true,
+            "api_error": "no_credential",
+            "message": {
+              "model": "<synthetic>",
+              "role": "assistant",
+              "content": "One text block with the same refusal as the result."
+            }
+          },
+          "The result above."
+        ]
+      }
+    },
+    {
+      "n": 5,
+      "label": "nokey-res-4-id",
+      "workingDirectory": "{ws}",
+      "argv": ["--resume", "{U}", "-p", "NOKEY_ID", "--model", "claude-opus-5-5"],
+      "comparatorEnvironment": {"ANTHROPIC_API_KEY": ""},
+      "providerPlan": [],
+      "queue": [],
+      "expected": {
+        "exitCode": 1,
+        "stderrUtf8": "",
+        "sessionId": "{U}",
+        "providerRequests": 0,
+        "stdoutLength": 34,
+        "stdout": "As in fixtures/print/input-and-value-errors.json#/cases/7/expect/stdoutUtf8.",
+        "sessionFile": {
+          "path": "{profile}/projects/{projectKey}/{U}.jsonl",
+          "appended": 14,
+          "recordCount": 80,
+          "appendedOrder": "Step 3's order with user NOKEY_ID. The user blob has NOKEY_TEXT, NOKEY_JSON, NOKEY_STREAM and NOKEY_ID with 1, 1, 1 and 0 trailing LF. The system block has 792 characters.",
+          "uuidChain": [70, 71, 75],
+          "parentUuid": 61,
+          "leafUuid": 75
+        }
+      }
+    },
+    {
+      "n": 6,
+      "label": "nokey-res-5-next",
+      "workingDirectory": "{ws}",
+      "argv": ["-c", "-p", "NOKEY_NEXT", "--output-format", "json", "--model", "claude-opus-5-5"],
+      "comparatorEnvironment": {"ANTHROPIC_API_KEY": "{dummyKey}"},
+      "providerPlan": ["--queue-events", "queue-1.sse"],
+      "queue": [{"file": "queue-1.sse", "id": "msg_c3_5", "text": "NOKEY_NEXT_REPLY"}],
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "sessionId": "{U}",
+        "result": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "terminal_reason": "completed",
+          "session_id": "{U}",
+          "result": "NOKEY_NEXT_REPLY"
+        },
+        "providerRequests": 1,
+        "stdoutLength": 1692,
+        "stdoutHead60": "{\"duration_api_ms\":54,\"stop_reason\":\"end_turn\",\"session_id\":",
+        "sessionFile": {
+          "path": "{profile}/projects/{projectKey}/{U}.jsonl",
+          "appended": 15,
+          "recordCount": 95,
+          "appendedOrder": "Step 3's order with user NOKEY_NEXT, assistant NOKEY_NEXT_REPLY without apiError and an atis-latch immediately after last-prompt. Both pairs of api-request-route records still give key then none. The blobs contain the texts of messages 3 and 4 below. Only the sent message has the cache marker.",
+          "uuidChain": [84, 85, 89],
+          "parentUuid": 75,
+          "leafUuid": 89
+        },
+        "requestMessages": [
+          "Request 1 after restoring the key. User message 0 has the reminder in block 0 and NOKEY_BASE in block 1. System message 1 is the seed environment as a string. Assistant message 2 block 0 is NOKEY_BASE_REPLY. Neither marker has a trailing LF.",
+          "User message 3 has five text blocks with 1, 1, 1, 1 and 0 trailing LF respectively. No synthetic assistant or refusal text is sent.",
+          {
+            "role": "user",
+            "content": ["NOKEY_TEXT\n", "NOKEY_JSON\n", "NOKEY_STREAM\n", "NOKEY_ID\n", "NOKEY_NEXT"]
+          },
+          "System message 4 block 0 has 988 characters and cache_control ephemeral."
+        ]
+      }
+    }
+  ],
+  "expected": {
+    "summary": "Four local refusals append to the same session. After the key is restored, the next request groups all four refused prompts with the new prompt and omits the synthetic replies.",
+    "identity": "All record sessionId values, JSON session_id fields and X-Claude-Code-Session-Id headers name the same session. Each copied file retains its entire prefix.",
+    "requestMessages": "Both requests have a 580-character reminder at messages[0].content[0], 9267 characters in messages[1].content (block 0 in the seed) and 74, 62, 7127 characters in system[0..2].",
+    "requestTools": "Both requests as in fixtures/sessions/print-create-record-layouts.json#/expected/requestTools.",
+    "sessionFile": [
+      "Each uuid is represented by its record index in the complete file. parentUuid names the preceding record with a uuid, starting with null. Other records do not advance the chain. uuidChain lists each step's new records with uuid. parentUuid is the first one's parent. leafUuid belongs to the step's last-prompt, with lastPrompt equal to the input.",
+      "The assistant's message.role is assistant, the user's is user and each api-request-blob has the indicated message.role. The synthetic assistant carries apiError no_credential, error authentication_failed and isApiErrorMessage true as in fixtures/access/no-key-prompt-refusal-120x40.json#/cases/0/steps/1/note.",
+      "All api-request-route records have provider customEndpoint. An api-request in the journal does not imply a request reached the mock."
+    ],
+    "refusalRecordKeys": "The assistant keys in fixtures/print/failures-json-and-stream-json.json#/variants/0/expected/sessionFile/conversation/11 with isSidechain immediately after parentUuid, timestamp after uuid, then userType, entrypoint, cwd, sessionId, version and gitBranch after madeBy."
+  },
+  "identity": {
+    "undecided": {
+      "comparator": "Claude Code in comparator",
+      "refusal": "The login command and refusal wording follow fixtures/access/no-key-prompt-refusal-120x40.json#/identity/undecided/refusal."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws child and {profile} its profile child. {projectKey} follows fixtures/sessions/print-create.json#/expected/sessionFile/projectKey. {mockPort} is the loopback mock port and {dummyKey} the harness key.",
+    "{sshStub} stands for the command that runs the harness SSH stub.",
+    "{providerPlan} expands to the listed arguments for that run. Queue filenames are relative to that run's mock.",
+    "{U} is the fixed UUID v4 supplied to --session-id and --resume. Record indexes stand for uuids and preserve parentUuid and leafUuid equality across copied files. The synthetic message ID, generated stream IDs and timestamps are not compared.",
+    "stdoutLength counts characters including LF in the original stream. stdoutHead60 gives the first 60 characters after normalizing the home path in cwd to {home}. Duration values are observations only.",
+    "Record, message and block indexes are zero-based. Request numbers start at 1 per mock. Lengths count Unicode characters before path substitution unless marked otherwise. Omitted descriptions, system and reminder texts contain no case markers."
+  ],
+  "coverage": "F06. One run each of nokey-res-0-seed, nokey-res-1-text, nokey-res-2-json, nokey-res-3-stream, nokey-res-4-id and nokey-res-5-next. One dependent sequence. All four empty-key launches refused locally and appended 14 records each. No independent repeat. All launches finished in the sandbox with no leftover processes or non-loopback endpoints reported."
+}

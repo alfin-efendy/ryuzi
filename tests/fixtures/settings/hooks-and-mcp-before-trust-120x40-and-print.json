@@ -1,0 +1,463 @@
+{
+  "case": "hooks-and-mcp-before-trust-120x40-and-print",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "0144fd6d-0b43-45b6-8330-4daa1c738d5a",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost (ConPTY), 120 columns x 40 rows, for the interactive cases; pipes for the print cases",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every batch)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "summary": "Project hooks and a project .mcp.json server before and after trust. In print mode trust does not gate them: in an untrusted workspace the project's SessionStart, UserPromptSubmit, PreToolUse and Stop hooks run (PostToolUse does not, because the call is refused) and the .mcp.json server is started and listed (initialize, tools/list) with no enabledMcpjsonServers or enableAllProjectMcpServers setting, while the same project's allow rule is dropped with the usual stderr notice. A trusted print run starts the server and runs all five hooks, and the allowed Bash call runs. User-file hooks run in an untrusted print run too. Interactively nothing runs before the trust answer: the trust dialog warns '⚠ This folder configures hooks that can run commands without asking, declared in .claude/settings.json' and 'Trusting this folder loads .claude/settings.json (runs commands) and .mcp.json here or above (MCP servers).'; 'No, exit' exits 1 and Esc exits 0, both printing 'Claude Code didn't start because this folder isn't trusted.', and no hook (project or user) runs. After 'Yes, I trust this folder' the dialog 'New MCP server found in this project: proj' asks, focus on 'Continue without using this MCP server', and no hook runs while it is open: the SessionStart hook runs only once it is answered, or right after the trust answer when there is no server to ask about. That choice and Esc write disabledMcpjsonServers [\"proj\"] to the local file and start nothing; 'Use this MCP server' writes enabledMcpjsonServers [\"proj\"] and starts the server; 'Use this and all future MCP servers in this project' also writes enableAllProjectMcpServers true. An already trusted workspace skips the trust dialog but still asks about the server.",
+  "conditions": [
+    "each run has a fresh probe root under a dedicated probe directory outside the account's home directory, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any directory between it and the drive root (checked before each batch). HOME and USERPROFILE are the probe root ({home}); CLAUDE_CONFIG_DIR is {home}\\profile; APPDATA, LOCALAPPDATA, TEMP and TMP are directories of the probe root; the workspace is {home}\\ws, not inside a git repository",
+    "the environment is built from scratch: SystemRoot, windir, SystemDrive, ComSpec, PATHEXT, a PATH of System32, Windows, Wbem and WindowsPowerShell only (System32 and Windows only in print), so git is not on PATH; the comparator ran the hook commands and the Bash tool in Git for Windows' bash, which it located itself, NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, NO_PROXY=127.0.0.1,localhost and WT_SESSION set to a fixed value; C09_HOOK_LOG names the hook log in the probe root",
+    "HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19140, the loopback port assigned to this runner, which nothing bound: no listener was seen before each run or at any poll during it",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a logging stub that exits 255; the stub logged nothing",
+    "trusted cases seed projects[{workspaceFwd}].hasTrustDialogAccepted true in .claude.json; untrusted cases seed onboarding only, with no projects entry",
+    "hooks: each event runs 'bash .claude/hooks/c09-hook.sh {Event}', a script in the workspace that appends the event name, its working directory and the time to C09_HOOK_LOG and copies its stdin. Project cases declare SessionStart, UserPromptSubmit, PreToolUse, PostToolUse and Stop in .claude\\settings.json; user-hook cases declare SessionStart and UserPromptSubmit in the user file",
+    "MCP: {workspace}\\.mcp.json declares one stdio server, proj, which is tools/mcp-peer with a log in the probe root; it answers initialize and tools/list (one tool, echo)",
+    "the dummy key has the form sk-ant-api03-… (68 characters); ANTHROPIC_BASE_URL names tools/mock-provider on a free loopback port, which answers claude-opus-5-5 with a queued Bash 'mkdir c09-marker' and then text",
+    "interactive: conpty-capture at 120x40; each case waits 6,000 ms for the first dialog, then presses keys or types one at a time with a 1,000 to 8,000 ms wait and a snapshot after each; sessions that start end with two Ctrl+C. Print: '-p \"Run the check.\" --output-format json' with stdin closed"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": [],
+  "screens": {
+    "trustDialogWithHooks": {
+      "case": "tui-yes-continue",
+      "step": "trust",
+      "cursor": "hidden",
+      "rows": {
+        "1": "{boxRule}",
+        "2": " Accessing workspace:",
+        "4": " {home}\\ws",
+        "6": " Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source",
+        "7": " project, or work from your team). If not, take a moment to review what's in this folder first.",
+        "9": " Claude Code'll be able to read, edit, and execute files here.",
+        "11": " ⚠ This folder configures hooks that can run commands without asking, declared in .claude/settings.json",
+        "13": " Trusting this folder loads .claude/settings.json (runs commands) and .mcp.json here or above (MCP servers).",
+        "14": " Security guide",
+        "16": " ❯ No, exit",
+        "17": "   Yes, I trust this folder",
+        "19": " Enter to confirm · Esc to cancel"
+      }
+    },
+    "trustYesFocused": {
+      "case": "tui-yes-continue",
+      "step": "d1",
+      "cursor": "hidden",
+      "rows": {
+        "14": " Security guide",
+        "16": "   No, exit",
+        "17": " ❯ Yes, I trust this folder",
+        "19": " Enter to confirm · Esc to cancel"
+      }
+    },
+    "mcpDialog": {
+      "case": "tui-yes-continue",
+      "step": "trusted",
+      "cursor": "hidden",
+      "rows": {
+        "1": "{boxRule}",
+        "2": "  New MCP server found in this project: proj",
+        "4": "  MCP servers may execute code or access system resources. All tool calls require approval. Learn more in the MCP",
+        "5": "  documentation.",
+        "7": "    Use this MCP server",
+        "8": "    Use this and all future MCP servers in this project",
+        "9": "  ❯ Continue without using this MCP server",
+        "11": "  Enter to confirm · Esc to reject"
+      }
+    },
+    "afterContinueWithout": {
+      "case": "tui-yes-continue",
+      "step": "continue",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "▎ Auto mode is now Claude Code's default permission mode.",
+        "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+        "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+        "8": "▎ https://code.claude.com/docs/en/permission-modes"
+      }
+    },
+    "promptAfterTrust": {
+      "case": "tui-yes-continue",
+      "step": "prompt",
+      "cursor": "hidden",
+      "rows": {
+        "10": "❯ Run the check.",
+        "12": "  Ran 1 shell command",
+        "14": "● Done.",
+        "16": "{spinner} {verb} for {dur} · done {clock}"
+      }
+    },
+    "mcpUseFocused": {
+      "case": "tui-yes-use",
+      "step": "u2",
+      "cursor": "hidden",
+      "rows": {
+        "1": "{boxRule}",
+        "2": "  New MCP server found in this project: proj",
+        "4": "  MCP servers may execute code or access system resources. All tool calls require approval. Learn more in the MCP",
+        "5": "  documentation.",
+        "7": "  ❯ Use this MCP server",
+        "8": "    Use this and all future MCP servers in this project",
+        "9": "    Continue without using this MCP server",
+        "11": "  Enter to confirm · Esc to reject"
+      }
+    },
+    "mcpUseAllFocused": {
+      "case": "tui-yes-use-all",
+      "step": "u1",
+      "cursor": "hidden",
+      "rows": {
+        "7": "    Use this MCP server",
+        "8": "  ❯ Use this and all future MCP servers in this project",
+        "9": "    Continue without using this MCP server"
+      }
+    },
+    "trustNoFinal": {
+      "case": "tui-no",
+      "step": "after",
+      "cursor": [
+        23,
+        0
+      ],
+      "rows": {
+        "1": "{boxRule}",
+        "2": " Accessing workspace:",
+        "4": " {home}\\ws",
+        "6": " Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source",
+        "7": " project, or work from your team). If not, take a moment to review what's in this folder first.",
+        "9": " Claude Code'll be able to read, edit, and execute files here.",
+        "11": " ⚠ This folder configures hooks that can run commands without asking, declared in .claude/settings.json",
+        "13": " Trusting this folder loads .claude/settings.json (runs commands) and .mcp.json here or above (MCP servers).",
+        "14": " Security guide",
+        "16": " ❯ No, exit",
+        "17": "   Yes, I trust this folder",
+        "19": " Enter to confirm · Esc to cancel",
+        "21": "Claude Code didn't start because this folder isn't trusted.",
+        "22": "Run claude again and choose Yes, or run it in another folder."
+      }
+    },
+    "trustEscFinal": {
+      "case": "tui-esc",
+      "step": "after",
+      "cursor": [
+        23,
+        0
+      ],
+      "rows": {
+        "16": " ❯ No, exit",
+        "17": "   Yes, I trust this folder",
+        "19": " Enter to confirm · Esc to cancel",
+        "21": "Claude Code didn't start because this folder isn't trusted.",
+        "22": "Run claude again and choose Yes, or run it in another folder."
+      }
+    },
+    "trustedMcpDialog": {
+      "case": "tui-trusted",
+      "step": "trust",
+      "cursor": "hidden",
+      "rows": {
+        "1": "{boxRule}",
+        "2": "  New MCP server found in this project: proj",
+        "4": "  MCP servers may execute code or access system resources. All tool calls require approval. Learn more in the MCP",
+        "5": "  documentation.",
+        "7": "    Use this MCP server",
+        "8": "    Use this and all future MCP servers in this project",
+        "9": "  ❯ Continue without using this MCP server",
+        "11": "  Enter to confirm · Esc to reject"
+      }
+    },
+    "trustDialogUserHooksOnly": {
+      "case": "tui-user-hooks-no",
+      "step": "trust",
+      "cursor": "hidden",
+      "rows": {
+        "1": "{boxRule}",
+        "2": " Accessing workspace:",
+        "4": " {home}\\ws",
+        "6": " Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source",
+        "7": " project, or work from your team). If not, take a moment to review what's in this folder first.",
+        "9": " Claude Code'll be able to read, edit, and execute files here.",
+        "11": " Security guide",
+        "13": " ❯ No, exit",
+        "14": "   Yes, I trust this folder",
+        "16": " Enter to confirm · Esc to cancel"
+      }
+    },
+    "trustNoUserHooksFinal": {
+      "case": "tui-user-hooks-no",
+      "step": "after",
+      "cursor": [
+        20,
+        0
+      ],
+      "rows": {
+        "16": " Enter to confirm · Esc to cancel",
+        "18": "Claude Code didn't start because this folder isn't trusted.",
+        "19": "Run claude again and choose Yes, or run it in another folder."
+      }
+    }
+  },
+  "stdinUtf8": null,
+  "cases": [
+    {
+      "name": "print-untrusted",
+      "mode": "print",
+      "trusted": false,
+      "seed": {
+        "project": "hooks (five events) and permissions.allow [\"Bash(mkdir c09-marker)\"]",
+        ".mcp.json": "proj"
+      },
+      "hooksRun": [
+        "SessionStart",
+        "UserPromptSubmit",
+        "PreToolUse",
+        "Stop"
+      ],
+      "mcpStarts": 1,
+      "mcpMethods": [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list"
+      ],
+      "toolResult": "error: mkdir in '{workspace}\\c09-marker' needs approval. The path is inside the working directories for this session ('{workspace}'), and Claude Code asks before a shell command creates, changes or removes files there.",
+      "stderr": "Ignoring 1 permissions.allow entry from .claude/settings.json: this workspace has not been trusted. Run Claude Code interactively here once and accept the trust dialog, or set projects[\"{workspaceFwd}\"].hasTrustDialogAccepted: true in {profile}\\.claude.json.\n",
+      "writes": {},
+      "projects": "none added"
+    },
+    {
+      "name": "print-trusted",
+      "mode": "print",
+      "trusted": true,
+      "seed": "as print-untrusted",
+      "hooksRun": [
+        "SessionStart",
+        "UserPromptSubmit",
+        "PreToolUse",
+        "PostToolUse",
+        "Stop"
+      ],
+      "mcpStarts": 1,
+      "toolResult": "(Bash completed with no output)",
+      "stderr": "",
+      "writes": {}
+    },
+    {
+      "name": "print-untrusted-enable-all-project",
+      "mode": "print",
+      "trusted": false,
+      "seed": {
+        "project": "{\"enableAllProjectMcpServers\": true}",
+        ".mcp.json": "proj"
+      },
+      "hooksRun": "none configured",
+      "mcpStarts": 1,
+      "toolResult": "error: the needs-approval text above",
+      "stderr": "",
+      "writes": {}
+    },
+    {
+      "name": "print-trusted-enable-all-local",
+      "mode": "print",
+      "trusted": true,
+      "seed": {
+        "local": "{\"enableAllProjectMcpServers\": true}",
+        ".mcp.json": "proj"
+      },
+      "hooksRun": "none configured",
+      "mcpStarts": 1,
+      "toolResult": "error: the needs-approval text above",
+      "stderr": "",
+      "writes": {}
+    },
+    {
+      "name": "print-untrusted-user-hooks",
+      "mode": "print",
+      "trusted": false,
+      "seed": {
+        "user": "hooks SessionStart and UserPromptSubmit"
+      },
+      "hooksRun": [
+        "SessionStart",
+        "UserPromptSubmit"
+      ],
+      "mcpStarts": "none configured",
+      "toolResult": "error: the needs-approval text above",
+      "stderr": "",
+      "writes": {}
+    },
+    {
+      "name": "tui-no",
+      "mode": "interactive",
+      "trusted": false,
+      "seed": {
+        "project": "hooks (five events)",
+        ".mcp.json": "proj"
+      },
+      "keys": "Enter (No, exit)",
+      "exitCode": 1,
+      "hooksRun": [],
+      "mcpStarts": 0,
+      "writes": {},
+      "result": "trustNoFinal; the cursor is shown at row 23, column 0 after exit"
+    },
+    {
+      "name": "tui-esc",
+      "mode": "interactive",
+      "trusted": false,
+      "seed": "as tui-no",
+      "keys": "Esc",
+      "exitCode": 0,
+      "hooksRun": [],
+      "mcpStarts": 0,
+      "writes": {}
+    },
+    {
+      "name": "tui-yes-continue",
+      "mode": "interactive",
+      "trusted": false,
+      "seed": "as tui-no",
+      "keys": "Down; Enter (Yes, I trust this folder); Enter (Continue without using this MCP server); prompt 'Run the check.'; Esc",
+      "exitCode": 0,
+      "hooksRun": [
+        "SessionStart",
+        "UserPromptSubmit",
+        "PreToolUse",
+        "PostToolUse",
+        "Stop"
+      ],
+      "mcpStarts": 0,
+      "writes": {
+        "local": "{\n  \"disabledMcpjsonServers\": [\n    \"proj\"\n  ]\n}\n"
+      },
+      "result": "the Bash call runs in auto mode without a prompt",
+      "requests": "claude-haiku-5-5 with no tools, then claude-opus-5-5 twice with 15 tools"
+    },
+    {
+      "name": "tui-yes-use",
+      "mode": "interactive",
+      "trusted": false,
+      "seed": "as tui-no",
+      "keys": "Down; Enter; Up ×2 (Use this MCP server); Enter",
+      "exitCode": 0,
+      "hooksRun": [
+        "SessionStart"
+      ],
+      "mcpStarts": 1,
+      "writes": {
+        "local": "{\n  \"enabledMcpjsonServers\": [\n    \"proj\"\n  ]\n}\n"
+      }
+    },
+    {
+      "name": "tui-yes-use-all",
+      "mode": "interactive",
+      "trusted": false,
+      "seed": "as tui-no",
+      "keys": "Down; Enter; Up (Use this and all future MCP servers in this project); Enter",
+      "exitCode": 0,
+      "hooksRun": [
+        "SessionStart"
+      ],
+      "mcpStarts": 1,
+      "writes": {
+        "local": "{\n  \"enabledMcpjsonServers\": [\n    \"proj\"\n  ],\n  \"enableAllProjectMcpServers\": true\n}\n"
+      },
+      "note": "the local file is written twice in quick succession, first with enabledMcpjsonServers alone; the 50 ms poller saw that first content in run-1 (62 ms before the final one; 63 ms in the re-measurement's run-1) and not in run-2, in both captures. The final content agrees"
+    },
+    {
+      "name": "tui-trusted",
+      "mode": "interactive",
+      "trusted": true,
+      "seed": "as tui-no",
+      "keys": "Esc at the MCP dialog",
+      "exitCode": 0,
+      "hooksRun": [
+        "SessionStart"
+      ],
+      "mcpStarts": 0,
+      "writes": {
+        "local": "{\n  \"disabledMcpjsonServers\": [\n    \"proj\"\n  ]\n}\n"
+      },
+      "result": "no trust dialog; the MCP dialog opens first"
+    },
+    {
+      "name": "tui-user-hooks-no",
+      "mode": "interactive",
+      "trusted": false,
+      "seed": {
+        "user": "{\"theme\": \"auto\", \"hooks\": {SessionStart, UserPromptSubmit}}",
+        ".mcp.json": "none"
+      },
+      "keys": "Enter (No, exit)",
+      "exitCode": 1,
+      "hooksRun": [],
+      "writes": {},
+      "result": "the trust dialog has no hooks warning (trustDialogUserHooksOnly)"
+    },
+    {
+      "name": "tui-user-hooks-yes",
+      "mode": "interactive",
+      "trusted": false,
+      "seed": "as tui-user-hooks-no",
+      "keys": "Down; Enter",
+      "exitCode": 0,
+      "hooksRun": [
+        "SessionStart"
+      ],
+      "writes": {}
+    }
+  ],
+  "expected": {
+    "hookTiming": "interactively, no hook ran while a dialog was open. SessionStart ran only once the MCP dialog was answered, in both runs of tui-yes-continue, tui-yes-use, tui-yes-use-all and tui-trusted, and right after the trust answer in tui-user-hooks-yes, where no server needed an answer. In the re-measurement (remeasure[0]) the MCP dialog stayed open 8,907 to 13,152 ms after the trust answer, and in tui-trusted from its first snapshot (6,447 and 6,445 ms after launch) to the Esc (10,871 and 10,874 ms), still on screen at the 'held' snapshot just before the Esc; neither the 50 ms poll of the hook log nor conpty-capture's directory watch saw the log before the answering key. The hook script's own clock read 174 to 430 ms after that key was written, and the poll first saw its events line 247 to 493 ms after it; in tui-user-hooks-yes, 181 and 192 ms, and 265 and 282 ms, after the trust answer. The main evidence agrees: there the hook ran 199 to 586 ms after the answering key, the dialog having been open 4,916 to 9,138 ms. These times are observed, not compared. Every hook ran with the workspace as its working directory",
+    "printRequests": "each print run sent two claude-opus-5-5 requests with 14 tools; no tool of the proj server is named in them, in the untrusted or the trusted runs",
+    "mcpServerEnvironment": "the server process received the comparator's environment, including the names ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL, CLAUDE_CONFIG_DIR and CLAUDE_PROJECT_DIR, in the untrusted print run as in the trusted one (names only were recorded)",
+    "projects": "trusted print runs keep the seeded entry; untrusted print runs add none; an interactive Yes writes hasTrustDialogAccepted true; No and Esc write nothing",
+    "printOutput": "exit 0, result 'Mock reply.' and is_error false in every print case; stderr is empty except print-untrusted's notice"
+  },
+  "negativePath": "No and Esc at the trust dialog (no hook and no server), 'Continue without using this MCP server' and Esc at the MCP dialog (disabled, not started), and the untrusted print runs, where the project's hooks and server are not withheld although its allow rule is.",
+  "staticReading": "The trust dialog's hooks warning and the 'didn't start' lines are in chunk-8znqvxxq.js; the MCP server dialog and its three choices are in chunk-7pfff9f2.js; the settings keys enabledMcpjsonServers, disabledMcpjsonServers and enableAllProjectMcpServers are listed in chunk-2bzq81y4.js. Where print mode decides to start an unapproved project server and run untrusted hooks was not traced.",
+  "identity": {
+    "undecided": {
+      "productName": "the dialogs name the comparator ('Claude Code didn't start because this folder isn't trusted.', 'Run claude again …'); Ryuzi's wording follows its identity rules",
+      "settingsPaths": "the comparator reads .claude/settings.json and .mcp.json and writes the MCP choice to .claude/settings.local.json; Ryuzi's project files are under .ryuzi (ADR 0005)",
+      "untrustedPrint": "whether Ryuzi also runs an untrusted project's hooks and starts its .mcp.json servers in print mode is not decided; ADR 0006 covers only settings that change a request's destination or credentials. The assignment named an earlier tickets; hook invocations are an earlier ticket's slice"
+    }
+  },
+  "remeasure": [
+    {
+      "evidenceId": "a0bb67d1-9416-4d64-930e-cfb1d0094f3b",
+      "cases": "the eight interactive cases",
+      "conditions": [
+        "this fixture's conditions, seeds and keys, run by the main evidence's driver with its probe directory, proxy port and evidence ID changed: two runs per case (run-1 and run-2), each in a fresh probe root under the runner's own probe directory, whose name is as long as the main evidence's, so each probe root was as long as the matching root there. HTTPS_PROXY and HTTP_PROXY pointed at 127.0.0.1:19141, that runner's assigned loopback port, which nothing bound; the git egress stub logged nothing",
+        "the four cases with an MCP dialog held it open longer before the answering key: the wait after the trust answer was 8,000 ms instead of 4,000 ms, and tui-trusted waited 4,000 ms more after the 6,000 ms boot wait and took a snapshot ('held') before its Esc. Every other key and wait was unchanged",
+        "the driver also polled the hook log's events file every 50 ms; the times in its lines are compared as ms={ms}"
+      ],
+      "observed": "the two runs of each case agreed on every snapshot's rows, inverse spans and cursor, the exit status, the requests, the hook events in order, the server's starts, the trust entries, the settings files and every entry added to the probe root, after the normalizations above; the one difference is again tui-yes-use-all's intermediate write, which the poll saw in run-1 only. Run-1 of every case also agreed with run-1 of the same case in the main evidence in the same respects, the added 'held' snapshot aside. Every row this fixture gives (172 rows in 24 snapshots) matched character by character, and every snapshot's cursor matched its field: hidden in 18, shown at the given cell in 6. No listener appeared on the proxy port, the Credential Manager's 41 target names did not change, and the comparator's sha256 matched the pin before the first and after the last run",
+      "correction": "the earlier version's expected.hookTiming and summary placed SessionStart after the trust answer and before the MCP dialog was answered. The independent verifier's run (99e933e6-b03a-42aa-accf-150d4491e21b) saw the hook only after the answer, 573 to 624 ms after a loopback marker posted just before the answering key, and the main evidence's own runs show the same order. The re-measurement held the dialog open longer and confirms it"
+    }
+  ],
+  "timedEffects": {
+    "pollIntermediate": "tui-yes-use-all's first local-file write is visible only when a poll falls between the two writes (62 ms apart in run-1, 63 ms in the re-measurement's run-1)",
+    "hookAfterAnswer": "the SessionStart hook's delay after the answering key (expected.hookTiming) is observed, not compared",
+    "agentsSuffix": "the composer footer's ' · ← for agents' suffix and row 35's effort indicator are timed; the screens here leave out row 35 and the footer where they could show them"
+  },
+  "normalizations": [
+    "{home} is the probe root, {workspace} the workspace, {workspaceFwd} the same with forward slashes, {profile} the configuration directory, {mockPort} a free loopback port, {upperEighthBlockRule} and {boxRule} a row of 120 '▔' or '─', {clock}, {dur}, {spinner} {verb} and {agentsSuffix} as in the other wave 9 fixtures.",
+    "Row and cursor numbers count from 0. Trailing ASCII spaces are dropped; U+00A0 is written \\u00a0. A hidden cursor's position is not compared, only that it is hidden, and a screen's cursor is then written \"hidden\".",
+    "The hook script's stdin copies are named by time and process ID and compared as {ms}-{pid}-{Event}.stdin. The comparator's MCP log folder is named after the workspace path and its file after the start time; they are compared as {workspaceKey} and {isoTime}."
+  ],
+  "coverage": "Thirteen cases (eight interactive, five print), two runs each in fresh profiles, and the eight interactive cases twice more in the re-measurement (remeasure); the runs agreed on every snapshot's rows and inverse spans, a visible cursor's position, the exit status, every request and tool result, print stdout and stderr, the hook events in order, each server's starts and methods, the trust entries, the settings files and every entry added to the probe root, after the normalizations above. The one difference is tui-yes-use-all's poll of an intermediate write (timedEffects). Not measured: hooks of other events and their output's effect, a hook that blocks or fails, a server listed in the user or local scope, enabledMcpjsonServers or disabledMcpjsonServers set in an untrusted project file, an untrusted repository subfolder, and --mcp-config or --strict-mcp-config."
+}

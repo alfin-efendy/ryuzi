@@ -1,0 +1,66 @@
+{
+  "case": "invalid-user-settings-print",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "66a60453-a789-461c-ba69-ca181cdbe215",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "same environment and directory layout as model-precedence-print.json",
+    "the workspace is not trusted"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": { "tool": "tools/mock-provider", "reply": "Mock reply." },
+  "argv": ["-p", "Reply with one line."],
+  "stdinUtf8": "",
+  "stderrTemplate": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  {problemLine}\nFix each problem listed, then start {productName} again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\n",
+  "cases": [
+    {
+      "name": "syntax error",
+      "userSettingsBytes": "{\"model\": \"claude-sonnet-4-6\",\n",
+      "problemLine": "{profile}\\settings.json: Invalid or malformed JSON",
+      "requestModel": "claude-opus-5-5",
+      "note": "the file's model is not used; the request carries the built-in default"
+    },
+    {
+      "name": "wrong type for model",
+      "userSettings": { "model": 42, "env": { "ANTHROPIC_CUSTOM_HEADERS": "X-C09-User: from-user-env" } },
+      "problemLine": "{profile}\\settings.json (model): Expected string, but received number",
+      "requestModel": "claude-opus-5-5",
+      "requestHeaderAbsent": "X-C09-User",
+      "note": "the valid env entry in the same file is skipped too: the whole file is ignored, not only the invalid key"
+    },
+    {
+      "name": "wrong type for model, with a valid project file",
+      "userSettings": { "model": 42, "env": { "ANTHROPIC_CUSTOM_HEADERS": "X-C09-User: from-user-env" } },
+      "projectSettings": { "model": "claude-opus-4-6" },
+      "problemLine": "{profile}\\settings.json (model): Expected string, but received number",
+      "requestModel": "claude-opus-4-6",
+      "note": "the other sources still load"
+    }
+  ],
+  "expected": {
+    "stdoutUtf8": "Mock reply.\n",
+    "stderrUtf8": "stderrTemplate with the case's problemLine",
+    "exitCode": 0,
+    "providerRequests": 1,
+    "invalidFile": "left unchanged byte for byte; it is not rewritten or backed up",
+    "profileAfterExit": "the entries listed in fixtures/print/json-result.json, plus the invalid settings.json"
+  },
+  "negativePath": "The run is not stopped: print mode reports the skipped file on stderr and proceeds without it. Interactive handling of an invalid file is in fixtures/terminal/invalid-project-settings-dialog.json.",
+  "identity": {
+    "undecided": {
+      "applyFlagSettings": "the last stderr line names an SDK control request and 'SDK inline settings'; whether Ryuzi exposes that control is not decided",
+      "requestModel": "claude-opus-5-5 is the comparator's built-in default for an API key (see fixtures/print/json-result.json)"
+    }
+  },
+  "normalizations": [
+    "{profile} is the absolute configuration directory with backslashes; {productName} is Ryuzi's product name.",
+    "The syntax message gives no line or column in print mode; the interactive dialog does."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout, stderr, exit status, the request's model and headers, and every directory entry. Not measured: an invalid project or local file in print mode, several invalid files at once, unknown keys, and a value whose invalid part is nested."
+}

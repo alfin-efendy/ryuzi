@@ -1,0 +1,2008 @@
+{
+ "case": "permissions-answer-clicks-120x40",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "d3e8cbc4-1535-4922-a37d-939fc4c6b826",
+ "comparator": "Reference build 2.1.337, pin 22c67de30d21ccd5",
+ "platform": "Windows",
+ "host": "conpty-capture on conhost with WT_SESSION set",
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [],
+ "conditions": [
+  "Stock f02-130 (driver/f02_130_cases.py, label f02-130), one launch per case, after smoke.py printed pin 22c67de30d21ccd5. Fresh trusted workspace, seeded profile with settings {\"theme\":\"auto\"}, so the default renderer is fullscreen. NO_COLOR set. Loopback scripted Provider; no case sends it a request.",
+  "Every case types /permissions and Enter and waits for its Allow tab. dialog trust: Right four times to Workspace, Down, Enter on 'Add directory…', the path {root}\\extraA (an empty folder) and Enter. dialog delete: the local settings file holds the allow rules Bash(echo local-allow) and Bash(echo second); Down twice and Enter on the first. dialog remove: the local settings file holds the additionalDirectories {root}\\extraA and {root}\\extraB; Right four times to Workspace, Down twice and Enter on the first.",
+  "Mouse reports are raw SGR 1006 input: ESC [ < button ; column ; row M for a press (button 0) or a motion with the button held (32), m for a release; column and row are one based on the wire. Every row and column in this file is zero based, a cell is [row, column]. gesture click is a press and a release at cell in one write; drag is a press, a motion to to and a release in one write; key is the key named in key; focus is a click after the window lost the focus (ESC [ O), stayed away for awayMs and got it back (ESC [ I) backMs before the click.",
+  "Unless atMs is given the question had been still for 1.7 s before the gesture, and keys were pressed before it, which moved the focus. atMs is the time asked for between the question's words and the click, measuredMs the time from the output chunk that first held the words to the click; such a case has no screen before the click.",
+  "screens holds the screen before a gesture, from the upper rule of the question down: every non-blank row, trailing spaces removed, and the cells drawn in inverse video as [row, first column, column after the last]. A case names its screen in before; its after is the screen 2 s after the gesture, with rows 'same' when they equal those before. changes is what /permissions left in the transcript once Esc closed the panel after an answer, its wrapped rows joined, and empty when it left nothing. saved holds the settings files the program left (user, project, local). requests is the number of requests to the Provider. {ws}, {profile} and {root} stand for the run's folders (the screen shows the D:\\ spelling). The harness ended every launch."
+ ],
+ "screens": {
+  "s0": {
+   "rows": {
+    "24": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+    "25": "   Adding a new directory:",
+    "27": "   {root}\\extraA",
+    "29": "   This session hasn't worked here before. Is this a directory you created or one you trust?",
+    "30": "   Claude Code'll be able to read, edit, and execute files here. Its skills, commands, and agents load and can run",
+    "31": "   commands, and so can the git settings of its repository. Your answer holds for this session. Starting Claude Code",
+    "32": "   in this directory and trusting it there lasts, and covers its whole repository or everything below it.",
+    "34": "   Security guide",
+    "36": "   ❯ No, leave it out",
+    "37": "     Yes, add it",
+    "39": "   Enter to confirm · Esc to cancel"
+   },
+   "inverse": []
+  },
+  "s1": {
+   "rows": {
+    "24": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+    "25": "   Adding a new directory:",
+    "27": "   {root}\\extraA",
+    "29": "   This session hasn't worked here before. Is this a directory you created or one you trust?",
+    "30": "   Claude Code'll be able to read, edit, and execute files here. Its skills, commands, and agents load and can run",
+    "31": "   commands, and so can the git settings of its repository. Your answer holds for this session. Starting Claude Code",
+    "32": "   in this directory and trusting it there lasts, and covers its whole repository or everything below it.",
+    "34": "   Security guide",
+    "36": "     No, leave it out",
+    "37": "   ❯ Yes, add it",
+    "39": "   Enter to confirm · Esc to cancel"
+   },
+   "inverse": []
+  },
+  "s2": {
+   "rows": {
+    "27": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+    "28": "  Delete allow rule?",
+    "30": "    Bash(echo local-allow)",
+    "31": "    The Bash command echo local-allow",
+    "32": "    From project local settings",
+    "34": "  Claude Code stops applying this rule.",
+    "36": "  ❯ Yes, delete",
+    "37": "    No, cancel",
+    "39": "  Enter to confirm · Esc to cancel"
+   },
+   "inverse": []
+  },
+  "s3": {
+   "rows": {
+    "27": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+    "28": "  Delete allow rule?",
+    "30": "    Bash(echo local-allow)",
+    "31": "    The Bash command echo local-allow",
+    "32": "    From project local settings",
+    "34": "  Claude Code stops applying this rule.",
+    "36": "    Yes, delete",
+    "37": "  ❯ No, cancel",
+    "39": "  Enter to confirm · Esc to cancel"
+   },
+   "inverse": []
+  },
+  "s4": {
+   "rows": {
+    "29": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+    "30": "  Remove directory from workspace?",
+    "32": "    {root}\\extraA",
+    "34": "  Claude Code will no longer have access to files in this directory.",
+    "36": "  ❯ Yes, remove",
+    "37": "    No, cancel",
+    "39": "  Enter to confirm · Esc to cancel"
+   },
+   "inverse": []
+  },
+  "s5": {
+   "rows": {
+    "29": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+    "30": "  Remove directory from workspace?",
+    "32": "    {root}\\extraA",
+    "34": "  Claude Code will no longer have access to files in this directory.",
+    "36": "    Yes, remove",
+    "37": "  ❯ No, cancel",
+    "39": "  Enter to confirm · Esc to cancel"
+   },
+   "inverse": []
+  }
+ },
+ "cases": [
+  {
+   "name": "t-no-focused",
+   "run": "f02-130/f02-130/t-no-focused/run-1",
+   "dialog": "trust",
+   "gesture": "click",
+   "cell": [36, 8],
+   "requests": 0,
+   "before": "s0",
+   "after": {
+    "rows": {
+     "30": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "31": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+     "33": "  Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+     "35": "  Started in:  {ws}",
+     "37": "  ❯ Add directory…",
+     "39": "  ←/→ to switch · Enter to select · Esc to close"
+    },
+    "inverse": [
+     [31, 66, 77]
+    ]
+   },
+   "changes": "",
+   "saved": {
+    "user": {
+     "theme": "auto"
+    }
+   }
+  },
+  {
+   "name": "t-no-unfocused",
+   "run": "f02-130/f02-130/t-no-unfocused/run-1",
+   "dialog": "trust",
+   "keys": [
+    "Down"
+   ],
+   "gesture": "click",
+   "cell": [36, 8],
+   "requests": 0,
+   "before": "s1",
+   "after": {
+    "rows": {
+     "30": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "31": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+     "33": "  Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+     "35": "  Started in:  {ws}",
+     "37": "  ❯ Add directory…",
+     "39": "  ←/→ to switch · Enter to select · Esc to close"
+    },
+    "inverse": [
+     [31, 66, 77]
+    ]
+   },
+   "changes": "",
+   "saved": {
+    "user": {
+     "theme": "auto"
+    }
+   }
+  },
+  {
+   "name": "t-yes-focused",
+   "run": "f02-130/f02-130/t-yes-focused/run-1",
+   "dialog": "trust",
+   "keys": [
+    "Down"
+   ],
+   "gesture": "click",
+   "cell": [37, 8],
+   "requests": 0,
+   "before": "s1",
+   "after": {
+    "rows": {
+     "29": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "30": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+     "32": "  Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+     "34": "  Started in:  {ws}",
+     "36": "  ❯ Add directory…",
+     "37": "    {root}\\extraA",
+     "39": "  ↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to close"
+    },
+    "inverse": [
+     [30, 66, 77]
+    ]
+   },
+   "changes": "⎿  Added directory {root}\\extraA to workspace for this session",
+   "saved": {
+    "user": {
+     "theme": "auto"
+    }
+   }
+  },
+  {
+   "name": "t-yes-unfocused",
+   "run": "f02-130/f02-130/t-yes-unfocused/run-1",
+   "dialog": "trust",
+   "gesture": "click",
+   "cell": [37, 8],
+   "requests": 0,
+   "before": "s0",
+   "after": {
+    "rows": {
+     "29": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "30": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+     "32": "  Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+     "34": "  Started in:  {ws}",
+     "36": "  ❯ Add directory…",
+     "37": "    {root}\\extraA",
+     "39": "  ↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to close"
+    },
+    "inverse": [
+     [30, 66, 77]
+    ]
+   },
+   "changes": "⎿  Added directory {root}\\extraA to workspace for this session",
+   "saved": {
+    "user": {
+     "theme": "auto"
+    }
+   }
+  },
+  {
+   "name": "t-no-enter",
+   "run": "f02-130/f02-130/t-no-enter/run-1",
+   "dialog": "trust",
+   "gesture": "key",
+   "key": "Enter",
+   "requests": 0,
+   "before": "s0",
+   "after": {
+    "rows": {
+     "30": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "31": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+     "33": "  Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+     "35": "  Started in:  {ws}",
+     "37": "  ❯ Add directory…",
+     "39": "  ←/→ to switch · Enter to select · Esc to close"
+    },
+    "inverse": [
+     [31, 66, 77]
+    ]
+   },
+   "changes": "",
+   "saved": {
+    "user": {
+     "theme": "auto"
+    }
+   }
+  },
+  {
+   "name": "t-yes-enter",
+   "run": "f02-130/f02-130/t-yes-enter/run-1",
+   "dialog": "trust",
+   "keys": [
+    "Down"
+   ],
+   "gesture": "key",
+   "key": "Enter",
+   "requests": 0,
+   "before": "s1",
+   "after": {
+    "rows": {
+     "29": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "30": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+     "32": "  Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+     "34": "  Started in:  {ws}",
+     "36": "  ❯ Add directory…",
+     "37": "    {root}\\extraA",
+     "39": "  ↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to close"
+    },
+    "inverse": [
+     [30, 66, 77]
+    ]
+   },
+   "changes": "⎿  Added directory {root}\\extraA to workspace for this session",
+   "saved": {
+    "user": {
+     "theme": "auto"
+    }
+   }
+  },
+  {
+   "name": "t-yes-c2",
+   "run": "f02-130/f02-130/t-yes-c2/run-1",
+   "dialog": "trust",
+   "gesture": "click",
+   "cell": [37, 2],
+   "requests": 0,
+   "before": "s0",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    }
+   }
+  },
+  {
+   "name": "t-yes-c3",
+   "run": "f02-130/f02-130/t-yes-c3/run-1",
+   "dialog": "trust",
+   "gesture": "click",
+   "cell": [37, 3],
+   "requests": 0,
+   "before": "s0",
+   "after": {
+    "rows": {
+     "29": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "30": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+     "32": "  Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+     "34": "  Started in:  {ws}",
+     "36": "  ❯ Add directory…",
+     "37": "    {root}\\extraA",
+     "39": "  ↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to close"
+    },
+    "inverse": [
+     [30, 66, 77]
+    ]
+   },
+   "changes": "⎿  Added directory {root}\\extraA to workspace for this session",
+   "saved": {
+    "user": {
+     "theme": "auto"
+    }
+   }
+  },
+  {
+   "name": "t-yes-c116",
+   "run": "f02-130/f02-130/t-yes-c116/run-1",
+   "dialog": "trust",
+   "gesture": "click",
+   "cell": [37, 116],
+   "requests": 0,
+   "before": "s0",
+   "after": {
+    "rows": {
+     "29": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "30": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+     "32": "  Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+     "34": "  Started in:  {ws}",
+     "36": "  ❯ Add directory…",
+     "37": "    {root}\\extraA",
+     "39": "  ↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to close"
+    },
+    "inverse": [
+     [30, 66, 77]
+    ]
+   },
+   "changes": "⎿  Added directory {root}\\extraA to workspace for this session",
+   "saved": {
+    "user": {
+     "theme": "auto"
+    }
+   }
+  },
+  {
+   "name": "t-yes-c117",
+   "run": "f02-130/f02-130/t-yes-c117/run-1",
+   "dialog": "trust",
+   "gesture": "click",
+   "cell": [37, 117],
+   "requests": 0,
+   "before": "s0",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    }
+   }
+  },
+  {
+   "name": "t-title",
+   "run": "f02-130/f02-130/t-title/run-1",
+   "dialog": "trust",
+   "gesture": "click",
+   "cell": [25, 8],
+   "requests": 0,
+   "before": "s0",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    }
+   }
+  },
+  {
+   "name": "t-body",
+   "run": "f02-130/f02-130/t-body/run-1",
+   "dialog": "trust",
+   "gesture": "click",
+   "cell": [30, 8],
+   "requests": 0,
+   "before": "s0",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    }
+   }
+  },
+  {
+   "name": "t-blank",
+   "run": "f02-130/f02-130/t-blank/run-1",
+   "dialog": "trust",
+   "gesture": "click",
+   "cell": [38, 8],
+   "requests": 0,
+   "before": "s0",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    }
+   }
+  },
+  {
+   "name": "t-footer",
+   "run": "f02-130/f02-130/t-footer/run-1",
+   "dialog": "trust",
+   "gesture": "click",
+   "cell": [39, 8],
+   "requests": 0,
+   "before": "s0",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    }
+   }
+  },
+  {
+   "name": "t-drag",
+   "run": "f02-130/f02-130/t-drag/run-1",
+   "dialog": "trust",
+   "gesture": "drag",
+   "cell": [36, 8],
+   "to": [37, 20],
+   "requests": 0,
+   "before": "s0",
+   "after": {
+    "rows": {
+     "24": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔ copied 30 chars to clipboard · turn off auto-copy in /config ▔",
+     "25": "   Adding a new directory:",
+     "27": "   {root}\\extraA",
+     "29": "   This session hasn't worked here before. Is this a directory you created or one you trust?",
+     "30": "   Claude Code'll be able to read, edit, and execute files here. Its skills, commands, and agents load and can run",
+     "31": "   commands, and so can the git settings of its repository. Your answer holds for this session. Starting Claude Code",
+     "32": "   in this directory and trusting it there lasts, and covers its whole repository or everything below it.",
+     "34": "   Security guide",
+     "36": "   ❯ No, leave it out",
+     "37": "     Yes, add it",
+     "39": "   Enter to confirm · Esc to cancel"
+    },
+    "inverse": [
+     [36, 8, 120],
+     [37, 0, 21]
+    ]
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    }
+   }
+  },
+  {
+   "name": "t-activation",
+   "run": "f02-130/f02-130/t-activation/run-1",
+   "dialog": "trust",
+   "gesture": "focus",
+   "cell": [37, 8],
+   "awayMs": 709,
+   "backMs": 110,
+   "requests": 0,
+   "before": "s0",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    }
+   }
+  },
+  {
+   "name": "t-at-50",
+   "run": "f02-130/f02-130/t-at-50/run-1",
+   "dialog": "trust",
+   "gesture": "click",
+   "cell": [37, 8],
+   "atMs": 50,
+   "measuredMs": 110,
+   "requests": 0,
+   "after": {
+    "rows": {
+     "24": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "25": "   Adding a new directory:",
+     "27": "   {root}\\extraA",
+     "29": "   This session hasn't worked here before. Is this a directory you created or one you trust?",
+     "30": "   Claude Code'll be able to read, edit, and execute files here. Its skills, commands, and agents load and can run",
+     "31": "   commands, and so can the git settings of its repository. Your answer holds for this session. Starting Claude Code",
+     "32": "   in this directory and trusting it there lasts, and covers its whole repository or everything below it.",
+     "34": "   Security guide",
+     "36": "   ❯ No, leave it out",
+     "37": "     Yes, add it",
+     "39": "   Enter to confirm · Esc to cancel"
+    },
+    "inverse": []
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    }
+   }
+  },
+  {
+   "name": "t-at-200",
+   "run": "f02-130/f02-130/t-at-200/run-2",
+   "dialog": "trust",
+   "gesture": "click",
+   "cell": [37, 8],
+   "atMs": 200,
+   "measuredMs": 271,
+   "requests": 0,
+   "after": {
+    "rows": {
+     "24": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "25": "   Adding a new directory:",
+     "27": "   {root}\\extraA",
+     "29": "   This session hasn't worked here before. Is this a directory you created or one you trust?",
+     "30": "   Claude Code'll be able to read, edit, and execute files here. Its skills, commands, and agents load and can run",
+     "31": "   commands, and so can the git settings of its repository. Your answer holds for this session. Starting Claude Code",
+     "32": "   in this directory and trusting it there lasts, and covers its whole repository or everything below it.",
+     "34": "   Security guide",
+     "36": "   ❯ No, leave it out",
+     "37": "     Yes, add it",
+     "39": "   Enter to confirm · Esc to cancel"
+    },
+    "inverse": []
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    }
+   }
+  },
+  {
+   "name": "t-at-400",
+   "run": "f02-130/f02-130/t-at-400/run-1",
+   "dialog": "trust",
+   "gesture": "click",
+   "cell": [37, 8],
+   "atMs": 400,
+   "measuredMs": 424,
+   "requests": 0,
+   "after": {
+    "rows": {
+     "24": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "25": "   Adding a new directory:",
+     "27": "   {root}\\extraA",
+     "29": "   This session hasn't worked here before. Is this a directory you created or one you trust?",
+     "30": "   Claude Code'll be able to read, edit, and execute files here. Its skills, commands, and agents load and can run",
+     "31": "   commands, and so can the git settings of its repository. Your answer holds for this session. Starting Claude Code",
+     "32": "   in this directory and trusting it there lasts, and covers its whole repository or everything below it.",
+     "34": "   Security guide",
+     "36": "   ❯ No, leave it out",
+     "37": "     Yes, add it",
+     "39": "   Enter to confirm · Esc to cancel"
+    },
+    "inverse": []
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    }
+   }
+  },
+  {
+   "name": "t-at-600",
+   "run": "f02-130/f02-130/t-at-600/run-1",
+   "dialog": "trust",
+   "gesture": "click",
+   "cell": [37, 8],
+   "atMs": 600,
+   "measuredMs": 668,
+   "requests": 0,
+   "after": {
+    "rows": {
+     "29": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "30": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+     "32": "  Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+     "34": "  Started in:  {ws}",
+     "36": "  ❯ Add directory…",
+     "37": "    {root}\\extraA",
+     "39": "  ↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to close"
+    },
+    "inverse": [
+     [30, 66, 77]
+    ]
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    }
+   }
+  },
+  {
+   "name": "t-at-900",
+   "run": "f02-130/f02-130/t-at-900/run-1",
+   "dialog": "trust",
+   "gesture": "click",
+   "cell": [37, 8],
+   "atMs": 900,
+   "measuredMs": 971,
+   "requests": 0,
+   "after": {
+    "rows": {
+     "29": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "30": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+     "32": "  Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+     "34": "  Started in:  {ws}",
+     "36": "  ❯ Add directory…",
+     "37": "    {root}\\extraA",
+     "39": "  ↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to close"
+    },
+    "inverse": [
+     [30, 66, 77]
+    ]
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    }
+   }
+  },
+  {
+   "name": "d-yes-focused",
+   "run": "f02-130/f02-130/d-yes-focused/run-1",
+   "dialog": "delete",
+   "keys": [
+    "Up"
+   ],
+   "gesture": "click",
+   "cell": [36, 8],
+   "requests": 0,
+   "before": "s2",
+   "after": {
+    "rows": {
+     "29": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "30": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+     "32": "  Claude Code won't ask for these. Rules off in auto mode aren't listed.",
+     "34": "  ⌕ type to search",
+     "36": "    Add a new rule…",
+     "37": "  ❯ Bash(echo second)",
+     "39": "  ↑/↓ to navigate · ←/→ to switch · / to search · Enter to select · Esc to close"
+    },
+    "inverse": [
+     [30, 33, 40]
+    ]
+   },
+   "changes": "⎿  Deleted allow rule Bash(echo local-allow)",
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "allow": [
+       "Bash(echo second)"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "d-yes-unfocused",
+   "run": "f02-130/f02-130/d-yes-unfocused/run-1",
+   "dialog": "delete",
+   "gesture": "click",
+   "cell": [36, 8],
+   "requests": 0,
+   "before": "s3",
+   "after": {
+    "rows": {
+     "29": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "30": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+     "32": "  Claude Code won't ask for these. Rules off in auto mode aren't listed.",
+     "34": "  ⌕ type to search",
+     "36": "    Add a new rule…",
+     "37": "  ❯ Bash(echo second)",
+     "39": "  ↑/↓ to navigate · ←/→ to switch · / to search · Enter to select · Esc to close"
+    },
+    "inverse": [
+     [30, 33, 40]
+    ]
+   },
+   "changes": "⎿  Deleted allow rule Bash(echo local-allow)",
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "allow": [
+       "Bash(echo second)"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "d-no-focused",
+   "run": "f02-130/f02-130/d-no-focused/run-1",
+   "dialog": "delete",
+   "gesture": "click",
+   "cell": [37, 8],
+   "requests": 0,
+   "before": "s3",
+   "after": {
+    "rows": {
+     "28": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "29": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+     "31": "  Claude Code won't ask for these. Rules off in auto mode aren't listed.",
+     "33": "  ⌕ type to search",
+     "35": "  ❯ Add a new rule…",
+     "36": "    Bash(echo local-allow)",
+     "37": "    Bash(echo second)",
+     "39": "  ↑/↓ to navigate · ←/→ to switch · / to search · Enter to select · Esc to close"
+    },
+    "inverse": [
+     [29, 33, 40]
+    ]
+   },
+   "changes": "",
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "allow": [
+       "Bash(echo local-allow)",
+       "Bash(echo second)"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "d-no-unfocused",
+   "run": "f02-130/f02-130/d-no-unfocused/run-1",
+   "dialog": "delete",
+   "keys": [
+    "Up"
+   ],
+   "gesture": "click",
+   "cell": [37, 8],
+   "requests": 0,
+   "before": "s2",
+   "after": {
+    "rows": {
+     "28": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "29": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+     "31": "  Claude Code won't ask for these. Rules off in auto mode aren't listed.",
+     "33": "  ⌕ type to search",
+     "35": "  ❯ Add a new rule…",
+     "36": "    Bash(echo local-allow)",
+     "37": "    Bash(echo second)",
+     "39": "  ↑/↓ to navigate · ←/→ to switch · / to search · Enter to select · Esc to close"
+    },
+    "inverse": [
+     [29, 33, 40]
+    ]
+   },
+   "changes": "",
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "allow": [
+       "Bash(echo local-allow)",
+       "Bash(echo second)"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "d-yes-enter",
+   "run": "f02-130/f02-130/d-yes-enter/run-1",
+   "dialog": "delete",
+   "keys": [
+    "Up"
+   ],
+   "gesture": "key",
+   "key": "Enter",
+   "requests": 0,
+   "before": "s2",
+   "after": {
+    "rows": {
+     "29": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "30": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+     "32": "  Claude Code won't ask for these. Rules off in auto mode aren't listed.",
+     "34": "  ⌕ type to search",
+     "36": "    Add a new rule…",
+     "37": "  ❯ Bash(echo second)",
+     "39": "  ↑/↓ to navigate · ←/→ to switch · / to search · Enter to select · Esc to close"
+    },
+    "inverse": [
+     [30, 33, 40]
+    ]
+   },
+   "changes": "⎿  Deleted allow rule Bash(echo local-allow)",
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "allow": [
+       "Bash(echo second)"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "d-no-enter",
+   "run": "f02-130/f02-130/d-no-enter/run-1",
+   "dialog": "delete",
+   "gesture": "key",
+   "key": "Enter",
+   "requests": 0,
+   "before": "s3",
+   "after": {
+    "rows": {
+     "28": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "29": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+     "31": "  Claude Code won't ask for these. Rules off in auto mode aren't listed.",
+     "33": "  ⌕ type to search",
+     "35": "  ❯ Add a new rule…",
+     "36": "    Bash(echo local-allow)",
+     "37": "    Bash(echo second)",
+     "39": "  ↑/↓ to navigate · ←/→ to switch · / to search · Enter to select · Esc to close"
+    },
+    "inverse": [
+     [29, 33, 40]
+    ]
+   },
+   "changes": "",
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "allow": [
+       "Bash(echo local-allow)",
+       "Bash(echo second)"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "d-yes-c1",
+   "run": "f02-130/f02-130/d-yes-c1/run-1",
+   "dialog": "delete",
+   "gesture": "click",
+   "cell": [36, 1],
+   "requests": 0,
+   "before": "s3",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "allow": [
+       "Bash(echo local-allow)",
+       "Bash(echo second)"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "d-yes-c2",
+   "run": "f02-130/f02-130/d-yes-c2/run-1",
+   "dialog": "delete",
+   "gesture": "click",
+   "cell": [36, 2],
+   "requests": 0,
+   "before": "s3",
+   "after": {
+    "rows": {
+     "29": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "30": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+     "32": "  Claude Code won't ask for these. Rules off in auto mode aren't listed.",
+     "34": "  ⌕ type to search",
+     "36": "    Add a new rule…",
+     "37": "  ❯ Bash(echo second)",
+     "39": "  ↑/↓ to navigate · ←/→ to switch · / to search · Enter to select · Esc to close"
+    },
+    "inverse": [
+     [30, 33, 40]
+    ]
+   },
+   "changes": "⎿  Deleted allow rule Bash(echo local-allow)",
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "allow": [
+       "Bash(echo second)"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "d-yes-c117",
+   "run": "f02-130/f02-130/d-yes-c117/run-1",
+   "dialog": "delete",
+   "gesture": "click",
+   "cell": [36, 117],
+   "requests": 0,
+   "before": "s3",
+   "after": {
+    "rows": {
+     "29": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "30": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+     "32": "  Claude Code won't ask for these. Rules off in auto mode aren't listed.",
+     "34": "  ⌕ type to search",
+     "36": "    Add a new rule…",
+     "37": "  ❯ Bash(echo second)",
+     "39": "  ↑/↓ to navigate · ←/→ to switch · / to search · Enter to select · Esc to close"
+    },
+    "inverse": [
+     [30, 33, 40]
+    ]
+   },
+   "changes": "⎿  Deleted allow rule Bash(echo local-allow)",
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "allow": [
+       "Bash(echo second)"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "d-yes-c118",
+   "run": "f02-130/f02-130/d-yes-c118/run-1",
+   "dialog": "delete",
+   "gesture": "click",
+   "cell": [36, 118],
+   "requests": 0,
+   "before": "s3",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "allow": [
+       "Bash(echo local-allow)",
+       "Bash(echo second)"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "d-title",
+   "run": "f02-130/f02-130/d-title/run-1",
+   "dialog": "delete",
+   "gesture": "click",
+   "cell": [28, 8],
+   "requests": 0,
+   "before": "s3",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "allow": [
+       "Bash(echo local-allow)",
+       "Bash(echo second)"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "d-body",
+   "run": "f02-130/f02-130/d-body/run-1",
+   "dialog": "delete",
+   "gesture": "click",
+   "cell": [34, 8],
+   "requests": 0,
+   "before": "s3",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "allow": [
+       "Bash(echo local-allow)",
+       "Bash(echo second)"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "d-blank",
+   "run": "f02-130/f02-130/d-blank/run-1",
+   "dialog": "delete",
+   "gesture": "click",
+   "cell": [38, 8],
+   "requests": 0,
+   "before": "s3",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "allow": [
+       "Bash(echo local-allow)",
+       "Bash(echo second)"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "d-footer",
+   "run": "f02-130/f02-130/d-footer/run-1",
+   "dialog": "delete",
+   "gesture": "click",
+   "cell": [39, 8],
+   "requests": 0,
+   "before": "s3",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "allow": [
+       "Bash(echo local-allow)",
+       "Bash(echo second)"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "d-drag",
+   "run": "f02-130/f02-130/d-drag/run-1",
+   "dialog": "delete",
+   "gesture": "drag",
+   "cell": [36, 8],
+   "to": [37, 20],
+   "requests": 0,
+   "before": "s3",
+   "after": {
+    "rows": {
+     "27": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔ copied 22 chars to clipboard · turn off auto-copy in /config ▔",
+     "28": "  Delete allow rule?",
+     "30": "    Bash(echo local-allow)",
+     "31": "    The Bash command echo local-allow",
+     "32": "    From project local settings",
+     "34": "  Claude Code stops applying this rule.",
+     "36": "    Yes, delete",
+     "37": "  ❯ No, cancel",
+     "39": "  Enter to confirm · Esc to cancel"
+    },
+    "inverse": [
+     [36, 8, 120],
+     [37, 0, 21]
+    ]
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "allow": [
+       "Bash(echo local-allow)",
+       "Bash(echo second)"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "d-activation",
+   "run": "f02-130/f02-130/d-activation/run-1",
+   "dialog": "delete",
+   "gesture": "focus",
+   "cell": [36, 8],
+   "awayMs": 716,
+   "backMs": 108,
+   "requests": 0,
+   "before": "s3",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "allow": [
+       "Bash(echo local-allow)",
+       "Bash(echo second)"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "d-at-50",
+   "run": "f02-130/f02-130/d-at-50/run-1",
+   "dialog": "delete",
+   "gesture": "click",
+   "cell": [36, 8],
+   "atMs": 50,
+   "measuredMs": 112,
+   "requests": 0,
+   "after": {
+    "rows": {
+     "27": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "28": "  Delete allow rule?",
+     "30": "    Bash(echo local-allow)",
+     "31": "    The Bash command echo local-allow",
+     "32": "    From project local settings",
+     "34": "  Claude Code stops applying this rule.",
+     "36": "    Yes, delete",
+     "37": "  ❯ No, cancel",
+     "39": "  Enter to confirm · Esc to cancel"
+    },
+    "inverse": []
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "allow": [
+       "Bash(echo local-allow)",
+       "Bash(echo second)"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "d-at-200",
+   "run": "f02-130/f02-130/d-at-200/run-1",
+   "dialog": "delete",
+   "gesture": "click",
+   "cell": [36, 8],
+   "atMs": 200,
+   "measuredMs": 258,
+   "requests": 0,
+   "after": {
+    "rows": {
+     "27": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "28": "  Delete allow rule?",
+     "30": "    Bash(echo local-allow)",
+     "31": "    The Bash command echo local-allow",
+     "32": "    From project local settings",
+     "34": "  Claude Code stops applying this rule.",
+     "36": "    Yes, delete",
+     "37": "  ❯ No, cancel",
+     "39": "  Enter to confirm · Esc to cancel"
+    },
+    "inverse": []
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "allow": [
+       "Bash(echo local-allow)",
+       "Bash(echo second)"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "d-at-400",
+   "run": "f02-130/f02-130/d-at-400/run-1",
+   "dialog": "delete",
+   "gesture": "click",
+   "cell": [36, 8],
+   "atMs": 400,
+   "measuredMs": 471,
+   "requests": 0,
+   "after": {
+    "rows": {
+     "29": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "30": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+     "32": "  Claude Code won't ask for these. Rules off in auto mode aren't listed.",
+     "34": "  ⌕ type to search",
+     "36": "    Add a new rule…",
+     "37": "  ❯ Bash(echo second)",
+     "39": "  ↑/↓ to navigate · ←/→ to switch · / to search · Enter to select · Esc to close"
+    },
+    "inverse": [
+     [30, 33, 40]
+    ]
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "allow": [
+       "Bash(echo second)"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "d-at-900",
+   "run": "f02-130/f02-130/d-at-900/run-1",
+   "dialog": "delete",
+   "gesture": "click",
+   "cell": [36, 8],
+   "atMs": 900,
+   "measuredMs": 970,
+   "requests": 0,
+   "after": {
+    "rows": {
+     "29": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "30": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+     "32": "  Claude Code won't ask for these. Rules off in auto mode aren't listed.",
+     "34": "  ⌕ type to search",
+     "36": "    Add a new rule…",
+     "37": "  ❯ Bash(echo second)",
+     "39": "  ↑/↓ to navigate · ←/→ to switch · / to search · Enter to select · Esc to close"
+    },
+    "inverse": [
+     [30, 33, 40]
+    ]
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "allow": [
+       "Bash(echo second)"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "r-yes-focused",
+   "run": "f02-130/f02-130/r-yes-focused/run-1",
+   "dialog": "remove",
+   "keys": [
+    "Up"
+   ],
+   "gesture": "click",
+   "cell": [36, 8],
+   "requests": 0,
+   "before": "s4",
+   "after": {
+    "rows": {
+     "29": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "30": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+     "32": "  Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+     "34": "  Started in:  {ws}",
+     "36": "  ❯ Add directory…",
+     "37": "    {root}\\extraB",
+     "39": "  ↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to close"
+    },
+    "inverse": [
+     [30, 66, 77]
+    ]
+   },
+   "changes": "⎿  Removed directory {root}\\extraA from workspace",
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "additionalDirectories": [
+       "{root}\\extraA",
+       "{root}\\extraB"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "r-yes-unfocused",
+   "run": "f02-130/f02-130/r-yes-unfocused/run-1",
+   "dialog": "remove",
+   "gesture": "click",
+   "cell": [36, 8],
+   "requests": 0,
+   "before": "s5",
+   "after": {
+    "rows": {
+     "29": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "30": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+     "32": "  Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+     "34": "  Started in:  {ws}",
+     "36": "  ❯ Add directory…",
+     "37": "    {root}\\extraB",
+     "39": "  ↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to close"
+    },
+    "inverse": [
+     [30, 66, 77]
+    ]
+   },
+   "changes": "⎿  Removed directory {root}\\extraA from workspace",
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "additionalDirectories": [
+       "{root}\\extraA",
+       "{root}\\extraB"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "r-no-focused",
+   "run": "f02-130/f02-130/r-no-focused/run-1",
+   "dialog": "remove",
+   "gesture": "click",
+   "cell": [37, 8],
+   "requests": 0,
+   "before": "s5",
+   "after": {
+    "rows": {
+     "28": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "29": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+     "31": "  Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+     "33": "  Started in:  {ws}",
+     "35": "    Add directory…",
+     "36": "  ❯ {root}\\extraA",
+     "37": "    {root}\\extraB",
+     "39": "  ↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to close"
+    },
+    "inverse": [
+     [29, 66, 77]
+    ]
+   },
+   "changes": "",
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "additionalDirectories": [
+       "{root}\\extraA",
+       "{root}\\extraB"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "r-no-unfocused",
+   "run": "f02-130/f02-130/r-no-unfocused/run-1",
+   "dialog": "remove",
+   "keys": [
+    "Up"
+   ],
+   "gesture": "click",
+   "cell": [37, 8],
+   "requests": 0,
+   "before": "s4",
+   "after": {
+    "rows": {
+     "28": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "29": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+     "31": "  Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+     "33": "  Started in:  {ws}",
+     "35": "    Add directory…",
+     "36": "  ❯ {root}\\extraA",
+     "37": "    {root}\\extraB",
+     "39": "  ↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to close"
+    },
+    "inverse": [
+     [29, 66, 77]
+    ]
+   },
+   "changes": "",
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "additionalDirectories": [
+       "{root}\\extraA",
+       "{root}\\extraB"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "r-yes-enter",
+   "run": "f02-130/f02-130/r-yes-enter/run-1",
+   "dialog": "remove",
+   "keys": [
+    "Up"
+   ],
+   "gesture": "key",
+   "key": "Enter",
+   "requests": 0,
+   "before": "s4",
+   "after": {
+    "rows": {
+     "29": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "30": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+     "32": "  Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+     "34": "  Started in:  {ws}",
+     "36": "  ❯ Add directory…",
+     "37": "    {root}\\extraB",
+     "39": "  ↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to close"
+    },
+    "inverse": [
+     [30, 66, 77]
+    ]
+   },
+   "changes": "⎿  Removed directory {root}\\extraA from workspace",
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "additionalDirectories": [
+       "{root}\\extraA",
+       "{root}\\extraB"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "r-no-enter",
+   "run": "f02-130/f02-130/r-no-enter/run-1",
+   "dialog": "remove",
+   "gesture": "key",
+   "key": "Enter",
+   "requests": 0,
+   "before": "s5",
+   "after": {
+    "rows": {
+     "28": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "29": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+     "31": "  Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+     "33": "  Started in:  {ws}",
+     "35": "    Add directory…",
+     "36": "  ❯ {root}\\extraA",
+     "37": "    {root}\\extraB",
+     "39": "  ↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to close"
+    },
+    "inverse": [
+     [29, 66, 77]
+    ]
+   },
+   "changes": "",
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "additionalDirectories": [
+       "{root}\\extraA",
+       "{root}\\extraB"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "r-yes-c1",
+   "run": "f02-130/f02-130/r-yes-c1/run-1",
+   "dialog": "remove",
+   "gesture": "click",
+   "cell": [36, 1],
+   "requests": 0,
+   "before": "s5",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "additionalDirectories": [
+       "{root}\\extraA",
+       "{root}\\extraB"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "r-yes-c2",
+   "run": "f02-130/f02-130/r-yes-c2/run-1",
+   "dialog": "remove",
+   "gesture": "click",
+   "cell": [36, 2],
+   "requests": 0,
+   "before": "s5",
+   "after": {
+    "rows": {
+     "29": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "30": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+     "32": "  Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+     "34": "  Started in:  {ws}",
+     "36": "  ❯ Add directory…",
+     "37": "    {root}\\extraB",
+     "39": "  ↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to close"
+    },
+    "inverse": [
+     [30, 66, 77]
+    ]
+   },
+   "changes": "⎿  Removed directory {root}\\extraA from workspace",
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "additionalDirectories": [
+       "{root}\\extraA",
+       "{root}\\extraB"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "r-yes-c117",
+   "run": "f02-130/f02-130/r-yes-c117/run-1",
+   "dialog": "remove",
+   "gesture": "click",
+   "cell": [36, 117],
+   "requests": 0,
+   "before": "s5",
+   "after": {
+    "rows": {
+     "29": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "30": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+     "32": "  Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+     "34": "  Started in:  {ws}",
+     "36": "  ❯ Add directory…",
+     "37": "    {root}\\extraB",
+     "39": "  ↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to close"
+    },
+    "inverse": [
+     [30, 66, 77]
+    ]
+   },
+   "changes": "⎿  Removed directory {root}\\extraA from workspace",
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "additionalDirectories": [
+       "{root}\\extraA",
+       "{root}\\extraB"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "r-yes-c118",
+   "run": "f02-130/f02-130/r-yes-c118/run-1",
+   "dialog": "remove",
+   "gesture": "click",
+   "cell": [36, 118],
+   "requests": 0,
+   "before": "s5",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "additionalDirectories": [
+       "{root}\\extraA",
+       "{root}\\extraB"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "r-title",
+   "run": "f02-130/f02-130/r-title/run-1",
+   "dialog": "remove",
+   "gesture": "click",
+   "cell": [30, 8],
+   "requests": 0,
+   "before": "s5",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "additionalDirectories": [
+       "{root}\\extraA",
+       "{root}\\extraB"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "r-body",
+   "run": "f02-130/f02-130/r-body/run-1",
+   "dialog": "remove",
+   "gesture": "click",
+   "cell": [34, 8],
+   "requests": 0,
+   "before": "s5",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "additionalDirectories": [
+       "{root}\\extraA",
+       "{root}\\extraB"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "r-blank",
+   "run": "f02-130/f02-130/r-blank/run-1",
+   "dialog": "remove",
+   "gesture": "click",
+   "cell": [38, 8],
+   "requests": 0,
+   "before": "s5",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "additionalDirectories": [
+       "{root}\\extraA",
+       "{root}\\extraB"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "r-footer",
+   "run": "f02-130/f02-130/r-footer/run-1",
+   "dialog": "remove",
+   "gesture": "click",
+   "cell": [39, 8],
+   "requests": 0,
+   "before": "s5",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "additionalDirectories": [
+       "{root}\\extraA",
+       "{root}\\extraB"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "r-drag",
+   "run": "f02-130/f02-130/r-drag/run-1",
+   "dialog": "remove",
+   "gesture": "drag",
+   "cell": [36, 8],
+   "to": [37, 20],
+   "requests": 0,
+   "before": "s5",
+   "after": {
+    "rows": {
+     "29": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔ copied 22 chars to clipboard · turn off auto-copy in /config ▔",
+     "30": "  Remove directory from workspace?",
+     "32": "    {root}\\extraA",
+     "34": "  Claude Code will no longer have access to files in this directory.",
+     "36": "    Yes, remove",
+     "37": "  ❯ No, cancel",
+     "39": "  Enter to confirm · Esc to cancel"
+    },
+    "inverse": [
+     [36, 8, 120],
+     [37, 0, 21]
+    ]
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "additionalDirectories": [
+       "{root}\\extraA",
+       "{root}\\extraB"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "r-activation",
+   "run": "f02-130/f02-130/r-activation/run-1",
+   "dialog": "remove",
+   "gesture": "focus",
+   "cell": [36, 8],
+   "awayMs": 717,
+   "backMs": 108,
+   "requests": 0,
+   "before": "s5",
+   "after": {
+    "rows": "same",
+    "inverse": []
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "additionalDirectories": [
+       "{root}\\extraA",
+       "{root}\\extraB"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "r-at-50",
+   "run": "f02-130/f02-130/r-at-50/run-1",
+   "dialog": "remove",
+   "gesture": "click",
+   "cell": [36, 8],
+   "atMs": 50,
+   "measuredMs": 111,
+   "requests": 0,
+   "after": {
+    "rows": {
+     "29": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "30": "  Remove directory from workspace?",
+     "32": "    {root}\\extraA",
+     "34": "  Claude Code will no longer have access to files in this directory.",
+     "36": "    Yes, remove",
+     "37": "  ❯ No, cancel",
+     "39": "  Enter to confirm · Esc to cancel"
+    },
+    "inverse": []
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "additionalDirectories": [
+       "{root}\\extraA",
+       "{root}\\extraB"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "r-at-200",
+   "run": "f02-130/f02-130/r-at-200/run-1",
+   "dialog": "remove",
+   "gesture": "click",
+   "cell": [36, 8],
+   "atMs": 200,
+   "measuredMs": 285,
+   "requests": 0,
+   "after": {
+    "rows": {
+     "29": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "30": "  Remove directory from workspace?",
+     "32": "    {root}\\extraA",
+     "34": "  Claude Code will no longer have access to files in this directory.",
+     "36": "    Yes, remove",
+     "37": "  ❯ No, cancel",
+     "39": "  Enter to confirm · Esc to cancel"
+    },
+    "inverse": []
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "additionalDirectories": [
+       "{root}\\extraA",
+       "{root}\\extraB"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "r-at-400",
+   "run": "f02-130/f02-130/r-at-400/run-1",
+   "dialog": "remove",
+   "gesture": "click",
+   "cell": [36, 8],
+   "atMs": 400,
+   "measuredMs": 455,
+   "requests": 0,
+   "after": {
+    "rows": {
+     "29": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "30": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+     "32": "  Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+     "34": "  Started in:  {ws}",
+     "36": "  ❯ Add directory…",
+     "37": "    {root}\\extraB",
+     "39": "  ↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to close"
+    },
+    "inverse": [
+     [30, 66, 77]
+    ]
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "additionalDirectories": [
+       "{root}\\extraA",
+       "{root}\\extraB"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "r-at-900",
+   "run": "f02-130/f02-130/r-at-900/run-1",
+   "dialog": "remove",
+   "gesture": "click",
+   "cell": [36, 8],
+   "atMs": 900,
+   "measuredMs": 966,
+   "requests": 0,
+   "after": {
+    "rows": {
+     "29": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+     "30": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+     "32": "  Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+     "34": "  Started in:  {ws}",
+     "36": "  ❯ Add directory…",
+     "37": "    {root}\\extraB",
+     "39": "  ↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to close"
+    },
+    "inverse": [
+     [30, 66, 77]
+    ]
+   },
+   "saved": {
+    "user": {
+     "theme": "auto"
+    },
+    "local": {
+     "permissions": {
+      "additionalDirectories": [
+       "{root}\\extraA",
+       "{root}\\extraB"
+      ]
+     }
+    }
+   }
+  }
+ ],
+ "coverage": "All three questions of /permissions with a Yes and a No were reached: the one that trusts a directory not worked in before, the one that deletes a rule and the one that removes an added directory. A click on an answer, with the focus on it or on the other one, leaves the same screen, the same transcript and the same settings files as Enter on it. The clickable columns run over the whole answer row from the pointer's column to the last one before the right padding: 3 to 116 of 120 in the trust question, 2 to 117 in the two others. The cells one column outside, the title, the text, the blank row above the footer and the footer choose nothing. The delete and the remove question drop a click 111 and 258 to 285 ms after their words and take one 455 to 471 ms after them (chunk-jejvrp4j.js PUs, 300 ms). The trust question drops one 110, 271 and 424 ms after its words and takes one 668 ms after them: its answers are disabled for 500 ms (chunk-5evxgd5d.js Fpe). A click 108 to 110 ms after the window got the focus back chooses nothing. A drag over both answers selects and copies text and chooses nothing. Not covered: hover over an answer, clicks on the lists, the tabs and the fields of /permissions, keys in the trust question's first 500 ms, a window of 80x24, and the classic renderer, which takes no mouse. An early click on the trust question of /add-dir, which draws the same component, was not recorded."
+}

@@ -1,0 +1,53 @@
+{
+  "case": "widths-below-40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "08447610-07ac-4665-9cc8-438d24119783",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the probe directories, environment and seeded onboarding of fixtures/terminal/lone-esc-hold-120x40.json: trusted workspace, no arguments, no connection opened (the loopback logger used as proxy and base URL logged none). The renderer is the default fullscreen one ('fs') or the classic one ('cl', settings.json with \"tui\":\"default\")",
+    "the workspace path ({workspace}) is 170 characters, '{probeDir}\\{case}\\{run}\\ws-' followed by 'p' to 170, as in fixtures/terminal/header-path-overflow.json",
+    "eight cases, two runs each in fresh profiles (r01 and r02 of evidenceId): w30-fs and w30-cl at 30x20, w20-fs and w20-cl at 20x12, and, to see the header, w30t-fs and w30t-cl at 30x50 and w20t-fs and w20t-cl at 20x60",
+    "steps: snapshots at the composer's first frame, 2.5 s and 11.0 s after it, no key; then Ctrl+C twice to exit",
+    "re-measurement (evidence 948dc576-60f8-44bb-b86a-f59406a27b59): the same eight cases, seed and steps, two runs each in fresh profiles under another label directory of the same probe root (the 170-character path shows the same first 19 characters)"
+  ],
+  "sizes": [
+    { "columns": 30, "rows": 20 },
+    { "columns": 20, "rows": 12 },
+    { "columns": 30, "rows": 50 },
+    { "columns": 20, "rows": 60 }
+  ],
+  "argv": [],
+  "stdinUtf8": null,
+  "expected": {
+    "header": {
+      "rule": "the header keeps its logo (11 cells with its gap) and lays its text out in the remaining columns (19 cells at 30 columns, 9 at 20). The name and version wrap at spaces ('Claude Code' and 'v2.1.337' at 30; 'Claude', 'Code', 'v2.1.337' at 20); the model and billing labels go on separate rows, as below 80 columns (fixtures/terminal/composer-narrow-widths.json), and 'API Usage Billing' wraps at 20. The path is cut to max(columns − 15, 20) = 20 cells, a 19-cell prefix and '…', also when the column is narrower: at 30 columns the '…' goes to a row of its own, at 20 columns the cut path is broken every 9 cells. The three logo rows sit beside the middle of the text rows",
+      "fullscreen30x50": { "rows": { "1": "{pad11}Claude Code", "2": "{pad11}v2.1.337", "3": "{logo1}Opus 5.5", "4": "{logo2}API Usage Billing", "5": "{logo3}{workspace[0:19]}", "6": "{pad11}…" }, "notice": "rows 8-21, the auto-mode notice wrapped at 30 columns", "frame": "rows 45-49" },
+      "fullscreen20x60": { "rows": { "1": "{pad11}Claude", "2": "{pad11}Code", "3": "{pad11}v2.1.337", "4": "{logo1}Opus 5.5", "5": "{logo2}API Usage", "6": "{logo3}Billing", "7": "{pad11}{workspace[0:9]}", "8": "{pad11}{workspace[9:18]}", "9": "{pad11}{workspace[18:19]}…" }, "notice": "rows 11-30", "frame": "rows 55-59" },
+      "classic": "the same header rows one row higher (from row 0) at 30x50 and 20x60, on the main screen, with the frame right below the notice: rows 22-26 at 30x50 and 31-35 at 20x60"
+    },
+    "frame": {
+      "fullscreen30x20": { "rows": { "15": "{padTo28}◐ medium · /effort", "16": "{ruleFullWidth}", "17": "❯ ", "18": "{ruleFullWidth}", "19": "  ⏵⏵ auto mode on" }, "note": "the header is above the screen's top: rows 1-14 are the notice wrapped at 30 columns. The footer drops '(shift+tab to cycle)'" },
+      "fullscreen20x12": { "rows": { "7": "  ◐ medium · /eff…", "8": "{ruleFullWidth}", "9": "❯ ", "10": "{ruleFullWidth}", "11": "  ⏵⏵ auto mode on" }, "note": "rows 0-6 are the end of the notice; the effort notice is cut to 18 cells with '…'" },
+      "classic30x20": { "firstFrame": { "15": "{ruleFullWidth}", "16": "❯ ", "17": "{ruleFullWidth}", "18": "  ⏵⏵ auto mode on", "19": "{padTo28}◐ medium · /effort" }, "from2.5s": "the same rows one row higher (14-18) and row 19 blank: the screen scrolled once more after the first frame (7 lines scrolled off by the first frame, 8 from 2.5 s)", "note": "on the main screen the header and the notice's start scroll off the top" },
+      "classic20x12": { "firstFrame": { "7": "{ruleFullWidth}", "8": "❯ ", "9": "{ruleFullWidth}", "10": "  ⏵⏵ auto mode on", "11": "  ◐ medium · /eff…" }, "from2.5s": "the same rows one row higher (6-10) and row 11 blank (24 lines scrolled off by the first frame, 25 from 2.5 s)" },
+      "tall": "at 30x50 and 20x60 the frame rows are those of 30x20 and 20x12, at the bottom (fullscreen) or below the notice (classic); the classic frame does not move at these heights"
+    },
+    "timed": {
+      "agentsSuffix": "at 30 columns the footer shows '  ⏵⏵ auto mode on · ← for a…' (cut to 28 cells with '…') at 2.5 s and '  ⏵⏵ auto mode on' again at 11 s, in both renderers; at 20 columns the suffix never shows",
+      "effortNotice": "shown at the first frame and at 2.5 s, gone at 11 s, in both renderers and at every size (fixtures/terminal/first-run-120x40.json timedEffects)"
+    },
+    "exit": {
+      "fullscreen": "Ctrl+C twice exits 0 and leaves the main screen empty with the visible cursor at row 0, column 0",
+      "classic": "Ctrl+C twice exits 0 and leaves the frame on the main screen with the Ctrl+C hint in place of the footer's text. At 30 columns the hint is one row: '  Press Ctrl-C again to exit' in row 17 at 30x20 and row 25 at 30x50. At 20 columns it wraps at the space after 'Ctrl-C' onto the footer row and the row below it, '  Press Ctrl-C' and '  again to exit': rows 9-10 at 20x12 and rows 34-35 at 20x60. The visible cursor is at column 0 of the row after the hint (18, 26, 11 and 36)"
+    },
+    "negativePath": "at 40 columns and wider the layouts of fixtures/terminal/composer-narrow-widths.json and fixtures/terminal/header-path-overflow.json apply"
+  },
+  "staticReading": "the header cuts the path to max(columns − 15, 20) cells (fixtures/terminal/header-path-overflow.json); the 20-cell floor is wider than the text column below 35 columns, so the cut path wraps. The model and billing labels split when wider than the same width (fixtures/terminal/composer-narrow-widths.json). Why the classic frame moves up one row at 30x20 and 20x12 was not traced: at the first frame the cursor sits at the last row's last cell with a pending wrap, and the next output scrolls the screen once",
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/first-run-120x40.json; {padN} is N spaces, {padToN} pads with spaces so that the row is N cells wide, {logo1} to {logo3} are the three logo rows with their trailing gap (11 cells); {workspace[a:b]} is characters a to b of {workspace}, as in fixtures/terminal/header-path-overflow.json; {probeDir} is the probe's label directory and {case} and {run} the probe's own directory names. The prompt ❯ is followed by U+00A0, compared as a space; trailing spaces are ignored. The logo cells of the fullscreen first frame were blank in some runs (the start-up animation) and are compared only from 2.5 s."
+  ],
+  "correction": "the version verified at fdf77c3 said the classic renderer leaves '  Press Ctrl-C again to exit' in the footer row at every width. An independent verifier (evidence eec6f2b2-8984-41b7-a0d2-74d9c0f47ead) found the hint wrapped onto two rows at 20 columns (w20-cl and w20t-cl), as the runs of evidenceId and of the re-measurement (evidence 948dc576-60f8-44bb-b86a-f59406a27b59) also show; exit now states the screen per renderer and width. Every other row is unchanged",
+  "coverage": "Two runs per case in evidenceId and two in the re-measurement 948dc576 agreed on every snapshot and on the screen after the exit, except the logo cells of the tall fullscreen cases' first frame (the start-up animation: w30t-fs in evidenceId, r01 blank and r02 drawn; w30t-fs and w20t-fs in 948dc576) (_ana/widths-agree.json, _ana/widths-vs-08447610.json and _ana/exit-rows.json of 948dc576). Not covered: widths below 20, a draft or keys at these widths, dialogs at these widths, Windows Terminal."
+}

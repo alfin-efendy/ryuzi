@@ -1,0 +1,317 @@
+{
+ "case": "mention-list-git-commits-80x24",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "43c5b924-c44d-453c-b6a5-bc19eee4b0ef",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "fresh profile, home, app data, temporary and workspace directories for each run, all in one run directory under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH (System32, Windows, Wbem, WindowsPowerShell), plus Git for Windows' cmd directory where a case says git is on PATH; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; NO_PROXY=127.0.0.1,localhost; HTTPS_PROXY and HTTP_PROXY at a refusing loopback logger on the node's assigned proxy port (measured: 127.0.0.1:19110), which answers every connection with 403; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok')",
+  "seeded onboarding: before launch 1 the probe wrote the profile's .claude.json (hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters in customApiKeyResponses.approved, and hasTrustDialogAccepted true for the workspace, keyed by the path with forward slashes) and settings.json ({\"theme\": \"auto\"}). No onboarding screen or trust dialog was shown",
+  "launch 1 of every run is the seeded profile's first start: the composer, 8 s idle, then Ctrl+C twice. In it the comparator tried the official plugin marketplace: CONNECT downloads.claude.ai:443 and then a git clone over HTTPS (CONNECT github.com:443), both refused by the logger, then the clone over SSH, which does not use the proxy; GIT_SSH_COMMAND pointed at a local stub that logged its arguments and failed (exit 255). The attempt was recorded in .claude.json (fail reason unknown, retry count 1, next retry 7,200,000 ms after the attempt) 595 and 832 ms after the composer's first frame in g80-1 and g80-2, before their Ctrl+C at 8450 and 8459 ms (watcher clock; observed, not compared). The measured launches are relaunches into that profile within that time; none opened a proxy connection or ran the stub (fixtures/discovery/warmup-marketplace-record-120x40.json gives the precondition)",
+  "API key profile without a claude.ai account; default model and effort; ANTHROPIC_API_KEY held a dummy key beginning 'sk-ant-api03-', sent as x-api-key with no Authorization header; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset",
+  "keys are win32-input-mode records; typed text is sent in one write",
+  "a probe watcher polled the profile's top level, sessions/ and backups/ and the temporary directory's claude/ tree about once a millisecond in every launch (as in evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc)",
+  "the workspace holds README.md ('# Probe workspace', a blank line, 'Mention probe readme line.'), notes.txt, secret.log, .gitignore listing secret.log, src/lib.rs, src/app/main.rs, src/app/util.rs and docs/guide.md, the files of fixtures/discovery/mention-submit-120x40.json; the probe contributed no commands, skills, agents, plugins or MCP servers, so 'contributions' is empty",
+  "git is on the comparator's PATH (Git for Windows, git version 2.50.1.windows.1), and GIT_SSH_COMMAND names a local stub that logs its arguments and exits 255 (fixtures/discovery/warmup-marketplace-record-120x40.json); the workspace itself is the repository root",
+  "repository with commits: before launch 1 the probe ran 'git init', set user.name and user.email in the repository's own config, 'git add -A' and 'git commit', then appended a line to docs/guide.md and committed again ('edb7814 Extend the guide', 'bc50565 Add probe workspace'), with a run-local home and GIT_CONFIG_NOSYSTEM=1; the working tree is clean and the branch is 'master'",
+  "the terminal is 80x24 from launch 1 on"
+ ],
+ "size": {
+  "columns": 80,
+  "rows": 24
+ },
+ "argv": [],
+ "stdinUtf8": null,
+ "summary": "the @ list in a git repository with two commits at 80x24: the steps of fixtures/discovery/mention-list-git-commits-120x40.json in the 80x24 layout",
+ "contributions": {},
+ "repositories": {
+  "withCommits": {
+   "trackedFiles": [
+    ".gitignore",
+    "README.md",
+    "docs/guide.md",
+    "notes.txt",
+    "src/app/main.rs",
+    "src/app/util.rs",
+    "src/lib.rs"
+   ],
+   "statusAtLaunch": [],
+   "branch": "master",
+   "commits": 2
+  }
+ },
+ "layout": "the list window is rows 15-19 above the composer's top rule on row 20, the composer on row 21 and the footer on row 23, as in fixtures/discovery/slash-menu-80x24.json; the entries, their order, the selection and what Tab inserts equal those of the 120x40 fixture's repository with two commits, row for row, shifted from rows 31-39 to rows 15-23",
+ "staticReading": "with git on PATH the @ file index is 'git -c core.quotepath=false ls-files --recurse-submodules' run in the repository root, then the untracked files of 'git ls-files --others --exclude-standard', added in the background; ignored files therefore never enter it. Directory entries are derived from the file paths and end with the platform separator. When the launch folder is the repository root the paths are kept as git prints them, with '/'. The bare @ instead reads the launch folder's own entries from disk. Tab inserts the longest common prefix of the suggestions when it is longer than the typed query and keeps the list open; otherwise it inserts the selected entry and closes the list",
+ "launches": [
+  {
+   "name": "repository with two commits: launch 2",
+   "steps": [
+    {
+     "input": {
+      "text": "@"
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "15": "    + .git\\",
+      "16": "    + .gitignore",
+      "17": "    + docs\\",
+      "18": "    + notes.txt",
+      "19": "    + README.md",
+      "20": "{ruleFullWidth}",
+      "21": "❯ @",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 3
+     },
+     "note": "the bare @ lists the top level as read from disk, .git\\ and the ignored secret.log included, then the agents; nothing is selected"
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "repeat": 14
+     },
+     "selected": [
+      "+ .git\\",
+      "+ .gitignore",
+      "+ docs\\",
+      "+ notes.txt",
+      "+ README.md",
+      "+ secret.log",
+      "+ src\\",
+      "{agentRow 'claude'}",
+      "{agentRow 'claude-code-guide'}",
+      "{agentRow 'Explore'}",
+      "{agentRow 'general-purpose'}",
+      "{agentRow 'Plan'}",
+      "{agentRow 'statusline-setup'}",
+      "+ .git\\"
+     ],
+     "note": "seven top-level entries and the six built-in agents; the 14th press wraps to the first entry"
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       20,
+       23
+      ],
+      "20": "{ruleFullWidth}",
+      "21": "❯ @",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "text": "@sec",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "20": "{ruleFullWidth}",
+      "21": "❯ @sec",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "no suggestion: the ignored secret.log is not offered for a query, and there is no 'no match' row"
+    },
+    {
+     "input": {
+      "text": "@app",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "17": "    + src/app\\",
+      "18": "    + src/app/main.rs",
+      "19": "    + src/app/util.rs",
+      "20": "{ruleFullWidth}",
+      "21": "❯ @app",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "git's tracked paths keep '/' inside; a directory row ends with '\\'. The order is fixed: main.rs before util.rs"
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "repeat": 3
+     },
+     "selected": [
+      "+ src/app\\",
+      "+ src/app/main.rs",
+      "+ src/app/util.rs"
+     ]
+    },
+    {
+     "input": {
+      "keys": [
+       "Tab"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "17": "    + src/app\\",
+      "18": "    + src/app/main.rs",
+      "19": "  ❯ + src/app/util.rs",
+      "20": "{ruleFullWidth}",
+      "21": "❯ @src/app",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 10
+     },
+     "note": "Tab replaces the query with the longest common prefix of the three suggestions, 'src/app' (no trailing separator, since the directory row ends with '\\' and the files continue with '/'), keeps the list open and the selection on the third row"
+    },
+    {
+     "input": {
+      "text": "@src",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "15": "    + src\\",
+      "16": "    + src/app\\",
+      "17": "    + src/lib.rs",
+      "18": "    + src/app/main.rs",
+      "19": "    + src/app/util.rs",
+      "20": "{ruleFullWidth}",
+      "21": "❯ @src",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "15": "  ❯ + src\\",
+      "16": "    + src/app\\",
+      "17": "    + src/lib.rs",
+      "18": "    + src/app/main.rs",
+      "19": "    + src/app/util.rs",
+      "20": "{ruleFullWidth}",
+      "21": "❯ @src",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Tab"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "20": "{ruleFullWidth}",
+      "21": "❯ @src\\",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 21,
+      "column": 8
+     },
+     "note": "the common prefix 'src' is no longer than the query, so Tab inserts the selected entry 'src\\' and one space, so the drawn cursor is on the cell after the space, and closes the list (corrected in wave 9: fixtures/discovery/mention-folder-insert-git-80x24.json, evidence 9aed815f-5ed5-434b-a323-8bcdd12e8ad0). No suggestion follows for '@src\\', since the tracked paths use '/'"
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       15,
+       23
+      ],
+      "20": "{ruleFullWidth}",
+      "21": "❯ @src\\",
+      "22": "{ruleFullWidth}",
+      "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "read about 500 ms after the output settled: the double-press hint 'esc again to clear' had gone, as in rowsAbout500msLater of fixtures/discovery/mention-list-git-commits-120x40.json"
+    },
+    {
+     "input": {
+      "keys": [
+       "Ctrl+C",
+       "Ctrl+C"
+      ]
+     },
+     "exitCode": 0,
+     "mainScreenAfterExit": {},
+     "note": "the main screen is blank after exit: nothing was submitted, and the comparator printed no resume line"
+    }
+   ],
+   "files": {},
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}"
+   ],
+   "mockRequests": [],
+   "proxyEvents": []
+  }
+ ],
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/slash-menu-120x40.json and fixtures/discovery/mention-submit-120x40.json: {productName}, {assistantName}, {activeModelLabel} and {instructionsFile} in built-in descriptions, {ruleFullWidth}, {padTo78}, {bundledSkillDescription '/name'} and {agentRow 'name'} for a built-in agent's mention row (' selected' when the row starts with '  ❯ '). {workspace} is the launch folder and {runDir} the run directory that holds the profile, home, temporary and workspace directories, both with backslashes. {logo}, {version} and {billingLabel} follow fixtures/terminal/relaunch-trusted-workspace.json.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), as in fixtures/terminal/composer-editing-120x40.json; prompt echoes in the transcript use an ordinary space. drawnCursor is the single inverse cell the comparator draws as its cursor.",
+  "Step inputs: text is typed in one write at the cursor. afterDraft \"\" means the driver first deleted the draft that the previous step left with Backspace presses (two more than its length) and typed the text into the empty composer. A text step without afterDraft is typed into the draft the previous step left, which is empty at the start of a launch. keys are sent in order. repeat n sends the keys n times, one press at a time once the screen has settled; 'selected' lists the selection after each press. Rows are read about 500 ms after the output that followed the input settled (400 ms of quiet), unless waitMs says otherwise.",
+  "Row 19, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json, with row 19 (the terminal height minus 5, as in fixtures/discovery/slash-menu-80x24.json) in place of row 35. Row 19 is listed only when a list row holds it; footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch added, modified or removed, read from the step snapshots and the watcher (the key file's temporary sessions/{pid}.{hash}.key.tmp.{hex8} is left out, as in the earlier fixtures); timedTemp lists the file-watch probe claude/fswatch-probe-{hex12}/ and its file probe, read from the watcher. Both are timed effects, observed but not compared (ADR 0015); sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid}, {hash} and {hex12} and gives the order of the writes.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
+  "Git: the branch name is git's default for 'git init' in the probe's configuration. Commit hashes do not appear in this fixture.",
+  "proxyEvents lists the connections the refusing logger received during the launch; empty means none. They depend on launch 1 having recorded the marketplace attempt (conditions)."
+ ],
+ "coverage": "Two runs, each in its own fresh run directory (g80-1 and g80-2 of this evidence; first input 1.8 to 1.8 s after the composer's first frame), agreed on every listed row, selection, drawn cursor, exit status, file change, mock request and proxy event of the measured launch after the normalizations. Unverified: the uncommitted control at 80x24, a submitted mention at 80x24 in git, submodules and a respectGitignore setting of false"
+}

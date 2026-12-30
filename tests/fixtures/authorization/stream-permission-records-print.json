@@ -1,0 +1,679 @@
+{
+  "case": "stream-permission-records-print",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "cd7cc116-a6c0-40cf-b002-ac31a2ef2b66",
+  "platform": "Windows",
+  "host": "none: print mode with captured stdout and stderr in a Windows console job",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Inside a command sandbox. Each launch has a fresh home, profile, AppData and temporary directory. The workspace entry in the profile’s .claude.json has hasTrustDialogAccepted true. User settings.json contains {\"disableAutoMode\":\"disable\"}.",
+    "Minimal Windows PATH without Git, a loopback mock and dead loopback HTTP_PROXY and HTTPS_PROXY. NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1.",
+    "new.txt starts absent. Only spr-project-settings seeds .claude/settings.json and only spr-local-settings seeds .claude/settings.local.json. Each of those files contains {\"permissions\":{\"allow\":[\"Edit(new.txt)\"]}}. spr-allowed-tools supplies the rule on the command line. Only spr-accept-edits seeds note.txt with OLD_LINE\\n.",
+    "The mock serves the six-event scripts listed for each case in order, one per main request. spr-accept-edits adds a third script as shown in its provider.",
+    "spr-default-none queue-1.sse (msg_toolu_spr_def_1) answers request 1 with Write toolu_spr_def_1 with input {\"file_path\":\"{ws}\\\\new.txt\",\"content\":\"CREATE_LINE\\n\"}",
+    "spr-default-none queue-2.sse (msg_spr_def_2) answers request 2 with \"PROBE_DONE\"",
+    "spr-disallowed queue-1.sse (msg_toolu_spr_dis_1) answers request 1 with Write toolu_spr_dis_1 with input {\"file_path\":\"{ws}\\\\new.txt\",\"content\":\"CREATE_LINE\\n\"}",
+    "spr-disallowed queue-2.sse (msg_spr_dis_2) answers request 2 with \"PROBE_DONE\"",
+    "spr-project-settings queue-1.sse (msg_toolu_spr_proj_1) answers request 1 with Write toolu_spr_proj_1 with input {\"file_path\":\"{ws}\\\\new.txt\",\"content\":\"CREATE_LINE\\n\"}",
+    "spr-project-settings queue-2.sse (msg_spr_proj_2) answers request 2 with \"PROBE_DONE\"",
+    "spr-local-settings queue-1.sse (msg_toolu_spr_loc_1) answers request 1 with Write toolu_spr_loc_1 with input {\"file_path\":\"{ws}\\\\new.txt\",\"content\":\"CREATE_LINE\\n\"}",
+    "spr-local-settings queue-2.sse (msg_spr_loc_2) answers request 2 with \"PROBE_DONE\"",
+    "spr-allowed-tools queue-1.sse (msg_toolu_spr_cli_1) answers request 1 with Write toolu_spr_cli_1 with input {\"file_path\":\"{ws}\\\\new.txt\",\"content\":\"CREATE_LINE\\n\"}",
+    "spr-allowed-tools queue-2.sse (msg_spr_cli_2) answers request 2 with \"PROBE_DONE\"",
+    "spr-accept-edits queue-1.sse (msg_toolu_spr_acc_1) answers request 1 with Read toolu_spr_acc_1 with input {\"file_path\":\"{ws}\\\\note.txt\"}",
+    "spr-accept-edits queue-2.sse (msg_toolu_spr_acc_2) answers request 2 with Edit toolu_spr_acc_2 with input {\"file_path\":\"{ws}\\\\note.txt\",\"old_string\":\"OLD_LINE\",\"new_string\":\"EDIT_LINE\"}",
+    "spr-accept-edits queue-3.sse (msg_spr_acc_3) answers request 3 with \"PROBE_DONE\""
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse"
+    ]
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "argv": [
+    "-p",
+    "PROBE_AUTH",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--permission-mode",
+    "default",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "spr-default-none",
+      "argv": [
+        "-p",
+        "PROBE_AUTH",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "streamJson": [
+          {
+            "stdout[3]": {
+              "type": "user",
+              "message": {
+                "content": [
+                  {
+                    "type": "tool_result",
+                    "content": "Same content as toolResults[0] in this case.",
+                    "is_error": true,
+                    "tool_use_id": "toolu_spr_def_1"
+                  }
+                ]
+              },
+              "tool_use_result": "The string prefix “Error: ” followed by toolResults[0].content in this case.",
+              "tool_result_meta": [
+                {
+                  "id": "toolu_spr_def_1",
+                  "non_execution_kind": "user-rejected",
+                  "permission_decision": {
+                    "decision": "reject",
+                    "source": "config"
+                  }
+                }
+              ]
+            },
+            "toolUseResultLength": 158,
+            "absent": [
+              "tool_result_meta[0].permission_decision.reason_type"
+            ]
+          }
+        ],
+        "request": "stdout[2] is a system permission_denied record for toolu_spr_def_1. Its message matches the rejection in request 2.",
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "fixtures/authorization/write-default-and-accept-edits-print.json cases[0].expect.secondRequestToolResult.content with the target replaced by {ws}\\new.txt.",
+            "is_error": true,
+            "tool_use_id": "toolu_spr_def_1"
+          }
+        ],
+        "textLengths": {
+          "requests 1 to 2": {
+            "system": [
+              74,
+              62,
+              7127
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content thereafter": 9267
+          },
+          "request 2 messages[3].content[0].content": 151
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "PROBE_DONE",
+          "permission_denials": [
+            {
+              "tool_name": "Write",
+              "tool_use_id": "toolu_spr_def_1",
+              "tool_input": {
+                "file_path": "{ws}\\new.txt",
+                "content": "CREATE_LINE\n"
+              }
+            }
+          ]
+        },
+        "filesAfterExit": {},
+        "absentAfterExit": [
+          "new.txt"
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "spr-disallowed",
+      "argv": [
+        "-p",
+        "PROBE_AUTH",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--permission-mode",
+        "default",
+        "--disallowedTools",
+        "Write",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "toolsOffered": "fixtures/authorization/bash-default-deny-print.json expected.toolsOffered without Write and with DeferredToolPlaceholder before Workflow.",
+        "streamJson": [
+          {
+            "stdout[2]": {
+              "type": "user",
+              "message": {
+                "content": [
+                  {
+                    "type": "tool_result",
+                    "content": "Same content as toolResults[0] in this case.",
+                    "is_error": true,
+                    "tool_use_id": "toolu_spr_dis_1"
+                  }
+                ]
+              },
+              "tool_use_result": "Error: No such tool available: Write. Write is disabled for this session, in subagents as well as here."
+            },
+            "toolUseResultLength": 103,
+            "absent": [
+              "tool_result_meta"
+            ]
+          }
+        ],
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "fixtures/authorization/disallowed-tools-and-plan-print.json cases[0].expect.secondRequestToolResult.content with both occurrences of Bash replaced by Write.",
+            "is_error": true,
+            "tool_use_id": "toolu_spr_dis_1"
+          }
+        ],
+        "textLengths": {
+          "requests 1 to 2": {
+            "system": [
+              74,
+              62,
+              7123
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content thereafter": 9265
+          },
+          "request 2 messages[3].content[0].content": 136
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "PROBE_DONE",
+          "permission_denials": []
+        },
+        "filesAfterExit": {},
+        "absentAfterExit": [
+          "new.txt"
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "spr-project-settings",
+      "argv": [
+        "-p",
+        "PROBE_AUTH",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "streamJson": [
+          {
+            "stdout[2]": {
+              "type": "user",
+              "message": {
+                "content": [
+                  {
+                    "tool_use_id": "toolu_spr_proj_1",
+                    "type": "tool_result",
+                    "content": "Same content as toolResults[0] in this case."
+                  }
+                ]
+              },
+              "tool_use_result": {
+                "type": "create",
+                "filePath": "{ws}\\new.txt",
+                "content": "CREATE_LINE\n",
+                "structuredPatch": [],
+                "originalFile": null,
+                "userModified": false
+              },
+              "tool_result_meta": [
+                {
+                  "id": "toolu_spr_proj_1",
+                  "permission_decision": {
+                    "decision": "accept",
+                    "source": "config",
+                    "reason_type": "rule"
+                  }
+                }
+              ]
+            },
+            "absent": [
+              "message.content[0].is_error",
+              "tool_result_meta[0].non_execution_kind"
+            ]
+          }
+        ],
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_spr_proj_1",
+            "type": "tool_result",
+            "content": "fixtures/authorization/write-default-and-accept-edits-print.json cases[1].expect.secondRequestToolResult.content with the target replaced by {ws}\\new.txt."
+          }
+        ],
+        "textLengths": {
+          "requests 1 to 2": {
+            "system": [
+              74,
+              62,
+              7135
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content thereafter": 9271
+          },
+          "request 2 messages[3].content[0].content": 177
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "PROBE_DONE",
+          "permission_denials": []
+        },
+        "filesAfterExit": {
+          "new.txt": "CREATE_LINE\n"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "spr-local-settings",
+      "argv": [
+        "-p",
+        "PROBE_AUTH",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "streamJson": [
+          {
+            "stdout[2]": {
+              "type": "user",
+              "message": {
+                "content": [
+                  {
+                    "tool_use_id": "toolu_spr_loc_1",
+                    "type": "tool_result",
+                    "content": "Same content as toolResults[0] in this case."
+                  }
+                ]
+              },
+              "tool_use_result": {
+                "type": "create",
+                "filePath": "{ws}\\new.txt",
+                "content": "CREATE_LINE\n",
+                "structuredPatch": [],
+                "originalFile": null,
+                "userModified": false
+              },
+              "tool_result_meta": [
+                {
+                  "id": "toolu_spr_loc_1",
+                  "permission_decision": {
+                    "decision": "accept",
+                    "source": "user_permanent",
+                    "reason_type": "rule"
+                  }
+                }
+              ]
+            },
+            "absent": [
+              "message.content[0].is_error",
+              "tool_result_meta[0].non_execution_kind"
+            ]
+          }
+        ],
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_spr_loc_1",
+            "type": "tool_result",
+            "content": "fixtures/authorization/write-default-and-accept-edits-print.json cases[1].expect.secondRequestToolResult.content with the target replaced by {ws}\\new.txt."
+          }
+        ],
+        "textLengths": {
+          "requests 1 to 2": {
+            "system": [
+              74,
+              62,
+              7131
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content thereafter": 9269
+          },
+          "request 2 messages[3].content[0].content": 175
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "PROBE_DONE",
+          "permission_denials": []
+        },
+        "filesAfterExit": {
+          "new.txt": "CREATE_LINE\n"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "spr-allowed-tools",
+      "argv": [
+        "-p",
+        "PROBE_AUTH",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--permission-mode",
+        "default",
+        "--allowedTools",
+        "Edit(new.txt)",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "streamJson": [
+          {
+            "stdout[2]": {
+              "type": "user",
+              "message": {
+                "content": [
+                  {
+                    "tool_use_id": "toolu_spr_cli_1",
+                    "type": "tool_result",
+                    "content": "Same content as toolResults[0] in this case."
+                  }
+                ]
+              },
+              "tool_use_result": {
+                "type": "create",
+                "filePath": "{ws}\\new.txt",
+                "content": "CREATE_LINE\n",
+                "structuredPatch": [],
+                "originalFile": null,
+                "userModified": false
+              },
+              "tool_result_meta": [
+                {
+                  "id": "toolu_spr_cli_1",
+                  "permission_decision": {
+                    "decision": "accept",
+                    "source": "config",
+                    "reason_type": "rule"
+                  }
+                }
+              ]
+            },
+            "absent": [
+              "message.content[0].is_error",
+              "tool_result_meta[0].non_execution_kind"
+            ]
+          }
+        ],
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_spr_cli_1",
+            "type": "tool_result",
+            "content": "fixtures/authorization/write-default-and-accept-edits-print.json cases[1].expect.secondRequestToolResult.content with the target replaced by {ws}\\new.txt."
+          }
+        ],
+        "textLengths": {
+          "requests 1 to 2": {
+            "system": [
+              74,
+              62,
+              7129
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content thereafter": 9268
+          },
+          "request 2 messages[3].content[0].content": 174
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "PROBE_DONE",
+          "permission_denials": []
+        },
+        "filesAfterExit": {
+          "new.txt": "CREATE_LINE\n"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "spr-accept-edits",
+      "argv": [
+        "-p",
+        "PROBE_AUTH",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--permission-mode",
+        "acceptEdits",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse",
+          "--queue-events",
+          "queue-3.sse"
+        ]
+      },
+      "expect": {
+        "providerRequests": 3,
+        "streamJson": [
+          {
+            "stdout[2]": {
+              "type": "user",
+              "message": {
+                "content": [
+                  {
+                    "tool_use_id": "toolu_spr_acc_1",
+                    "type": "tool_result",
+                    "content": "Same content as toolResults[0] in this case."
+                  }
+                ]
+              },
+              "tool_use_result": {
+                "type": "text",
+                "file": {
+                  "filePath": "{ws}\\note.txt",
+                  "content": "OLD_LINE\n",
+                  "numLines": 2,
+                  "startLine": 1,
+                  "totalLines": 2
+                }
+              },
+              "tool_result_meta": [
+                {
+                  "id": "toolu_spr_acc_1",
+                  "permission_decision": {
+                    "decision": "accept",
+                    "source": "config",
+                    "reason_type": "mode"
+                  }
+                }
+              ]
+            },
+            "absent": [
+              "message.content[0].is_error",
+              "tool_result_meta[0].non_execution_kind"
+            ]
+          },
+          {
+            "stdout[4]": {
+              "type": "user",
+              "message": {
+                "content": [
+                  {
+                    "tool_use_id": "toolu_spr_acc_2",
+                    "type": "tool_result",
+                    "content": "Same content as toolResults[1] in this case."
+                  }
+                ]
+              },
+              "tool_use_result": {
+                "filePath": "{ws}\\note.txt",
+                "oldString": "OLD_LINE",
+                "newString": "EDIT_LINE",
+                "originalFile": "OLD_LINE\n",
+                "structuredPatch": [
+                  {
+                    "oldStart": 1,
+                    "oldLines": 1,
+                    "newStart": 1,
+                    "newLines": 1,
+                    "lines": [
+                      "-OLD_LINE",
+                      "+EDIT_LINE"
+                    ]
+                  }
+                ],
+                "userModified": false,
+                "replaceAll": false
+              },
+              "tool_result_meta": [
+                {
+                  "id": "toolu_spr_acc_2",
+                  "permission_decision": {
+                    "decision": "accept",
+                    "source": "config",
+                    "reason_type": "mode"
+                  }
+                }
+              ]
+            },
+            "absent": [
+              "message.content[0].is_error",
+              "tool_result_meta[0].non_execution_kind"
+            ]
+          }
+        ],
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_spr_acc_1",
+            "type": "tool_result",
+            "content": "1\tOLD_LINE\n2\t"
+          },
+          {
+            "tool_use_id": "toolu_spr_acc_2",
+            "type": "tool_result",
+            "content": "fixtures/authorization/write-over-and-edit-failures-print.json cases[1].expect.toolResults[2].content with the target replaced by {ws}\\note.txt."
+          }
+        ],
+        "textLengths": {
+          "requests 1 to 3": {
+            "system": [
+              74,
+              62,
+              7127
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content thereafter": 9267
+          },
+          "request 2 messages[3].content[0].content": 13,
+          "request 3 messages[5].content[0].content": 184
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 3,
+          "result": "PROBE_DONE",
+          "permission_denials": []
+        },
+        "filesAfterExit": {
+          "note.txt": "EDIT_LINE\n"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "rule": "The default rejection and the disabled tool both return errors. Of those two, only the rejection has a denial and permission metadata. Each Edit(new.txt) rule permits Write. Only the project-local rule reports user_permanent. Read and Edit in acceptEdits report mode.",
+    "request": "Each tool reply to request N is replayed in request N+1. toolResults lists the corresponding tool_result blocks in order. The assistant tool_use and user tool_result are each at content[0], in message pairs 2/3, 4/5 as far as each queue runs. Each stdout user block matches its next-request result without cache_control. In spr-accept-edits, request 3 messages[4].content[0].input first shows the Edit default described for the assistant in fixtures/authorization/write-over-and-edit-failures-print.json $.expected.echoedInput.",
+    "toolsOffered": "Each main request matches fixtures/authorization/bash-default-deny-print.json expected.toolsOffered except as specified in spr-disallowed. No request carries safeguards.",
+    "inputTypes": {
+      "Write": "fixtures/authorization/subagent-write-modes-120x40.json expected.inputTypes.Write",
+      "Read": "fixtures/terminal/composer-shell-exit-code-120x40.json expected.toolsOffered.inputTypes.Read",
+      "Edit": "fixtures/terminal/composer-shell-exit-code-120x40.json expected.toolsOffered.inputTypes.Edit"
+    },
+    "descriptionLengths": "All requests use fixtures/authorization/subagent-bash-permissions-print.json expected.descriptionLengths for the tools offered, at the paths in expected.descriptionLengthsNote."
+  },
+  "identity": {
+    "undecided": {
+      "assistantName": "The referenced file permission refusals name Claude.",
+      "settingsPath": "The project settings path uses .claude.",
+      "provider": "The comparator name, model identifiers and provider environment names belong to the measured launch."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE. {ws} and {profile} are its ws and profile directories. Windows paths use backslashes. {dummyKey} is the disposable credential, {mockPort} the mock port and {sshStub} the Git shell command for the SSH stub.",
+    "Provider arguments describe replay. Requests are numbered from one. Array indices start at zero. Ignore cache_control, volatile identifiers, usage, costs and timing. Lengths count captured Unicode characters before path substitution. The system array counts system[i].text.",
+    "Relative file names are under {ws}. File contents are UTF-8 with LF shown as \\n. A trailing slash denotes a directory. Only the named targets are compared.",
+    "stdout indices count stream-json records from zero. The absent paths are relative to the indicated user record. toolUseResultLength counts the string in tool_use_result."
+  ],
+  "coverage": "One run per case inside a command sandbox. Combined rules, interactive approval and other permission sources are not covered."
+}

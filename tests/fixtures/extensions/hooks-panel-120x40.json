@@ -1,0 +1,451 @@
+{
+  "case": "hooks-panel-120x40",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "38313e63-57de-4bce-a9db-3c90050c0781",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
+    "the environment is built from scratch: a minimal PATH (system32, Windows, Wbem, WindowsPowerShell; no git), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c10w7probeA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19160, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and C10_HOOK_LOG={home}\\hooklog, a variable only the owned hook script reads",
+    "Git for Windows is installed at its default location and is not on PATH; the comparator finds its bash there and runs every command hook with it",
+    "127.0.0.1:19160 is held by a logger that refuses every request with 403; this is the only route off the machine, so the panel has no marketplace network",
+    "the profile is seeded with completed onboarding (theme auto), the dummy key's approved tail and the trusted workspace; settings.json is {\"theme\": \"auto\"}; no --permission-mode is passed",
+    "the mock (tools/mock-provider --reply ok --target-model claude-opus-5-5 --respond \"reply:Mock reply.\") is running but nothing is submitted, so it gets no request",
+    "keys are win32-input-mode records; typed text is sent in one write; each settled snapshot is read 0.9 to 3 s after the input",
+    "Git for Windows is installed but not on PATH"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "C10_HOOK_LOG": "{home}\\hooklog",
+    "WT_SESSION": "{wtSession}"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "contributions": {
+    "workspace": {
+      ".claude/settings.json": "{\n  \"hooks\": {\n    \"SessionStart\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"bash .claude/hooks/c10-hook.sh SessionStart ok\"\n          }\n        ]\n      }\n    ],\n    \"UserPromptSubmit\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"bash .claude/hooks/c10-hook.sh UserPromptSubmit ok\"\n          }\n        ]\n      }\n    ],\n    \"PreToolUse\": [\n      {\n        \"matcher\": \"Bash\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"bash .claude/hooks/c10-hook.sh PreToolUse ok\"\n          }\n        ]\n      }\n    ],\n    \"PostToolUse\": [\n      {\n        \"matcher\": \"Bash\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"bash .claude/hooks/c10-hook.sh PostToolUse post\"\n          }\n        ]\n      }\n    ]\n  }\n}\n",
+      ".claude/hooks/c10-hook.sh": "the owned hook script of fixtures/extensions/session-start-and-prompt-submit-hooks-print.json"
+    }
+  },
+  "launches": [
+    {
+      "name": "project hooks on four events",
+      "steps": [
+        {
+          "input": {
+            "text": "/hooks"
+          },
+          "rows": {
+            "rowRange": [
+              31,
+              39
+            ],
+            "31": "  ❯ /hooks                      View hook configurations for tool events",
+            "32": "    /update-config              Change settings: hooks, permissions, environment variables",
+            "33": "    /doctor                     Health-check your setup and fix issues: installation, unused extensions, duplicated or",
+            "34": "                                bloated memory files, slow hooks, updates, permissions",
+            "35": "    /plugin-authoring           Write a mod: a live pane, view or behaviour change in Claude Code",
+            "36": "{ruleFullWidth}",
+            "37": "❯ /hooks",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              8,
+              9
+            ]
+          ]
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              19,
+              39
+            ],
+            "19": "{overlineFullWidth}",
+            "20": "  Hooks",
+            "21": "  4 hooks on 4 events",
+            "23": "  This menu is read-only. To add or change a hook, edit settings.json or ask Claude. Learn more",
+            "25": "    PreToolUse  before tool execution",
+            "26": "  ❯ [Project] bash .claude/hooks/c10-hook.sh PreToolUse ok         Bash · command",
+            "28": "    PostToolUse  after tool execution",
+            "29": "    [Project] bash .claude/hooks/c10-hook.sh PostToolUse post      Bash · command",
+            "31": "    UserPromptSubmit  when the user submits a prompt",
+            "32": "    [Project] bash .claude/hooks/c10-hook.sh UserPromptSubmit ok   command",
+            "34": "    SessionStart  when a new session is started",
+            "35": "    [Project] bash .claude/hooks/c10-hook.sh SessionStart ok       command",
+            "37": "    All events",
+            "39": "  ↑/↓ to navigate · Enter to view · Esc to close"
+          },
+          "cursorVisible": false,
+          "note": "the list groups hooks by event in the order PreToolUse, PostToolUse, UserPromptSubmit, SessionStart, not in the file's order; each row names the source [Project], the command and, right-aligned, the matcher and the hook type; 'Learn more' is a link to the vendor's hooks documentation"
+        },
+        {
+          "input": {
+            "keys": [
+              "Down"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              19,
+              39
+            ],
+            "19": "{overlineFullWidth}",
+            "20": "  Hooks",
+            "21": "  4 hooks on 4 events",
+            "23": "  This menu is read-only. To add or change a hook, edit settings.json or ask Claude. Learn more",
+            "25": "    PreToolUse  before tool execution",
+            "26": "    [Project] bash .claude/hooks/c10-hook.sh PreToolUse ok         Bash · command",
+            "28": "    PostToolUse  after tool execution",
+            "29": "  ❯ [Project] bash .claude/hooks/c10-hook.sh PostToolUse post      Bash · command",
+            "31": "    UserPromptSubmit  when the user submits a prompt",
+            "32": "    [Project] bash .claude/hooks/c10-hook.sh UserPromptSubmit ok   command",
+            "34": "    SessionStart  when a new session is started",
+            "35": "    [Project] bash .claude/hooks/c10-hook.sh SessionStart ok       command",
+            "37": "    All events",
+            "39": "  ↑/↓ to navigate · Enter to view · Esc to close"
+          },
+          "cursorVisible": false,
+          "note": "Down skips the event headings"
+        },
+        {
+          "input": {
+            "keys": [
+              "Down"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              25,
+              37
+            ],
+            "25": "    PreToolUse  before tool execution",
+            "26": "    [Project] bash .claude/hooks/c10-hook.sh PreToolUse ok         Bash · command",
+            "28": "    PostToolUse  after tool execution",
+            "29": "    [Project] bash .claude/hooks/c10-hook.sh PostToolUse post      Bash · command",
+            "31": "    UserPromptSubmit  when the user submits a prompt",
+            "32": "  ❯ [Project] bash .claude/hooks/c10-hook.sh UserPromptSubmit ok   command",
+            "34": "    SessionStart  when a new session is started",
+            "35": "    [Project] bash .claude/hooks/c10-hook.sh SessionStart ok       command",
+            "37": "    All events"
+          },
+          "cursorVisible": false
+        },
+        {
+          "input": {
+            "keys": [
+              "Up"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              25,
+              37
+            ],
+            "25": "    PreToolUse  before tool execution",
+            "26": "    [Project] bash .claude/hooks/c10-hook.sh PreToolUse ok         Bash · command",
+            "28": "    PostToolUse  after tool execution",
+            "29": "  ❯ [Project] bash .claude/hooks/c10-hook.sh PostToolUse post      Bash · command",
+            "31": "    UserPromptSubmit  when the user submits a prompt",
+            "32": "    [Project] bash .claude/hooks/c10-hook.sh UserPromptSubmit ok   command",
+            "34": "    SessionStart  when a new session is started",
+            "35": "    [Project] bash .claude/hooks/c10-hook.sh SessionStart ok       command",
+            "37": "    All events"
+          },
+          "cursorVisible": false
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              26,
+              39
+            ],
+            "26": "{overlineFullWidth}",
+            "27": "  Command hook",
+            "28": "  PostToolUse · Bash",
+            "30": "  Source:  Project settings (.claude/settings.json)",
+            "32": "  Command",
+            "33": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+            "34": "   bash .claude/hooks/c10-hook.sh PostToolUse post",
+            "35": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+            "37": "  To change or remove this hook, edit .claude\\settings.json or ask Claude.",
+            "39": "  Esc to go back"
+          },
+          "cursorVisible": false,
+          "note": "Enter opens the selected hook's detail"
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              26,
+              39
+            ],
+            "26": "{overlineFullWidth}",
+            "27": "  Command hook",
+            "28": "  PostToolUse · Bash",
+            "30": "  Source:  Project settings (.claude/settings.json)",
+            "32": "  Command",
+            "33": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+            "34": "   bash .claude/hooks/c10-hook.sh PostToolUse post",
+            "35": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+            "37": "  To change or remove this hook, edit .claude\\settings.json or ask Claude.",
+            "39": "  Esc to go back"
+          },
+          "cursorVisible": false,
+          "note": "a second Enter changes nothing"
+        },
+        {
+          "input": {
+            "keys": [
+              "Esc"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              19,
+              39
+            ],
+            "19": "{overlineFullWidth}",
+            "20": "  Hooks",
+            "21": "  4 hooks on 4 events",
+            "23": "  This menu is read-only. To add or change a hook, edit settings.json or ask Claude. Learn more",
+            "25": "    PreToolUse  before tool execution",
+            "26": "    [Project] bash .claude/hooks/c10-hook.sh PreToolUse ok         Bash · command",
+            "28": "    PostToolUse  after tool execution",
+            "29": "  ❯ [Project] bash .claude/hooks/c10-hook.sh PostToolUse post      Bash · command",
+            "31": "    UserPromptSubmit  when the user submits a prompt",
+            "32": "    [Project] bash .claude/hooks/c10-hook.sh UserPromptSubmit ok   command",
+            "34": "    SessionStart  when a new session is started",
+            "35": "    [Project] bash .claude/hooks/c10-hook.sh SessionStart ok       command",
+            "37": "    All events",
+            "39": "  ↑/↓ to navigate · Enter to view · Esc to close"
+          },
+          "cursorVisible": false,
+          "note": "back to the list with the same row selected"
+        },
+        {
+          "input": {
+            "keys": [
+              "Esc"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              9,
+              39
+            ],
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "note": "the panel closes and leaves no line in the transcript. Row 39 is timed: ' · ← for agents' follows it when the panel closed before the suffix's timer ended (normalizations, timedRowsObserved)"
+        },
+        {
+          "input": {
+            "keys": [
+              "Esc"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              9,
+              39
+            ],
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "note": "a third Esc, a separate press sent after the previous snapshot (escSpacing), on the empty composer changes nothing; row 39 follows the timed rule"
+        },
+        {
+          "input": {
+            "keys": [
+              "Esc"
+            ]
+          },
+          "rows": {
+            "rowRange": [
+              9,
+              39
+            ],
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "note": "a fourth Esc, again a separate press sent after the previous snapshot, changes nothing; row 39 follows the timed rule. Two Esc presses close together are a different input (escSpacing.doublePress)"
+        }
+      ],
+      "escSpacing": {
+        "measured": "every Esc of this launch is its own step, sent after the previous step's snapshot. Between consecutive Esc presses the driver's writes were 2105 to 2316 ms apart in the main evidence's runs, 2098 to 2144 ms in the re-measurement ed9ad429-e7b5-4c3a-80ab-1296b7811a1e and 2098 to 2118 ms in 3c622792-2ba5-4d75-a3ae-d7f200e024f3 as written; the faster runs of 3c622792-2ba5-4d75-a3ae-d7f200e024f3 sent them 1089 to 1201 ms apart, and none of these opened the Rewind panel. These are observed values, not bounds",
+        "doublePress": {
+          "input": "after the panel closed, Esc and Esc in one input, written 72 and 73 ms apart (conpty-capture gapMs 60; 73 to 101 ms in 3c622792-2ba5-4d75-a3ae-d7f200e024f3), then one Esc 2.1 s later (1393 to 2258 ms in 3c622792-2ba5-4d75-a3ae-d7f200e024f3)",
+          "rows": {
+            "rowRange": [
+              9,
+              39
+            ],
+            "34": "{overlineFullWidth}",
+            "35": "  Rewind",
+            "37": "  Nothing to rewind to yet.",
+            "39": "  Esc to cancel"
+          },
+          "cursorVisible": false,
+          "inverse": [],
+          "then": "the next Esc closes it and the empty composer returns: rows 35 to 38 as in the last step (row 35 blank) and row 39 under the timed rule (normalizations); closed before the suffix's timer ended, the Rewind panel leaves ' · ← for agents' on row 39 as the hooks panel does. Two Ctrl+C presses on that composer then exit with status 0. Two Ctrl+C presses while the Rewind panel is open do not exit: the first draws '  Press Ctrl-C again to cancel' on row 39, the second closes the panel, and the session goes on",
+          "observed": "in 3c622792-2ba5-4d75-a3ae-d7f200e024f3: e6-tty-hooks-dblesc (this input as written, two runs) agreed with the two runs of ed9ad429-e7b5-4c3a-80ab-1296b7811a1e and with this entry; e6-tty-hooks-dblesc-early (two runs) closed the hooks panel 2755 and 2784 ms after the composer's first frame and the Rewind panel at 5660 and 5462 ms, and the composer came back with the suffix (timedRowsObserved); e6-tty-hooks-dblesc-ctrlc (two runs) sent two Ctrl+C presses 479 and 478 ms apart with the Rewind panel open: the first drew '  Press Ctrl-C again to cancel', the second closed the panel, the composer was still on screen 4 s later, and two more Ctrl+C presses exited with status 0. Verifiers saw that these two presses did not end the session (26ea8902-daa8-4a1e-9f86-53da27a8dbf1, e6-tty-hooks-r1) and that the first drew '  Press Ctrl-C again to cancel' and the second closed the panel (a0a38acc-e421-49d6-819a-c857923e316a, t6-hooks-dblesc-ctrlc). The Rewind panel belongs to the session history surface and is recorded here only to tell the two inputs apart"
+        }
+      },
+      "hookRuns": [
+        "the SessionStart hook ran once at start (source startup); its output is not shown; no other hook ran"
+      ],
+      "providerRequests": 0,
+      "proxy": [
+        "CONNECT downloads.claude.ai:443 at start, refused by the logger"
+      ],
+      "exit": "two Ctrl+C presses, the second while the first one's '  Press Ctrl-C again to exit' is still on row 39 (timedEffects.ctrlCHint in fixtures/terminal/exit-paths.json: the footer is redrawn about 810 ms after the first press); exit status 0. In the runs of 3c622792-2ba5-4d75-a3ae-d7f200e024f3 the two presses were written 477 to 760 ms apart. A verifier's presses written 792 to 801 ms apart exited and 806 ms apart did not (a0a38acc-e421-49d6-819a-c857923e316a, VERIFY.md; t6-hooks run-1)"
+    }
+  ],
+  "timedRowsObserved": {
+    "evidenceId": "3c622792-2ba5-4d75-a3ae-d7f200e024f3",
+    "rule": "row 39's suffix ' · ← for agents' after the panel closes (normalizations; timedEffects.agentsSuffix in fixtures/discovery/slash-menu-120x40.json)",
+    "clock": "milliseconds after the composer's first frame: the driver's first step polls the screen every 10 ms, without waiting for output to settle, until the composer appears; the output's first '/effort' bytes came 0 to 3 ms earlier",
+    "observed": [
+      "this fixture's script and pacing (e6-tty-hooks, two runs): step 8's Esc was written 22171 and 22579 ms after the composer's first frame, and steps 8 to 10 (24286 to 28916 ms) had no suffix. In the main evidence and ed9ad429-e7b5-4c3a-80ab-1296b7811a1e the panel closed 21994 to 23096 ms after the first '/effort' bytes, also with no suffix after it",
+      "the same steps with each snapshot read about 0.9 s after its input (e6-tty-hooks-fast, two runs): step 8's Esc at 9030 and 9059 ms; the composer was back without the suffix by 10121 and 10137 ms, and steps 8 to 10 (10227 to 12644 ms) had none",
+      "the same steps read about 0.65 s after each input (e6-tty-hooks-brisk, two runs): step 8's Esc at 7079 and 7179 ms; steps 8 and 9 (8181 to 9371 ms) showed the suffix and step 10 (10373 and 10466 ms) did not",
+      "/hooks, Enter and step 8's Esc at 2756 and 3265 ms (e6-tty-hooks-quick, two runs): steps 8 to 10 (3952 to 6859 ms) showed the suffix, last seen at 9793 and 9882 ms and gone at 10008 and 10099 ms",
+      "escSpacing.doublePress: as written (e6-tty-hooks-dblesc) the panel closed at 9563 and 10075 ms and no snapshot after it showed the suffix; with the Rewind panel closed at 5462 and 5660 ms (e6-tty-hooks-dblesc-early) the composer came back with it (6653 and 6856 ms), last seen at 9869 and 9874 ms and gone at 10083 and 10090 ms",
+      "in every run the suffix showed only with the composer on screen and an empty draft, and once gone it did not return; row 35 was blank in every snapshot with the composer after the panel closed",
+      "a verifier's snapshots right after the panel closed, 6053 and 6075 ms after its own settled composer snapshot (t6-hooks-dblesc-ctrlc, t6-hooks-dblesc), and the next ones 0.8 s later showed the suffix; in its runs of the full script (t6-hooks) the snapshot after the close came at 16826 and 16840 ms and showed none (a0a38acc-e421-49d6-819a-c857923e316a, checks/footer-facts.txt)"
+    ],
+    "note": "These are observed values, not bounds. In the runs that polled the screen every 200 ms after the close (e6-tty-hooks-quick, e6-tty-hooks-dblesc-early, e6-tty-plugin-quick, e6-tty-plugin-brisk) the suffix was last seen 9787 to 9959 ms and gone from 10002 to 10176 ms after the composer's first frame. An independent check of this fixture with its own driver and the same clock, 15360612-48be-4fb2-837b-37d0aefd3da6 (VERIFY.md, runs polled every 200 ms: hooks-quick twice, hooks-brisk, hooks-dblesc-early, plugin-quick twice, plugin-brisk), saw it last at 9806 to 9959 ms and gone from 10007 to 10174 ms"
+  },
+  "entriesAfterExit": {
+    "workspace": [
+      ".claude/",
+      ".claude/hooks/",
+      ".claude/hooks/c10-hook.sh",
+      ".claude/settings.json"
+    ],
+    "profile": [
+      ".claude.json",
+      "backups/",
+      "backups/.claude.json.backup.{epochMs}",
+      "history.jsonl",
+      "session-env/",
+      "session-env/{sessionId}/",
+      "sessions/",
+      "settings.json"
+    ],
+    "profileNote": "no projects/ entry and no session file, and /hooks leaves no line in the transcript (fixtures/extensions/plugin-panel-offline-120x40.json, where /plugin does leave one, has a session file); session-env/{sessionId}/ is the SessionStart hook's folder, as in fixtures/extensions/session-start-and-prompt-submit-hooks-print.json",
+    "temporary directory": [
+      "claude/",
+      "claude/{hex16}/",
+      "claude/{hex16}/{sessionId}/",
+      "claude/{hex16}/{sessionId}/started/"
+    ],
+    "home": [
+      "hooklog/ with the SessionStart hook's .stdin and .meta"
+    ]
+  },
+  "staticReading": "the read-only notice and its 'Learn more' link to the vendor's hooks page (chunk-7wqc32pa.js)",
+  "identity": {
+    "substitutions": {
+      "projectSettingsPath": "'.claude/settings.json' and '.claude\\settings.json' in the detail become .ryuzi/settings.json (ADR 0005)",
+      "branding": "'ask Claude' names the assistant and the header follows Ryuzi's identity (ADR 0001, ADR 0003)"
+    },
+    "undecided": {
+      "hookEvents": "the event names and their descriptions are the comparator's hook vocabulary (raised in the F10 characterization)",
+      "docsLink": "the 'Learn more' target is the vendor's documentation"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in fixtures/discovery/plugin-contributions-120x40.json: {ruleFullWidth} and {overlineFullWidth} (▔ repeated to the full width).",
+    "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. inverse lists [row, from, to] cell spans drawn in reverse video inside the range; the composer's span is the drawn cursor.",
+    "Row 39's footer suffix ' · ← for agents' depends on elapsed time and follows timedEffects.agentsSuffix in fixtures/discovery/slash-menu-120x40.json; footer rows are listed without it. While the composer is on screen with an empty draft, row 39 is the listed row followed by ' · ← for agents' until the suffix's timer ends, and the listed row alone after that. The end was observed between the last snapshot that showed the suffix, 9787 to 9959 ms after the composer's first frame, and the first that did not, 10002 to 10176 ms (3c622792-2ba5-4d75-a3ae-d7f200e024f3, timedRowsObserved), and between 9806 to 9959 ms and 10007 to 10174 ms in an independent check (15360612-48be-4fb2-837b-37d0aefd3da6, VERIFY.md), both with the screen polled every 200 ms; a panel closed 21994 to 23096 ms after the first '/effort' bytes never brought it back (38313e63-57de-4bce-a9db-3c90050c0781 and ed9ad429-e7b5-4c3a-80ab-1296b7811a1e). These are observed values, not bounds. Closing the hooks panel (step 8) or the Rewind panel (escSpacing.doublePress) before then brings the suffix back; it does not return later, and a draft or an open panel never shows it. Whether the steps after the close show it therefore depends on when the panel closed; timedRowsObserved gives the times seen. Row 35 is not timed in these steps: once the panel has replaced the composer the effort notice does not return (timedEffects.effortNotice of the same fixture), so row 35 is compared blank.",
+    "Step inputs: text is typed in one write into the empty composer. then lists keys pressed after the text.",
+    "Rows 0 to 8 (the header and the auto mode notice) are the headerRows of fixtures/extensions/plugin-dir-120x40.json in every snapshot, escSpacing.doublePress included, except the logo cells during the start-up animation (headerRows.logoAnimation), and are not repeated.",
+    "{wtSession} is the fixed WT_SESSION value of the driver."
+  ],
+  "remeasure": [
+    {
+      "evidenceId": "ed9ad429-e7b5-4c3a-80ab-1296b7811a1e",
+      "cases": [
+        "project hooks on four events (e6-tty-hooks)",
+        "escSpacing.doublePress (e6-tty-hooks-dblesc)"
+      ],
+      "conditions": [
+        "the conditions, contributions and step script of this fixture, two runs (run-1 and run-2), each in a fresh probe root under its own probe directory; the refusing logger held the runner's assigned port. e6-tty-hooks-dblesc ran /hooks, Enter and Esc as here, then the double press, one Esc and two Ctrl+C presses"
+      ],
+      "observed": "the runs agreed with each other and with every step of this fixture, rows 0 to 8 included, with each Esc sent as its own step; the SessionStart hook ran once, the mock got no request, the proxy log held downloads.claude.ai only and both launches exited with status 0. The double-press runs agreed with each other on escSpacing.doublePress. No non-loopback endpoint, no Credential Manager change and no process left"
+    },
+    {
+      "evidenceId": "3c622792-2ba5-4d75-a3ae-d7f200e024f3",
+      "cases": [
+        "project hooks on four events as written (e6-tty-hooks)",
+        "the same steps read about 0.9 s and 0.65 s after each input (e6-tty-hooks-fast, e6-tty-hooks-brisk)",
+        "/hooks, Enter and the three closing Esc presses within about 6 s of the composer's first frame (e6-tty-hooks-quick)",
+        "escSpacing.doublePress as written (e6-tty-hooks-dblesc), with both panels closed early (e6-tty-hooks-dblesc-early) and with two Ctrl+C presses in place of the last Esc (e6-tty-hooks-dblesc-ctrlc)"
+      ],
+      "conditions": [
+        "the conditions and contributions of this fixture, two runs per case, each in a fresh probe root under its own probe directory; the refusing logger held the runner's assigned port. Every launch starts with a step that marks the composer's first frame (timedRowsObserved.clock); the faster cases poll the screen every 200 ms after their last step"
+      ],
+      "observed": "every step of the as-written, fast and brisk runs and steps 0, 1 and 8 to 10 of the quick runs matched this fixture under its normalizations, rows 0 to 8 included; escSpacing.doublePress and its then held in all six double-press runs. The two runs of each case agreed except the logo cells during the start-up animation. Every launch ran the SessionStart hook once, sent no provider request, connected only to the logger (downloads.claude.ai) and exited with status 0; the as-written runs left the entries of entriesAfterExit. No non-loopback endpoint, no Credential Manager change and no process left"
+    }
+  ],
+  "coverage": "Two runs in separate fresh profiles agreed on every settled snapshot's rows, cursor visibility and reverse-video spans, the exit status, the hook log, the proxy log and every directory entry except backups/ and sessions/ (ADR 0015); a re-measurement (remeasure) ran the launch twice more, and a second one ran it as written, at two faster paces and with the panel closed early (timedRowsObserved). Not covered: user, local, plugin and managed hooks in the panel, the All events view, a hook with a timeout or other options, disableAllHooks, an untrusted workspace and 80x24."
+}

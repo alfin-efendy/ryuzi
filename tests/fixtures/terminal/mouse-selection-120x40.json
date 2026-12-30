@@ -1,0 +1,3543 @@
+{
+  "case": "mouse-selection-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "2bad48ad-977d-4952-ba25-d3d44acd72fb",
+  "comparator": "Reference build 2.1.337, pin 22c67de30d21ccd5",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost with WT_SESSION set",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--permission-mode",
+    "default"
+  ],
+  "conditions": [
+    "Stock f02-27 (driver/f02_27_cases.py), one launch per case. Fresh trusted workspace and seeded profile with theme auto. Default fullscreen renderer. NO_COLOR set, so the selection is drawn in inverse video. Loopback scripted Provider.",
+    "copyOnSelect is a key of the profile's global state file (the comparator's .claude.json, Ryuzi's .ryuzi.json); 'absent' leaves it out.",
+    "Mouse reports are raw SGR 1006 input: ESC [ < button ; column ; row M for a press (button 0) or a motion with the button held (32), m for a release, and 64 or 65 for a wheel notch; column and row are one based. Every other row and column in this file is zero based. Keys are conpty-capture key names; Cmd+C is the kitty encoding ESC [ 99 ; 9 u, sent raw.",
+    "A stand-in powershell.exe first on PATH (tools/clipboard-stand-in) logged the text of every clipboard write the comparator made (it runs 'powershell -NoProfile -NonInteractive -Command ... Set-Clipboard ...' with the text on stdin); writes are given with the input step whose time they follow. No real clipboard was written.",
+    "inverse lists [row, first column, end column (exclusive)] of every inverse run but the composer's cursor cell (37, 2). notice is row 35 when it shows a copy notice, right-aligned to end two cells before the right edge. footer is row 39. Completion rows are {completion}."
+  ],
+  "prompt": "Say the words.",
+  "reply": "Alpha bravo charlie delta echo foxtrot.\n\nGolf hotel india juliet kilo lima.\n\nMike november oscar papa quebec romeo.",
+  "tallReply": {
+    "format": "Row{nn} sierra tango",
+    "lines": [
+      1,
+      60
+    ]
+  },
+  "notices": {
+    "text": "copied {n} chars to clipboard",
+    "autoCopyHint": " · turn off auto-copy in /config",
+    "hintedAutoCopies": 5,
+    "plainMs": 2000,
+    "hintedMs": 4000
+  },
+  "copyHint": " · ctrl+c to copy",
+  "cases": [
+    {
+      "name": "absent",
+      "copyOnSelect": "absent",
+      "env": {},
+      "modes": [
+        "h1000",
+        "h1002",
+        "h1003",
+        "h1006",
+        "h1000",
+        "h1002",
+        "h1003",
+        "h1006"
+      ],
+      "writeCount": 6,
+      "unattributed": [],
+      "steps": [
+        {
+          "label": "reply",
+          "after": "a pause",
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ← for agents",
+          "rows": {
+            "6": "❯ Say the words.",
+            "8": "● Alpha bravo charlie delta echo foxtrot.",
+            "10": "  Golf hotel india juliet kilo lima.",
+            "12": "  Mike november oscar papa quebec romeo.",
+            "14": "{completion}"
+          }
+        },
+        {
+          "label": "sel-press",
+          "input": {
+            "raw": "\u001b[<0;9;9M"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+        },
+        {
+          "label": "sel-drag",
+          "input": {
+            "raw": "\u001b[<32;21;9M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+        },
+        {
+          "label": "sel-down",
+          "input": {
+            "raw": "\u001b[<32;11;11M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              120
+            ],
+            [
+              10,
+              2,
+              11
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "sel-release",
+          "input": {
+            "raw": "\u001b[<0;11;11m"
+          },
+          "writes": [
+            "bravo charlie delta echo foxtrot.\n\nGolf hote"
+          ],
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              120
+            ],
+            [
+              10,
+              2,
+              11
+            ]
+          ],
+          "notice": "copied 44 chars to clipboard · turn off auto-copy in /config",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "sel-1s",
+          "after": "a pause",
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              120
+            ],
+            [
+              10,
+              2,
+              11
+            ]
+          ],
+          "notice": "copied 44 chars to clipboard · turn off auto-copy in /config",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "sel-3s",
+          "after": "a pause",
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              120
+            ],
+            [
+              10,
+              2,
+              11
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "sel-6s",
+          "after": "a pause",
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              120
+            ],
+            [
+              10,
+              2,
+              11
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "sh-left",
+          "input": {
+            "keys": [
+              "Shift+Left"
+            ]
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              120
+            ],
+            [
+              10,
+              2,
+              10
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "sh-right",
+          "input": {
+            "keys": [
+              "Shift+Right"
+            ]
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              120
+            ],
+            [
+              10,
+              2,
+              11
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "sh-up",
+          "input": {
+            "keys": [
+              "Shift+Up"
+            ]
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              11
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "sh-down",
+          "input": {
+            "keys": [
+              "Shift+Down"
+            ]
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              120
+            ],
+            [
+              10,
+              2,
+              11
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "sh-home",
+          "input": {
+            "keys": [
+              "Shift+Home"
+            ]
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              120
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "sh-end",
+          "input": {
+            "keys": [
+              "Shift+End"
+            ]
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              120
+            ],
+            [
+              10,
+              2,
+              120
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "ctrl-shift-c",
+          "input": {
+            "keys": [
+              "Ctrl+Shift+C"
+            ]
+          },
+          "writes": [
+            "bravo charlie delta echo foxtrot.\n\nGolf hotel india juliet kilo lima."
+          ],
+          "inverse": [],
+          "notice": "copied 69 chars to clipboard",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "ctrl-shift-c-3s",
+          "after": "a pause",
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "m-press",
+          "input": {
+            "raw": "\u001b[<0;9;9M"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "m-drag",
+          "input": {
+            "raw": "\u001b[<32;21;9M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "m-release",
+          "input": {
+            "raw": "\u001b[<0;21;9m"
+          },
+          "writes": [
+            "bravo charlie"
+          ],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": "copied 13 chars to clipboard · turn off auto-copy in /config",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "cmd-c",
+          "input": {
+            "raw": "\u001b[99;9u"
+          },
+          "writes": [
+            "bravo charlie"
+          ],
+          "inverse": [],
+          "notice": "copied 13 chars to clipboard",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "cmd-c-3s",
+          "after": "a pause",
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "k-press",
+          "input": {
+            "raw": "\u001b[<0;9;9M"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "k-drag",
+          "input": {
+            "raw": "\u001b[<32;21;9M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "k-release",
+          "input": {
+            "raw": "\u001b[<0;21;9m"
+          },
+          "writes": [
+            "bravo charlie"
+          ],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": "copied 13 chars to clipboard · turn off auto-copy in /config",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "ctrl-c",
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": "copied 13 chars to clipboard",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "ctrl-c-3s",
+          "after": "a pause",
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "x-press",
+          "input": {
+            "raw": "\u001b[<0;9;9M"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "x-drag",
+          "input": {
+            "raw": "\u001b[<32;21;9M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "x-release",
+          "input": {
+            "raw": "\u001b[<0;21;9m"
+          },
+          "writes": [
+            "bravo charlie"
+          ],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": "copied 13 chars to clipboard · turn off auto-copy in /config",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "esc",
+          "input": {
+            "keys": [
+              "Escape"
+            ]
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": "copied 13 chars to clipboard · turn off auto-copy in /config",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "exit-1",
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": "copied 13 chars to clipboard",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "exit-2",
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": "copied 13 chars to clipboard",
+          "footer": "  Press Ctrl-C again to exit"
+        }
+      ]
+    },
+    {
+      "name": "true",
+      "copyOnSelect": true,
+      "env": {},
+      "modes": [
+        "h1000",
+        "h1002",
+        "h1003",
+        "h1006",
+        "h1000",
+        "h1002",
+        "h1003",
+        "h1006"
+      ],
+      "writeCount": 6,
+      "unattributed": [],
+      "steps": [
+        {
+          "label": "reply",
+          "after": "a pause",
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ← for agents",
+          "rows": {
+            "6": "❯ Say the words.",
+            "8": "● Alpha bravo charlie delta echo foxtrot.",
+            "10": "  Golf hotel india juliet kilo lima.",
+            "12": "  Mike november oscar papa quebec romeo.",
+            "14": "{completion}"
+          }
+        },
+        {
+          "label": "sel-press",
+          "input": {
+            "raw": "\u001b[<0;9;9M"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+        },
+        {
+          "label": "sel-drag",
+          "input": {
+            "raw": "\u001b[<32;21;9M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+        },
+        {
+          "label": "sel-down",
+          "input": {
+            "raw": "\u001b[<32;11;11M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              120
+            ],
+            [
+              10,
+              2,
+              11
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "sel-release",
+          "input": {
+            "raw": "\u001b[<0;11;11m"
+          },
+          "writes": [
+            "bravo charlie delta echo foxtrot.\n\nGolf hote"
+          ],
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              120
+            ],
+            [
+              10,
+              2,
+              11
+            ]
+          ],
+          "notice": "copied 44 chars to clipboard",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "sel-1s",
+          "after": "a pause",
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              120
+            ],
+            [
+              10,
+              2,
+              11
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "sel-3s",
+          "after": "a pause",
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              120
+            ],
+            [
+              10,
+              2,
+              11
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "sel-6s",
+          "after": "a pause",
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              120
+            ],
+            [
+              10,
+              2,
+              11
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "sh-left",
+          "input": {
+            "keys": [
+              "Shift+Left"
+            ]
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              120
+            ],
+            [
+              10,
+              2,
+              10
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "sh-right",
+          "input": {
+            "keys": [
+              "Shift+Right"
+            ]
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              120
+            ],
+            [
+              10,
+              2,
+              11
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "sh-up",
+          "input": {
+            "keys": [
+              "Shift+Up"
+            ]
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              11
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "sh-down",
+          "input": {
+            "keys": [
+              "Shift+Down"
+            ]
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              120
+            ],
+            [
+              10,
+              2,
+              11
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "sh-home",
+          "input": {
+            "keys": [
+              "Shift+Home"
+            ]
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              120
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "sh-end",
+          "input": {
+            "keys": [
+              "Shift+End"
+            ]
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              120
+            ],
+            [
+              10,
+              2,
+              120
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "ctrl-shift-c",
+          "input": {
+            "keys": [
+              "Ctrl+Shift+C"
+            ]
+          },
+          "writes": [
+            "bravo charlie delta echo foxtrot.\n\nGolf hotel india juliet kilo lima."
+          ],
+          "inverse": [],
+          "notice": "copied 69 chars to clipboard",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "ctrl-shift-c-3s",
+          "after": "a pause",
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "m-press",
+          "input": {
+            "raw": "\u001b[<0;9;9M"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "m-drag",
+          "input": {
+            "raw": "\u001b[<32;21;9M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "m-release",
+          "input": {
+            "raw": "\u001b[<0;21;9m"
+          },
+          "writes": [
+            "bravo charlie"
+          ],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": "copied 13 chars to clipboard",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "cmd-c",
+          "input": {
+            "raw": "\u001b[99;9u"
+          },
+          "writes": [
+            "bravo charlie"
+          ],
+          "inverse": [],
+          "notice": "copied 13 chars to clipboard",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "cmd-c-3s",
+          "after": "a pause",
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "k-press",
+          "input": {
+            "raw": "\u001b[<0;9;9M"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "k-drag",
+          "input": {
+            "raw": "\u001b[<32;21;9M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "k-release",
+          "input": {
+            "raw": "\u001b[<0;21;9m"
+          },
+          "writes": [
+            "bravo charlie"
+          ],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": "copied 13 chars to clipboard",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "ctrl-c",
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": "copied 13 chars to clipboard",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "ctrl-c-3s",
+          "after": "a pause",
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "x-press",
+          "input": {
+            "raw": "\u001b[<0;9;9M"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "x-drag",
+          "input": {
+            "raw": "\u001b[<32;21;9M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "x-release",
+          "input": {
+            "raw": "\u001b[<0;21;9m"
+          },
+          "writes": [
+            "bravo charlie"
+          ],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": "copied 13 chars to clipboard",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "esc",
+          "input": {
+            "keys": [
+              "Escape"
+            ]
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "exit-1",
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": "copied 13 chars to clipboard",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "exit-2",
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": "copied 13 chars to clipboard",
+          "footer": "  Press Ctrl-C again to exit"
+        }
+      ]
+    },
+    {
+      "name": "false",
+      "copyOnSelect": false,
+      "env": {},
+      "modes": [
+        "h1000",
+        "h1002",
+        "h1003",
+        "h1006",
+        "h1000",
+        "h1002",
+        "h1003",
+        "h1006"
+      ],
+      "writeCount": 4,
+      "unattributed": [],
+      "steps": [
+        {
+          "label": "reply",
+          "after": "a pause",
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ← for agents",
+          "rows": {
+            "6": "❯ Say the words.",
+            "8": "● Alpha bravo charlie delta echo foxtrot.",
+            "10": "  Golf hotel india juliet kilo lima.",
+            "12": "  Mike november oscar papa quebec romeo.",
+            "14": "{completion}"
+          }
+        },
+        {
+          "label": "sel-press",
+          "input": {
+            "raw": "\u001b[<0;9;9M"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+        },
+        {
+          "label": "sel-drag",
+          "input": {
+            "raw": "\u001b[<32;21;9M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ctrl+c to copy"
+        },
+        {
+          "label": "sel-down",
+          "input": {
+            "raw": "\u001b[<32;11;11M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              120
+            ],
+            [
+              10,
+              2,
+              11
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ctrl+c to copy"
+        },
+        {
+          "label": "sel-release",
+          "input": {
+            "raw": "\u001b[<0;11;11m"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              120
+            ],
+            [
+              10,
+              2,
+              11
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ctrl+c to copy"
+        },
+        {
+          "label": "sel-1s",
+          "after": "a pause",
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              120
+            ],
+            [
+              10,
+              2,
+              11
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ctrl+c to copy"
+        },
+        {
+          "label": "sel-3s",
+          "after": "a pause",
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              120
+            ],
+            [
+              10,
+              2,
+              11
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ctrl+c to copy"
+        },
+        {
+          "label": "sel-6s",
+          "after": "a pause",
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              120
+            ],
+            [
+              10,
+              2,
+              11
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ctrl+c to copy"
+        },
+        {
+          "label": "sh-left",
+          "input": {
+            "keys": [
+              "Shift+Left"
+            ]
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              120
+            ],
+            [
+              10,
+              2,
+              10
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ctrl+c to copy"
+        },
+        {
+          "label": "sh-right",
+          "input": {
+            "keys": [
+              "Shift+Right"
+            ]
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              120
+            ],
+            [
+              10,
+              2,
+              11
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ctrl+c to copy"
+        },
+        {
+          "label": "sh-up",
+          "input": {
+            "keys": [
+              "Shift+Up"
+            ]
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              11
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ctrl+c to copy"
+        },
+        {
+          "label": "sh-down",
+          "input": {
+            "keys": [
+              "Shift+Down"
+            ]
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              120
+            ],
+            [
+              10,
+              2,
+              11
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ctrl+c to copy"
+        },
+        {
+          "label": "sh-home",
+          "input": {
+            "keys": [
+              "Shift+Home"
+            ]
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              120
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ctrl+c to copy"
+        },
+        {
+          "label": "sh-end",
+          "input": {
+            "keys": [
+              "Shift+End"
+            ]
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              120
+            ],
+            [
+              9,
+              2,
+              120
+            ],
+            [
+              10,
+              2,
+              120
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ctrl+c to copy"
+        },
+        {
+          "label": "ctrl-shift-c",
+          "input": {
+            "keys": [
+              "Ctrl+Shift+C"
+            ]
+          },
+          "writes": [
+            "bravo charlie delta echo foxtrot.\n\nGolf hotel india juliet kilo lima."
+          ],
+          "inverse": [],
+          "notice": "copied 69 chars to clipboard",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "ctrl-shift-c-3s",
+          "after": "a pause",
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "m-press",
+          "input": {
+            "raw": "\u001b[<0;9;9M"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "m-drag",
+          "input": {
+            "raw": "\u001b[<32;21;9M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ctrl+c to copy"
+        },
+        {
+          "label": "m-release",
+          "input": {
+            "raw": "\u001b[<0;21;9m"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ctrl+c to copy"
+        },
+        {
+          "label": "cmd-c",
+          "input": {
+            "raw": "\u001b[99;9u"
+          },
+          "writes": [
+            "bravo charlie"
+          ],
+          "inverse": [],
+          "notice": "copied 13 chars to clipboard",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "cmd-c-3s",
+          "after": "a pause",
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "k-press",
+          "input": {
+            "raw": "\u001b[<0;9;9M"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "k-drag",
+          "input": {
+            "raw": "\u001b[<32;21;9M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ctrl+c to copy"
+        },
+        {
+          "label": "k-release",
+          "input": {
+            "raw": "\u001b[<0;21;9m"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ctrl+c to copy"
+        },
+        {
+          "label": "ctrl-c",
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "writes": [
+            "bravo charlie"
+          ],
+          "inverse": [],
+          "notice": "copied 13 chars to clipboard",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "ctrl-c-3s",
+          "after": "a pause",
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "x-press",
+          "input": {
+            "raw": "\u001b[<0;9;9M"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "x-drag",
+          "input": {
+            "raw": "\u001b[<32;21;9M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ctrl+c to copy"
+        },
+        {
+          "label": "x-release",
+          "input": {
+            "raw": "\u001b[<0;21;9m"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ctrl+c to copy"
+        },
+        {
+          "label": "esc",
+          "input": {
+            "keys": [
+              "Escape"
+            ]
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ctrl+c to copy"
+        },
+        {
+          "label": "exit-1",
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "writes": [
+            "bravo charlie"
+          ],
+          "inverse": [],
+          "notice": "copied 13 chars to clipboard",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "exit-2",
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": "copied 13 chars to clipboard",
+          "footer": "  Press Ctrl-C again to exit"
+        }
+      ]
+    },
+    {
+      "name": "clicks",
+      "copyOnSelect": "absent",
+      "env": {},
+      "modes": [
+        "h1000",
+        "h1002",
+        "h1003",
+        "h1006"
+      ],
+      "writeCount": 5,
+      "unattributed": [],
+      "steps": [
+        {
+          "label": "reply",
+          "after": "a pause",
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ← for agents",
+          "rows": {
+            "6": "❯ Say the words.",
+            "8": "● Alpha bravo charlie delta echo foxtrot.",
+            "10": "  Golf hotel india juliet kilo lima.",
+            "12": "  Mike november oscar papa quebec romeo.",
+            "14": "{completion}"
+          }
+        },
+        {
+          "label": "double",
+          "input": {
+            "raw": "\u001b[<0;17;9M\u001b[<0;17;9m\u001b[<0;17;9M\u001b[<0;17;9m"
+          },
+          "writes": [
+            "charlie"
+          ],
+          "inverse": [
+            [
+              8,
+              14,
+              21
+            ]
+          ],
+          "notice": "copied 7 chars to clipboard · turn off auto-copy in /config",
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+        },
+        {
+          "label": "double-2s",
+          "after": "a pause",
+          "inverse": [
+            [
+              8,
+              14,
+              21
+            ]
+          ],
+          "notice": "copied 7 chars to clipboard · turn off auto-copy in /config",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "triple",
+          "input": {
+            "raw": "\u001b[<0;13;11M\u001b[<0;13;11m\u001b[<0;13;11M\u001b[<0;13;11m\u001b[<0;13;11M\u001b[<0;13;11m"
+          },
+          "writes": [
+            "Golf hotel india juliet kilo lima."
+          ],
+          "inverse": [
+            [
+              10,
+              2,
+              120
+            ]
+          ],
+          "notice": "copied 34 chars to clipboard · turn off auto-copy in /config",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "triple-2s",
+          "after": "a pause",
+          "inverse": [
+            [
+              10,
+              2,
+              120
+            ]
+          ],
+          "notice": "copied 34 chars to clipboard · turn off auto-copy in /config",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "click-clear",
+          "input": {
+            "raw": "\u001b[<0;31;13M\u001b[<0;31;13m"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "t-press",
+          "input": {
+            "raw": "\u001b[<0;9;9M"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "t-drag",
+          "input": {
+            "raw": "\u001b[<32;21;9M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "t-release",
+          "input": {
+            "raw": "\u001b[<0;21;9m"
+          },
+          "writes": [
+            "bravo charlie"
+          ],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": "copied 13 chars to clipboard · turn off auto-copy in /config",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "type-x",
+          "input": {
+            "keys": [
+              "x"
+            ]
+          },
+          "writes": [],
+          "inverse": [
+            [
+              37,
+              3,
+              4
+            ]
+          ],
+          "notice": "copied 13 chars to clipboard · turn off auto-copy in /config",
+          "footer": "  ⏸ manual mode on"
+        },
+        {
+          "label": "bs",
+          "input": {
+            "keys": [
+              "Backspace"
+            ]
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "e-press",
+          "input": {
+            "raw": "\u001b[<0;9;9M"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "e-drag",
+          "input": {
+            "raw": "\u001b[<32;21;9M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "e-release",
+          "input": {
+            "raw": "\u001b[<0;21;9m"
+          },
+          "writes": [
+            "bravo charlie"
+          ],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": "copied 13 chars to clipboard · turn off auto-copy in /config",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "esc",
+          "input": {
+            "keys": [
+              "Escape"
+            ]
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": "copied 13 chars to clipboard · turn off auto-copy in /config",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "w-press",
+          "input": {
+            "raw": "\u001b[<0;9;9M"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "w-drag",
+          "input": {
+            "raw": "\u001b[<32;21;9M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "w-release",
+          "input": {
+            "raw": "\u001b[<0;21;9m"
+          },
+          "writes": [
+            "bravo charlie"
+          ],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": "copied 13 chars to clipboard · turn off auto-copy in /config",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "wheel",
+          "input": {
+            "raw": "\u001b[<64;31;21M\u001b[<64;31;21M\u001b[<64;31;21M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": "copied 13 chars to clipboard · turn off auto-copy in /config",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "exit-1",
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": "copied 13 chars to clipboard",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "exit-2",
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": "copied 13 chars to clipboard",
+          "footer": "  Press Ctrl-C again to exit"
+        }
+      ]
+    },
+    {
+      "name": "limit",
+      "copyOnSelect": "absent",
+      "env": {},
+      "modes": [
+        "h1000",
+        "h1002",
+        "h1003",
+        "h1006",
+        "h1000",
+        "h1002",
+        "h1003",
+        "h1006",
+        "h1000",
+        "h1002",
+        "h1003",
+        "h1006",
+        "h1000",
+        "h1002",
+        "h1003",
+        "h1006",
+        "h1000",
+        "h1002",
+        "h1003",
+        "h1006",
+        "h1000",
+        "h1002",
+        "h1003",
+        "h1006",
+        "h1000",
+        "h1002",
+        "h1003",
+        "h1006",
+        "h1000",
+        "h1002",
+        "h1003",
+        "h1006",
+        "l1006",
+        "l1003",
+        "l1002",
+        "l1000",
+        "l1016",
+        "l1006",
+        "l1003",
+        "l1002",
+        "l1000",
+        "l1016"
+      ],
+      "writeCount": 7,
+      "unattributed": [],
+      "steps": [
+        {
+          "label": "reply",
+          "after": "a pause",
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ← for agents",
+          "rows": {
+            "6": "❯ Say the words.",
+            "8": "● Alpha bravo charlie delta echo foxtrot.",
+            "10": "  Golf hotel india juliet kilo lima.",
+            "12": "  Mike november oscar papa quebec romeo.",
+            "14": "{completion}"
+          }
+        },
+        {
+          "label": "c1-press",
+          "input": {
+            "raw": "\u001b[<0;9;9M"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+        },
+        {
+          "label": "c1-drag",
+          "input": {
+            "raw": "\u001b[<32;21;9M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+        },
+        {
+          "label": "c1-release",
+          "input": {
+            "raw": "\u001b[<0;21;9m"
+          },
+          "writes": [
+            "bravo charlie"
+          ],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": "copied 13 chars to clipboard · turn off auto-copy in /config",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "c1-5s",
+          "after": "a pause",
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "c2-press",
+          "input": {
+            "raw": "\u001b[<0;9;9M"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "c2-drag",
+          "input": {
+            "raw": "\u001b[<32;21;9M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "c2-release",
+          "input": {
+            "raw": "\u001b[<0;21;9m"
+          },
+          "writes": [
+            "bravo charlie"
+          ],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": "copied 13 chars to clipboard · turn off auto-copy in /config",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "c2-5s",
+          "after": "a pause",
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "c3-press",
+          "input": {
+            "raw": "\u001b[<0;9;9M"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "c3-drag",
+          "input": {
+            "raw": "\u001b[<32;21;9M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "c3-release",
+          "input": {
+            "raw": "\u001b[<0;21;9m"
+          },
+          "writes": [
+            "bravo charlie"
+          ],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": "copied 13 chars to clipboard · turn off auto-copy in /config",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "c3-5s",
+          "after": "a pause",
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "c4-press",
+          "input": {
+            "raw": "\u001b[<0;9;9M"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "c4-drag",
+          "input": {
+            "raw": "\u001b[<32;21;9M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "c4-release",
+          "input": {
+            "raw": "\u001b[<0;21;9m"
+          },
+          "writes": [
+            "bravo charlie"
+          ],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": "copied 13 chars to clipboard · turn off auto-copy in /config",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "c4-5s",
+          "after": "a pause",
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "c5-press",
+          "input": {
+            "raw": "\u001b[<0;9;9M"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "c5-drag",
+          "input": {
+            "raw": "\u001b[<32;21;9M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "c5-release",
+          "input": {
+            "raw": "\u001b[<0;21;9m"
+          },
+          "writes": [
+            "bravo charlie"
+          ],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": "copied 13 chars to clipboard · turn off auto-copy in /config",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "c5-5s",
+          "after": "a pause",
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "c6-press",
+          "input": {
+            "raw": "\u001b[<0;9;9M"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "c6-drag",
+          "input": {
+            "raw": "\u001b[<32;21;9M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "c6-release",
+          "input": {
+            "raw": "\u001b[<0;21;9m"
+          },
+          "writes": [
+            "bravo charlie"
+          ],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": "copied 13 chars to clipboard",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "c6-5s",
+          "after": "a pause",
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "c7-press",
+          "input": {
+            "raw": "\u001b[<0;9;9M"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "c7-drag",
+          "input": {
+            "raw": "\u001b[<32;21;9M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "c7-release",
+          "input": {
+            "raw": "\u001b[<0;21;9m"
+          },
+          "writes": [
+            "bravo charlie"
+          ],
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": "copied 13 chars to clipboard",
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "c7-5s",
+          "after": "a pause",
+          "inverse": [
+            [
+              8,
+              8,
+              21
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "clear",
+          "input": {
+            "raw": "\u001b[<0;31;13M\u001b[<0;31;13m"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        {
+          "label": "exit-1",
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  Press Ctrl-C again to exit"
+        },
+        {
+          "label": "exit-2",
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": ""
+        }
+      ]
+    },
+    {
+      "name": "vars-none",
+      "copyOnSelect": "absent",
+      "env": {},
+      "modes": [
+        "h1000",
+        "h1002",
+        "h1003",
+        "h1006",
+        "l1006",
+        "l1003",
+        "l1002",
+        "l1000",
+        "l1016",
+        "l1006",
+        "l1003",
+        "l1002",
+        "l1000",
+        "l1016"
+      ],
+      "writeCount": 1,
+      "unattributed": [],
+      "steps": [
+        {
+          "label": "reply",
+          "after": "a pause",
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ← for agents",
+          "rows": {
+            "4": "  Row32 sierra tango",
+            "6": "  Row34 sierra tango",
+            "8": "  Row36 sierra tango",
+            "20": "  Row48 sierra tango",
+            "30": "  Row58 sierra tango",
+            "32": "  Row60 sierra tango",
+            "34": "{completion}"
+          }
+        },
+        {
+          "label": "d-press",
+          "input": {
+            "raw": "\u001b[<0;5;21M"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ← for agents",
+          "rows": {
+            "20": "  Row48 sierra tango",
+            "30": "  Row58 sierra tango",
+            "34": "{completion}"
+          }
+        },
+        {
+          "label": "d-drag",
+          "input": {
+            "raw": "\u001b[<32;13;23M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              20,
+              4,
+              120
+            ],
+            [
+              21,
+              2,
+              120
+            ],
+            [
+              22,
+              2,
+              13
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ← for agents",
+          "rows": {
+            "20": "  Row48 sierra tango",
+            "30": "  Row58 sierra tango",
+            "34": "{completion}"
+          }
+        },
+        {
+          "label": "d-release",
+          "input": {
+            "raw": "\u001b[<0;13;23m"
+          },
+          "writes": [
+            "w48 sierra tango\nRow49 sierra tango\nRow50 sierr"
+          ],
+          "inverse": [
+            [
+              20,
+              4,
+              120
+            ],
+            [
+              21,
+              2,
+              120
+            ],
+            [
+              22,
+              2,
+              13
+            ]
+          ],
+          "notice": "copied 47 chars to clipboard · turn off auto-copy in /config",
+          "footer": "  ⏸ manual mode on · ? for shortcuts",
+          "rows": {
+            "20": "  Row48 sierra tango",
+            "30": "  Row58 sierra tango",
+            "34": "{completion}"
+          }
+        },
+        {
+          "label": "d-2s",
+          "after": "a pause",
+          "inverse": [
+            [
+              20,
+              4,
+              120
+            ],
+            [
+              21,
+              2,
+              120
+            ],
+            [
+              22,
+              2,
+              13
+            ]
+          ],
+          "notice": "copied 47 chars to clipboard · turn off auto-copy in /config",
+          "footer": "  ⏸ manual mode on · ? for shortcuts",
+          "rows": {
+            "20": "  Row48 sierra tango",
+            "30": "  Row58 sierra tango",
+            "34": "{completion}"
+          }
+        },
+        {
+          "label": "wheel",
+          "input": {
+            "raw": "\u001b[<64;31;21M\u001b[<64;31;21M\u001b[<64;31;21M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              25,
+              4,
+              120
+            ],
+            [
+              26,
+              2,
+              120
+            ],
+            [
+              27,
+              2,
+              13
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts",
+          "rows": {
+            "20": "  Row43 sierra tango",
+            "30": "  Row53 sierra tango",
+            "34": "  Row57 sierra tango"
+          }
+        },
+        {
+          "label": "wheel-down",
+          "input": {
+            "raw": "\u001b[<65;31;21M\u001b[<65;31;21M\u001b[<65;31;21M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              20,
+              4,
+              120
+            ],
+            [
+              21,
+              2,
+              120
+            ],
+            [
+              22,
+              2,
+              13
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts",
+          "rows": {
+            "20": "  Row48 sierra tango",
+            "30": "  Row58 sierra tango",
+            "34": "{completion}"
+          }
+        },
+        {
+          "label": "clear",
+          "input": {
+            "raw": "\u001b[<0;61;37M\u001b[<0;61;37m"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts",
+          "rows": {
+            "20": "  Row48 sierra tango",
+            "30": "  Row58 sierra tango",
+            "34": "{completion}"
+          }
+        },
+        {
+          "label": "exit-1",
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  Press Ctrl-C again to exit",
+          "rows": {
+            "20": "  Row48 sierra tango",
+            "30": "  Row58 sierra tango",
+            "34": "{completion}"
+          }
+        },
+        {
+          "label": "exit-2",
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "",
+          "rows": {
+            "20": "",
+            "30": "",
+            "34": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "vars-off",
+      "copyOnSelect": "absent",
+      "env": {
+        "CLAUDE_CODE_DISABLE_MOUSE": "1"
+      },
+      "modes": [
+        "l1006",
+        "l1003",
+        "l1002",
+        "l1000",
+        "l1016",
+        "l1006",
+        "l1003",
+        "l1002",
+        "l1000",
+        "l1016"
+      ],
+      "writeCount": 1,
+      "unattributed": [],
+      "steps": [
+        {
+          "label": "reply",
+          "after": "a pause",
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ← for agents",
+          "rows": {
+            "4": "  Row32 sierra tango",
+            "6": "  Row34 sierra tango",
+            "8": "  Row36 sierra tango",
+            "20": "  Row48 sierra tango",
+            "30": "  Row58 sierra tango",
+            "32": "  Row60 sierra tango",
+            "34": "{completion}"
+          }
+        },
+        {
+          "label": "d-press",
+          "input": {
+            "raw": "\u001b[<0;5;21M"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ← for agents",
+          "rows": {
+            "20": "  Row48 sierra tango",
+            "30": "  Row58 sierra tango",
+            "34": "{completion}"
+          }
+        },
+        {
+          "label": "d-drag",
+          "input": {
+            "raw": "\u001b[<32;13;23M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              20,
+              4,
+              120
+            ],
+            [
+              21,
+              2,
+              120
+            ],
+            [
+              22,
+              2,
+              13
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ← for agents",
+          "rows": {
+            "20": "  Row48 sierra tango",
+            "30": "  Row58 sierra tango",
+            "34": "{completion}"
+          }
+        },
+        {
+          "label": "d-release",
+          "input": {
+            "raw": "\u001b[<0;13;23m"
+          },
+          "writes": [
+            "w48 sierra tango\nRow49 sierra tango\nRow50 sierr"
+          ],
+          "inverse": [
+            [
+              20,
+              4,
+              120
+            ],
+            [
+              21,
+              2,
+              120
+            ],
+            [
+              22,
+              2,
+              13
+            ]
+          ],
+          "notice": "copied 47 chars to clipboard · turn off auto-copy in /config",
+          "footer": "  ⏸ manual mode on · ? for shortcuts",
+          "rows": {
+            "20": "  Row48 sierra tango",
+            "30": "  Row58 sierra tango",
+            "34": "{completion}"
+          }
+        },
+        {
+          "label": "d-2s",
+          "after": "a pause",
+          "inverse": [
+            [
+              20,
+              4,
+              120
+            ],
+            [
+              21,
+              2,
+              120
+            ],
+            [
+              22,
+              2,
+              13
+            ]
+          ],
+          "notice": "copied 47 chars to clipboard · turn off auto-copy in /config",
+          "footer": "  ⏸ manual mode on · ? for shortcuts",
+          "rows": {
+            "20": "  Row48 sierra tango",
+            "30": "  Row58 sierra tango",
+            "34": "{completion}"
+          }
+        },
+        {
+          "label": "wheel",
+          "input": {
+            "raw": "\u001b[<64;31;21M\u001b[<64;31;21M\u001b[<64;31;21M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              25,
+              4,
+              120
+            ],
+            [
+              26,
+              2,
+              120
+            ],
+            [
+              27,
+              2,
+              13
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts",
+          "rows": {
+            "20": "  Row43 sierra tango",
+            "30": "  Row53 sierra tango",
+            "34": "  Row57 sierra tango"
+          }
+        },
+        {
+          "label": "wheel-down",
+          "input": {
+            "raw": "\u001b[<65;31;21M\u001b[<65;31;21M\u001b[<65;31;21M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              20,
+              4,
+              120
+            ],
+            [
+              21,
+              2,
+              120
+            ],
+            [
+              22,
+              2,
+              13
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts",
+          "rows": {
+            "20": "  Row48 sierra tango",
+            "30": "  Row58 sierra tango",
+            "34": "{completion}"
+          }
+        },
+        {
+          "label": "clear",
+          "input": {
+            "raw": "\u001b[<0;61;37M\u001b[<0;61;37m"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts",
+          "rows": {
+            "20": "  Row48 sierra tango",
+            "30": "  Row58 sierra tango",
+            "34": "{completion}"
+          }
+        },
+        {
+          "label": "exit-1",
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  Press Ctrl-C again to exit",
+          "rows": {
+            "20": "  Row48 sierra tango",
+            "30": "  Row58 sierra tango",
+            "34": "{completion}"
+          }
+        },
+        {
+          "label": "exit-2",
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "",
+          "rows": {
+            "20": "",
+            "30": "",
+            "34": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "vars-clicks",
+      "copyOnSelect": "absent",
+      "env": {
+        "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1"
+      },
+      "modes": [
+        "h1000",
+        "h1006",
+        "l1006",
+        "l1003",
+        "l1002",
+        "l1000",
+        "l1016",
+        "l1006",
+        "l1003",
+        "l1002",
+        "l1000",
+        "l1016"
+      ],
+      "writeCount": 0,
+      "unattributed": [],
+      "steps": [
+        {
+          "label": "reply",
+          "after": "a pause",
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ← for agents",
+          "rows": {
+            "4": "  Row32 sierra tango",
+            "6": "  Row34 sierra tango",
+            "8": "  Row36 sierra tango",
+            "20": "  Row48 sierra tango",
+            "30": "  Row58 sierra tango",
+            "32": "  Row60 sierra tango",
+            "34": "{completion}"
+          }
+        },
+        {
+          "label": "d-press",
+          "input": {
+            "raw": "\u001b[<0;5;21M"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ← for agents",
+          "rows": {
+            "20": "  Row48 sierra tango",
+            "30": "  Row58 sierra tango",
+            "34": "{completion}"
+          }
+        },
+        {
+          "label": "d-drag",
+          "input": {
+            "raw": "\u001b[<32;13;23M"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ← for agents",
+          "rows": {
+            "20": "  Row48 sierra tango",
+            "30": "  Row58 sierra tango",
+            "34": "{completion}"
+          }
+        },
+        {
+          "label": "d-release",
+          "input": {
+            "raw": "\u001b[<0;13;23m"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts",
+          "rows": {
+            "20": "  Row48 sierra tango",
+            "30": "  Row58 sierra tango",
+            "34": "{completion}"
+          }
+        },
+        {
+          "label": "d-2s",
+          "after": "a pause",
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts",
+          "rows": {
+            "20": "  Row48 sierra tango",
+            "30": "  Row58 sierra tango",
+            "34": "{completion}"
+          }
+        },
+        {
+          "label": "wheel",
+          "input": {
+            "raw": "\u001b[<64;31;21M\u001b[<64;31;21M\u001b[<64;31;21M"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts",
+          "rows": {
+            "20": "  Row43 sierra tango",
+            "30": "  Row53 sierra tango",
+            "34": "  Row57 sierra tango                           Jump to bottom (ctrl+End) ↓"
+          }
+        },
+        {
+          "label": "wheel-down",
+          "input": {
+            "raw": "\u001b[<65;31;21M\u001b[<65;31;21M\u001b[<65;31;21M"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts",
+          "rows": {
+            "20": "  Row48 sierra tango",
+            "30": "  Row58 sierra tango",
+            "34": "{completion}"
+          }
+        },
+        {
+          "label": "clear",
+          "input": {
+            "raw": "\u001b[<0;61;37M\u001b[<0;61;37m"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts",
+          "rows": {
+            "20": "  Row48 sierra tango",
+            "30": "  Row58 sierra tango",
+            "34": "{completion}"
+          }
+        },
+        {
+          "label": "exit-1",
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  Press Ctrl-C again to exit",
+          "rows": {
+            "20": "  Row48 sierra tango",
+            "30": "  Row58 sierra tango",
+            "34": "{completion}"
+          }
+        },
+        {
+          "label": "exit-2",
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "",
+          "rows": {
+            "20": "",
+            "30": "",
+            "34": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "vars-false-clicks",
+      "copyOnSelect": "absent",
+      "env": {
+        "CLAUDE_CODE_DISABLE_MOUSE": "0",
+        "CLAUDE_CODE_DISABLE_MOUSE_CLICKS": "1"
+      },
+      "modes": [
+        "h1000",
+        "h1002",
+        "h1003",
+        "h1006",
+        "l1006",
+        "l1003",
+        "l1002",
+        "l1000",
+        "l1016",
+        "l1006",
+        "l1003",
+        "l1002",
+        "l1000",
+        "l1016"
+      ],
+      "writeCount": 1,
+      "unattributed": [],
+      "steps": [
+        {
+          "label": "reply",
+          "after": "a pause",
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ← for agents",
+          "rows": {
+            "4": "  Row32 sierra tango",
+            "6": "  Row34 sierra tango",
+            "8": "  Row36 sierra tango",
+            "20": "  Row48 sierra tango",
+            "30": "  Row58 sierra tango",
+            "32": "  Row60 sierra tango",
+            "34": "{completion}"
+          }
+        },
+        {
+          "label": "d-press",
+          "input": {
+            "raw": "\u001b[<0;5;21M"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ← for agents",
+          "rows": {
+            "20": "  Row48 sierra tango",
+            "30": "  Row58 sierra tango",
+            "34": "{completion}"
+          }
+        },
+        {
+          "label": "d-drag",
+          "input": {
+            "raw": "\u001b[<32;13;23M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              20,
+              4,
+              120
+            ],
+            [
+              21,
+              2,
+              120
+            ],
+            [
+              22,
+              2,
+              13
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts · ← for agents",
+          "rows": {
+            "20": "  Row48 sierra tango",
+            "30": "  Row58 sierra tango",
+            "34": "{completion}"
+          }
+        },
+        {
+          "label": "d-release",
+          "input": {
+            "raw": "\u001b[<0;13;23m"
+          },
+          "writes": [
+            "w48 sierra tango\nRow49 sierra tango\nRow50 sierr"
+          ],
+          "inverse": [
+            [
+              20,
+              4,
+              120
+            ],
+            [
+              21,
+              2,
+              120
+            ],
+            [
+              22,
+              2,
+              13
+            ]
+          ],
+          "notice": "copied 47 chars to clipboard · turn off auto-copy in /config",
+          "footer": "  ⏸ manual mode on · ? for shortcuts",
+          "rows": {
+            "20": "  Row48 sierra tango",
+            "30": "  Row58 sierra tango",
+            "34": "{completion}"
+          }
+        },
+        {
+          "label": "d-2s",
+          "after": "a pause",
+          "inverse": [
+            [
+              20,
+              4,
+              120
+            ],
+            [
+              21,
+              2,
+              120
+            ],
+            [
+              22,
+              2,
+              13
+            ]
+          ],
+          "notice": "copied 47 chars to clipboard · turn off auto-copy in /config",
+          "footer": "  ⏸ manual mode on · ? for shortcuts",
+          "rows": {
+            "20": "  Row48 sierra tango",
+            "30": "  Row58 sierra tango",
+            "34": "{completion}"
+          }
+        },
+        {
+          "label": "wheel",
+          "input": {
+            "raw": "\u001b[<64;31;21M\u001b[<64;31;21M\u001b[<64;31;21M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              25,
+              4,
+              120
+            ],
+            [
+              26,
+              2,
+              120
+            ],
+            [
+              27,
+              2,
+              13
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts",
+          "rows": {
+            "20": "  Row43 sierra tango",
+            "30": "  Row53 sierra tango",
+            "34": "  Row57 sierra tango"
+          }
+        },
+        {
+          "label": "wheel-down",
+          "input": {
+            "raw": "\u001b[<65;31;21M\u001b[<65;31;21M\u001b[<65;31;21M"
+          },
+          "writes": [],
+          "inverse": [
+            [
+              20,
+              4,
+              120
+            ],
+            [
+              21,
+              2,
+              120
+            ],
+            [
+              22,
+              2,
+              13
+            ]
+          ],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts",
+          "rows": {
+            "20": "  Row48 sierra tango",
+            "30": "  Row58 sierra tango",
+            "34": "{completion}"
+          }
+        },
+        {
+          "label": "clear",
+          "input": {
+            "raw": "\u001b[<0;61;37M\u001b[<0;61;37m"
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  ⏸ manual mode on · ? for shortcuts",
+          "rows": {
+            "20": "  Row48 sierra tango",
+            "30": "  Row58 sierra tango",
+            "34": "{completion}"
+          }
+        },
+        {
+          "label": "exit-1",
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "  Press Ctrl-C again to exit",
+          "rows": {
+            "20": "  Row48 sierra tango",
+            "30": "  Row58 sierra tango",
+            "34": "{completion}"
+          }
+        },
+        {
+          "label": "exit-2",
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ]
+          },
+          "writes": [],
+          "inverse": [],
+          "notice": null,
+          "footer": "",
+          "rows": {
+            "20": "",
+            "30": "",
+            "34": ""
+          }
+        }
+      ]
+    }
+  ],
+  "coverage": [
+    "Recorded at 120x40 in the fullscreen renderer: a press, two motions and a release over reply text; double and triple clicks; Shift with Left, Right, Up, Down, Home and End; Ctrl+Shift+C, Cmd+C (kitty encoding) and Ctrl+C with a selection; clearing by a click, by typing and by Esc (Esc leaves the selection); copyOnSelect absent, true and false; seven automatic copies in one Session (the auto-copy hint shows on the first five); the mouse variables CLAUDE_CODE_DISABLE_MOUSE=1, CLAUDE_CODE_DISABLE_MOUSE_CLICKS=1, and CLAUDE_CODE_DISABLE_MOUSE=0 with CLAUDE_CODE_DISABLE_MOUSE_CLICKS=1, each against a 60-row reply with a drag and three wheel notches each way.",
+    "The harness writes the reports whatever mouse modes the program set. With CLAUDE_CODE_DISABLE_MOUSE=1 the comparator sets no mouse mode, and the reports it still reads select, copy and scroll; with CLAUDE_CODE_DISABLE_MOUSE_CLICKS=1 it sets 1000 and 1006 only, ignores the press, motion and release, and scrolls on the wheel. A defined CLAUDE_CODE_DISABLE_MOUSE wins over CLAUDE_CODE_DISABLE_MOUSE_CLICKS (chunk-2h7h8xbz.js aF). The limit and four vars cases capture two resets of the four modes and 1016 at exit. The other cases end before a reset is captured. Idle pauses affect how often the comparator sets the modes again.",
+    "Ctrl+C with a selection that copyOnSelect already copied clears it and shows the notice again without a second write; a selection changed after its copy (Shift keys) is written again by Ctrl+C or Ctrl+Shift+C (chunk-xxmeht65.js bXt, chunk-7efwbsvy.js). The notice of an automatic copy lasts 4000 ms while it carries the auto-copy hint and 2000 ms otherwise (chunk-xxmeht65.js _Ar, timeoutMs).",
+    "Source only, not recorded: two presses count as a double click within 500 ms and one cell (chunk-jejvrp4j.js GJt, ys; the recorded clicks were sent in one write); a double click on a link selects the link (yx); a word is a run of letters, digits and _/.-+~ and backslash or of other non-space characters (pT, Bu); a Shift+Up or Shift+Down at the screen's edge scrolls the transcript (chunk-7efwbsvy.js so). Not recorded: selections over the header, the prompt row, tool rows or the composer; a drag past the screen; Alt held on the press; Shift+Left or Shift+Right across a line edge; the auto-copy hint in a later Session (it counts per Session here).",
+    "Source only. A motion in the pressed cell alone leaves no selection. Shift+Left and Shift+Right cross a row boundary (chunk-jejvrp4j.js dx and moveSelectionFocus). The copy notice counts graphemes (chunk-xxmeht65.js _Ar and chunk-598skg2w.js Yye). The Scroll actions also apply in the detailed transcript (chunk-7efwbsvy.js selection:extendLeft and selection:copy).",
+    "The wheel steps compare the 'Jump to bottom' hint, hidden with a selection in vars-none and visible without one in vars-clicks.",
+    "Not compared here: the right side of row 35 and the '← for agents' item of row 39 when no copy notice shows (the effort indicator and that item change on their own about ten seconds after the reply, and the wheel brings the effort indicator back); the rows a wheel notch scrolls (five for three notches here, ticket 50). No classic renderer, 80x24 or Windows Terminal claim."
+  ]
+}

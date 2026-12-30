@@ -1,0 +1,385 @@
+{
+  "case": "plugin-cache-name-forms-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "b0c917cd-d508-495b-a651-26391a0b2b7b",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped, stdin closed at once",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Offline in a command sandbox on 2026-12-15. HOME and USERPROFILE are {home}, APPDATA and LOCALAPPDATA are under AppData, and TEMP and TMP share {home}\\temp. Each variant has a fresh home, profile, workspace, AppData and temporary directory. Launches within a variant share them and start in {ws}. No -p, --model or keystrokes.",
+    "The .claude.json backup contains only projects[{wsFwd}].hasTrustDialogAccepted true. PATH contains system32, Windows, Wbem and WindowsPowerShell. Both proxy variables point at the dead loopback proxy.",
+    "provider.args lists case-supplied options. The mock process command line was not captured. The specified reply applies only to title requests. No requests were recorded.",
+    "Seed JSON uses two-space indentation, LF and no final newline unless given as literal bytes. Case settings and contributions override the defaults. No other settings or plugin records are seeded.",
+    "Each variant starts with the marketplace known. The two plugin names match in the marketplace entry and plugin manifest. The dotted variant also changes the marketplace name and both profile keys. The source stays ./plugins/c10-plugin."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [],
+    "reply": "ok",
+    "queue": []
+  },
+  "contributions": {
+    "market": "as in fixtures/extensions/plugin-marketplace-project-install-bytes-print.json#/contributions/market",
+    "known": {
+      "plugins/known_marketplaces.json": "{\n  \"c10-market\": {\n    \"source\": {\n      \"source\": \"directory\",\n      \"path\": \"{ws}\\\\market\"\n    },\n    \"installLocation\": \"{ws}\\\\market\",\n    \"lastUpdated\": \"{seedTime}\"\n  }\n}",
+      "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"extraKnownMarketplaces\": {\n    \"c10-market\": {\n      \"source\": {\n        \"source\": \"directory\",\n        \"path\": \"{ws}\\\\market\"\n      }\n    }\n  }\n}"
+    }
+  },
+  "argv": [
+    "plugin",
+    "install",
+    "c10-plugin@c10-market",
+    "--scope",
+    "user"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "cache-name-ver-plus-build",
+      "contributions": {
+        "marketplace": "c10-market",
+        "plugin": "c10-plugin",
+        "version": "1.0.0+build"
+      },
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/1/stdoutUtf8",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "installed": {
+          "key": "c10-plugin@c10-market",
+          "version": "1.0.0+build",
+          "cache": "c10-market/c10-plugin/1.0.0-build"
+        }
+      }
+    },
+    {
+      "name": "cache-name-ver-1-2-3",
+      "contributions": {
+        "marketplace": "c10-market",
+        "plugin": "c10-plugin",
+        "version": "1.2.3"
+      },
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/1/stdoutUtf8",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "installed": {
+          "key": "c10-plugin@c10-market",
+          "version": "1.2.3",
+          "cache": "c10-market/c10-plugin/1.2.3"
+        }
+      }
+    },
+    {
+      "name": "cache-name-ver-dotdot-fwd",
+      "contributions": {
+        "marketplace": "c10-market",
+        "plugin": "c10-plugin",
+        "version": "../../x/y"
+      },
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/1/stdoutUtf8",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "installed": {
+          "key": "c10-plugin@c10-market",
+          "version": "../../x/y",
+          "cache": "c10-market/c10-plugin/..-..-x-y"
+        }
+      }
+    },
+    {
+      "name": "cache-name-ver-dotdot-back",
+      "contributions": {
+        "marketplace": "c10-market",
+        "plugin": "c10-plugin",
+        "version": "..\\..\\escaped"
+      },
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/1/stdoutUtf8",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "installed": {
+          "key": "c10-plugin@c10-market",
+          "version": "..\\..\\escaped",
+          "cache": "c10-market/c10-plugin/..-..-escaped"
+        }
+      }
+    },
+    {
+      "name": "cache-name-ver-dotdot",
+      "contributions": {
+        "marketplace": "c10-market",
+        "plugin": "c10-plugin",
+        "version": ".."
+      },
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/1/stdoutUtf8",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "installed": {
+          "key": "c10-plugin@c10-market",
+          "version": "..",
+          "cache": "c10-market/c10-plugin/-"
+        }
+      }
+    },
+    {
+      "name": "cache-name-ver-omitted",
+      "contributions": {
+        "marketplace": "c10-market",
+        "plugin": "c10-plugin",
+        "versionOmitted": true
+      },
+      "argv": [
+        "plugin",
+        "install",
+        "c10-plugin@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/1/stdoutUtf8",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "installed": {
+          "key": "c10-plugin@c10-market",
+          "version": "unknown",
+          "cache": "c10-market/c10-plugin/unknown"
+        }
+      }
+    },
+    {
+      "name": "cache-name-dotted",
+      "contributions": {
+        "marketplace": "my.market",
+        "plugin": "c10.plugin",
+        "version": "1.0.0"
+      },
+      "argv": [
+        "plugin",
+        "install",
+        "c10.plugin@my.market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "Installing plugin \"c10.plugin@my.market\"...√ Successfully installed plugin: c10.plugin@my.market (scope: user)\n",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "installed": {
+          "key": "c10.plugin@my.market",
+          "version": "1.0.0",
+          "cache": "my-market/c10-plugin/1.0.0"
+        }
+      }
+    },
+    {
+      "name": "cache-name-pname-plus",
+      "contributions": {
+        "marketplace": "c10-market",
+        "plugin": "c10+plugin",
+        "version": "1.0.0"
+      },
+      "argv": [
+        "plugin",
+        "install",
+        "c10+plugin@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "Installing plugin \"c10+plugin@c10-market\"...\n",
+        "stderr": {
+          "line": 1,
+          "length": 356,
+          "prefix": "× Failed to install plugin \"c10+plugin@c10-market\": Plugin \"c10+plugin@c10-market\" cannot be installed, because its id is invalid",
+          "omitted": {
+            "offset": [
+              129,
+              356
+            ],
+            "length": 227,
+            "markers": [
+              "plugin@marketplace"
+            ]
+          }
+        },
+        "exitCode": 1,
+        "userSettings": "unchanged, enabledPlugins absent",
+        "installedPlugins": "absent",
+        "cache": "absent"
+      }
+    },
+    {
+      "name": "cache-name-pname-fwd",
+      "contributions": {
+        "marketplace": "c10-market",
+        "plugin": "c10/plugin",
+        "version": "1.0.0"
+      },
+      "argv": [
+        "plugin",
+        "install",
+        "c10/plugin@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "Installing plugin \"c10/plugin@c10-market\"...\n",
+        "stderr": {
+          "line": 1,
+          "length": 356,
+          "prefix": "× Failed to install plugin \"c10/plugin@c10-market\": Plugin \"c10/plugin@c10-market\" cannot be installed, because its id is invalid",
+          "omitted": {
+            "offset": [
+              129,
+              356
+            ],
+            "length": 227,
+            "markers": [
+              "plugin@marketplace"
+            ]
+          }
+        },
+        "exitCode": 1,
+        "userSettings": "unchanged, enabledPlugins absent",
+        "installedPlugins": "absent",
+        "cache": "absent"
+      }
+    },
+    {
+      "name": "cache-name-pname-back",
+      "contributions": {
+        "marketplace": "c10-market",
+        "plugin": "c10\\plugin",
+        "version": "1.0.0"
+      },
+      "argv": [
+        "plugin",
+        "install",
+        "c10\\plugin@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "Installing plugin \"c10\\plugin@c10-market\"...\n",
+        "stderr": {
+          "line": 1,
+          "length": 356,
+          "prefix": "× Failed to install plugin \"c10\\plugin@c10-market\": Plugin \"c10\\plugin@c10-market\" cannot be installed, because its id is invalid",
+          "omitted": {
+            "offset": [
+              129,
+              356
+            ],
+            "length": 227,
+            "markers": [
+              "plugin@marketplace"
+            ]
+          }
+        },
+        "exitCode": 1,
+        "userSettings": "unchanged, enabledPlugins absent",
+        "installedPlugins": "absent",
+        "cache": "absent"
+      }
+    },
+    {
+      "name": "cache-name-pname-dotdot",
+      "contributions": {
+        "marketplace": "c10-market",
+        "plugin": "c10..plugin",
+        "version": "1.0.0"
+      },
+      "argv": [
+        "plugin",
+        "install",
+        "c10..plugin@c10-market",
+        "--scope",
+        "user"
+      ],
+      "expect": {
+        "stdoutUtf8": "Installing plugin \"c10..plugin@c10-market\"...√ Successfully installed plugin: c10..plugin@c10-market (scope: user)\n",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "installed": {
+          "key": "c10..plugin@c10-market",
+          "version": "1.0.0",
+          "cache": "c10-market/c10--plugin/1.0.0"
+        }
+      }
+    }
+  ],
+  "expected": {
+    "installed": "One user record as in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/afterPrep/profile/1 with the key and version given in installed. The cache field is the directory under plugins/cache/ and supplies the installPath suffix. Each holds a copy of .claude-plugin/plugin.json. The matching enabledPlugins key is true.",
+    "requests": [],
+    "network": "no non-loopback endpoint observed",
+    "processes": "no leftover process recorded"
+  },
+  "identity": {
+    "substitutions": {
+      "pluginFiles": ".claude-plugin/ becomes .ryuzi-plugin/ in manifest paths (ADR 0046)",
+      "profile": "CLAUDE_CONFIG_DIR, .claude.json and CLAUDE_CODE_DISABLE_CLAUDE_MDS (ADR 0004)"
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {profileDir} its profile subdirectory and {ws} its ws subdirectory, with backslashes. {wsFwd} uses forward slashes. Backslashes in JSON file contents are escaped.",
+    "{dummyKey} replaces the API key, {mockPort} and {proxyPort} the loopback ports and {sshStub} the shell and SSH stub paths in GIT_SSH_COMMAND.",
+    "Line numbers start at 1. Lengths and half-open offsets count characters before path substitution, excluding LF. Each nonempty stream ends in LF. References use zero-based array indices.",
+    "{seedTime} is the fixed UTC start of 2026-01-01 in ISO format with millisecond precision."
+  ],
+  "coverage": "F10. cache-name-forms had 11 variants with one run each. No cross-run comparison. These are observed names and versions only. No other cache naming rule was measured."
+}

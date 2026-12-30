@@ -1,0 +1,71 @@
+{
+  "case": "large-stdin",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "2544c91b-30a8-4020-9bee-a3a37ad19819",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "the conditions of fixtures/print/input-and-value-errors.json: fresh profile, workspace, home and temporary directories per run under a probe root on another drive, the home directory being the workspace's parent and also holding the profile, app data and temporary directories; no directory from the workspace up to the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; environment built from scratch with a PATH of the Windows system folders only, which hold no git; telemetry, nonessential traffic and updates disabled; color disabled",
+    "dummy API key; ANTHROPIC_BASE_URL at the loopback recording mock (tools/mock-provider) replying 'Mock reply.'; ANTHROPIC_MODEL=claude-opus-5-5; project instruction-file discovery disabled (CLAUDE_CODE_DISABLE_CLAUDE_MDS=1)",
+    "git egress guard set although no git is on PATH: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a stub that logs its arguments and exits 255; the stub logged nothing",
+    "HTTPS_PROXY and HTTP_PROXY at a refusing logger on the node's assigned loopback port; NO_PROXY=127.0.0.1,localhost. The logger recorded no connection in any run, and a 25 ms sample of the TCP table showed only the loopback connection to the mock",
+    "argv ['-p']; stdout and stderr piped and read to their end; a writer thread writes stdin in 64 KiB writes from the start, then closes it",
+    "the process shares the harness's console and starts suspended inside a job object; every run created one process and left none"
+  ],
+  "stdinContent": {
+    "ascii": "the 64-byte line '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_' and LF, repeated and cut to the stated byte count",
+    "euro": "U+20AC repeated: three UTF-8 bytes and one UTF-16 unit per character"
+  },
+  "cases": [
+    {
+      "stdin": "1,000,000 ASCII bytes; 2,000,000 ASCII bytes; 1,000,000 x U+20AC (3,000,000 bytes)",
+      "expect": {
+        "stdoutUtf8": "Mock reply.\n",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 1,
+        "promptBlock": "the whole stdin, unchanged, as the last user text block (1,000,000, 2,000,000 and 1,000,000 characters)",
+        "entriesAfterExit": "those of fixtures/print/stdin-text.json, with the file-watch probe under the timed rule of fixtures/print/file-watch-probe-timing.json"
+      },
+      "observedExitMs": "527-616"
+    },
+    {
+      "stdin": "3,000,000; 4,000,000; 10,000,000 and 10,485,760 ASCII bytes; 3,500,000 x U+20AC (10,500,000 bytes)",
+      "expect": {
+        "stdoutUtf8": "Prompt is too long\n",
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "entriesAfterExit": "those of fixtures/print/stdin-text.json, the session file included, with the file-watch probe under the timed rule of fixtures/print/file-watch-probe-timing.json"
+      },
+      "observedExitMs": "513-1559",
+      "note": "stdin is accepted, but the comparator's own estimate of the request stops it before it is sent: the text on stdout, as for other API errors in text mode, and no connection to the mock. The 3,500,000-character case is 10,500,000 bytes, over 10 MiB, and still reaches this check: the stdin limit counts characters"
+    },
+    {
+      "stdin": "10,485,761 ASCII bytes; 100,000,000 ASCII bytes",
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "Error: piped stdin input exceeds 10MB. Pass large content as a file path in your prompt instead.\n",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "entriesAfterExit": { "profile": [".claude.json", "backups/", "backups/.claude.json.backup.{epochMs}"] }
+      },
+      "observedExitMs": "262-319",
+      "note": "the read stops as soon as the decoded text would pass 10,485,760 characters, and the process exits without reading the rest: for 100,000,000 bytes the writer got a broken pipe after 10,551,296 bytes in both runs. Only the global configuration and its backup exist, as for the start-up checks; no sessions/ and no claude/ in the temporary directory"
+    }
+  ],
+  "limits": {
+    "stdin": "10,485,760 characters (UTF-16 units of the UTF-8-decoded text): 10,485,760 ASCII bytes pass it and 10,485,761 do not. The message says 10MB",
+    "beforeSending": "with claude-opus-5-5, between 2,000,000 and 3,000,000 characters of this text; not narrowed further. 1,000,000 three-byte characters pass where 3,000,000 ASCII bytes do not, so the estimate follows characters, not UTF-8 bytes"
+  },
+  "staticReading": "The stdin reader decodes UTF-8 and adds each chunk to the text; when the text would pass 10485760 characters it stops listening and exits with the 10MB message (status 1). The pre-send check estimates the request's tokens from its length and the model's bytes-per-token figure and, when that estimate reaches the model's blocking limit, records an invalid-request error with the text 'Prompt is too long' instead of sending. The model's figures come from the comparator's built-in catalog.",
+  "forRyuzi": "An earlier ticket's unverified stdin size limit (ticket 20): the comparator refuses stdin above 10,485,760 characters with the stderr line above and exit 1, before any session or temporary entry. The pre-send 'Prompt is too long' threshold depends on the comparator's model catalog, which ADR 0001 does not give Ryuzi; it is recorded, not prescribed.",
+  "identity": "Neither message names a product.",
+  "normalizations": [
+    "{epochMs} is the backup's time stamp in ms since the Unix epoch.",
+    "Profile entries are the comparator's own layout under its configuration directory (ADR 0001, ADR 0004); compare the workspace, home and temporary-directory effects, with claude/ named ryuzi/ (ADR 0019).",
+    "Times count from the harness's process-creation call, include start-up, and are observed minimum-maximum values over both runs, not compared bounds."
+  ],
+  "coverage": "Ten stdin sizes, twice each in fresh profiles; the runs agreed on stdout, stderr, exit status, request count, the prompt block and the directory listings. Not covered: the exact pre-send threshold, other models, JSON and stream-json output with large input, a large prompt argument, and a large stdin joined to a prompt argument."
+}

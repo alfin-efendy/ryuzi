@@ -1,0 +1,504 @@
+{
+  "case": "nonbreaking-cells-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "4e89bab0-3c60-4b76-852e-b67690fd6cd7",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["--permission-mode", "default", "--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "conditions": [
+    "Fresh home, onboarded profile, trusted workspace and temporary directory per launch. Offline inside a command sandbox. The initial profile settings.json holds {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"} with no permission rules.",
+    "The environment, loopback mock and dead proxy follow authorization/batch-no-escape-120x40.json conditions[1..3]. Wait for the composer, then idle 1500 ms. Exit with Ctrl+C twice.",
+    "Seed {ws}\\edit.txt with SPACE_OLD\\n and {home}\\outside\\read.txt with SPACE_READ\\n (LF). Wait 800 ms after typing, 1000 ms after the question wait and 1500 ms after Escape.",
+    "Main request tools, title handling, reminder and description lengths as in authorization/batch-no-escape-120x40.json expected.providerRequests. The next main request replays the preceding reply. Queued scripts beyond the main request count are unused."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse", "--queue-events", "queue-3.sse"]
+  },
+  "steps": [
+    {
+      "input": null,
+      "label": "EMPTY"
+    },
+    {
+      "input": {
+        "text": "SPACE_PROMPT"
+      },
+      "label": "TYPED"
+    },
+    {
+      "input": {
+        "keys": ["Enter"]
+      },
+      "label": "SPACE_ASK"
+    },
+    {
+      "input": {
+        "keys": ["Escape"]
+      },
+      "label": "SPACE_DENIED"
+    },
+    {
+      "input": {
+        "text": "SPACE_NEXT",
+        "keys": ["Enter"]
+      },
+      "label": "space-next"
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C", "Ctrl+C"]
+      },
+      "exitCode": 0
+    }
+  ],
+  "cases": [
+    {
+      "name": "nbc-bash",
+      "provider": {
+        "scripts": [
+          {
+            "messageId": "msg_toolu_nbc_bash_1",
+            "tool": "Bash",
+            "id": "toolu_nbc_bash_1",
+            "input": {
+              "command": "mkdir spacing",
+              "description": "SPACE_BASH"
+            }
+          },
+          {
+            "messageId": "msg_nbc_bash_2",
+            "text": "SPACE_DONE"
+          },
+          {
+            "messageId": "msg_nbc_bash_3",
+            "text": "SPACE_EXTRA"
+          }
+        ]
+      },
+      "rows": {
+        "SPACE_ASK": {
+          "9": "  ⎿  $ mkdir spacing"
+        },
+        "SPACE_DENIED": {
+          "9": "  ⎿ \u00a0$ mkdir spacing",
+          "10": "  ⎿ \u00a0Interrupted · What should Claude do instead?"
+        }
+      },
+      "cells": {
+        "SPACE_DENIED": {
+          "10": "U+0020 U+0020 U+23BF U+0020 U+00A0 U+0049"
+        }
+      },
+      "expect": {
+        "requests": 2,
+        "order": "title, main, title, main",
+        "characters": {
+          "system[2].text": 7370,
+          "messages[1]": 10359,
+          "titles": [
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 213,
+              "markers": ["SPACE_PROMPT"]
+            },
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 211,
+              "markers": ["SPACE_NEXT"]
+            }
+          ]
+        },
+        "results": [
+          {
+            "request": 2,
+            "message": 3,
+            "block": 0,
+            "tool_use_id": "toolu_nbc_bash_1",
+            "type": "tool_result",
+            "content": "authorization/grep-glob-default-mode-120x40.json expected.rejection",
+            "characters": 225,
+            "is_error": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "nbc-read",
+      "provider": {
+        "scripts": [
+          {
+            "messageId": "msg_toolu_nbc_read_1",
+            "tool": "Read",
+            "id": "toolu_nbc_read_1",
+            "input": {
+              "file_path": "{home}\\outside\\read.txt"
+            }
+          },
+          {
+            "messageId": "msg_nbc_read_2",
+            "text": "SPACE_DONE"
+          },
+          {
+            "messageId": "msg_nbc_read_3",
+            "text": "SPACE_EXTRA"
+          }
+        ]
+      },
+      "rows": {
+        "SPACE_ASK": {
+          "9": "  ⎿  ~\\outside\\read.txt"
+        },
+        "SPACE_DENIED": {
+          "9": "  ⎿ \u00a0Interrupted · What should Claude do instead?"
+        }
+      },
+      "cells": {
+        "SPACE_ASK": {
+          "9": "U+0020 U+0020 U+23BF U+0020 U+0020 U+007E"
+        },
+        "SPACE_DENIED": {
+          "9": "U+0020 U+0020 U+23BF U+0020 U+00A0 U+0049"
+        }
+      },
+      "expect": {
+        "requests": 2,
+        "order": "title, main, title, main",
+        "characters": {
+          "system[2].text": 7370,
+          "messages[1]": 10359,
+          "titles": [
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 213,
+              "markers": ["SPACE_PROMPT"]
+            },
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 211,
+              "markers": ["SPACE_NEXT"]
+            }
+          ]
+        },
+        "results": [
+          {
+            "request": 2,
+            "message": 3,
+            "block": 0,
+            "tool_use_id": "toolu_nbc_read_1",
+            "type": "tool_result",
+            "content": "authorization/grep-glob-default-mode-120x40.json expected.rejection",
+            "characters": 225,
+            "is_error": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "nbc-glob",
+      "provider": {
+        "scripts": [
+          {
+            "messageId": "msg_toolu_nbc_glob_1",
+            "tool": "Glob",
+            "id": "toolu_nbc_glob_1",
+            "input": {
+              "path": "{home}\\outside",
+              "pattern": "*.txt"
+            }
+          },
+          {
+            "messageId": "msg_nbc_glob_2",
+            "text": "SPACE_DONE"
+          },
+          {
+            "messageId": "msg_nbc_glob_3",
+            "text": "SPACE_EXTRA"
+          }
+        ]
+      },
+      "rows": {
+        "SPACE_ASK": {
+          "9": "  ⎿  \"*.txt\""
+        },
+        "SPACE_DENIED": {
+          "9": "  ⎿ \u00a0Interrupted · What should Claude do instead?"
+        }
+      },
+      "cells": {
+        "SPACE_ASK": {
+          "9": "U+0020 U+0020 U+23BF U+0020 U+0020 U+0022"
+        },
+        "SPACE_DENIED": {
+          "9": "U+0020 U+0020 U+23BF U+0020 U+00A0 U+0049"
+        }
+      },
+      "expect": {
+        "requests": 2,
+        "order": "title, main, title, main",
+        "characters": {
+          "system[2].text": 7370,
+          "messages[1]": 10359,
+          "titles": [
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 213,
+              "markers": ["SPACE_PROMPT"]
+            },
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 211,
+              "markers": ["SPACE_NEXT"]
+            }
+          ]
+        },
+        "results": [
+          {
+            "request": 2,
+            "message": 3,
+            "block": 0,
+            "tool_use_id": "toolu_nbc_glob_1",
+            "type": "tool_result",
+            "content": "authorization/grep-glob-default-mode-120x40.json expected.rejection",
+            "characters": 225,
+            "is_error": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "nbc-grep",
+      "provider": {
+        "scripts": [
+          {
+            "messageId": "msg_toolu_nbc_grep_1",
+            "tool": "Grep",
+            "id": "toolu_nbc_grep_1",
+            "input": {
+              "path": "{home}\\outside",
+              "pattern": "SPACE_READ"
+            }
+          },
+          {
+            "messageId": "msg_nbc_grep_2",
+            "text": "SPACE_DONE"
+          },
+          {
+            "messageId": "msg_nbc_grep_3",
+            "text": "SPACE_EXTRA"
+          }
+        ]
+      },
+      "rows": {
+        "SPACE_ASK": {
+          "9": "  ⎿  \"SPACE_READ\""
+        },
+        "SPACE_DENIED": {
+          "9": "  ⎿ \u00a0Interrupted · What should Claude do instead?"
+        }
+      },
+      "cells": {
+        "SPACE_ASK": {
+          "9": "U+0020 U+0020 U+23BF U+0020 U+0020 U+0022"
+        },
+        "SPACE_DENIED": {
+          "9": "U+0020 U+0020 U+23BF U+0020 U+00A0 U+0049"
+        }
+      },
+      "expect": {
+        "requests": 2,
+        "order": "title, main, title, main",
+        "characters": {
+          "system[2].text": 7370,
+          "messages[1]": 10359,
+          "titles": [
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 213,
+              "markers": ["SPACE_PROMPT"]
+            },
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 211,
+              "markers": ["SPACE_NEXT"]
+            }
+          ]
+        },
+        "results": [
+          {
+            "request": 2,
+            "message": 3,
+            "block": 0,
+            "tool_use_id": "toolu_nbc_grep_1",
+            "type": "tool_result",
+            "content": "authorization/grep-glob-default-mode-120x40.json expected.rejection",
+            "characters": 225,
+            "is_error": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "nbc-edit",
+      "provider": {
+        "scripts": [
+          {
+            "messageId": "msg_toolu_nbc_edit_1",
+            "tool": "Edit",
+            "id": "toolu_nbc_edit_1",
+            "input": {
+              "file_path": "{ws}\\edit.txt",
+              "old_string": "SPACE_OLD",
+              "new_string": "SPACE_NEW"
+            }
+          },
+          {
+            "messageId": "msg_nbc_edit_2",
+            "text": "SPACE_DONE"
+          },
+          {
+            "messageId": "msg_nbc_edit_3",
+            "text": "SPACE_EXTRA"
+          }
+        ]
+      },
+      "rows": {
+        "SPACE_ASK": {},
+        "SPACE_DENIED": {
+          "9": "  ⎿ \u00a0Rejected update to edit.txt"
+        }
+      },
+      "cells": {
+        "SPACE_ASK": {},
+        "SPACE_DENIED": {
+          "9": "U+0020 U+0020 U+23BF U+0020 U+00A0 U+0052"
+        }
+      },
+      "expect": {
+        "requests": 2,
+        "order": "title, main, title, main",
+        "characters": {
+          "system[2].text": 7370,
+          "messages[1]": 10359,
+          "titles": [
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 213,
+              "markers": ["SPACE_PROMPT"]
+            },
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 211,
+              "markers": ["SPACE_NEXT"]
+            }
+          ]
+        },
+        "results": [
+          {
+            "request": 2,
+            "message": 3,
+            "block": 0,
+            "tool_use_id": "toolu_nbc_edit_1",
+            "type": "tool_result",
+            "content": "authorization/grep-glob-default-mode-120x40.json expected.rejection",
+            "characters": 225,
+            "is_error": true
+          }
+        ],
+        "replay": "Request 2 messages[2].content[0].input prepends replace_all false (boolean)."
+      }
+    },
+    {
+      "name": "nbc-write",
+      "provider": {
+        "scripts": [
+          {
+            "messageId": "msg_toolu_nbc_write_1",
+            "tool": "Write",
+            "id": "toolu_nbc_write_1",
+            "input": {
+              "file_path": "{ws}\\space.txt",
+              "content": "SPACE_WRITE\n"
+            }
+          },
+          {
+            "messageId": "msg_nbc_write_2",
+            "text": "SPACE_DONE"
+          },
+          {
+            "messageId": "msg_nbc_write_3",
+            "text": "SPACE_EXTRA"
+          }
+        ]
+      },
+      "rows": {
+        "SPACE_ASK": {},
+        "SPACE_DENIED": {
+          "9": "  ⎿ \u00a0Rejected write to space.txt"
+        }
+      },
+      "cells": {
+        "SPACE_ASK": {},
+        "SPACE_DENIED": {
+          "9": "U+0020 U+0020 U+23BF U+0020 U+00A0 U+0052"
+        }
+      },
+      "expect": {
+        "requests": 2,
+        "order": "title, main, title, main",
+        "characters": {
+          "system[2].text": 7372,
+          "messages[1]": 10360,
+          "titles": [
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 213,
+              "markers": ["SPACE_PROMPT"]
+            },
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 211,
+              "markers": ["SPACE_NEXT"]
+            }
+          ]
+        },
+        "results": [
+          {
+            "request": 2,
+            "message": 3,
+            "block": 0,
+            "tool_use_id": "toolu_nbc_write_1",
+            "type": "tool_result",
+            "content": "authorization/grep-glob-default-mode-120x40.json expected.rejection",
+            "characters": 225,
+            "is_error": true
+          }
+        ]
+      }
+    }
+  ],
+  "expected": {
+    "rule": "See authorization/plan-dialog-no-auto-outcomes-120x40.json nbspCells.observed for EMPTY and TYPED row 37, SPACE_ASK rows 6 and 35, SPACE_DENIED rows 6 and 37 and both Bash command rows at 9. The Read, Glob and Grep prompts have U+0020 in column 4 of row 9. After Escape, Read, Glob, Grep, Edit and Write have U+00A0 there.",
+    "providerRequests": "Main request 2 carries the call at messages[2].content[0] and the rejection, authorization/grep-glob-default-mode-120x40.json expected.marker and SPACE_NEXT at messages[3].content[0..2].",
+    "workspaceAfterExit": ["edit.txt"],
+    "editTxtBytesUtf8": "SPACE_OLD\n"
+  },
+  "identity": {
+    "decided": {
+      "assistantName": "Claude in SPACE_DENIED row 10 for Bash and row 9 for Read, Glob and Grep follows authorization/grep-glob-default-mode-120x40.json identity.decided.assistantName."
+    }
+  },
+  "normalizations": [
+    "The workspace {ws} is {home}\\ws and {profile} is {home}\\profile. {home} replaces the run directory in Windows paths. {dummyKey}, {mockPort}, {proxyPort} and {wtSession} replace the credential, loopback ports and WT_SESSION value.",
+    "Rows, columns, messages and blocks count from zero. Only selected settled rows are listed. Keep U+00A0. Main requests count from one, excluding titles. Character counts precede path substitution. Ignore cache_control.",
+    "cells gives up to the first six recorded code points on each row without padding. Empty row maps mean no ⎿ row. The leading tilde in the Read row is literal."
+  ],
+  "coverage": "One run each of nbc-bash, nbc-read, nbc-glob, nbc-grep, nbc-edit and nbc-write. Only Escape at the permission question was measured. No final sibling file comparison."
+}

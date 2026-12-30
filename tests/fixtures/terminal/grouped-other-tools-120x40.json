@@ -1,0 +1,5489 @@
+{
+  "case": "grouped-other-tools-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "946c2c92-6504-4bbb-8e25-1b4705986bf5",
+  "platform": "Windows",
+  "host": "conpty-capture 0.1.0 on the Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+  ],
+  "stdinUtf8": null,
+  "conditions": [
+    "Measured 2026-12-24 (the host's clock) through the comparator harness (case file f02_119_cases.py, label f02-119; the pin the smoke check printed: 22c67de30d21ccd5). Each run has its own home, profile, temporary directory and trusted workspace (ws, under the run folder). The profile is onboarded.",
+    "CLAUDE_CODE_ENABLE_TODO_TOOLS=true offers the Task tools, which the Model claude-opus-5-5 is not offered by default.",
+    "The running and classic-running variants hold the TaskCreate call with a PreToolUse hook that runs 'sleep 8'.",
+    "Run command: pwsh -NoProfile -File stock-run.ps1 -Dir stock/f02-119 -File driver/f02_119_cases.py -Case <variant>. The comparator ran only against the loopback mock Provider; no run left a process or made a connection beyond 127.0.0.1."
+  ],
+  "provider": {
+    "tool": "pymock.py",
+    "args": [
+      "--port",
+      "{mockPort}",
+      "--log",
+      "{out}\\mock.jsonl",
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "{providerPlan}"
+    ]
+  },
+  "workspaceFiles": {
+    "sample.txt": "alpha\nneedle one\nbeta\n",
+    ".claude/skills/probe-skill/SKILL.md": "---\nname: probe-skill\ndescription: A probe skill.\n---\nSay PROBE.\n"
+  },
+  "scripts": {
+    "one": [
+      {
+        "toolUse": {
+          "id": "toolu_f02119_a1",
+          "name": "TaskCreate",
+          "input": {
+            "subject": "Alpha task",
+            "description": "Probe the sample"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_a1",
+          "text": "ONE-DONE"
+        },
+        "heldMs": 7000
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_a2",
+          "name": "Read",
+          "input": {
+            "file_path": "{workspace}\\sample.txt"
+          }
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_a3",
+          "name": "TaskList",
+          "input": {}
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_a4",
+          "name": "Read",
+          "input": {
+            "file_path": "{workspace}\\sample.txt"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_a2",
+          "text": "BETWEEN-DONE"
+        },
+        "heldMs": 7000
+      }
+    ],
+    "classic": [
+      {
+        "toolUse": {
+          "id": "toolu_f02119_a1",
+          "name": "TaskCreate",
+          "input": {
+            "subject": "Alpha task",
+            "description": "Probe the sample"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_a1",
+          "text": "ONE-DONE"
+        },
+        "heldMs": 7000
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_a2",
+          "name": "Read",
+          "input": {
+            "file_path": "{workspace}\\sample.txt"
+          }
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_a3",
+          "name": "TaskList",
+          "input": {}
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_a4",
+          "name": "Read",
+          "input": {
+            "file_path": "{workspace}\\sample.txt"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_a2",
+          "text": "BETWEEN-DONE"
+        },
+        "heldMs": 7000
+      }
+    ],
+    "two": [
+      {
+        "toolUse": {
+          "id": "toolu_f02119_b1",
+          "name": "TaskCreate",
+          "input": {
+            "subject": "Alpha task",
+            "description": "Probe the sample"
+          }
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_b2",
+          "name": "TaskCreate",
+          "input": {
+            "subject": "Beta task",
+            "description": "Probe the sample"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_b1",
+          "text": "SAME-DONE"
+        },
+        "heldMs": 7000
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_b3",
+          "name": "TaskList",
+          "input": {}
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_b4",
+          "name": "TaskGet",
+          "input": {
+            "taskId": "1"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_b2",
+          "text": "TWO-DONE"
+        },
+        "heldMs": 7000
+      },
+      {
+        "toolUses": [
+          {
+            "id": "toolu_f02119_b5",
+            "name": "Read",
+            "input": {
+              "file_path": "{workspace}\\sample.txt"
+            }
+          },
+          {
+            "id": "toolu_f02119_b6",
+            "name": "TaskList",
+            "input": {}
+          },
+          {
+            "id": "toolu_f02119_b7",
+            "name": "TaskCreate",
+            "input": {
+              "subject": "Gamma task",
+              "description": "Probe the sample"
+            }
+          }
+        ]
+      },
+      {
+        "text": {
+          "id": "msg_f02119_b4",
+          "text": "TOGETHER-DONE"
+        },
+        "heldMs": 7000
+      }
+    ],
+    "classic-two": [
+      {
+        "toolUse": {
+          "id": "toolu_f02119_b1",
+          "name": "TaskCreate",
+          "input": {
+            "subject": "Alpha task",
+            "description": "Probe the sample"
+          }
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_b2",
+          "name": "TaskCreate",
+          "input": {
+            "subject": "Beta task",
+            "description": "Probe the sample"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_b1",
+          "text": "SAME-DONE"
+        },
+        "heldMs": 7000
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_b3",
+          "name": "TaskList",
+          "input": {}
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_b4",
+          "name": "TaskGet",
+          "input": {
+            "taskId": "1"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_b2",
+          "text": "TWO-DONE"
+        },
+        "heldMs": 7000
+      },
+      {
+        "toolUses": [
+          {
+            "id": "toolu_f02119_b5",
+            "name": "Read",
+            "input": {
+              "file_path": "{workspace}\\sample.txt"
+            }
+          },
+          {
+            "id": "toolu_f02119_b6",
+            "name": "TaskList",
+            "input": {}
+          },
+          {
+            "id": "toolu_f02119_b7",
+            "name": "TaskCreate",
+            "input": {
+              "subject": "Gamma task",
+              "description": "Probe the sample"
+            }
+          }
+        ]
+      },
+      {
+        "text": {
+          "id": "msg_f02119_b4",
+          "text": "TOGETHER-DONE"
+        },
+        "heldMs": 7000
+      }
+    ],
+    "fails": [
+      {
+        "toolUse": {
+          "id": "toolu_f02119_c1",
+          "name": "TaskCreate",
+          "input": {
+            "description": "No subject"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_c1",
+          "text": "FAIL-DONE"
+        },
+        "heldMs": 7000
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_c2",
+          "name": "Read",
+          "input": {
+            "file_path": "{workspace}\\sample.txt"
+          }
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_c3",
+          "name": "TaskUpdate",
+          "input": {
+            "status": "completed"
+          }
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_c4",
+          "name": "Read",
+          "input": {
+            "file_path": "{workspace}\\sample.txt"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_c2",
+          "text": "MIXFAIL-DONE"
+        },
+        "heldMs": 7000
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_c5",
+          "name": "TaskUpdate",
+          "input": {
+            "taskId": "99",
+            "status": "completed"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_c3",
+          "text": "LOST-DONE"
+        },
+        "heldMs": 7000
+      }
+    ],
+    "failalone": [
+      {
+        "toolUse": {
+          "id": "toolu_f02119_j1",
+          "name": "TaskUpdate",
+          "input": {
+            "status": "completed"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_j1",
+          "text": "ALONE-DONE"
+        },
+        "heldMs": 7000
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_j2",
+          "name": "Read",
+          "input": {
+            "file_path": "{workspace}\\sample.txt"
+          }
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_j3",
+          "name": "TaskUpdate",
+          "input": {
+            "status": "completed"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_j2",
+          "text": "LAST-DONE"
+        },
+        "heldMs": 7000
+      }
+    ],
+    "classic-fails": [
+      {
+        "toolUse": {
+          "id": "toolu_f02119_j1",
+          "name": "TaskUpdate",
+          "input": {
+            "status": "completed"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_j1",
+          "text": "ALONE-DONE"
+        },
+        "heldMs": 7000
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_j2",
+          "name": "Read",
+          "input": {
+            "file_path": "{workspace}\\sample.txt"
+          }
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_j3",
+          "name": "TaskUpdate",
+          "input": {
+            "status": "completed"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_j2",
+          "text": "LAST-DONE"
+        },
+        "heldMs": 7000
+      }
+    ],
+    "denied": [
+      {
+        "toolUse": {
+          "id": "toolu_f02119_e1",
+          "name": "TaskCreate",
+          "input": {
+            "subject": "Alpha task",
+            "description": "Probe the sample"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_e1",
+          "text": "DENIED-DONE"
+        },
+        "heldMs": 7000
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_e2",
+          "name": "Read",
+          "input": {
+            "file_path": "{workspace}\\sample.txt"
+          }
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_e3",
+          "name": "TaskCreate",
+          "input": {
+            "subject": "Alpha task",
+            "description": "Probe the sample"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_e2",
+          "text": "DENIEDMIX-DONE"
+        },
+        "heldMs": 7000
+      }
+    ],
+    "classic-denied": [
+      {
+        "toolUse": {
+          "id": "toolu_f02119_e1",
+          "name": "TaskCreate",
+          "input": {
+            "subject": "Alpha task",
+            "description": "Probe the sample"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_e1",
+          "text": "DENIED-DONE"
+        },
+        "heldMs": 7000
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_e2",
+          "name": "Read",
+          "input": {
+            "file_path": "{workspace}\\sample.txt"
+          }
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_e3",
+          "name": "TaskCreate",
+          "input": {
+            "subject": "Alpha task",
+            "description": "Probe the sample"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_e2",
+          "text": "DENIEDMIX-DONE"
+        },
+        "heldMs": 7000
+      }
+    ],
+    "denied-others": [
+      {
+        "toolUse": {
+          "id": "toolu_f02119_k1",
+          "name": "Read",
+          "input": {
+            "file_path": "{workspace}\\sample.txt"
+          }
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_k2",
+          "name": "TaskStop",
+          "input": {
+            "task_id": "nothing9"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_k1",
+          "text": "STOP-DONE"
+        },
+        "heldMs": 7000
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_k3",
+          "name": "EnterWorktree",
+          "input": {
+            "name": "probe"
+          }
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_k4",
+          "name": "ExitWorktree",
+          "input": {
+            "action": "keep"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_k2",
+          "text": "ENTER-DONE"
+        },
+        "heldMs": 7000
+      }
+    ],
+    "skill": [
+      {
+        "toolUse": {
+          "id": "toolu_f02119_d1",
+          "name": "Skill",
+          "input": {
+            "skill": "no-such-skill"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_d1",
+          "text": "UNKNOWN-DONE"
+        },
+        "heldMs": 7000
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_d2",
+          "name": "Read",
+          "input": {
+            "file_path": "{workspace}\\sample.txt"
+          }
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_d3",
+          "name": "Skill",
+          "input": {
+            "skill": "no-such-skill"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_d2",
+          "text": "AFTER-DONE"
+        },
+        "heldMs": 7000
+      }
+    ],
+    "classic-skill": [
+      {
+        "toolUse": {
+          "id": "toolu_f02119_d1",
+          "name": "Skill",
+          "input": {
+            "skill": "no-such-skill"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_d1",
+          "text": "UNKNOWN-DONE"
+        },
+        "heldMs": 7000
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_d2",
+          "name": "Read",
+          "input": {
+            "file_path": "{workspace}\\sample.txt"
+          }
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_d3",
+          "name": "Skill",
+          "input": {
+            "skill": "no-such-skill"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_d2",
+          "text": "AFTER-DONE"
+        },
+        "heldMs": 7000
+      }
+    ],
+    "skilldeny": [
+      {
+        "toolUse": {
+          "id": "toolu_f02119_f1",
+          "name": "Skill",
+          "input": {
+            "skill": "probe-skill"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_f1",
+          "text": "DENIED-DONE"
+        },
+        "heldMs": 7000
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_f2",
+          "name": "Read",
+          "input": {
+            "file_path": "{workspace}\\sample.txt"
+          }
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_f3",
+          "name": "Skill",
+          "input": {
+            "skill": "probe-skill"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_f2",
+          "text": "DENIEDMIX-DONE"
+        },
+        "heldMs": 7000
+      }
+    ],
+    "classic-skilldeny": [
+      {
+        "toolUse": {
+          "id": "toolu_f02119_f1",
+          "name": "Skill",
+          "input": {
+            "skill": "probe-skill"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_f1",
+          "text": "DENIED-DONE"
+        },
+        "heldMs": 7000
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_f2",
+          "name": "Read",
+          "input": {
+            "file_path": "{workspace}\\sample.txt"
+          }
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_f3",
+          "name": "Skill",
+          "input": {
+            "skill": "probe-skill"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_f2",
+          "text": "DENIEDMIX-DONE"
+        },
+        "heldMs": 7000
+      }
+    ],
+    "running": [
+      {
+        "toolUse": {
+          "id": "toolu_f02119_g1",
+          "name": "TaskCreate",
+          "input": {
+            "subject": "Alpha task",
+            "description": "Probe the sample"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_g1",
+          "text": "RUN-DONE"
+        },
+        "heldMs": 7000
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_g2",
+          "name": "Read",
+          "input": {
+            "file_path": "{workspace}\\sample.txt"
+          }
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_g3",
+          "name": "TaskCreate",
+          "input": {
+            "subject": "Beta task",
+            "description": "Probe the sample"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_g2",
+          "text": "RUNMIX-DONE"
+        },
+        "heldMs": 7000
+      }
+    ],
+    "classic-running": [
+      {
+        "toolUse": {
+          "id": "toolu_f02119_g1",
+          "name": "TaskCreate",
+          "input": {
+            "subject": "Alpha task",
+            "description": "Probe the sample"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_g1",
+          "text": "RUN-DONE"
+        },
+        "heldMs": 7000
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_g2",
+          "name": "Read",
+          "input": {
+            "file_path": "{workspace}\\sample.txt"
+          }
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_g3",
+          "name": "TaskCreate",
+          "input": {
+            "subject": "Beta task",
+            "description": "Probe the sample"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_g2",
+          "text": "RUNMIX-DONE"
+        },
+        "heldMs": 7000
+      }
+    ],
+    "own": [
+      {
+        "toolUse": {
+          "id": "toolu_f02119_h1",
+          "name": "TaskStop",
+          "input": {
+            "task_id": "nothing9"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_h1",
+          "text": "STOP-DONE"
+        },
+        "heldMs": 7000
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_h2",
+          "name": "Read",
+          "input": {
+            "file_path": "{workspace}\\sample.txt"
+          }
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_h3",
+          "name": "ExitWorktree",
+          "input": {
+            "action": "keep"
+          }
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_h4",
+          "name": "Read",
+          "input": {
+            "file_path": "{workspace}\\sample.txt"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_h2",
+          "text": "OWN-DONE"
+        },
+        "heldMs": 7000
+      }
+    ],
+    "focus": [
+      {
+        "toolUse": {
+          "id": "toolu_f02119_i1",
+          "name": "TaskStop",
+          "input": {
+            "task_id": "nothing9"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_i1",
+          "text": "STOP-DONE"
+        },
+        "heldMs": 7000
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_i2",
+          "name": "TaskStop",
+          "input": {
+            "task_id": "nothing8"
+          }
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_i3",
+          "name": "ExitWorktree",
+          "input": {
+            "action": "keep"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_i2",
+          "text": "TWO-DONE"
+        },
+        "heldMs": 7000
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_i4",
+          "name": "Read",
+          "input": {
+            "file_path": "{workspace}\\sample.txt"
+          }
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_i5",
+          "name": "Skill",
+          "input": {
+            "skill": "no-such-skill"
+          }
+        }
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_i6",
+          "name": "Read",
+          "input": {
+            "file_path": "{workspace}\\sample.txt"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_i3",
+          "text": "MIX-DONE"
+        },
+        "heldMs": 7000
+      },
+      {
+        "toolUse": {
+          "id": "toolu_f02119_i7",
+          "name": "TaskCreate",
+          "input": {
+            "subject": "Alpha task",
+            "description": "Probe the sample"
+          }
+        }
+      },
+      {
+        "text": {
+          "id": "msg_f02119_i4",
+          "text": "TASK-DONE"
+        },
+        "heldMs": 7000
+      }
+    ]
+  },
+  "expected": {
+    "taskCalls": "TaskCreate, TaskGet, TaskList and TaskUpdate draw nothing when they run: no row alone, two of the same or of two tools, and between two reads, which stay one group ('Read 1 file' for one file read twice). The fullscreen detailed transcript draws nothing for them either. The classic renderer's detailed transcript draws '● {tool}' for each. While such a call runs after a read, the read's group stays drawn as active; alone, only the prompt and the spinner show.",
+    "failedTaskCall": "A Task call that fails its input check draws '  ⎿  Invalid tool parameters' directly under what is above it and ends the group; the detailed transcript of both renderers draws the error in its place, with no '● {tool}' row.",
+    "deniedCall": "A deny rule for a whole tool removes it: the call draws '  ⎿  Error: No such tool available: {tool}. {tool} is disabled for this session, in subagents as well as here.' under what is above it, in both renderers and the detailed transcript. For a Task tool the group above stays drawn as active until the next reply; for TaskStop the group ends at once.",
+    "skill": "A Skill call with an unknown name, or one a rule 'Skill(name)' denies, draws its own row '● Skill({name})' over '  ⎿  Error: Unknown skill: {name}' or '  ⎿  Error: Skill execution blocked by permission rules'.",
+    "ownRows": "TaskStop and ExitWorktree draw rows of their own ('● Stop Task', '● Exiting worktree'), which end a group.",
+    "focusView": "Only the focus view's summary of a Turn counts such calls in words: 'Calling 1 tool…', 'Called 1 tool · 1 failed', 'Calling 2 tools…', 'Called 2 tools · 2 failed', 'Read 2 files, called 1 tool · 1 failed'. A Task call alone adds nothing there."
+  },
+  "identity": {
+    "undecided": {
+      "header": "Claude Code in rows 1 to 3 (not compared)"
+    }
+  },
+  "normalizations": [
+    "<run> is the run folder; the screen spells it with backslashes (D:\\...). {workspace} in an input is the run's working folder.",
+    "The fullscreen variants list every row from 6 to 33 that is not blank, zero-based, trailing spaces removed; a row not listed is blank. Rows 34 to 39 (tips, composer and footer) are not part of this recording. The classic variants list every row from 5 to 39 that is not blank.",
+    "{blink} is a running row's blinking mark, '● ' or two spaces. {tip} is the randomly chosen tip. {spinner} is the spinner row with its random verb and counters. {pastVerb}, {seconds} and {clock} are the completion row's random verb, elapsed seconds and local time; {time} the local time of the detailed transcript's model label.",
+    "The task panel's rows ('0/1 task done', '◻ Alpha task') belong to the Task tools' panel and are not compared.",
+    "toolResults content is the comparator's own prose to the Model; the schema text it appends to an input error of a deferred tool is cut."
+  ],
+  "coverage": "One run of each variant is kept. No rule denies a single call of a Task tool with content: a rule for a Task tool names the whole tool, so 'denied' is the whole-tool rule; a rule 'Skill(name)' is recorded for the Skill tool. Not recorded: a Task call the user is asked about, rejects or interrupts; a PreToolUse hook that blocks a Task call; a Task call running after a plain shell command, a search or a listing; TaskStop, EnterWorktree and ExitWorktree when they succeed; TodoWrite; a Skill disabled by disable-model-invocation; a failed Task call in the focus view; a reopened Session; the screen-reader mode; and every size but 120x40.",
+  "variants": [
+    {
+      "variant": "one",
+      "run": "f02-119/one/run-2",
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read",
+            "TaskCreate",
+            "TaskGet",
+            "TaskList",
+            "TaskUpdate",
+            "TaskStop",
+            "ExitWorktree",
+            "Skill"
+          ]
+        }
+      },
+      "env": {
+        "CLAUDE_CODE_ENABLE_TODO_TOOLS": "true"
+      },
+      "stepLabels": [
+        "composer",
+        "start-idle",
+        "start",
+        "type-a1",
+        "submit-a1",
+        "a1-active-gap",
+        "a1-active",
+        "wait-a1-done",
+        "a1-done-idle",
+        "a1-done",
+        "key-a1-detail",
+        "a1-detail-idle",
+        "a1-detail",
+        "key-a1-closed",
+        "a1-closed-idle",
+        "a1-closed",
+        "type-a2",
+        "submit-a2",
+        "a2-active-gap",
+        "a2-active",
+        "wait-a2-done",
+        "a2-done-idle",
+        "a2-done",
+        "key-a2-detail",
+        "a2-detail-idle",
+        "a2-detail",
+        "key-a2-closed",
+        "a2-closed-idle",
+        "a2-closed",
+        "exit-1",
+        "exit-2",
+        "wait-exit",
+        "after-exit",
+        "after-console-close"
+      ],
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02119_a1",
+          "is_error": false,
+          "content": "Task #1 created successfully: Alpha task"
+        },
+        {
+          "tool_use_id": "toolu_f02119_a2",
+          "is_error": false,
+          "content": "1\talpha\n2\tneedle one\n3\tbeta\n4\t"
+        },
+        {
+          "tool_use_id": "toolu_f02119_a3",
+          "is_error": false,
+          "content": "#1 [pending] Alpha task"
+        },
+        {
+          "tool_use_id": "toolu_f02119_a4",
+          "is_error": false,
+          "content": "1\talpha\n2\tneedle one\n3\tbeta\n4\t"
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "a1-active"
+          ],
+          "rows": {
+            "6": "❯ Step a1.",
+            "33": "{spinner}"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 33,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "a1-done"
+          ],
+          "rows": {
+            "6": "❯ Step a1.",
+            "8": "● ONE-DONE",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "33": "  0/1 task done"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "a1-detail"
+          ],
+          "rows": {
+            "6": "❯ Step a1.",
+            "8": "                                                                                               {time} claude-opus-5-5",
+            "9": "● ONE-DONE",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "a2-active"
+          ],
+          "rows": {
+            "6": "❯ Step a1.",
+            "8": "● ONE-DONE",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Step a2.",
+            "14": "{blink}Reading sample.txt",
+            "15": "  ⎿  sample.txt",
+            "33": "{spinner}"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 14,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "a2-done"
+          ],
+          "rows": {
+            "6": "❯ Step a1.",
+            "8": "● ONE-DONE",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Step a2.",
+            "14": "  Read 1 file",
+            "16": "● BETWEEN-DONE",
+            "18": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "33": "  0/1 task done"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "a2-detail"
+          ],
+          "rows": {
+            "6": "❯ Step a1.",
+            "8": "                                                                                               {time} claude-opus-5-5",
+            "9": "● ONE-DONE",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "❯ Step a2.",
+            "15": "● Read(<run>\\ws\\sample.txt)",
+            "16": "  ⎿  Read 3 lines",
+            "18": "● Read(<run>\\ws\\sample.txt)",
+            "19": "  ⎿  Read 3 lines",
+            "21": "                                                                                               {time} claude-opus-5-5",
+            "22": "● BETWEEN-DONE",
+            "24": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "variant": "classic",
+      "run": "f02-119/classic/run-2",
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "tui": "default"
+      },
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read",
+            "TaskCreate",
+            "TaskGet",
+            "TaskList",
+            "TaskUpdate",
+            "TaskStop",
+            "ExitWorktree",
+            "Skill"
+          ]
+        }
+      },
+      "env": {
+        "CLAUDE_CODE_ENABLE_TODO_TOOLS": "true"
+      },
+      "stepLabels": [
+        "composer",
+        "start-idle",
+        "start",
+        "type-a1",
+        "submit-a1",
+        "a1-active-gap",
+        "a1-active",
+        "wait-a1-done",
+        "a1-done-idle",
+        "a1-done",
+        "key-a1-detail",
+        "a1-detail-idle",
+        "a1-detail",
+        "key-a1-closed",
+        "a1-closed-idle",
+        "a1-closed",
+        "type-a2",
+        "submit-a2",
+        "a2-active-gap",
+        "a2-active",
+        "wait-a2-done",
+        "a2-done-idle",
+        "a2-done",
+        "key-a2-detail",
+        "a2-detail-idle",
+        "a2-detail",
+        "key-a2-closed",
+        "a2-closed-idle",
+        "a2-closed",
+        "exit-1",
+        "exit-2",
+        "wait-exit",
+        "after-exit",
+        "after-console-close"
+      ],
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02119_a1",
+          "is_error": false,
+          "content": "Task #1 created successfully: Alpha task"
+        },
+        {
+          "tool_use_id": "toolu_f02119_a2",
+          "is_error": false,
+          "content": "1\talpha\n2\tneedle one\n3\tbeta\n4\t"
+        },
+        {
+          "tool_use_id": "toolu_f02119_a3",
+          "is_error": false,
+          "content": "#1 [pending] Alpha task"
+        },
+        {
+          "tool_use_id": "toolu_f02119_a4",
+          "is_error": false,
+          "content": "1\talpha\n2\tneedle one\n3\tbeta\n4\t"
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "a1-active"
+          ],
+          "rows": {
+            "5": "❯ Step a1.",
+            "7": "{spinner}",
+            "8": "  ⎿  ◻ Alpha task",
+            "10": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "11": "❯",
+            "12": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "13": "  ⏸ manual mode on · esc to interrupt · ctrl+t to hide tasks · ← for agents                         ◐ medium · /effort"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 7,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "a1-done"
+          ],
+          "rows": {
+            "5": "❯ Step a1.",
+            "7": "● ONE-DONE",
+            "9": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "11": "  0/1 task done",
+            "12": "  ◻ Alpha task",
+            "14": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "15": "❯",
+            "16": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "17": "  ⏸ manual mode on · ctrl+t to hide tasks"
+          },
+          "cursor": {
+            "col": 41,
+            "pendingWrap": false,
+            "row": 17,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "a1-detail"
+          ],
+          "rows": {
+            "5": "❯ Step a1.",
+            "7": "● TaskCreate",
+            "9": "                                                                                               {time} claude-opus-5-5",
+            "10": "● ONE-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "15": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 18,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "a2-active"
+          ],
+          "rows": {
+            "5": "❯ Step a1.",
+            "7": "● ONE-DONE",
+            "9": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "11": "❯ Step a2.",
+            "13": "{blink}Reading 1 file… (ctrl+o to expand)",
+            "14": "  ⎿  sample.txt",
+            "16": "{spinner}",
+            "17": "  ⎿  ◻ Alpha task",
+            "19": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "20": "❯",
+            "21": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "22": "  ⏸ manual mode on · esc to interrupt · ctrl+t to hide tasks"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 16,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "a2-done"
+          ],
+          "rows": {
+            "5": "❯ Step a1.",
+            "7": "● ONE-DONE",
+            "9": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "11": "❯ Step a2.",
+            "13": "  Read 1 file (ctrl+o to expand)",
+            "15": "● BETWEEN-DONE",
+            "17": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "19": "  0/1 task done",
+            "20": "  ◻ Alpha task",
+            "22": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "23": "❯",
+            "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "25": "  ⏸ manual mode on · ctrl+t to hide tasks"
+          },
+          "cursor": {
+            "col": 41,
+            "pendingWrap": false,
+            "row": 25,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "a2-detail"
+          ],
+          "rows": {
+            "5": "❯ Step a1.",
+            "7": "● TaskCreate",
+            "9": "                                                                                               {time} claude-opus-5-5",
+            "10": "● ONE-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ Step a2.",
+            "16": "● Read(<run>\\ws\\sample.txt)",
+            "17": "  ⎿  Read 3 lines",
+            "19": "● TaskList",
+            "21": "● Read(<run>\\ws\\sample.txt)",
+            "22": "  ⎿  Read 3 lines",
+            "24": "                                                                                               {time} claude-opus-5-5",
+            "25": "● BETWEEN-DONE",
+            "27": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "29": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "30": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 30,
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "variant": "two",
+      "run": "f02-119/two/run-2",
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read",
+            "TaskCreate",
+            "TaskGet",
+            "TaskList",
+            "TaskUpdate",
+            "TaskStop",
+            "ExitWorktree",
+            "Skill"
+          ]
+        }
+      },
+      "env": {
+        "CLAUDE_CODE_ENABLE_TODO_TOOLS": "true"
+      },
+      "stepLabels": [
+        "composer",
+        "start-idle",
+        "start",
+        "type-b1",
+        "submit-b1",
+        "b1-active-gap",
+        "b1-active",
+        "wait-b1-done",
+        "b1-done-idle",
+        "b1-done",
+        "key-b1-detail",
+        "b1-detail-idle",
+        "b1-detail",
+        "key-b1-closed",
+        "b1-closed-idle",
+        "b1-closed",
+        "type-b2",
+        "submit-b2",
+        "b2-active-gap",
+        "b2-active",
+        "wait-b2-done",
+        "b2-done-idle",
+        "b2-done",
+        "key-b2-detail",
+        "b2-detail-idle",
+        "b2-detail",
+        "key-b2-closed",
+        "b2-closed-idle",
+        "b2-closed",
+        "type-b3",
+        "submit-b3",
+        "b3-active-gap",
+        "b3-active",
+        "wait-b3-done",
+        "b3-done-idle",
+        "b3-done",
+        "key-b3-detail",
+        "b3-detail-idle",
+        "b3-detail",
+        "key-b3-closed",
+        "b3-closed-idle",
+        "b3-closed",
+        "exit-1",
+        "exit-2",
+        "wait-exit",
+        "after-exit",
+        "after-console-close"
+      ],
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02119_b1",
+          "is_error": false,
+          "content": "Task #1 created successfully: Alpha task"
+        },
+        {
+          "tool_use_id": "toolu_f02119_b2",
+          "is_error": false,
+          "content": "Task #2 created successfully: Beta task"
+        },
+        {
+          "tool_use_id": "toolu_f02119_b3",
+          "is_error": false,
+          "content": "#1 [pending] Alpha task\n#2 [pending] Beta task"
+        },
+        {
+          "tool_use_id": "toolu_f02119_b4",
+          "is_error": false,
+          "content": "Task #1: Alpha task\nStatus: pending\nDescription: Probe the sample"
+        },
+        {
+          "tool_use_id": "toolu_f02119_b6",
+          "is_error": false,
+          "content": "#1 [pending] Alpha task\n#2 [pending] Beta task"
+        },
+        {
+          "tool_use_id": "toolu_f02119_b5",
+          "is_error": false,
+          "content": "1\talpha\n2\tneedle one\n3\tbeta\n4\t"
+        },
+        {
+          "tool_use_id": "toolu_f02119_b7",
+          "is_error": false,
+          "content": "Task #3 created successfully: Gamma task"
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "b1-active"
+          ],
+          "rows": {
+            "6": "❯ Step b1.",
+            "32": "{spinner}",
+            "33": "  ⎿  ◻ Alpha task"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 32,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "b1-done"
+          ],
+          "rows": {
+            "6": "❯ Step b1.",
+            "8": "● SAME-DONE",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "32": "  0/2 tasks done",
+            "33": "  ◻ Alpha task"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "b1-detail"
+          ],
+          "rows": {
+            "6": "❯ Step b1.",
+            "8": "                                                                                               {time} claude-opus-5-5",
+            "9": "● SAME-DONE",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "b2-active"
+          ],
+          "rows": {
+            "6": "❯ Step b1.",
+            "8": "● SAME-DONE",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Step b2.",
+            "32": "{spinner}",
+            "33": "  ⎿  ◻ Alpha task"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 32,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "b2-done"
+          ],
+          "rows": {
+            "6": "❯ Step b1.",
+            "8": "● SAME-DONE",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Step b2.",
+            "14": "● TWO-DONE",
+            "16": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "32": "  0/2 tasks done",
+            "33": "  ◻ Alpha task"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "b2-detail"
+          ],
+          "rows": {
+            "6": "❯ Step b1.",
+            "8": "                                                                                               {time} claude-opus-5-5",
+            "9": "● SAME-DONE",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "❯ Step b2.",
+            "15": "                                                                                               {time} claude-opus-5-5",
+            "16": "● TWO-DONE",
+            "18": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "b3-active"
+          ],
+          "rows": {
+            "6": "❯ Step b1.",
+            "8": "● SAME-DONE",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Step b2.",
+            "14": "● TWO-DONE",
+            "16": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "18": "❯ Step b3.",
+            "20": "{blink}Reading sample.txt",
+            "21": "  ⎿  sample.txt",
+            "31": "{spinner}",
+            "32": "  ⎿  ◻ Alpha task",
+            "33": "     ◻ Beta task"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 31,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "b3-done"
+          ],
+          "rows": {
+            "6": "❯ Step b1.",
+            "8": "● SAME-DONE",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Step b2.",
+            "14": "● TWO-DONE",
+            "16": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "18": "❯ Step b3.",
+            "20": "  Read 1 file",
+            "22": "● TOGETHER-DONE",
+            "24": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "31": "  0/3 tasks done",
+            "32": "  ◻ Alpha task",
+            "33": "  ◻ Beta task"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "b3-detail"
+          ],
+          "rows": {
+            "6": "❯ Step b1.",
+            "8": "                                                                                               {time} claude-opus-5-5",
+            "9": "● SAME-DONE",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "❯ Step b2.",
+            "15": "                                                                                               {time} claude-opus-5-5",
+            "16": "● TWO-DONE",
+            "18": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "20": "❯ Step b3.",
+            "22": "● Read(<run>\\ws\\sample.txt)",
+            "23": "  ⎿  Read 3 lines",
+            "25": "                                                                                               {time} claude-opus-5-5",
+            "26": "● TOGETHER-DONE",
+            "28": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "variant": "classic-two",
+      "run": "f02-119/classic-two/run-1",
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "tui": "default"
+      },
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read",
+            "TaskCreate",
+            "TaskGet",
+            "TaskList",
+            "TaskUpdate",
+            "TaskStop",
+            "ExitWorktree",
+            "Skill"
+          ]
+        }
+      },
+      "env": {
+        "CLAUDE_CODE_ENABLE_TODO_TOOLS": "true"
+      },
+      "stepLabels": [
+        "composer",
+        "start-idle",
+        "start",
+        "type-b1",
+        "submit-b1",
+        "b1-active-gap",
+        "b1-active",
+        "wait-b1-done",
+        "b1-done-idle",
+        "b1-done",
+        "key-b1-detail",
+        "b1-detail-idle",
+        "b1-detail",
+        "key-b1-closed",
+        "b1-closed-idle",
+        "b1-closed",
+        "type-b2",
+        "submit-b2",
+        "b2-active-gap",
+        "b2-active",
+        "wait-b2-done",
+        "b2-done-idle",
+        "b2-done",
+        "key-b2-detail",
+        "b2-detail-idle",
+        "b2-detail",
+        "key-b2-closed",
+        "b2-closed-idle",
+        "b2-closed",
+        "type-b3",
+        "submit-b3",
+        "b3-active-gap",
+        "b3-active",
+        "wait-b3-done",
+        "b3-done-idle",
+        "b3-done",
+        "key-b3-detail",
+        "b3-detail-idle",
+        "b3-detail",
+        "key-b3-closed",
+        "b3-closed-idle",
+        "b3-closed",
+        "exit-1",
+        "exit-2",
+        "wait-exit",
+        "after-exit",
+        "after-console-close"
+      ],
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02119_b1",
+          "is_error": false,
+          "content": "Task #1 created successfully: Alpha task"
+        },
+        {
+          "tool_use_id": "toolu_f02119_b2",
+          "is_error": false,
+          "content": "Task #2 created successfully: Beta task"
+        },
+        {
+          "tool_use_id": "toolu_f02119_b3",
+          "is_error": false,
+          "content": "#1 [pending] Alpha task\n#2 [pending] Beta task"
+        },
+        {
+          "tool_use_id": "toolu_f02119_b4",
+          "is_error": false,
+          "content": "Task #1: Alpha task\nStatus: pending\nDescription: Probe the sample"
+        },
+        {
+          "tool_use_id": "toolu_f02119_b6",
+          "is_error": false,
+          "content": "#1 [pending] Alpha task\n#2 [pending] Beta task"
+        },
+        {
+          "tool_use_id": "toolu_f02119_b5",
+          "is_error": false,
+          "content": "1\talpha\n2\tneedle one\n3\tbeta\n4\t"
+        },
+        {
+          "tool_use_id": "toolu_f02119_b7",
+          "is_error": false,
+          "content": "Task #3 created successfully: Gamma task"
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "b1-active"
+          ],
+          "rows": {
+            "5": "❯ Step b1.",
+            "7": "{spinner}",
+            "8": "  ⎿  ◻ Alpha task",
+            "9": "     ◻ Beta task",
+            "11": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "12": "❯",
+            "13": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "14": "  ⏸ manual mode on · esc to interrupt · ctrl+t to hide tasks · ← for agents                         ◐ medium · /effort"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 7,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "b1-done"
+          ],
+          "rows": {
+            "5": "❯ Step b1.",
+            "7": "● SAME-DONE",
+            "9": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "11": "  0/2 tasks done",
+            "12": "  ◻ Alpha task",
+            "13": "  ◻ Beta task",
+            "15": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "16": "❯",
+            "17": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "18": "  ⏸ manual mode on · ctrl+t to hide tasks"
+          },
+          "cursor": {
+            "col": 41,
+            "pendingWrap": false,
+            "row": 18,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "b1-detail"
+          ],
+          "rows": {
+            "5": "❯ Step b1.",
+            "7": "● TaskCreate",
+            "9": "● TaskCreate",
+            "11": "                                                                                               {time} claude-opus-5-5",
+            "12": "● SAME-DONE",
+            "14": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "16": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "17": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 19,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "b2-active"
+          ],
+          "rows": {
+            "5": "❯ Step b1.",
+            "7": "● SAME-DONE",
+            "9": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "11": "❯ Step b2.",
+            "13": "{spinner}",
+            "14": "  ⎿  ◻ Alpha task",
+            "15": "     ◻ Beta task",
+            "17": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "18": "❯",
+            "19": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "20": "  ⏸ manual mode on · esc to interrupt · ctrl+t to hide tasks"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 13,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "b2-done"
+          ],
+          "rows": {
+            "5": "❯ Step b1.",
+            "7": "● SAME-DONE",
+            "9": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "11": "❯ Step b2.",
+            "13": "● TWO-DONE",
+            "15": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "17": "  0/2 tasks done",
+            "18": "  ◻ Alpha task",
+            "19": "  ◻ Beta task",
+            "21": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "22": "❯",
+            "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "24": "  ⏸ manual mode on · ctrl+t to hide tasks"
+          },
+          "cursor": {
+            "col": 41,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "b2-detail"
+          ],
+          "rows": {
+            "5": "❯ Step b1.",
+            "7": "● TaskCreate",
+            "9": "● TaskCreate",
+            "11": "                                                                                               {time} claude-opus-5-5",
+            "12": "● SAME-DONE",
+            "14": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "16": "❯ Step b2.",
+            "18": "● TaskList",
+            "20": "● TaskGet",
+            "22": "                                                                                               {time} claude-opus-5-5",
+            "23": "● TWO-DONE",
+            "25": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "27": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "28": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 28,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "b3-active"
+          ],
+          "rows": {
+            "5": "❯ Step b1.",
+            "7": "● SAME-DONE",
+            "9": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "11": "❯ Step b2.",
+            "13": "● TWO-DONE",
+            "15": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "17": "❯ Step b3.",
+            "19": "{blink}Reading 1 file… (ctrl+o to expand)",
+            "20": "  ⎿  sample.txt",
+            "22": "{spinner}",
+            "23": "  ⎿  ◻ Alpha task",
+            "24": "     ◻ Beta task",
+            "25": "     ◻ Gamma task",
+            "27": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "28": "❯",
+            "29": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "30": "  ⏸ manual mode on · esc to interrupt · ctrl+t to hide tasks"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 22,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "b3-done"
+          ],
+          "rows": {
+            "5": "❯ Step b1.",
+            "7": "● SAME-DONE",
+            "9": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "11": "❯ Step b2.",
+            "13": "● TWO-DONE",
+            "15": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "17": "❯ Step b3.",
+            "19": "  Read 1 file (ctrl+o to expand)",
+            "21": "● TOGETHER-DONE",
+            "23": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "25": "  0/3 tasks done",
+            "26": "  ◻ Alpha task",
+            "27": "  ◻ Beta task",
+            "28": "  ◻ Gamma task",
+            "30": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "31": "❯",
+            "32": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "33": "  ⏸ manual mode on · ctrl+t to hide tasks"
+          },
+          "cursor": {
+            "col": 41,
+            "pendingWrap": false,
+            "row": 33,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "b3-detail"
+          ],
+          "rows": {
+            "5": "● TaskCreate",
+            "7": "                                                                                               {time} claude-opus-5-5",
+            "8": "● SAME-DONE",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Step b2.",
+            "14": "● TaskList",
+            "16": "● TaskGet",
+            "18": "                                                                                               {time} claude-opus-5-5",
+            "19": "● TWO-DONE",
+            "21": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "23": "❯ Step b3.",
+            "25": "● Read(<run>\\ws\\sample.txt)",
+            "26": "  ⎿  Read 3 lines",
+            "28": "● TaskList",
+            "30": "● TaskCreate",
+            "32": "                                                                                               {time} claude-opus-5-5",
+            "33": "● TOGETHER-DONE",
+            "35": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "38": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "variant": "fails",
+      "run": "f02-119/fails/run-2",
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read",
+            "TaskCreate",
+            "TaskGet",
+            "TaskList",
+            "TaskUpdate",
+            "TaskStop",
+            "ExitWorktree",
+            "Skill"
+          ]
+        }
+      },
+      "env": {
+        "CLAUDE_CODE_ENABLE_TODO_TOOLS": "true"
+      },
+      "stepLabels": [
+        "composer",
+        "start-idle",
+        "start",
+        "type-c1",
+        "submit-c1",
+        "c1-active-gap",
+        "c1-active",
+        "wait-c1-done",
+        "c1-done-idle",
+        "c1-done",
+        "key-c1-detail",
+        "c1-detail-idle",
+        "c1-detail",
+        "key-c1-closed",
+        "c1-closed-idle",
+        "c1-closed",
+        "type-c2",
+        "submit-c2",
+        "c2-active-gap",
+        "c2-active",
+        "wait-c2-done",
+        "c2-done-idle",
+        "c2-done",
+        "key-c2-detail",
+        "c2-detail-idle",
+        "c2-detail",
+        "key-c2-closed",
+        "c2-closed-idle",
+        "c2-closed",
+        "type-c3",
+        "submit-c3",
+        "c3-active-gap",
+        "c3-active",
+        "wait-c3-done",
+        "c3-done-idle",
+        "c3-done",
+        "key-c3-detail",
+        "c3-detail-idle",
+        "c3-detail",
+        "key-c3-closed",
+        "c3-closed-idle",
+        "c3-closed",
+        "exit-1",
+        "exit-2",
+        "wait-exit",
+        "after-exit",
+        "after-console-close"
+      ],
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02119_c1",
+          "is_error": false,
+          "content": "Task #1 created successfully: No subject"
+        },
+        {
+          "tool_use_id": "toolu_f02119_c2",
+          "is_error": false,
+          "content": "1\talpha\n2\tneedle one\n3\tbeta\n4\t"
+        },
+        {
+          "tool_use_id": "toolu_f02119_c3",
+          "is_error": true,
+          "content": "<tool_use_error>InputValidationError: TaskUpdate failed due to the following issue:\nThe required parameter `taskId` is missing"
+        },
+        {
+          "tool_use_id": "toolu_f02119_c4",
+          "is_error": false,
+          "content": "1\talpha\n2\tneedle one\n3\tbeta\n4\t"
+        },
+        {
+          "tool_use_id": "toolu_f02119_c5",
+          "is_error": false,
+          "content": "Task not found"
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "c1-active"
+          ],
+          "rows": {
+            "6": "❯ Step c1.",
+            "33": "{spinner}"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 33,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "c1-done"
+          ],
+          "rows": {
+            "6": "❯ Step c1.",
+            "8": "● FAIL-DONE",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "33": "  0/1 task done"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "c1-detail"
+          ],
+          "rows": {
+            "6": "❯ Step c1.",
+            "8": "                                                                                               {time} claude-opus-5-5",
+            "9": "● FAIL-DONE",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "c2-active"
+          ],
+          "rows": {
+            "6": "❯ Step c1.",
+            "8": "● FAIL-DONE",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Step c2.",
+            "14": "  Read 1 file",
+            "15": "  ⎿  Invalid tool parameters",
+            "17": "{blink}Reading 1 file…",
+            "18": "  ⎿  sample.txt",
+            "33": "{spinner}"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 33,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "c2-done"
+          ],
+          "rows": {
+            "6": "❯ Step c1.",
+            "8": "● FAIL-DONE",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Step c2.",
+            "14": "  Read 1 file",
+            "15": "  ⎿  Invalid tool parameters",
+            "17": "  Read 1 file",
+            "19": "● MIXFAIL-DONE",
+            "21": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "33": "  0/1 task done"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "c2-detail"
+          ],
+          "rows": {
+            "6": "❯ Step c2.",
+            "8": "● Read(<run>\\ws\\sample.txt)",
+            "9": "  ⎿  Read 3 lines",
+            "10": "  ⎿  Error: InputValidationError: TaskUpdate failed due to the following issue:",
+            "11": "     The required parameter `taskId` is missing",
+            "13": "     This tool's schema was not sent to the API — it was not in the discovered-tool set derived from message history.",
+            "14": "     Without the schema in your prompt, typed parameters (arrays, numbers, booleans) get emitted as strings and the",
+            "15": "     client-side parser rejects them. Load the tool first: call ToolSearch with query \"select:TaskUpdate\", then retry",
+            "16": "     this call. For reference, this tool's input schema is: {\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"t",
+            "17": "     ype\":\"object\",\"properties\":{\"taskId\":{\"description\":\"The ID of the task to",
+            "18": "     update\",\"type\":\"string\"},\"subject\":{\"description\":\"New subject for the",
+            "19": "     task\",\"type\":\"string\"},\"description\":{\"description\":\"New description for the",
+            "20": "     task\",\"type\":\"string\"},\"activeForm\":{\"description\":\"Present continuous form shown in spinner when in_progress",
+            "21": "     (e.g., \\\"Running tests\\\")\",\"type\":\"string\"},\"status\":{\"description\":\"New status for the",
+            "22": "     task\",\"anyOf\":[{\"type\":\"string\",\"enum\":[\"pending\",\"in_progress\",\"completed\"]},{\"type\":\"string\",\"const\":\"deleted\"}]}",
+            "23": "     ,\"addBlocks\":{\"description\":\"Task IDs that this task",
+            "24": "     blocks\",\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"addBlockedBy\":{\"description\":\"Task IDs that block this",
+            "25": "     task\",\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"owner\":{\"description\":\"New owner for the",
+            "26": "     task\",\"type\":\"string\"},\"metadata\":{\"description\":\"Metadata keys to merge into the task. Set a key to null to delete",
+            "27": "     it.\",\"type\":\"object\",\"propertyNames\":{\"type\":\"string\"},\"additionalProperties\":{}}},\"required\":[\"taskId\"],\"addition",
+            "28": "     alProperties\":false}",
+            "30": "● Read(<run>\\ws\\sample.txt)",
+            "31": "  ⎿  Read 3 lines",
+            "33": "                                                                                               {time} claude-opus-5-5"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "c3-active"
+          ],
+          "rows": {
+            "6": "❯ Step c1.",
+            "8": "● FAIL-DONE",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Step c2.",
+            "14": "  Read 1 file",
+            "15": "  ⎿  Invalid tool parameters",
+            "17": "  Read 1 file",
+            "19": "● MIXFAIL-DONE",
+            "21": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "23": "❯ Step c3.",
+            "33": "{spinner}"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 33,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "c3-done"
+          ],
+          "rows": {
+            "6": "❯ Step c1.",
+            "8": "● FAIL-DONE",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Step c2.",
+            "14": "  Read 1 file",
+            "15": "  ⎿  Invalid tool parameters",
+            "17": "  Read 1 file",
+            "19": "● MIXFAIL-DONE",
+            "21": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "23": "❯ Step c3.",
+            "25": "● LOST-DONE",
+            "27": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "33": "  0/1 task done"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "c3-detail"
+          ],
+          "rows": {
+            "6": "     This tool's schema was not sent to the API — it was not in the discovered-tool set derived from message history.",
+            "7": "     Without the schema in your prompt, typed parameters (arrays, numbers, booleans) get emitted as strings and the",
+            "8": "     client-side parser rejects them. Load the tool first: call ToolSearch with query \"select:TaskUpdate\", then retry",
+            "9": "     this call. For reference, this tool's input schema is: {\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"t",
+            "10": "     ype\":\"object\",\"properties\":{\"taskId\":{\"description\":\"The ID of the task to",
+            "11": "     update\",\"type\":\"string\"},\"subject\":{\"description\":\"New subject for the",
+            "12": "     task\",\"type\":\"string\"},\"description\":{\"description\":\"New description for the",
+            "13": "     task\",\"type\":\"string\"},\"activeForm\":{\"description\":\"Present continuous form shown in spinner when in_progress",
+            "14": "     (e.g., \\\"Running tests\\\")\",\"type\":\"string\"},\"status\":{\"description\":\"New status for the",
+            "15": "     task\",\"anyOf\":[{\"type\":\"string\",\"enum\":[\"pending\",\"in_progress\",\"completed\"]},{\"type\":\"string\",\"const\":\"deleted\"}]}",
+            "16": "     ,\"addBlocks\":{\"description\":\"Task IDs that this task",
+            "17": "     blocks\",\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"addBlockedBy\":{\"description\":\"Task IDs that block this",
+            "18": "     task\",\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"owner\":{\"description\":\"New owner for the",
+            "19": "     task\",\"type\":\"string\"},\"metadata\":{\"description\":\"Metadata keys to merge into the task. Set a key to null to delete",
+            "20": "     it.\",\"type\":\"object\",\"propertyNames\":{\"type\":\"string\"},\"additionalProperties\":{}}},\"required\":[\"taskId\"],\"addition",
+            "21": "     alProperties\":false}",
+            "23": "● Read(<run>\\ws\\sample.txt)",
+            "24": "  ⎿  Read 3 lines",
+            "26": "                                                                                               {time} claude-opus-5-5",
+            "27": "● MIXFAIL-DONE",
+            "29": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "31": "❯ Step c3.",
+            "33": "                                                                                               {time} claude-opus-5-5"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "variant": "failalone",
+      "run": "f02-119/failalone/run-2",
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read",
+            "TaskCreate",
+            "TaskGet",
+            "TaskList",
+            "TaskUpdate",
+            "TaskStop",
+            "ExitWorktree",
+            "Skill"
+          ]
+        }
+      },
+      "env": {
+        "CLAUDE_CODE_ENABLE_TODO_TOOLS": "true"
+      },
+      "stepLabels": [
+        "composer",
+        "start-idle",
+        "start",
+        "type-j1",
+        "submit-j1",
+        "j1-active-gap",
+        "j1-active",
+        "wait-j1-done",
+        "j1-done-idle",
+        "j1-done",
+        "key-j1-detail",
+        "j1-detail-idle",
+        "j1-detail",
+        "key-j1-closed",
+        "j1-closed-idle",
+        "j1-closed",
+        "type-j2",
+        "submit-j2",
+        "j2-active-gap",
+        "j2-active",
+        "wait-j2-done",
+        "j2-done-idle",
+        "j2-done",
+        "key-j2-detail",
+        "j2-detail-idle",
+        "j2-detail",
+        "key-j2-closed",
+        "j2-closed-idle",
+        "j2-closed",
+        "exit-1",
+        "exit-2",
+        "wait-exit",
+        "after-exit",
+        "after-console-close"
+      ],
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02119_j1",
+          "is_error": true,
+          "content": "<tool_use_error>InputValidationError: TaskUpdate failed due to the following issue:\nThe required parameter `taskId` is missing"
+        },
+        {
+          "tool_use_id": "toolu_f02119_j2",
+          "is_error": false,
+          "content": "1\talpha\n2\tneedle one\n3\tbeta\n4\t"
+        },
+        {
+          "tool_use_id": "toolu_f02119_j3",
+          "is_error": true,
+          "content": "<tool_use_error>InputValidationError: TaskUpdate failed due to the following issue:\nThe required parameter `taskId` is missing"
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "j1-active"
+          ],
+          "rows": {
+            "6": "❯ Step j1.",
+            "7": "  ⎿  Invalid tool parameters"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "j1-done"
+          ],
+          "rows": {
+            "6": "❯ Step j1.",
+            "7": "  ⎿  Invalid tool parameters",
+            "9": "● ALONE-DONE",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "j1-detail"
+          ],
+          "rows": {
+            "6": "❯ Step j1.",
+            "7": "  ⎿  Error: InputValidationError: TaskUpdate failed due to the following issue:",
+            "8": "     The required parameter `taskId` is missing",
+            "10": "     This tool's schema was not sent to the API — it was not in the discovered-tool set derived from message history.",
+            "11": "     Without the schema in your prompt, typed parameters (arrays, numbers, booleans) get emitted as strings and the",
+            "12": "     client-side parser rejects them. Load the tool first: call ToolSearch with query \"select:TaskUpdate\", then retry",
+            "13": "     this call. For reference, this tool's input schema is: {\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"t",
+            "14": "     ype\":\"object\",\"properties\":{\"taskId\":{\"description\":\"The ID of the task to",
+            "15": "     update\",\"type\":\"string\"},\"subject\":{\"description\":\"New subject for the",
+            "16": "     task\",\"type\":\"string\"},\"description\":{\"description\":\"New description for the",
+            "17": "     task\",\"type\":\"string\"},\"activeForm\":{\"description\":\"Present continuous form shown in spinner when in_progress",
+            "18": "     (e.g., \\\"Running tests\\\")\",\"type\":\"string\"},\"status\":{\"description\":\"New status for the",
+            "19": "     task\",\"anyOf\":[{\"type\":\"string\",\"enum\":[\"pending\",\"in_progress\",\"completed\"]},{\"type\":\"string\",\"const\":\"deleted\"}]}",
+            "20": "     ,\"addBlocks\":{\"description\":\"Task IDs that this task",
+            "21": "     blocks\",\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"addBlockedBy\":{\"description\":\"Task IDs that block this",
+            "22": "     task\",\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"owner\":{\"description\":\"New owner for the",
+            "23": "     task\",\"type\":\"string\"},\"metadata\":{\"description\":\"Metadata keys to merge into the task. Set a key to null to delete",
+            "24": "     it.\",\"type\":\"object\",\"propertyNames\":{\"type\":\"string\"},\"additionalProperties\":{}}},\"required\":[\"taskId\"],\"addition",
+            "25": "     alProperties\":false}",
+            "27": "                                                                                               {time} claude-opus-5-5",
+            "28": "● ALONE-DONE",
+            "30": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "j2-active"
+          ],
+          "rows": {
+            "6": "❯ Step j1.",
+            "7": "  ⎿  Invalid tool parameters",
+            "9": "● ALONE-DONE",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "❯ Step j2.",
+            "15": "{blink}Reading sample.txt",
+            "16": "  ⎿  sample.txt",
+            "17": "  ⎿  Invalid tool parameters",
+            "33": "{spinner}"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 33,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "j2-done"
+          ],
+          "rows": {
+            "6": "❯ Step j1.",
+            "7": "  ⎿  Invalid tool parameters",
+            "9": "● ALONE-DONE",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "❯ Step j2.",
+            "15": "  Read 1 file",
+            "16": "  ⎿  Invalid tool parameters",
+            "18": "● LAST-DONE",
+            "20": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "j2-detail"
+          ],
+          "rows": {
+            "7": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "9": "❯ Step j2.",
+            "11": "● Read(<run>\\ws\\sample.txt)",
+            "12": "  ⎿  Read 3 lines",
+            "13": "  ⎿  Error: InputValidationError: TaskUpdate failed due to the following issue:",
+            "14": "     The required parameter `taskId` is missing",
+            "16": "     This tool's schema was not sent to the API — it was not in the discovered-tool set derived from message history.",
+            "17": "     Without the schema in your prompt, typed parameters (arrays, numbers, booleans) get emitted as strings and the",
+            "18": "     client-side parser rejects them. Load the tool first: call ToolSearch with query \"select:TaskUpdate\", then retry",
+            "19": "     this call. For reference, this tool's input schema is: {\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"t",
+            "20": "     ype\":\"object\",\"properties\":{\"taskId\":{\"description\":\"The ID of the task to",
+            "21": "     update\",\"type\":\"string\"},\"subject\":{\"description\":\"New subject for the",
+            "22": "     task\",\"type\":\"string\"},\"description\":{\"description\":\"New description for the",
+            "23": "     task\",\"type\":\"string\"},\"activeForm\":{\"description\":\"Present continuous form shown in spinner when in_progress",
+            "24": "     (e.g., \\\"Running tests\\\")\",\"type\":\"string\"},\"status\":{\"description\":\"New status for the",
+            "25": "     task\",\"anyOf\":[{\"type\":\"string\",\"enum\":[\"pending\",\"in_progress\",\"completed\"]},{\"type\":\"string\",\"const\":\"deleted\"}]}",
+            "26": "     ,\"addBlocks\":{\"description\":\"Task IDs that this task",
+            "27": "     blocks\",\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"addBlockedBy\":{\"description\":\"Task IDs that block this",
+            "28": "     task\",\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"owner\":{\"description\":\"New owner for the",
+            "29": "     task\",\"type\":\"string\"},\"metadata\":{\"description\":\"Metadata keys to merge into the task. Set a key to null to delete",
+            "30": "     it.\",\"type\":\"object\",\"propertyNames\":{\"type\":\"string\"},\"additionalProperties\":{}}},\"required\":[\"taskId\"],\"addition",
+            "31": "     alProperties\":false}",
+            "33": "                                                                                               {time} claude-opus-5-5"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "variant": "classic-fails",
+      "run": "f02-119/classic-fails/run-1",
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "tui": "default"
+      },
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read",
+            "TaskCreate",
+            "TaskGet",
+            "TaskList",
+            "TaskUpdate",
+            "TaskStop",
+            "ExitWorktree",
+            "Skill"
+          ]
+        }
+      },
+      "env": {
+        "CLAUDE_CODE_ENABLE_TODO_TOOLS": "true"
+      },
+      "stepLabels": [
+        "composer",
+        "start-idle",
+        "start",
+        "type-j1",
+        "submit-j1",
+        "j1-active-gap",
+        "j1-active",
+        "wait-j1-done",
+        "j1-done-idle",
+        "j1-done",
+        "key-j1-detail",
+        "j1-detail-idle",
+        "j1-detail",
+        "key-j1-closed",
+        "j1-closed-idle",
+        "j1-closed",
+        "type-j2",
+        "submit-j2",
+        "j2-active-gap",
+        "j2-active",
+        "wait-j2-done",
+        "j2-done-idle",
+        "j2-done",
+        "key-j2-detail",
+        "j2-detail-idle",
+        "j2-detail",
+        "key-j2-closed",
+        "j2-closed-idle",
+        "j2-closed",
+        "exit-1",
+        "exit-2",
+        "wait-exit",
+        "after-exit",
+        "after-console-close"
+      ],
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02119_j1",
+          "is_error": true,
+          "content": "<tool_use_error>InputValidationError: TaskUpdate failed due to the following issue:\nThe required parameter `taskId` is missing"
+        },
+        {
+          "tool_use_id": "toolu_f02119_j2",
+          "is_error": false,
+          "content": "1\talpha\n2\tneedle one\n3\tbeta\n4\t"
+        },
+        {
+          "tool_use_id": "toolu_f02119_j3",
+          "is_error": true,
+          "content": "<tool_use_error>InputValidationError: TaskUpdate failed due to the following issue:\nThe required parameter `taskId` is missing"
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "j1-active"
+          ],
+          "rows": {
+            "5": "❯ Step j1.",
+            "6": "  ⎿  Invalid tool parameters",
+            "8": "{spinner}",
+            "10": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "11": "❯",
+            "12": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "13": "  ⏸ manual mode on · esc to interrupt · ← for agents                                                ◐ medium · /effort"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 8,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "j1-done"
+          ],
+          "rows": {
+            "5": "❯ Step j1.",
+            "6": "  ⎿  Invalid tool parameters",
+            "8": "● ALONE-DONE",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "13": "❯",
+            "14": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "15": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 15,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "j1-detail"
+          ],
+          "rows": {
+            "5": "❯ Step j1.",
+            "6": "  ⎿  Error: InputValidationError: TaskUpdate failed due to the following issue:",
+            "7": "     The required parameter `taskId` is missing",
+            "9": "     This tool's schema was not sent to the API — it was not in the discovered-tool set derived from message history.",
+            "10": "     Without the schema in your prompt, typed parameters (arrays, numbers, booleans) get emitted as strings and the",
+            "11": "     client-side parser rejects them. Load the tool first: call ToolSearch with query \"select:TaskUpdate\", then retry",
+            "12": "     this call. For reference, this tool's input schema is: {\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"t",
+            "13": "     ype\":\"object\",\"properties\":{\"taskId\":{\"description\":\"The ID of the task to",
+            "14": "     update\",\"type\":\"string\"},\"subject\":{\"description\":\"New subject for the",
+            "15": "     task\",\"type\":\"string\"},\"description\":{\"description\":\"New description for the",
+            "16": "     task\",\"type\":\"string\"},\"activeForm\":{\"description\":\"Present continuous form shown in spinner when in_progress",
+            "17": "     (e.g., \\\"Running tests\\\")\",\"type\":\"string\"},\"status\":{\"description\":\"New status for the",
+            "18": "     task\",\"anyOf\":[{\"type\":\"string\",\"enum\":[\"pending\",\"in_progress\",\"completed\"]},{\"type\":\"string\",\"const\":\"deleted\"}]}",
+            "19": "     ,\"addBlocks\":{\"description\":\"Task IDs that this task",
+            "20": "     blocks\",\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"addBlockedBy\":{\"description\":\"Task IDs that block this",
+            "21": "     task\",\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"owner\":{\"description\":\"New owner for the",
+            "22": "     task\",\"type\":\"string\"},\"metadata\":{\"description\":\"Metadata keys to merge into the task. Set a key to null to delete",
+            "23": "     it.\",\"type\":\"object\",\"propertyNames\":{\"type\":\"string\"},\"additionalProperties\":{}}},\"required\":[\"taskId\"],\"addition",
+            "24": "     alProperties\":false}",
+            "26": "                                                                                               {time} claude-opus-5-5",
+            "27": "● ALONE-DONE",
+            "29": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "31": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "32": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 32,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "j2-active"
+          ],
+          "rows": {
+            "5": "❯ Step j1.",
+            "6": "  ⎿  Invalid tool parameters",
+            "8": "● ALONE-DONE",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Step j2.",
+            "14": "{blink}Reading 1 file… (ctrl+o to expand)",
+            "15": "  ⎿  sample.txt",
+            "16": "  ⎿  Invalid tool parameters",
+            "18": "{spinner}",
+            "19": "{tip}",
+            "21": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "22": "❯",
+            "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "24": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 18,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "j2-done"
+          ],
+          "rows": {
+            "5": "❯ Step j1.",
+            "6": "  ⎿  Invalid tool parameters",
+            "8": "● ALONE-DONE",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Step j2.",
+            "14": "  Read 1 file (ctrl+o to expand)",
+            "15": "  ⎿  Invalid tool parameters",
+            "17": "● LAST-DONE",
+            "19": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "21": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "22": "❯",
+            "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "24": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "j2-detail"
+          ],
+          "rows": {
+            "6": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "8": "❯ Step j2.",
+            "10": "● Read(<run>\\ws\\sample.txt)",
+            "11": "  ⎿  Read 3 lines",
+            "12": "  ⎿  Error: InputValidationError: TaskUpdate failed due to the following issue:",
+            "13": "     The required parameter `taskId` is missing",
+            "15": "     This tool's schema was not sent to the API — it was not in the discovered-tool set derived from message history.",
+            "16": "     Without the schema in your prompt, typed parameters (arrays, numbers, booleans) get emitted as strings and the",
+            "17": "     client-side parser rejects them. Load the tool first: call ToolSearch with query \"select:TaskUpdate\", then retry",
+            "18": "     this call. For reference, this tool's input schema is: {\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"t",
+            "19": "     ype\":\"object\",\"properties\":{\"taskId\":{\"description\":\"The ID of the task to",
+            "20": "     update\",\"type\":\"string\"},\"subject\":{\"description\":\"New subject for the",
+            "21": "     task\",\"type\":\"string\"},\"description\":{\"description\":\"New description for the",
+            "22": "     task\",\"type\":\"string\"},\"activeForm\":{\"description\":\"Present continuous form shown in spinner when in_progress",
+            "23": "     (e.g., \\\"Running tests\\\")\",\"type\":\"string\"},\"status\":{\"description\":\"New status for the",
+            "24": "     task\",\"anyOf\":[{\"type\":\"string\",\"enum\":[\"pending\",\"in_progress\",\"completed\"]},{\"type\":\"string\",\"const\":\"deleted\"}]}",
+            "25": "     ,\"addBlocks\":{\"description\":\"Task IDs that this task",
+            "26": "     blocks\",\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"addBlockedBy\":{\"description\":\"Task IDs that block this",
+            "27": "     task\",\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"owner\":{\"description\":\"New owner for the",
+            "28": "     task\",\"type\":\"string\"},\"metadata\":{\"description\":\"Metadata keys to merge into the task. Set a key to null to delete",
+            "29": "     it.\",\"type\":\"object\",\"propertyNames\":{\"type\":\"string\"},\"additionalProperties\":{}}},\"required\":[\"taskId\"],\"addition",
+            "30": "     alProperties\":false}",
+            "32": "                                                                                               {time} claude-opus-5-5",
+            "33": "● LAST-DONE",
+            "35": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "37": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "38": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "variant": "denied",
+      "run": "f02-119/denied/run-2",
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read"
+          ],
+          "deny": [
+            "TaskCreate"
+          ]
+        }
+      },
+      "env": {
+        "CLAUDE_CODE_ENABLE_TODO_TOOLS": "true"
+      },
+      "stepLabels": [
+        "composer",
+        "start-idle",
+        "start",
+        "type-e1",
+        "submit-e1",
+        "e1-active-gap",
+        "e1-active",
+        "wait-e1-done",
+        "e1-done-idle",
+        "e1-done",
+        "key-e1-detail",
+        "e1-detail-idle",
+        "e1-detail",
+        "key-e1-closed",
+        "e1-closed-idle",
+        "e1-closed",
+        "type-e2",
+        "submit-e2",
+        "e2-active-gap",
+        "e2-active",
+        "wait-e2-done",
+        "e2-done-idle",
+        "e2-done",
+        "key-e2-detail",
+        "e2-detail-idle",
+        "e2-detail",
+        "key-e2-closed",
+        "e2-closed-idle",
+        "e2-closed",
+        "exit-1",
+        "exit-2",
+        "wait-exit",
+        "after-exit",
+        "after-console-close"
+      ],
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02119_e1",
+          "is_error": true,
+          "content": "<tool_use_error>Error: No such tool available: TaskCreate. TaskCreate is disabled for this session, in subagents as well as here.</tool_use_error>"
+        },
+        {
+          "tool_use_id": "toolu_f02119_e2",
+          "is_error": false,
+          "content": "1\talpha\n2\tneedle one\n3\tbeta\n4\t"
+        },
+        {
+          "tool_use_id": "toolu_f02119_e3",
+          "is_error": true,
+          "content": "<tool_use_error>Error: No such tool available: TaskCreate. TaskCreate is disabled for this session, in subagents as well as here.</tool_use_error>"
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "e1-active"
+          ],
+          "rows": {
+            "6": "❯ Step e1.",
+            "7": "  ⎿  Error: No such tool available: TaskCreate. TaskCreate is disabled for this session, in subagents as well as here."
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "e1-done"
+          ],
+          "rows": {
+            "6": "❯ Step e1.",
+            "7": "  ⎿  Error: No such tool available: TaskCreate. TaskCreate is disabled for this session, in subagents as well as here.",
+            "9": "● DENIED-DONE",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "e1-detail"
+          ],
+          "rows": {
+            "6": "❯ Step e1.",
+            "7": "  ⎿  Error: No such tool available: TaskCreate. TaskCreate is disabled for this session, in subagents as well as here.",
+            "9": "                                                                                               {time} claude-opus-5-5",
+            "10": "● DENIED-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "e2-active"
+          ],
+          "rows": {
+            "6": "❯ Step e1.",
+            "7": "  ⎿  Error: No such tool available: TaskCreate. TaskCreate is disabled for this session, in subagents as well as here.",
+            "9": "● DENIED-DONE",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "❯ Step e2.",
+            "15": "{blink}Reading sample.txt",
+            "16": "  ⎿  sample.txt",
+            "17": "  ⎿  Error: No such tool available: TaskCreate. TaskCreate is disabled for this session, in subagents as well as here.",
+            "33": "{spinner}"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 15,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "e2-done"
+          ],
+          "rows": {
+            "6": "❯ Step e1.",
+            "7": "  ⎿  Error: No such tool available: TaskCreate. TaskCreate is disabled for this session, in subagents as well as here.",
+            "9": "● DENIED-DONE",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "❯ Step e2.",
+            "15": "  Read 1 file",
+            "16": "  ⎿  Error: No such tool available: TaskCreate. TaskCreate is disabled for this session, in subagents as well as here.",
+            "18": "● DENIEDMIX-DONE",
+            "20": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "e2-detail"
+          ],
+          "rows": {
+            "6": "❯ Step e1.",
+            "7": "  ⎿  Error: No such tool available: TaskCreate. TaskCreate is disabled for this session, in subagents as well as here.",
+            "9": "                                                                                               {time} claude-opus-5-5",
+            "10": "● DENIED-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ Step e2.",
+            "16": "● Read(<run>\\ws\\sample.txt)",
+            "17": "  ⎿  Read 3 lines",
+            "18": "  ⎿  Error: No such tool available: TaskCreate. TaskCreate is disabled for this session, in subagents as well as here.",
+            "20": "                                                                                               {time} claude-opus-5-5",
+            "21": "● DENIEDMIX-DONE",
+            "23": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "variant": "classic-denied",
+      "run": "f02-119/classic-denied/run-1",
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "tui": "default"
+      },
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read"
+          ],
+          "deny": [
+            "TaskCreate"
+          ]
+        }
+      },
+      "env": {
+        "CLAUDE_CODE_ENABLE_TODO_TOOLS": "true"
+      },
+      "stepLabels": [
+        "composer",
+        "start-idle",
+        "start",
+        "type-e1",
+        "submit-e1",
+        "e1-active-gap",
+        "e1-active",
+        "wait-e1-done",
+        "e1-done-idle",
+        "e1-done",
+        "key-e1-detail",
+        "e1-detail-idle",
+        "e1-detail",
+        "key-e1-closed",
+        "e1-closed-idle",
+        "e1-closed",
+        "type-e2",
+        "submit-e2",
+        "e2-active-gap",
+        "e2-active",
+        "wait-e2-done",
+        "e2-done-idle",
+        "e2-done",
+        "key-e2-detail",
+        "e2-detail-idle",
+        "e2-detail",
+        "key-e2-closed",
+        "e2-closed-idle",
+        "e2-closed",
+        "exit-1",
+        "exit-2",
+        "wait-exit",
+        "after-exit",
+        "after-console-close"
+      ],
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02119_e1",
+          "is_error": true,
+          "content": "<tool_use_error>Error: No such tool available: TaskCreate. TaskCreate is disabled for this session, in subagents as well as here.</tool_use_error>"
+        },
+        {
+          "tool_use_id": "toolu_f02119_e2",
+          "is_error": false,
+          "content": "1\talpha\n2\tneedle one\n3\tbeta\n4\t"
+        },
+        {
+          "tool_use_id": "toolu_f02119_e3",
+          "is_error": true,
+          "content": "<tool_use_error>Error: No such tool available: TaskCreate. TaskCreate is disabled for this session, in subagents as well as here.</tool_use_error>"
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "e1-active"
+          ],
+          "rows": {
+            "5": "❯ Step e1.",
+            "6": "  ⎿  Error: No such tool available: TaskCreate. TaskCreate is disabled for this session, in subagents as well as here.",
+            "8": "{spinner}",
+            "10": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "11": "❯",
+            "12": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "13": "  ⏸ manual mode on · esc to interrupt · ← for agents                                                ◐ medium · /effort"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 8,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "e1-done"
+          ],
+          "rows": {
+            "5": "❯ Step e1.",
+            "6": "  ⎿  Error: No such tool available: TaskCreate. TaskCreate is disabled for this session, in subagents as well as here.",
+            "8": "● DENIED-DONE",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "13": "❯",
+            "14": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "15": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 15,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "e1-detail"
+          ],
+          "rows": {
+            "5": "❯ Step e1.",
+            "6": "  ⎿  Error: No such tool available: TaskCreate. TaskCreate is disabled for this session, in subagents as well as here.",
+            "8": "                                                                                               {time} claude-opus-5-5",
+            "9": "● DENIED-DONE",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "14": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 16,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "e2-active"
+          ],
+          "rows": {
+            "5": "❯ Step e1.",
+            "6": "  ⎿  Error: No such tool available: TaskCreate. TaskCreate is disabled for this session, in subagents as well as here.",
+            "8": "● DENIED-DONE",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Step e2.",
+            "14": "{blink}Reading 1 file… (ctrl+o to expand)",
+            "15": "  ⎿  sample.txt",
+            "16": "  ⎿  Error: No such tool available: TaskCreate. TaskCreate is disabled for this session, in subagents as well as here.",
+            "18": "{spinner}",
+            "19": "{tip}",
+            "21": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "22": "❯",
+            "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "24": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 18,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "e2-done"
+          ],
+          "rows": {
+            "5": "❯ Step e1.",
+            "6": "  ⎿  Error: No such tool available: TaskCreate. TaskCreate is disabled for this session, in subagents as well as here.",
+            "8": "● DENIED-DONE",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Step e2.",
+            "14": "  Read 1 file (ctrl+o to expand)",
+            "15": "  ⎿  Error: No such tool available: TaskCreate. TaskCreate is disabled for this session, in subagents as well as here.",
+            "17": "● DENIEDMIX-DONE",
+            "19": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "21": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "22": "❯",
+            "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "24": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 24,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "e2-detail"
+          ],
+          "rows": {
+            "5": "❯ Step e1.",
+            "6": "  ⎿  Error: No such tool available: TaskCreate. TaskCreate is disabled for this session, in subagents as well as here.",
+            "8": "                                                                                               {time} claude-opus-5-5",
+            "9": "● DENIED-DONE",
+            "11": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "13": "❯ Step e2.",
+            "15": "● Read(<run>\\ws\\sample.txt)",
+            "16": "  ⎿  Read 3 lines",
+            "17": "  ⎿  Error: No such tool available: TaskCreate. TaskCreate is disabled for this session, in subagents as well as here.",
+            "19": "                                                                                               {time} claude-opus-5-5",
+            "20": "● DENIEDMIX-DONE",
+            "22": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "25": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 25,
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "variant": "denied-others",
+      "run": "f02-119/denied-others/run-1",
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read"
+          ],
+          "deny": [
+            "TaskStop",
+            "EnterWorktree",
+            "ExitWorktree"
+          ]
+        }
+      },
+      "env": {
+        "CLAUDE_CODE_ENABLE_TODO_TOOLS": "true"
+      },
+      "stepLabels": [
+        "composer",
+        "start-idle",
+        "start",
+        "type-k1",
+        "submit-k1",
+        "k1-active-gap",
+        "k1-active",
+        "wait-k1-done",
+        "k1-done-idle",
+        "k1-done",
+        "key-k1-detail",
+        "k1-detail-idle",
+        "k1-detail",
+        "key-k1-closed",
+        "k1-closed-idle",
+        "k1-closed",
+        "type-k2",
+        "submit-k2",
+        "k2-active-gap",
+        "k2-active",
+        "wait-k2-done",
+        "k2-done-idle",
+        "k2-done",
+        "key-k2-detail",
+        "k2-detail-idle",
+        "k2-detail",
+        "key-k2-closed",
+        "k2-closed-idle",
+        "k2-closed",
+        "exit-1",
+        "exit-2",
+        "wait-exit",
+        "after-exit",
+        "after-console-close"
+      ],
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02119_k1",
+          "is_error": false,
+          "content": "1\talpha\n2\tneedle one\n3\tbeta\n4\t"
+        },
+        {
+          "tool_use_id": "toolu_f02119_k2",
+          "is_error": true,
+          "content": "<tool_use_error>Error: No such tool available: TaskStop. TaskStop is disabled for this session, in subagents as well as here.</tool_use_error>"
+        },
+        {
+          "tool_use_id": "toolu_f02119_k3",
+          "is_error": true,
+          "content": "<tool_use_error>Error: No such tool available: EnterWorktree. EnterWorktree is disabled for this session, in subagents as well as here.</tool_use_error>"
+        },
+        {
+          "tool_use_id": "toolu_f02119_k4",
+          "is_error": true,
+          "content": "<tool_use_error>Error: No such tool available: ExitWorktree. ExitWorktree is disabled for this session, in subagents as well as here.</tool_use_error>"
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "k1-active"
+          ],
+          "rows": {
+            "6": "❯ Step k1.",
+            "8": "  Read 1 file",
+            "9": "  ⎿  Error: No such tool available: TaskStop. TaskStop is disabled for this session, in subagents as well as here."
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "k1-done"
+          ],
+          "rows": {
+            "6": "❯ Step k1.",
+            "8": "  Read 1 file",
+            "9": "  ⎿  Error: No such tool available: TaskStop. TaskStop is disabled for this session, in subagents as well as here.",
+            "11": "● STOP-DONE",
+            "13": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "k1-detail"
+          ],
+          "rows": {
+            "6": "❯ Step k1.",
+            "8": "● Read(<run>\\ws\\sample.txt)",
+            "9": "  ⎿  Read 3 lines",
+            "10": "  ⎿  Error: No such tool available: TaskStop. TaskStop is disabled for this session, in subagents as well as here.",
+            "12": "                                                                                               {time} claude-opus-5-5",
+            "13": "● STOP-DONE",
+            "15": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "k2-active"
+          ],
+          "rows": {
+            "6": "❯ Step k1.",
+            "8": "  Read 1 file",
+            "9": "  ⎿  Error: No such tool available: TaskStop. TaskStop is disabled for this session, in subagents as well as here.",
+            "11": "● STOP-DONE",
+            "13": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "15": "❯ Step k2.",
+            "16": "  ⎿  Error: No such tool available: EnterWorktree. EnterWorktree is disabled for this session, in subagents as well as",
+            "17": "     here.",
+            "18": "  ⎿  Error: No such tool available: ExitWorktree. ExitWorktree is disabled for this session, in subagents as well as",
+            "19": "     here.",
+            "33": "{spinner}"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 33,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "k2-done"
+          ],
+          "rows": {
+            "6": "❯ Step k1.",
+            "8": "  Read 1 file",
+            "9": "  ⎿  Error: No such tool available: TaskStop. TaskStop is disabled for this session, in subagents as well as here.",
+            "11": "● STOP-DONE",
+            "13": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "15": "❯ Step k2.",
+            "16": "  ⎿  Error: No such tool available: EnterWorktree. EnterWorktree is disabled for this session, in subagents as well as",
+            "17": "     here.",
+            "18": "  ⎿  Error: No such tool available: ExitWorktree. ExitWorktree is disabled for this session, in subagents as well as",
+            "19": "     here.",
+            "21": "● ENTER-DONE",
+            "23": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "k2-detail"
+          ],
+          "rows": {
+            "6": "❯ Step k1.",
+            "8": "● Read(<run>\\ws\\sample.txt)",
+            "9": "  ⎿  Read 3 lines",
+            "10": "  ⎿  Error: No such tool available: TaskStop. TaskStop is disabled for this session, in subagents as well as here.",
+            "12": "                                                                                               {time} claude-opus-5-5",
+            "13": "● STOP-DONE",
+            "15": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "17": "❯ Step k2.",
+            "18": "  ⎿  Error: No such tool available: EnterWorktree. EnterWorktree is disabled for this session, in subagents as well as",
+            "19": "     here.",
+            "20": "  ⎿  Error: No such tool available: ExitWorktree. ExitWorktree is disabled for this session, in subagents as well as",
+            "21": "     here.",
+            "23": "                                                                                               {time} claude-opus-5-5",
+            "24": "● ENTER-DONE",
+            "26": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "variant": "skill",
+      "run": "f02-119/skill/run-2",
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read",
+            "TaskCreate",
+            "TaskGet",
+            "TaskList",
+            "TaskUpdate",
+            "TaskStop",
+            "ExitWorktree",
+            "Skill"
+          ]
+        }
+      },
+      "env": {
+        "CLAUDE_CODE_ENABLE_TODO_TOOLS": "true"
+      },
+      "stepLabels": [
+        "composer",
+        "start-idle",
+        "start",
+        "type-d1",
+        "submit-d1",
+        "d1-active-gap",
+        "d1-active",
+        "wait-d1-done",
+        "d1-done-idle",
+        "d1-done",
+        "key-d1-detail",
+        "d1-detail-idle",
+        "d1-detail",
+        "key-d1-closed",
+        "d1-closed-idle",
+        "d1-closed",
+        "type-d2",
+        "submit-d2",
+        "d2-active-gap",
+        "d2-active",
+        "wait-d2-done",
+        "d2-done-idle",
+        "d2-done",
+        "key-d2-detail",
+        "d2-detail-idle",
+        "d2-detail",
+        "key-d2-closed",
+        "d2-closed-idle",
+        "d2-closed",
+        "exit-1",
+        "exit-2",
+        "wait-exit",
+        "after-exit",
+        "after-console-close"
+      ],
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02119_d1",
+          "is_error": true,
+          "content": "<tool_use_error>Unknown skill: no-such-skill</tool_use_error>"
+        },
+        {
+          "tool_use_id": "toolu_f02119_d2",
+          "is_error": false,
+          "content": "1\talpha\n2\tneedle one\n3\tbeta\n4\t"
+        },
+        {
+          "tool_use_id": "toolu_f02119_d3",
+          "is_error": true,
+          "content": "<tool_use_error>Unknown skill: no-such-skill</tool_use_error>"
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "d1-active"
+          ],
+          "rows": {
+            "6": "❯ Step d1.",
+            "8": "● Skill(no-such-skill)",
+            "9": "  ⎿  Error: Unknown skill: no-such-skill"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "d1-done"
+          ],
+          "rows": {
+            "6": "❯ Step d1.",
+            "8": "● Skill(no-such-skill)",
+            "9": "  ⎿  Error: Unknown skill: no-such-skill",
+            "11": "● UNKNOWN-DONE",
+            "13": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "d1-detail"
+          ],
+          "rows": {
+            "6": "❯ Step d1.",
+            "8": "● Skill(no-such-skill)",
+            "9": "  ⎿  Error: Unknown skill: no-such-skill",
+            "11": "                                                                                               {time} claude-opus-5-5",
+            "12": "● UNKNOWN-DONE",
+            "14": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "d2-active"
+          ],
+          "rows": {
+            "6": "❯ Step d1.",
+            "8": "● Skill(no-such-skill)",
+            "9": "  ⎿  Error: Unknown skill: no-such-skill",
+            "11": "● UNKNOWN-DONE",
+            "13": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "15": "❯ Step d2.",
+            "17": "  Read 1 file",
+            "19": "● Skill(no-such-skill)",
+            "20": "  ⎿  Error: Unknown skill: no-such-skill",
+            "33": "{spinner}"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 33,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "d2-done"
+          ],
+          "rows": {
+            "6": "❯ Step d1.",
+            "8": "● Skill(no-such-skill)",
+            "9": "  ⎿  Error: Unknown skill: no-such-skill",
+            "11": "● UNKNOWN-DONE",
+            "13": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "15": "❯ Step d2.",
+            "17": "  Read 1 file",
+            "19": "● Skill(no-such-skill)",
+            "20": "  ⎿  Error: Unknown skill: no-such-skill",
+            "22": "● AFTER-DONE",
+            "24": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "d2-detail"
+          ],
+          "rows": {
+            "6": "❯ Step d1.",
+            "8": "● Skill(no-such-skill)",
+            "9": "  ⎿  Error: Unknown skill: no-such-skill",
+            "11": "                                                                                               {time} claude-opus-5-5",
+            "12": "● UNKNOWN-DONE",
+            "14": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "16": "❯ Step d2.",
+            "18": "● Read(<run>\\ws\\sample.txt)",
+            "19": "  ⎿  Read 3 lines",
+            "21": "● Skill(no-such-skill)",
+            "22": "  ⎿  Error: Unknown skill: no-such-skill",
+            "24": "                                                                                               {time} claude-opus-5-5",
+            "25": "● AFTER-DONE",
+            "27": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "variant": "classic-skill",
+      "run": "f02-119/classic-skill/run-1",
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "tui": "default"
+      },
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read",
+            "TaskCreate",
+            "TaskGet",
+            "TaskList",
+            "TaskUpdate",
+            "TaskStop",
+            "ExitWorktree",
+            "Skill"
+          ]
+        }
+      },
+      "env": {
+        "CLAUDE_CODE_ENABLE_TODO_TOOLS": "true"
+      },
+      "stepLabels": [
+        "composer",
+        "start-idle",
+        "start",
+        "type-d1",
+        "submit-d1",
+        "d1-active-gap",
+        "d1-active",
+        "wait-d1-done",
+        "d1-done-idle",
+        "d1-done",
+        "key-d1-detail",
+        "d1-detail-idle",
+        "d1-detail",
+        "key-d1-closed",
+        "d1-closed-idle",
+        "d1-closed",
+        "type-d2",
+        "submit-d2",
+        "d2-active-gap",
+        "d2-active",
+        "wait-d2-done",
+        "d2-done-idle",
+        "d2-done",
+        "key-d2-detail",
+        "d2-detail-idle",
+        "d2-detail",
+        "key-d2-closed",
+        "d2-closed-idle",
+        "d2-closed",
+        "exit-1",
+        "exit-2",
+        "wait-exit",
+        "after-exit",
+        "after-console-close"
+      ],
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02119_d1",
+          "is_error": true,
+          "content": "<tool_use_error>Unknown skill: no-such-skill</tool_use_error>"
+        },
+        {
+          "tool_use_id": "toolu_f02119_d2",
+          "is_error": false,
+          "content": "1\talpha\n2\tneedle one\n3\tbeta\n4\t"
+        },
+        {
+          "tool_use_id": "toolu_f02119_d3",
+          "is_error": true,
+          "content": "<tool_use_error>Unknown skill: no-such-skill</tool_use_error>"
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "d1-active"
+          ],
+          "rows": {
+            "5": "❯ Step d1.",
+            "7": "● Skill(no-such-skill)",
+            "8": "  ⎿  Error: Unknown skill: no-such-skill",
+            "10": "{spinner}",
+            "12": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "13": "❯",
+            "14": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "15": "  ⏸ manual mode on · esc to interrupt · ← for agents                                                ◐ medium · /effort"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 10,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "d1-done"
+          ],
+          "rows": {
+            "5": "❯ Step d1.",
+            "7": "● Skill(no-such-skill)",
+            "8": "  ⎿  Error: Unknown skill: no-such-skill",
+            "10": "● UNKNOWN-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "15": "❯",
+            "16": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "17": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 17,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "d1-detail"
+          ],
+          "rows": {
+            "5": "❯ Step d1.",
+            "7": "● Skill(no-such-skill)",
+            "8": "  ⎿  Error: Unknown skill: no-such-skill",
+            "10": "                                                                                               {time} claude-opus-5-5",
+            "11": "● UNKNOWN-DONE",
+            "13": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "15": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "16": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 18,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "d2-active"
+          ],
+          "rows": {
+            "5": "❯ Step d1.",
+            "7": "● Skill(no-such-skill)",
+            "8": "  ⎿  Error: Unknown skill: no-such-skill",
+            "10": "● UNKNOWN-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ Step d2.",
+            "16": "  Read 1 file (ctrl+o to expand)",
+            "18": "● Skill(no-such-skill)",
+            "19": "  ⎿  Error: Unknown skill: no-such-skill",
+            "21": "{spinner}",
+            "22": "{tip}",
+            "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "25": "❯",
+            "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "27": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 21,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "d2-done"
+          ],
+          "rows": {
+            "5": "❯ Step d1.",
+            "7": "● Skill(no-such-skill)",
+            "8": "  ⎿  Error: Unknown skill: no-such-skill",
+            "10": "● UNKNOWN-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ Step d2.",
+            "16": "  Read 1 file (ctrl+o to expand)",
+            "18": "● Skill(no-such-skill)",
+            "19": "  ⎿  Error: Unknown skill: no-such-skill",
+            "21": "● AFTER-DONE",
+            "23": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "26": "❯",
+            "27": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "28": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "cursor": {
+            "col": 36,
+            "pendingWrap": false,
+            "row": 28,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "d2-detail"
+          ],
+          "rows": {
+            "5": "❯ Step d1.",
+            "7": "● Skill(no-such-skill)",
+            "8": "  ⎿  Error: Unknown skill: no-such-skill",
+            "10": "                                                                                               {time} claude-opus-5-5",
+            "11": "● UNKNOWN-DONE",
+            "13": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "15": "❯ Step d2.",
+            "17": "● Read(<run>\\ws\\sample.txt)",
+            "18": "  ⎿  Read 3 lines",
+            "20": "● Skill(no-such-skill)",
+            "21": "  ⎿  Error: Unknown skill: no-such-skill",
+            "23": "                                                                                               {time} claude-opus-5-5",
+            "24": "● AFTER-DONE",
+            "26": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "28": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "29": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 29,
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "variant": "skilldeny",
+      "run": "f02-119/skilldeny/run-2",
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read"
+          ],
+          "deny": [
+            "Skill(probe-skill)"
+          ]
+        }
+      },
+      "env": {
+        "CLAUDE_CODE_ENABLE_TODO_TOOLS": "true"
+      },
+      "stepLabels": [
+        "composer",
+        "start-idle",
+        "start",
+        "type-f1",
+        "submit-f1",
+        "f1-active-gap",
+        "f1-active",
+        "wait-f1-done",
+        "f1-done-idle",
+        "f1-done",
+        "key-f1-detail",
+        "f1-detail-idle",
+        "f1-detail",
+        "key-f1-closed",
+        "f1-closed-idle",
+        "f1-closed",
+        "type-f2",
+        "submit-f2",
+        "f2-active-gap",
+        "f2-active",
+        "wait-f2-done",
+        "f2-done-idle",
+        "f2-done",
+        "key-f2-detail",
+        "f2-detail-idle",
+        "f2-detail",
+        "key-f2-closed",
+        "f2-closed-idle",
+        "f2-closed",
+        "exit-1",
+        "exit-2",
+        "wait-exit",
+        "after-exit",
+        "after-console-close"
+      ],
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02119_f1",
+          "is_error": true,
+          "content": "Skill execution blocked by permission rules"
+        },
+        {
+          "tool_use_id": "toolu_f02119_f2",
+          "is_error": false,
+          "content": "1\talpha\n2\tneedle one\n3\tbeta\n4\t"
+        },
+        {
+          "tool_use_id": "toolu_f02119_f3",
+          "is_error": true,
+          "content": "Skill execution blocked by permission rules"
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "f1-active"
+          ],
+          "rows": {
+            "6": "❯ Step f1.",
+            "8": "● Skill(probe-skill)",
+            "9": "  ⎿  Error: Skill execution blocked by permission rules"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "f1-done"
+          ],
+          "rows": {
+            "6": "❯ Step f1.",
+            "8": "● Skill(probe-skill)",
+            "9": "  ⎿  Error: Skill execution blocked by permission rules",
+            "11": "● DENIED-DONE",
+            "13": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "f1-detail"
+          ],
+          "rows": {
+            "6": "❯ Step f1.",
+            "8": "● Skill(probe-skill)",
+            "9": "  ⎿  Error: Skill execution blocked by permission rules",
+            "11": "                                                                                               {time} claude-opus-5-5",
+            "12": "● DENIED-DONE",
+            "14": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "f2-active"
+          ],
+          "rows": {
+            "6": "❯ Step f1.",
+            "8": "● Skill(probe-skill)",
+            "9": "  ⎿  Error: Skill execution blocked by permission rules",
+            "11": "● DENIED-DONE",
+            "13": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "15": "❯ Step f2.",
+            "17": "  Read 1 file",
+            "19": "● Skill(probe-skill)",
+            "20": "  ⎿  Error: Skill execution blocked by permission rules",
+            "33": "{spinner}"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 33,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "f2-done"
+          ],
+          "rows": {
+            "6": "❯ Step f1.",
+            "8": "● Skill(probe-skill)",
+            "9": "  ⎿  Error: Skill execution blocked by permission rules",
+            "11": "● DENIED-DONE",
+            "13": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "15": "❯ Step f2.",
+            "17": "  Read 1 file",
+            "19": "● Skill(probe-skill)",
+            "20": "  ⎿  Error: Skill execution blocked by permission rules",
+            "22": "● DENIEDMIX-DONE",
+            "24": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "f2-detail"
+          ],
+          "rows": {
+            "6": "❯ Step f1.",
+            "8": "● Skill(probe-skill)",
+            "9": "  ⎿  Error: Skill execution blocked by permission rules",
+            "11": "                                                                                               {time} claude-opus-5-5",
+            "12": "● DENIED-DONE",
+            "14": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "16": "❯ Step f2.",
+            "18": "● Read(<run>\\ws\\sample.txt)",
+            "19": "  ⎿  Read 3 lines",
+            "21": "● Skill(probe-skill)",
+            "22": "  ⎿  Error: Skill execution blocked by permission rules",
+            "24": "                                                                                               {time} claude-opus-5-5",
+            "25": "● DENIEDMIX-DONE",
+            "27": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "variant": "classic-skilldeny",
+      "run": "f02-119/classic-skilldeny/run-1",
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "tui": "default"
+      },
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read"
+          ],
+          "deny": [
+            "Skill(probe-skill)"
+          ]
+        }
+      },
+      "env": {
+        "CLAUDE_CODE_ENABLE_TODO_TOOLS": "true"
+      },
+      "stepLabels": [
+        "composer",
+        "start-idle",
+        "start",
+        "type-f1",
+        "submit-f1",
+        "f1-active-gap",
+        "f1-active",
+        "wait-f1-done",
+        "f1-done-idle",
+        "f1-done",
+        "key-f1-detail",
+        "f1-detail-idle",
+        "f1-detail",
+        "key-f1-closed",
+        "f1-closed-idle",
+        "f1-closed",
+        "type-f2",
+        "submit-f2",
+        "f2-active-gap",
+        "f2-active",
+        "wait-f2-done",
+        "f2-done-idle",
+        "f2-done",
+        "key-f2-detail",
+        "f2-detail-idle",
+        "f2-detail",
+        "key-f2-closed",
+        "f2-closed-idle",
+        "f2-closed",
+        "exit-1",
+        "exit-2",
+        "wait-exit",
+        "after-exit",
+        "after-console-close"
+      ],
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02119_f1",
+          "is_error": true,
+          "content": "Skill execution blocked by permission rules"
+        },
+        {
+          "tool_use_id": "toolu_f02119_f2",
+          "is_error": false,
+          "content": "1\talpha\n2\tneedle one\n3\tbeta\n4\t"
+        },
+        {
+          "tool_use_id": "toolu_f02119_f3",
+          "is_error": true,
+          "content": "Skill execution blocked by permission rules"
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "f1-active"
+          ],
+          "rows": {
+            "5": "❯ Step f1.",
+            "7": "● Skill(probe-skill)",
+            "8": "  ⎿  Error: Skill execution blocked by permission rules",
+            "10": "{spinner}",
+            "12": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "13": "❯",
+            "14": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "15": "  ⏸ manual mode on · esc to interrupt · ← for agents                                                ◐ medium · /effort"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 10,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "f1-done"
+          ],
+          "rows": {
+            "5": "❯ Step f1.",
+            "7": "● Skill(probe-skill)",
+            "8": "  ⎿  Error: Skill execution blocked by permission rules",
+            "10": "● DENIED-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "15": "❯",
+            "16": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "17": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "cursor": {
+            "col": 36,
+            "pendingWrap": false,
+            "row": 17,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "f1-detail"
+          ],
+          "rows": {
+            "5": "❯ Step f1.",
+            "7": "● Skill(probe-skill)",
+            "8": "  ⎿  Error: Skill execution blocked by permission rules",
+            "10": "                                                                                               {time} claude-opus-5-5",
+            "11": "● DENIED-DONE",
+            "13": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "15": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "16": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 18,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "f2-active"
+          ],
+          "rows": {
+            "5": "❯ Step f1.",
+            "7": "● Skill(probe-skill)",
+            "8": "  ⎿  Error: Skill execution blocked by permission rules",
+            "10": "● DENIED-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ Step f2.",
+            "16": "  Read 1 file (ctrl+o to expand)",
+            "18": "● Skill(probe-skill)",
+            "19": "  ⎿  Error: Skill execution blocked by permission rules",
+            "21": "{spinner}",
+            "22": "{tip}",
+            "24": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "25": "❯",
+            "26": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "27": "  ⏸ manual mode on · esc to interrupt"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 21,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "f2-done"
+          ],
+          "rows": {
+            "5": "❯ Step f1.",
+            "7": "● Skill(probe-skill)",
+            "8": "  ⎿  Error: Skill execution blocked by permission rules",
+            "10": "● DENIED-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "14": "❯ Step f2.",
+            "16": "  Read 1 file (ctrl+o to expand)",
+            "18": "● Skill(probe-skill)",
+            "19": "  ⎿  Error: Skill execution blocked by permission rules",
+            "21": "● DENIEDMIX-DONE",
+            "23": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "26": "❯",
+            "27": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "28": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "cursor": {
+            "col": 36,
+            "pendingWrap": false,
+            "row": 28,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "f2-detail"
+          ],
+          "rows": {
+            "5": "❯ Step f1.",
+            "7": "● Skill(probe-skill)",
+            "8": "  ⎿  Error: Skill execution blocked by permission rules",
+            "10": "                                                                                               {time} claude-opus-5-5",
+            "11": "● DENIED-DONE",
+            "13": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "15": "❯ Step f2.",
+            "17": "● Read(<run>\\ws\\sample.txt)",
+            "18": "  ⎿  Read 3 lines",
+            "20": "● Skill(probe-skill)",
+            "21": "  ⎿  Error: Skill execution blocked by permission rules",
+            "23": "                                                                                               {time} claude-opus-5-5",
+            "24": "● DENIEDMIX-DONE",
+            "26": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "28": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "29": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 29,
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "variant": "running",
+      "run": "f02-119/running/run-2",
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read",
+            "TaskCreate",
+            "TaskGet",
+            "TaskList",
+            "TaskUpdate",
+            "TaskStop",
+            "ExitWorktree",
+            "Skill"
+          ]
+        },
+        "hooks": {
+          "PreToolUse": [
+            {
+              "matcher": "TaskCreate",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "sleep 8"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "env": {
+        "CLAUDE_CODE_ENABLE_TODO_TOOLS": "true"
+      },
+      "stepLabels": [
+        "composer",
+        "start-idle",
+        "start",
+        "type-g1",
+        "submit-g1",
+        "g1-active-gap",
+        "g1-active",
+        "wait-g1-done",
+        "g1-done-idle",
+        "g1-done",
+        "type-g2",
+        "submit-g2",
+        "g2-active-gap",
+        "g2-active",
+        "wait-g2-done",
+        "g2-done-idle",
+        "g2-done",
+        "exit-1",
+        "exit-2",
+        "wait-exit",
+        "after-exit",
+        "after-console-close"
+      ],
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02119_g1",
+          "is_error": false,
+          "content": "Task #1 created successfully: Alpha task"
+        },
+        {
+          "tool_use_id": "toolu_f02119_g2",
+          "is_error": false,
+          "content": "1\talpha\n2\tneedle one\n3\tbeta\n4\t"
+        },
+        {
+          "tool_use_id": "toolu_f02119_g3",
+          "is_error": false,
+          "content": "Task #2 created successfully: Beta task"
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "g1-active"
+          ],
+          "rows": {
+            "6": "❯ Step g1."
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "g1-done"
+          ],
+          "rows": {
+            "6": "❯ Step g1.",
+            "8": "● RUN-DONE",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "33": "  0/1 task done"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "g2-active"
+          ],
+          "rows": {
+            "6": "❯ Step g1.",
+            "8": "● RUN-DONE",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Step g2.",
+            "14": "{blink}Reading sample.txt",
+            "15": "  ⎿  sample.txt",
+            "33": "{spinner}"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 33,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "g2-done"
+          ],
+          "rows": {
+            "6": "❯ Step g1.",
+            "8": "● RUN-DONE",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "12": "❯ Step g2.",
+            "14": "  Read 1 file",
+            "16": "● RUNMIX-DONE",
+            "18": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "32": "  0/2 tasks done",
+            "33": "  ◻ Alpha task"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "variant": "classic-running",
+      "run": "f02-119/classic-running/run-2",
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "tui": "default"
+      },
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read",
+            "TaskCreate",
+            "TaskGet",
+            "TaskList",
+            "TaskUpdate",
+            "TaskStop",
+            "ExitWorktree",
+            "Skill"
+          ]
+        },
+        "hooks": {
+          "PreToolUse": [
+            {
+              "matcher": "TaskCreate",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "sleep 8"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "env": {
+        "CLAUDE_CODE_ENABLE_TODO_TOOLS": "true"
+      },
+      "stepLabels": [
+        "composer",
+        "start-idle",
+        "start",
+        "type-g1",
+        "submit-g1",
+        "g1-active-gap",
+        "g1-active",
+        "wait-g1-done",
+        "g1-done-idle",
+        "g1-done",
+        "type-g2",
+        "submit-g2",
+        "g2-active-gap",
+        "g2-active",
+        "wait-g2-done",
+        "g2-done-idle",
+        "g2-done",
+        "exit-1",
+        "exit-2",
+        "wait-exit",
+        "after-exit",
+        "after-console-close"
+      ],
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02119_g1",
+          "is_error": false,
+          "content": "Task #1 created successfully: Alpha task"
+        },
+        {
+          "tool_use_id": "toolu_f02119_g2",
+          "is_error": false,
+          "content": "1\talpha\n2\tneedle one\n3\tbeta\n4\t"
+        },
+        {
+          "tool_use_id": "toolu_f02119_g3",
+          "is_error": false,
+          "content": "Task #2 created successfully: Beta task"
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "g1-active"
+          ],
+          "rows": {
+            "5": "❯ Step g1.",
+            "7": "{spinner}",
+            "9": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "10": "❯",
+            "11": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "12": "  ⏸ manual mode on · esc to interrupt · ← for agents                                                ◐ medium · /effort"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 7,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "g1-done"
+          ],
+          "rows": {
+            "5": "❯ Step g1.",
+            "7": "● RUN-DONE",
+            "9": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "11": "  0/1 task done",
+            "12": "  ◻ Alpha task",
+            "14": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "15": "❯",
+            "16": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "17": "  ⏸ manual mode on · ctrl+t to hide tasks"
+          },
+          "cursor": {
+            "col": 41,
+            "pendingWrap": false,
+            "row": 17,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "g2-active"
+          ],
+          "rows": {
+            "5": "❯ Step g1.",
+            "7": "● RUN-DONE",
+            "9": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "11": "❯ Step g2.",
+            "13": "{blink}Reading 1 file… (ctrl+o to expand)",
+            "14": "  ⎿  sample.txt",
+            "16": "{spinner}",
+            "17": "  ⎿  ◻ Alpha task",
+            "19": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "20": "❯",
+            "21": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "22": "  ⏸ manual mode on · esc to interrupt · ctrl+t to hide tasks"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 16,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "g2-done"
+          ],
+          "rows": {
+            "5": "❯ Step g1.",
+            "7": "● RUN-DONE",
+            "9": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "11": "❯ Step g2.",
+            "13": "  Read 1 file (ctrl+o to expand)",
+            "15": "● RUNMIX-DONE",
+            "17": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "19": "  0/2 tasks done",
+            "20": "  ◻ Alpha task",
+            "21": "  ◻ Beta task",
+            "23": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "24": "❯",
+            "25": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "26": "  ⏸ manual mode on · ctrl+t to hide tasks"
+          },
+          "cursor": {
+            "col": 41,
+            "pendingWrap": false,
+            "row": 26,
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "variant": "own",
+      "run": "f02-119/own/run-2",
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read",
+            "TaskCreate",
+            "TaskGet",
+            "TaskList",
+            "TaskUpdate",
+            "TaskStop",
+            "ExitWorktree",
+            "Skill"
+          ]
+        }
+      },
+      "env": {
+        "CLAUDE_CODE_ENABLE_TODO_TOOLS": "true"
+      },
+      "stepLabels": [
+        "composer",
+        "start-idle",
+        "start",
+        "type-h1",
+        "submit-h1",
+        "h1-active-gap",
+        "h1-active",
+        "wait-h1-done",
+        "h1-done-idle",
+        "h1-done",
+        "key-h1-detail",
+        "h1-detail-idle",
+        "h1-detail",
+        "key-h1-closed",
+        "h1-closed-idle",
+        "h1-closed",
+        "type-h2",
+        "submit-h2",
+        "h2-active-gap",
+        "h2-active",
+        "wait-h2-done",
+        "h2-done-idle",
+        "h2-done",
+        "key-h2-detail",
+        "h2-detail-idle",
+        "h2-detail",
+        "key-h2-closed",
+        "h2-closed-idle",
+        "h2-closed",
+        "exit-1",
+        "exit-2",
+        "wait-exit",
+        "after-exit",
+        "after-console-close"
+      ],
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02119_h1",
+          "is_error": true,
+          "content": "<tool_use_error>No task found with ID: nothing9</tool_use_error>"
+        },
+        {
+          "tool_use_id": "toolu_f02119_h2",
+          "is_error": false,
+          "content": "1\talpha\n2\tneedle one\n3\tbeta\n4\t"
+        },
+        {
+          "tool_use_id": "toolu_f02119_h3",
+          "is_error": true,
+          "content": "<tool_use_error>No-op: there is no active EnterWorktree session to exit. This tool only operates on worktrees created by EnterWorktree in the current session — it will not touch worktrees created manually or in a previous session. No filesystem changes were made.</tool_use_error>"
+        },
+        {
+          "tool_use_id": "toolu_f02119_h4",
+          "is_error": false,
+          "content": "1\talpha\n2\tneedle one\n3\tbeta\n4\t"
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "h1-active"
+          ],
+          "rows": {
+            "6": "❯ Step h1.",
+            "8": "● Stop Task",
+            "9": "  ⎿  Error: No task found with ID: nothing9"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "h1-done"
+          ],
+          "rows": {
+            "6": "❯ Step h1.",
+            "8": "● Stop Task",
+            "9": "  ⎿  Error: No task found with ID: nothing9",
+            "11": "● STOP-DONE",
+            "13": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "h1-detail"
+          ],
+          "rows": {
+            "6": "❯ Step h1.",
+            "8": "● Stop Task",
+            "9": "  ⎿  Error: No task found with ID: nothing9",
+            "11": "                                                                                               {time} claude-opus-5-5",
+            "12": "● STOP-DONE",
+            "14": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "h2-active"
+          ],
+          "rows": {
+            "6": "❯ Step h1.",
+            "8": "● Stop Task",
+            "9": "  ⎿  Error: No task found with ID: nothing9",
+            "11": "● STOP-DONE",
+            "13": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "15": "❯ Step h2.",
+            "17": "  Read 1 file",
+            "19": "● Exiting worktree",
+            "20": "  ⎿  Error: No-op: there is no active EnterWorktree session to exit. This tool only operates on worktrees created by",
+            "21": "     EnterWorktree in the current session — it will not touch worktrees created manually or in a previous session. No",
+            "22": "     filesystem changes were made.",
+            "24": "{blink}Reading 1 file…",
+            "25": "  ⎿  sample.txt",
+            "33": "{spinner}"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 33,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "h2-done"
+          ],
+          "rows": {
+            "6": "❯ Step h1.",
+            "8": "● Stop Task",
+            "9": "  ⎿  Error: No task found with ID: nothing9",
+            "11": "● STOP-DONE",
+            "13": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "15": "❯ Step h2.",
+            "17": "  Read 1 file",
+            "19": "● Exiting worktree",
+            "20": "  ⎿  Error: No-op: there is no active EnterWorktree session to exit. This tool only operates on worktrees created by",
+            "21": "     EnterWorktree in the current session — it will not touch worktrees created manually or in a previous session. No",
+            "22": "     filesystem changes were made.",
+            "24": "  Read 1 file",
+            "26": "● OWN-DONE",
+            "28": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "h2-detail"
+          ],
+          "rows": {
+            "6": "❯ Step h1.",
+            "8": "● Stop Task",
+            "9": "  ⎿  Error: No task found with ID: nothing9",
+            "11": "                                                                                               {time} claude-opus-5-5",
+            "12": "● STOP-DONE",
+            "14": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "16": "❯ Step h2.",
+            "18": "● Read(<run>\\ws\\sample.txt)",
+            "19": "  ⎿  Read 3 lines",
+            "21": "● Exiting worktree",
+            "22": "  ⎿  Error: No-op: there is no active EnterWorktree session to exit. This tool only operates on worktrees created by",
+            "23": "     EnterWorktree in the current session — it will not touch worktrees created manually or in a previous session. No",
+            "24": "     filesystem changes were made.",
+            "26": "● Read(<run>\\ws\\sample.txt)",
+            "27": "  ⎿  Read 3 lines",
+            "29": "                                                                                               {time} claude-opus-5-5",
+            "30": "● OWN-DONE",
+            "32": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ]
+    },
+    {
+      "variant": "focus",
+      "run": "f02-119/focus/run-3",
+      "args": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "settings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "viewMode": "focus"
+      },
+      "localSettings": {
+        "permissions": {
+          "allow": [
+            "Read",
+            "TaskCreate",
+            "TaskGet",
+            "TaskList",
+            "TaskUpdate",
+            "TaskStop",
+            "ExitWorktree",
+            "Skill"
+          ]
+        }
+      },
+      "env": {
+        "CLAUDE_CODE_ENABLE_TODO_TOOLS": "true"
+      },
+      "stepLabels": [
+        "composer",
+        "start-idle",
+        "start",
+        "type-i1",
+        "submit-i1",
+        "i1-active-gap",
+        "i1-active",
+        "wait-i1-done",
+        "i1-done-idle",
+        "i1-done",
+        "key-i1-detail",
+        "i1-detail-idle",
+        "i1-detail",
+        "key-i1-closed",
+        "i1-closed-idle",
+        "i1-closed",
+        "type-i2",
+        "submit-i2",
+        "i2-active-gap",
+        "i2-active",
+        "wait-i2-done",
+        "i2-done-idle",
+        "i2-done",
+        "key-i2-detail",
+        "i2-detail-idle",
+        "i2-detail",
+        "key-i2-closed",
+        "i2-closed-idle",
+        "i2-closed",
+        "type-i3",
+        "submit-i3",
+        "i3-active-gap",
+        "i3-active",
+        "wait-i3-done",
+        "i3-done-idle",
+        "i3-done",
+        "key-i3-detail",
+        "i3-detail-idle",
+        "i3-detail",
+        "key-i3-closed",
+        "i3-closed-idle",
+        "i3-closed",
+        "type-i4",
+        "submit-i4",
+        "i4-active-gap",
+        "i4-active",
+        "wait-i4-done",
+        "i4-done-idle",
+        "i4-done",
+        "key-i4-detail",
+        "i4-detail-idle",
+        "i4-detail",
+        "key-i4-closed",
+        "i4-closed-idle",
+        "i4-closed",
+        "exit-1",
+        "exit-2",
+        "wait-exit",
+        "after-exit",
+        "after-console-close"
+      ],
+      "toolResults": [
+        {
+          "tool_use_id": "toolu_f02119_i1",
+          "is_error": true,
+          "content": "<tool_use_error>No task found with ID: nothing9</tool_use_error>"
+        },
+        {
+          "tool_use_id": "toolu_f02119_i2",
+          "is_error": true,
+          "content": "<tool_use_error>No task found with ID: nothing8</tool_use_error>"
+        },
+        {
+          "tool_use_id": "toolu_f02119_i3",
+          "is_error": true,
+          "content": "<tool_use_error>No-op: there is no active EnterWorktree session to exit. This tool only operates on worktrees created by EnterWorktree in the current session — it will not touch worktrees created manually or in a previous session. No filesystem changes were made.</tool_use_error>"
+        },
+        {
+          "tool_use_id": "toolu_f02119_i4",
+          "is_error": false,
+          "content": "1\talpha\n2\tneedle one\n3\tbeta\n4\t"
+        },
+        {
+          "tool_use_id": "toolu_f02119_i5",
+          "is_error": true,
+          "content": "<tool_use_error>Unknown skill: no-such-skill</tool_use_error>"
+        },
+        {
+          "tool_use_id": "toolu_f02119_i6",
+          "is_error": false,
+          "content": "1\talpha\n2\tneedle one\n3\tbeta\n4\t"
+        },
+        {
+          "tool_use_id": "toolu_f02119_i7",
+          "is_error": false,
+          "content": "Task #1 created successfully: Alpha task"
+        }
+      ],
+      "snapshots": [
+        {
+          "labels": [
+            "i1-active"
+          ],
+          "rows": {
+            "6": "❯ Step i1.",
+            "8": "{blink}Calling 1 tool…"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 34,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "i1-done"
+          ],
+          "rows": {
+            "6": "❯ Step i1.",
+            "8": "  Called 1 tool · 1 failed",
+            "10": "● STOP-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock} · 1 message hidden (/focus to show)"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "i1-detail"
+          ],
+          "rows": {
+            "6": "❯ Step i1.",
+            "8": "● Stop Task",
+            "9": "  ⎿  Error: No task found with ID: nothing9",
+            "11": "                                                                                               {time} claude-opus-5-5",
+            "12": "● STOP-DONE",
+            "14": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "i2-active"
+          ],
+          "rows": {
+            "6": "❯ Step i1.",
+            "8": "  Called 1 tool · 1 failed",
+            "10": "● STOP-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock} · 1 message hidden (/focus to show)",
+            "14": "❯ Step i2.",
+            "16": "{blink}Calling 2 tools…",
+            "33": "{spinner}"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 33,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "i2-done"
+          ],
+          "rows": {
+            "6": "❯ Step i1.",
+            "8": "  Called 1 tool · 1 failed",
+            "10": "● STOP-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock} · 1 message hidden (/focus to show)",
+            "14": "❯ Step i2.",
+            "16": "  Called 2 tools · 2 failed",
+            "18": "● TWO-DONE",
+            "20": "✻ {pastVerb} for {seconds}s · done {clock} · 3 messages hidden (/focus to show)"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "i2-detail"
+          ],
+          "rows": {
+            "6": "❯ Step i1.",
+            "8": "● Stop Task",
+            "9": "  ⎿  Error: No task found with ID: nothing9",
+            "11": "                                                                                               {time} claude-opus-5-5",
+            "12": "● STOP-DONE",
+            "14": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "16": "❯ Step i2.",
+            "18": "● Stop Task",
+            "19": "  ⎿  Error: No task found with ID: nothing8",
+            "21": "● Exiting worktree",
+            "22": "  ⎿  Error: No-op: there is no active EnterWorktree session to exit. This tool only operates on worktrees created by",
+            "23": "     EnterWorktree in the current session — it will not touch worktrees created manually or in a previous session. No",
+            "24": "     filesystem changes were made.",
+            "26": "                                                                                               {time} claude-opus-5-5",
+            "27": "● TWO-DONE",
+            "29": "✻ {pastVerb} for {seconds}s · done {clock}"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "i3-active"
+          ],
+          "rows": {
+            "6": "❯ Step i1.",
+            "8": "  Called 1 tool · 1 failed",
+            "10": "● STOP-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock} · 1 message hidden (/focus to show)",
+            "14": "❯ Step i2.",
+            "16": "  Called 2 tools · 2 failed",
+            "18": "● TWO-DONE",
+            "20": "✻ {pastVerb} for {seconds}s · done {clock} · 3 messages hidden (/focus to show)",
+            "22": "❯ Step i3.",
+            "24": "{blink}Reading sample.txt",
+            "25": "  ⎿  sample.txt",
+            "33": "{spinner}"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 33,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "i3-done"
+          ],
+          "rows": {
+            "6": "❯ Step i1.",
+            "8": "  Called 1 tool · 1 failed",
+            "10": "● STOP-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock} · 1 message hidden (/focus to show)",
+            "14": "❯ Step i2.",
+            "16": "  Called 2 tools · 2 failed",
+            "18": "● TWO-DONE",
+            "20": "✻ {pastVerb} for {seconds}s · done {clock} · 3 messages hidden (/focus to show)",
+            "22": "❯ Step i3.",
+            "24": "  Read 2 files, called 1 tool · 1 failed",
+            "26": "● MIX-DONE",
+            "28": "✻ {pastVerb} for {seconds}s · done {clock} · 3 messages hidden (/focus to show)"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "i3-detail"
+          ],
+          "rows": {
+            "7": "❯ Step i2.",
+            "9": "● Stop Task",
+            "10": "  ⎿  Error: No task found with ID: nothing8",
+            "12": "● Exiting worktree",
+            "13": "  ⎿  Error: No-op: there is no active EnterWorktree session to exit. This tool only operates on worktrees created by",
+            "14": "     EnterWorktree in the current session — it will not touch worktrees created manually or in a previous session. No",
+            "15": "     filesystem changes were made.",
+            "17": "                                                                                               {time} claude-opus-5-5",
+            "18": "● TWO-DONE",
+            "20": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "22": "❯ Step i3.",
+            "24": "● Read(<run>\\ws\\sample.txt)",
+            "25": "  ⎿  Read 3 lines",
+            "27": "● Skill(no-such-skill)",
+            "28": "  ⎿  Error: Unknown skill: no-such-skill",
+            "30": "● Read(<run>\\ws\\sample.txt)",
+            "31": "  ⎿  Read 3 lines",
+            "33": "                                                                                               {time} claude-opus-5-5"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "i4-active"
+          ],
+          "rows": {
+            "6": "❯ Step i1.",
+            "8": "  Called 1 tool · 1 failed",
+            "10": "● STOP-DONE",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock} · 1 message hidden (/focus to show)",
+            "14": "❯ Step i2.",
+            "16": "  Called 2 tools · 2 failed",
+            "18": "● TWO-DONE",
+            "20": "✻ {pastVerb} for {seconds}s · done {clock} · 3 messages hidden (/focus to show)",
+            "22": "❯ Step i3.",
+            "24": "  Read 2 files, called 1 tool · 1 failed",
+            "26": "● MIX-DONE",
+            "28": "✻ {pastVerb} for {seconds}s · done {clock} · 3 messages hidden (/focus to show)",
+            "30": "❯ Step i4.",
+            "33": "{spinner}"
+          },
+          "cursor": {
+            "col": 1,
+            "pendingWrap": false,
+            "row": 33,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "i4-done"
+          ],
+          "rows": {
+            "7": "● STOP-DONE",
+            "9": "✻ {pastVerb} for {seconds}s · done {clock} · 1 message hidden (/focus to show)",
+            "11": "❯ Step i2.",
+            "13": "  Called 2 tools · 2 failed",
+            "15": "● TWO-DONE",
+            "17": "✻ {pastVerb} for {seconds}s · done {clock} · 3 messages hidden (/focus to show)",
+            "19": "❯ Step i3.",
+            "21": "  Read 2 files, called 1 tool · 1 failed",
+            "23": "● MIX-DONE",
+            "25": "✻ {pastVerb} for {seconds}s · done {clock} · 3 messages hidden (/focus to show)",
+            "27": "❯ Step i4.",
+            "29": "● TASK-DONE",
+            "31": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "33": "  0/1 task done"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        },
+        {
+          "labels": [
+            "i4-detail"
+          ],
+          "rows": {
+            "6": "  ⎿  Error: No-op: there is no active EnterWorktree session to exit. This tool only operates on worktrees created by",
+            "7": "     EnterWorktree in the current session — it will not touch worktrees created manually or in a previous session. No",
+            "8": "     filesystem changes were made.",
+            "10": "                                                                                               {time} claude-opus-5-5",
+            "11": "● TWO-DONE",
+            "13": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "15": "❯ Step i3.",
+            "17": "● Read(<run>\\ws\\sample.txt)",
+            "18": "  ⎿  Read 3 lines",
+            "20": "● Skill(no-such-skill)",
+            "21": "  ⎿  Error: Unknown skill: no-such-skill",
+            "23": "● Read(<run>\\ws\\sample.txt)",
+            "24": "  ⎿  Read 3 lines",
+            "26": "                                                                                               {time} claude-opus-5-5",
+            "27": "● MIX-DONE",
+            "29": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "31": "❯ Step i4.",
+            "33": "                                                                                               {time} claude-opus-5-5"
+          },
+          "cursor": {
+            "col": 119,
+            "pendingWrap": false,
+            "row": 39,
+            "visible": false
+          }
+        }
+      ]
+    }
+  ]
+}

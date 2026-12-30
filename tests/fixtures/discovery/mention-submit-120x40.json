@@ -1,0 +1,575 @@
+{
+ "case": "mention-submit-120x40",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "a92b43db-0afc-4e8c-98cc-ccc273189494",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "the environment of fixtures/discovery/slash-menu-120x40.json: fresh profile, home, app data, temporary and workspace directories for each run, all under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH without git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; a dummy API key; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok'); a loopback responder on the mandated proxy address that answers only the two startup reachability checks and refuses everything else",
+  "every measured launch is a relaunch in a profile and workspace prepared by a first launch that completed onboarding (theme Auto, key approved) and trusted the workspace",
+  "API key profile without a claude.ai account; default model and effort",
+  "keys are win32-input-mode records; typed text is sent in one write",
+  "the workspace holds README.md ('# Probe workspace', a blank line, 'Mention probe readme line.'), notes.txt, secret.log, .gitignore listing secret.log, src/lib.rs, src/app/main.rs, src/app/util.rs and docs/guide.md; the probe contributed no commands, skills, agents, plugins or MCP servers to the profile or the workspace, so 'contributions' is empty",
+  "git repository: before launch 1 the probe ran 'git init' and 'git add -A' in the workspace (nothing committed; the workspace itself is the repository root) with a run-local home; git is on the comparator's PATH only in this case",
+  "not a git repository: no .git anywhere from the workspace up to the drive root, git not on PATH",
+  "the mock answers every request with a streamed 'ok'",
+  "key form, read from this evidence's driver and the mock log: ANTHROPIC_API_KEY held a dummy key beginning 'sk-ant-api03-', sent as x-api-key with no Authorization header; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL were unset"
+ ],
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [],
+ "stdinUtf8": null,
+ "summary": "a submitted @ file mention: what the loopback mock receives, in a git repository and outside one; and mention search outside git",
+ "contributions": {},
+ "mention": {
+  "attachment": "a submitted @path is read before the turn and sent as if the model had called Read: a user message with string content naming the Read call with input {\"file_path\": absolute path}, then, in the next user message, the Read result as a reminder block with each line numbered (number, tab, text), before the other reminders and the prompt",
+  "promptText": "the prompt is sent exactly as typed, '@README.md' included",
+  "gitDifference": "in a git repository the user message also carries a git status reminder (branch, status lines, recent commits) and the environment block says 'Is a git repository: true'; outside git it says false and there is no git status reminder",
+  "search": "outside git the index is a ripgrep listing: .gitignore is not applied and paths use backslashes; in git it is git ls-files: ignored files are not offered and nested paths use '/'"
+ },
+ "helperModel": "the first request of a submission is the session-naming helper request (no tools). With ANTHROPIC_BASE_URL at the loopback mock it goes to claude-haiku-5-5 because the key begins with 'sk-ant-api' and none of ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL is set (static reading of the pinned build). With another key form the same request goes to the main model, claude-opus-5-5: 'sk-dummy-…' (evidence 8222dcf0-…, F09) and 'sk-ant-dummy-…' (the F05 re-verification, wave 3 report finding 3). The turn uses the default main model, claude-opus-5-5, whatever the key form. Which model Ryuzi uses for titles, if any, follows ADR 0007",
+ "launches": [
+  {
+   "name": "not a git repository: launch 2",
+   "steps": [
+    {
+     "input": {
+      "text": "@"
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "31": "    + .gitignore",
+      "32": "    + docs\\",
+      "33": "    + notes.txt",
+      "34": "    + README.md",
+      "35": "    + secret.log",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "outside git the bare @ lists the top level as read from disk, the ignored file included"
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "repeat": 14
+     },
+     "selected": [
+      "+ .gitignore",
+      "+ docs\\",
+      "+ notes.txt",
+      "+ README.md",
+      "+ secret.log",
+      "+ src\\",
+      "{agentRow 'claude'}",
+      "{agentRow 'claude-code-guide'}",
+      "{agentRow 'Explore'}",
+      "{agentRow 'general-purpose'}",
+      "{agentRow 'Plan'}",
+      "{agentRow 'statusline-setup'}",
+      "+ .gitignore",
+      "+ docs\\"
+     ],
+     "note": "six top-level entries and six agents; the 13th press wraps"
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ @",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "text": "@sec",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "35": "    + secret.log",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @sec",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "outside git a query matches files that .gitignore lists: the index is a ripgrep listing that does not apply .gitignore"
+    },
+    {
+     "input": {
+      "text": "@app",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "33": "    + src\\app\\",
+      "34": "    + {tiedFile 1}",
+      "35": "    + {tiedFile 2}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @app",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "nested paths use backslashes, a directory ends with '\\'. src\\app\\util.rs and src\\app\\main.rs match equally well, and rows 34 and 35 hold them in either order ({tiedFile 1} and {tiedFile 2} in normalizations)"
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "repeat": 3
+     },
+     "selected": [
+      "+ src\\app\\",
+      "+ {tiedFile 1}",
+      "+ {tiedFile 2}"
+     ],
+     "note": "each press selects the next row as drawn"
+    },
+    {
+     "input": {
+      "keys": [
+       "Tab"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "33": "    + src\\app\\",
+      "34": "    + {tiedFile 1}",
+      "35": "  ❯ + {tiedFile 2}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @src\\app\\",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 37,
+      "column": 11
+     },
+     "note": "Tab replaces the query with the longest common prefix of the suggestions, not with the selected entry, and keeps the list open; the rows keep their order and the selection stays on the third row"
+    },
+    {
+     "input": {
+      "text": "@probe",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ @probe",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "no suggestion for a name found nowhere; the probe's own directories are not offered"
+    },
+    {
+     "input": {
+      "text": "look at @READ",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "35": "    + README.md",
+      "36": "{ruleFullWidth}",
+      "37": "❯ look at @READ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "35": "  ❯ + README.md",
+      "36": "{ruleFullWidth}",
+      "37": "❯ look at @READ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ look at @README.md",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 37,
+      "column": 21
+     }
+    },
+    {
+     "input": {
+      "text": "please"
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ look at @README.md please",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 3000
+     },
+     "rows": {
+      "rowRange": [
+       4,
+       39
+      ],
+      "6": "❯ look at @README.md please",
+      "7": "  ⎿  Read README.md (3 lines)",
+      "9": "● ok",
+      "11": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "the transcript shows the prompt, a '⎿  Read README.md (3 lines)' row for the attached file, then the reply"
+    }
+   ],
+   "files": {
+    "profile": [
+     "added history.jsonl",
+     "added projects",
+     "added projects/{projectKey}",
+     "added projects/{projectKey}/memory",
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}"
+   ],
+   "mockRequests": [
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-haiku-5-5",
+     "stream": true,
+     "tools": 0,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "<session>\nlook at @README.md please\n</session>{titleInstruction}"
+       ]
+      }
+     ]
+    },
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-opus-5-5",
+     "stream": true,
+     "tools": 15,
+     "messages": [
+      {
+       "role": "user",
+       "content": "{readCallReminder: {\"file_path\":\"{runDirJson}\\\\ws\\\\README.md\"}}"
+      },
+      {
+       "role": "user",
+       "content": [
+        "{readResultReminder: \"1\\t# Probe workspace\\n2\\t\\n3\\tMention probe readme line.\\n4\\t\\n\"}",
+        "{attributionReminder}",
+        "look at @README.md please"
+       ]
+      },
+      {
+       "role": "system",
+       "content": [
+        "{environmentBlock: 'Is a git repository: false'}"
+       ]
+      }
+     ]
+    }
+   ],
+   "proxyEvents": []
+  },
+  {
+   "name": "git repository: launch 2",
+   "steps": [
+    {
+     "input": {
+      "text": "@sec"
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ @sec",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "in git the ignored file is not offered (as in file-mention.json): rows 31-35 hold no suggestion and no 'no match' row"
+    },
+    {
+     "input": {
+      "text": "@app",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "33": "    + src/app\\",
+      "34": "    + src/app/main.rs",
+      "35": "    + src/app/util.rs",
+      "36": "{ruleFullWidth}",
+      "37": "❯ @app",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "in git nested paths come from git ls-files with '/' inside and '\\' after a directory"
+    },
+    {
+     "input": {
+      "text": "look at @READ",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "35": "    + README.md",
+      "36": "{ruleFullWidth}",
+      "37": "❯ look at @READ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "35": "  ❯ + README.md",
+      "36": "{ruleFullWidth}",
+      "37": "❯ look at @READ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ look at @README.md",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 37,
+      "column": 21
+     }
+    },
+    {
+     "input": {
+      "text": "please"
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ look at @README.md please",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 3000
+     },
+     "rows": {
+      "rowRange": [
+       4,
+       39
+      ],
+      "6": "❯ look at @README.md please",
+      "7": "  ⎿  Read README.md (3 lines)",
+      "9": "● ok",
+      "11": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    }
+   ],
+   "files": {
+    "profile": [
+     "added history.jsonl",
+     "added projects",
+     "added projects/{projectKey}",
+     "added projects/{projectKey}/memory",
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}"
+   ],
+   "mockRequests": [
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-haiku-5-5",
+     "stream": true,
+     "tools": 0,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "<session>\nlook at @README.md please\n</session>{titleInstruction}"
+       ]
+      }
+     ]
+    },
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-opus-5-5",
+     "stream": true,
+     "tools": 15,
+     "messages": [
+      {
+       "role": "user",
+       "content": "{readCallReminder: {\"file_path\":\"{runDirJson}\\\\ws\\\\README.md\"}}"
+      },
+      {
+       "role": "user",
+       "content": [
+        "{readResultReminder: \"1\\t# Probe workspace\\n2\\t\\n3\\tMention probe readme line.\\n4\\t\\n\"}",
+        "{gitStatusReminder: branch 'master', status [\"A  .gitignore\", \"A  README.md\", \"A  docs/guide.md\", \"A  notes.txt\", \"A  src/app/main.rs\", \"A  src/app/util.rs\", \"A  src/lib.rs\"]}",
+        "{attributionReminder}",
+        "look at @README.md please"
+       ]
+      },
+      {
+       "role": "system",
+       "content": [
+        "{environmentBlock: 'Is a git repository: true'}"
+       ]
+      }
+     ]
+    }
+   ],
+   "proxyEvents": []
+  }
+ ],
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/slash-menu-120x40.json: {productName}, {assistantName}, {activeModelLabel} and {instructionsFile} in built-in descriptions, {ruleFullWidth}, {padTo118}, {bundledSkillDescription '/name'} for the menu description of a bundled skill or workflow (not copied; 'line k' marks the k-th row of a wrapping one) and {agentRow 'name'} for a built-in agent's mention row (the agent label, padding and a description cut to end with '…'; ' selected' when the row starts with '  ❯ '). {workspace} is the workspace path, {profileDir} the profile directory (CLAUDE_CONFIG_DIR) and {runDir} the run directory that holds both, all with backslashes.",
+  "{sessionId}, {projectKey} (the profile's per-workspace directory), {pid} and {hash} vary and are not compared, as in fixtures/discovery/filter-and-help.json. sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid} and {hash}.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a space as in fixtures/terminal/first-run-120x40.json.",
+  "Step inputs: text is typed in one write at the cursor. afterDraft \"\" means the driver first deleted the draft that the previous step left, with Backspace presses (at least one per character), and typed the text into the empty composer; in both runs the screen read before typing showed the composer empty. A text step without afterDraft is typed into the draft that the previous step left, which is empty at the start of a launch. keys are sent in order. repeat n sends the keys n times, one press at a time once the screen has settled; 'selected' lists the selection after each press, and 'result' describes all n presses. waitMs n: the screen is read about n ms after the output that followed the input settled; a step with only waitMs sends nothing and is read n ms after the previous screen.",
+  "Row 35, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json. Row 35 is listed only when a menu row or notice holds it; footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
+  "In mockRequests, {titleInstruction}, {attributionReminder}, {environmentBlock}, {gitStatusReminder}, {readCallReminder} and {readResultReminder} stand for comparator text that is not copied; the fields given inside the braces are the measured values. {runDirJson} is the run directory with each backslash doubled, as in JSON text. System prompts, tool definitions and metadata are not recorded.",
+  "{verb}, {seconds} and {clock} in the completion line vary and are not compared.",
+  "Git: the branch name is git's default for 'git init' in the probe's configuration.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch or step added, modified or removed. They are timed effects, observed but not compared (ADR 0015), and stay out of files. sessionFiles in fixtures/discovery/slash-menu-120x40.json gives their timeline: in the fullscreen renderer the key file is written before the first screen (the composer in a relaunch, the theme picker in a first launch), sessions/{pid}.json is created without a status before the composer's first frame, in first launches too, and rewritten with status idle shortly after that frame and again when the status, the name or the session ID changes, and both are removed at exit. The times sessionFiles gives are the smallest and largest values observed, not bounds. Whether a step's snapshot shows a rewrite depends on when the snapshot is taken. timedTemp lists the file-watch probe in the temporary directory: claude/fswatch-probe-{hex12}/ and its file probe, where {hex12} is 12 hexadecimal digits. Every watched process of evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc added it shortly after the composer's first frame, changed the file once or twice and removed both within the first second, before the first input, so no step lists it (sessionFiles.fswatchProbe in fixtures/discovery/slash-menu-120x40.json gives the times observed). It is observed but not compared (ADR 0015).",
+  "{tiedFile 1} and {tiedFile 2} stand for src\\app\\util.rs and src\\app\\main.rs, which the query matches equally well, in the order the list draws them; either order is accepted. Outside git the comparator indexes the workspace with an unsorted ripgrep file listing (static reading), and the tie keeps the order of that listing, which varies between processes. In evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc, 30 relaunches outside git drew the pair (the runs of this fixture among them): util.rs came first in 29 and main.rs in 1, and the comparator's embedded ripgrep, called 300 times on this workspace, listed main.rs first 6 times. The verifier of wave 4 saw main.rs first in 1 of 6 relaunches. Within a process the order stayed the same in every list drawn, and Down selected the rows in the order drawn."
+ ],
+ "coverage": "Two runs in fresh directories under a probe root outside the account's home directory (run-subnogit-1 of this evidence, first input 1 s after the composer was first seen, and run-subnogit-2, first input 12 s after, once the timed effects had expired) agreed on every captured screen row, cursor visibility, buffer, exit status, file change, mock request and proxy event of the measured launches, after the normalizations. The git case ran as run-subgit-1 and run-subgit-2 with the same agreement. Unverified: mentions of a directory, of a file with spaces in its name, of a line range, of a file outside the workspace, of a binary or large file, of an MCP resource or an agent; ignored files submitted outside git; and the model's use of the attachment. The order of the tied rows was re-measured in evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc (run-subnogit-1, run-subnogit-2, run-subgit-1 and run-subgit-2 repeated this fixture's launches, which agreed with this fixture after the tie normalization, and 24 relaunches of '@src' and '@app' at 80x24 and 120x40); see the tie normalization."
+}

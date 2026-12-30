@@ -1,0 +1,236 @@
+{
+  "case": "print-title-and-persistence",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "12fa24c4-f9b0-49fc-aaf7-5af90bd70ace",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Offline harness inside a command sandbox. Each run has a fresh {home} containing its profile, app data, temporary directory and empty workspace {ws}. The working directory is {ws}.",
+    "The seeded .claude.json holds only projects[{ws}].hasTrustDialogAccepted true. User settings.json holds {\"disableAutoMode\":\"disable\"}. No workspace files are seeded.",
+    "Minimal Windows PATH without git, dead loopback HTTP and HTTPS proxy, NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 and DISABLE_AUTOUPDATER=1. ANTHROPIC_AUTH_TOKEN is unset and no apiKeyHelper is configured.",
+    "Git egress guard with GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND set to the harness SSH stub.",
+    "One loopback mock per run. Title requests would receive ok. None was recorded.",
+    "Steps 1 and 2 share the title-seed profile and mock. Step 2 consumes the second file of step 1's queue. Steps 3 and 4 each start with a separate copy of the completed two-session seed. Step 5 starts fresh.",
+    "For steps 3 and 4, copy the title-seed profile except .claude.json, settings.json and backups. Remap the project directory to the new workspace's project key, retaining paths in saved records."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "{providerPlan}"],
+    "events": "Each queue file streams message_start (assistant, requested model, input_tokens 12, output_tokens 1, cache_creation_input_tokens and cache_read_input_tokens 0), content_block_start (empty text at index 0), one text_delta in content_block_delta, content_block_stop, message_delta (end_turn, output_tokens 5), message_stop."
+  },
+  "argv": [
+    "--resume",
+    "TITLE_EXISTING",
+    "--name",
+    "TITLE_RENAMED",
+    "-p",
+    "TITLE_RESUME_INPUT",
+    "--output-format",
+    "json",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": "",
+  "steps": [
+    {
+      "n": 1,
+      "label": "title-seed",
+      "workingDirectory": "{ws}",
+      "argv": ["-p", "TITLE_BASE_INPUT", "--name", "TITLE_EXISTING", "--output-format", "json", "--model", "claude-opus-5-5"],
+      "providerPlan": ["--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"],
+      "queue": [
+        {"file": "queue-1.sse", "id": "msg_c2_seed1", "text": "TITLE_BASE_REPLY"},
+        {"file": "queue-2.sse", "id": "msg_c2_seed2", "text": "TITLE_UNNAMED_REPLY"}
+      ],
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "sessionId": "{S1}",
+        "result": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "terminal_reason": "completed",
+          "session_id": "{S1}",
+          "result": "TITLE_BASE_REPLY"
+        },
+        "providerRequests": 1,
+        "requestMessages": "Seed mock request 1, messages[0].content[1] = TITLE_BASE_INPUT. The first queued reply is TITLE_BASE_REPLY.",
+        "sessionFile": {
+          "path": "{S1}.jsonl",
+          "recordCount": 33,
+          "records": "Start with fixtures/sessions/print-resume-by-title.json#/steps/0/expected/sessionFile using TITLE_EXISTING. Insert last-prompt, custom-title, agent-name, atis-latch and api-request-route between api-request and assistant at indexes 20–24. The same five types recur at 27–31.",
+          "fields": "customTitle and agentName are TITLE_EXISTING at 0–1, 21–22 and 28–29. Both lastPrompt values are TITLE_BASE_INPUT and both leafUuid values name record 26."
+        }
+      }
+    },
+    {
+      "n": 2,
+      "label": "title-seed",
+      "workingDirectory": "{ws}",
+      "argv": ["-p", "TITLE_UNNAMED_INPUT", "--output-format", "json", "--model", "claude-opus-5-5"],
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "sessionId": "{S2}",
+        "result": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "terminal_reason": "completed",
+          "session_id": "{S2}",
+          "result": "TITLE_UNNAMED_REPLY"
+        },
+        "providerRequests": 1,
+        "requestMessages": "Seed mock request 2, messages[0].content[1] = TITLE_UNNAMED_INPUT. No TITLE_BASE_INPUT or TITLE_BASE_REPLY. The second queued reply is TITLE_UNNAMED_REPLY.",
+        "sessionFile": {
+          "path": "{S2}.jsonl",
+          "recordCount": 27,
+          "records": "The sequence of fixtures/sessions/print-create.json#/expected/sessionFile/records with last-prompt, atis-latch and api-request-route also between api-request and assistant (18–20). Both lastPrompt values (18 and 23) are TITLE_UNNAMED_INPUT. Both leafUuid values name record 22. No custom-title or agent-name."
+        }
+      }
+    },
+    {
+      "n": 3,
+      "label": "title-resume-existing",
+      "workingDirectory": "{ws}",
+      "argv": [
+        "--resume",
+        "TITLE_EXISTING",
+        "--name",
+        "TITLE_RENAMED",
+        "-p",
+        "TITLE_RESUME_INPUT",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "providerPlan": ["--queue-events", "queue-1.sse"],
+      "queue": [{"file": "queue-1.sse", "id": "msg_c2_res1", "text": "TITLE_RESUME_REPLY"}],
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "sessionId": "{S1}",
+        "result": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "terminal_reason": "completed",
+          "session_id": "{S1}",
+          "result": "TITLE_RESUME_REPLY"
+        },
+        "providerRequests": 1,
+        "requestMessages": [
+          "Request 1 to the new mock has the message forms in fixtures/sessions/print-reopen-environment-update.json#/cases/envmove/steps/1/expected/requestMessages.",
+          "User [0][1] TITLE_BASE_INPUT, assistant [2][0] TITLE_BASE_REPLY, user [3] string TITLE_RESUME_INPUT. The final system text at [4][0] has 195 characters."
+        ],
+        "sessionFile": {
+          "path": "{S1}.jsonl",
+          "appended": 15,
+          "recordCount": 48,
+          "appendedOrder": [
+            "custom-title (customTitle TITLE_RENAMED), agent-name (agentName TITLE_RENAMED), api-request-route",
+            "The 12 types of fixtures/sessions/print-reopen-environment-update.json#/cases/envmove/steps/1/expected/sessionFile, from the two queue-operation records through cost-state. The user is TITLE_RESUME_INPUT, the assistant TITLE_RESUME_REPLY and lastPrompt TITLE_RESUME_INPUT."
+          ],
+          "otherFiles": "{S2}.jsonl unchanged."
+        }
+      }
+    },
+    {
+      "n": 4,
+      "label": "title-resume-unnamed",
+      "workingDirectory": "{ws}",
+      "argv": [
+        "--resume",
+        "TITLE_UNNAMED_INPUT",
+        "-p",
+        "TITLE_LOOKUP_INPUT",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "providerPlan": ["--queue-events", "queue-1.sse"],
+      "queue": [{"file": "queue-1.sse", "id": "msg_c2_res2", "text": "TITLE_LOOKUP_REPLY"}],
+      "expected": {
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8Template": "As in fixtures/sessions/print-resume-by-title.json#/steps/6/expected/stderrUtf8 with Alpha replaced by TITLE_UNNAMED_INPUT, including the final LF.",
+        "stderrLength": 220,
+        "providerRequests": 0,
+        "files": "Neither seed file changes. No new session file. TITLE_LOOKUP_REPLY stays queued."
+      }
+    },
+    {
+      "n": 5,
+      "label": "title-ephemeral",
+      "workingDirectory": "{ws}",
+      "argv": [
+        "--name",
+        "TITLE_EPHEMERAL",
+        "--no-session-persistence",
+        "-p",
+        "TITLE_EPHEMERAL_INPUT",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "providerPlan": ["--queue-events", "queue-1.sse"],
+      "queue": [{"file": "queue-1.sse", "id": "msg_c2_eph", "text": "TITLE_EPHEMERAL_REPLY"}],
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "sessionId": "{S3}",
+        "result": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "terminal_reason": "completed",
+          "session_id": "{S3}",
+          "result": "TITLE_EPHEMERAL_REPLY"
+        },
+        "providerRequests": 1,
+        "requestMessages": "Request 1 has TITLE_EPHEMERAL_INPUT at messages[0].content[1]. TITLE_EPHEMERAL occurs there only as a prefix.",
+        "absent": "As in fixtures/sessions/print-no-persistence.json#/steps/0/expected/absent even with --name TITLE_EPHEMERAL."
+      }
+    }
+  ],
+  "expected": {
+    "summary": "Resuming TITLE_EXISTING with --name appends TITLE_RENAMED to the same session. Using the first prompt as the unnamed session’s title fails.",
+    "identity": "Every sessionId in each file equals its file stem. Each successful launch's session_id matches X-Claude-Code-Session-Id.",
+    "requestMessages": "No prompt or reply marker has a trailing LF. Every request has a 580-character reminder at messages[0].content[0]. The system message at index 1 is a text block at content[0] except for step 3's plain string. Lengths are 9261 for steps 1–3 and 9266 for step 5. Top-level system[0..2] lengths are 74, 62, 7115 for steps 1–3 and 74, 62, 7125 for step 5.",
+    "requestTools": "All four requests as in fixtures/sessions/print-create-record-layouts.json#/expected/requestTools.",
+    "recordKeys": {
+      "custom-title": ["type", "customTitle", "sessionId"],
+      "agent-name": ["type", "agentName", "sessionId"]
+    }
+  },
+  "identity": {
+    "undecided": {
+      "comparator": "Claude Code in comparator",
+      "usage": "claude in the referenced --resume diagnostic"
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws child and {profile} its profile child. {projectKey} follows fixtures/sessions/print-create.json#/expected/sessionFile/projectKey. {mockPort} is the loopback mock port and {dummyKey} the harness key.",
+    "{sshStub} stands for the command that runs the harness SSH stub.",
+    "{providerPlan} expands to the listed arguments for that run. Queue filenames are relative to that run's mock.",
+    "{S1} and {S2} name the two seed sessions. {S3} is the session reported by the nonpersistent launch. Recorded filenames are relative to {profile}/projects/{projectKey}/.",
+    "Record, message and block indexes are zero-based. Request numbers start at 1 per mock. Lengths count Unicode characters before path substitution unless marked otherwise. Omitted descriptions, system and reminder texts contain no case markers."
+  ],
+  "coverage": "F06. One run each of title-seed (two launches), title-resume-existing, title-resume-unnamed and title-ephemeral. One five-launch sequence, with no repeat for agreement. No lookup of TITLE_RENAMED after the rename was measured. All launches finished in the sandbox with no leftover processes or non-loopback endpoints reported."
+}

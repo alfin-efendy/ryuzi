@@ -1,0 +1,364 @@
+{
+  "case": "search-variables-print",
+  "family": "F08",
+  "status": "characterized",
+  "platform": "Windows",
+  "referenceBuild": "2.1.337",
+  "pin": "22c67de30d21ccd5",
+  "conditions": [
+    "Piped print with loopback mock Provider, isolated trusted workspace, no real credential, no ripgrep on PATH.",
+    "Files have fixed increasing modification times in layout insertion order, starting at epoch 1700000000.",
+    "Mock scripts one call for each input and then Done. All runs exited 0 with no leftover processes or non-loopback connections."
+  ],
+  "argv": [
+    "-p",
+    "Search the sample.",
+    "--output-format",
+    "json"
+  ],
+  "layouts": {
+    "files": {
+      "{ws}\\sample\\.hidden.txt": "needle\n",
+      "{ws}\\sample\\ignored.txt": "needle\n",
+      "{ws}\\sample\\visible.txt": "needle\nneedle\n",
+      "{ws}\\sample\\.ignore": "ignored.txt\n"
+    },
+    "folders": {
+      "{ws}\\sample\\.hidden\\a.txt": "needle\n",
+      "{ws}\\sample\\ignored\\a.txt": "needle\n",
+      "{ws}\\sample\\visible\\a.txt": "needle\n",
+      "{ws}\\sample\\.ignore": "ignored/\n"
+    }
+  },
+  "cases": [
+    {
+      "name": "glob-default",
+      "env": {},
+      "layout": "files",
+      "tool": "Glob",
+      "inputs": [
+        {
+          "pattern": "*.txt",
+          "path": "sample"
+        }
+      ],
+      "toolResults": [
+        {
+          "content": "sample\\.hidden.txt\nsample\\ignored.txt\nsample\\visible.txt"
+        }
+      ]
+    },
+    {
+      "name": "glob-hidden-off",
+      "env": {
+        "CLAUDE_CODE_GLOB_HIDDEN": "0"
+      },
+      "layout": "files",
+      "tool": "Glob",
+      "inputs": [
+        {
+          "pattern": "*.txt",
+          "path": "sample"
+        }
+      ],
+      "toolResults": [
+        {
+          "content": "sample\\.hidden.txt\nsample\\ignored.txt\nsample\\visible.txt"
+        }
+      ]
+    },
+    {
+      "name": "glob-ignore-on",
+      "env": {
+        "CLAUDE_CODE_GLOB_NO_IGNORE": "0"
+      },
+      "layout": "files",
+      "tool": "Glob",
+      "inputs": [
+        {
+          "pattern": "*.txt",
+          "path": "sample"
+        }
+      ],
+      "toolResults": [
+        {
+          "content": "sample\\.hidden.txt\nsample\\ignored.txt\nsample\\visible.txt"
+        }
+      ]
+    },
+    {
+      "name": "glob-both-off",
+      "env": {
+        "CLAUDE_CODE_GLOB_HIDDEN": "false",
+        "CLAUDE_CODE_GLOB_NO_IGNORE": "false"
+      },
+      "layout": "files",
+      "tool": "Glob",
+      "inputs": [
+        {
+          "pattern": "*.txt",
+          "path": "sample"
+        }
+      ],
+      "toolResults": [
+        {
+          "content": "sample\\.hidden.txt\nsample\\ignored.txt\nsample\\visible.txt"
+        }
+      ]
+    },
+    {
+      "name": "grep-default",
+      "env": {},
+      "layout": "files",
+      "tool": "Grep",
+      "inputs": [
+        {
+          "pattern": "needle",
+          "path": "sample",
+          "output_mode": "files_with_matches"
+        },
+        {
+          "pattern": "needle",
+          "path": "sample",
+          "output_mode": "content"
+        },
+        {
+          "pattern": "needle",
+          "path": "sample",
+          "output_mode": "count"
+        }
+      ],
+      "toolResults": [
+        {
+          "content": "Found 2 files\nsample\\visible.txt\nsample\\.hidden.txt"
+        },
+        {
+          "content": "sample\\.hidden.txt:1:needle\nsample\\visible.txt:1:needle\nsample\\visible.txt:2:needle"
+        },
+        {
+          "content": "sample\\.hidden.txt:1\nsample\\visible.txt:2\n\nFound 3 total occurrences across 2 files."
+        }
+      ]
+    },
+    {
+      "name": "grep-builtin-off",
+      "env": {
+        "USE_BUILTIN_RIPGREP": "0"
+      },
+      "layout": "files",
+      "tool": "Grep",
+      "inputs": [
+        {
+          "pattern": "needle",
+          "path": "sample",
+          "output_mode": "files_with_matches"
+        },
+        {
+          "pattern": "needle",
+          "path": "sample",
+          "output_mode": "content"
+        },
+        {
+          "pattern": "needle",
+          "path": "sample",
+          "output_mode": "count"
+        }
+      ],
+      "toolResults": [
+        {
+          "content": "Found 2 files\nsample\\visible.txt\nsample\\.hidden.txt"
+        },
+        {
+          "content": "sample\\.hidden.txt:1:needle\nsample\\visible.txt:1:needle\nsample\\visible.txt:2:needle"
+        },
+        {
+          "content": "sample\\.hidden.txt:1\nsample\\visible.txt:2\n\nFound 3 total occurrences across 2 files."
+        }
+      ]
+    },
+    {
+      "name": "grep-builtin-on",
+      "env": {
+        "USE_BUILTIN_RIPGREP": "1"
+      },
+      "layout": "files",
+      "tool": "Grep",
+      "inputs": [
+        {
+          "pattern": "needle",
+          "path": "sample",
+          "output_mode": "files_with_matches"
+        },
+        {
+          "pattern": "needle",
+          "path": "sample",
+          "output_mode": "content"
+        },
+        {
+          "pattern": "needle",
+          "path": "sample",
+          "output_mode": "count"
+        }
+      ],
+      "toolResults": [
+        {
+          "content": "Found 2 files\nsample\\visible.txt\nsample\\.hidden.txt"
+        },
+        {
+          "content": "sample\\.hidden.txt:1:needle\nsample\\visible.txt:1:needle\nsample\\visible.txt:2:needle"
+        },
+        {
+          "content": "sample\\.hidden.txt:1\nsample\\visible.txt:2\n\nFound 3 total occurrences across 2 files."
+        }
+      ]
+    },
+    {
+      "name": "grep-native-on",
+      "env": {
+        "CLAUDE_CODE_USE_NATIVE_FILE_SEARCH": "1"
+      },
+      "layout": "files",
+      "tool": "Grep",
+      "inputs": [
+        {
+          "pattern": "needle",
+          "path": "sample",
+          "output_mode": "files_with_matches"
+        },
+        {
+          "pattern": "needle",
+          "path": "sample",
+          "output_mode": "content"
+        },
+        {
+          "pattern": "needle",
+          "path": "sample",
+          "output_mode": "count"
+        }
+      ],
+      "toolResults": [
+        {
+          "content": "Found 2 files\nsample\\visible.txt\nsample\\.hidden.txt"
+        },
+        {
+          "content": "sample\\.hidden.txt:1:needle\nsample\\visible.txt:1:needle\nsample\\visible.txt:2:needle"
+        },
+        {
+          "content": "sample\\.hidden.txt:1\nsample\\visible.txt:2\n\nFound 3 total occurrences across 2 files."
+        }
+      ]
+    },
+    {
+      "name": "grep-native-off",
+      "env": {
+        "CLAUDE_CODE_USE_NATIVE_FILE_SEARCH": "0"
+      },
+      "layout": "files",
+      "tool": "Grep",
+      "inputs": [
+        {
+          "pattern": "needle",
+          "path": "sample",
+          "output_mode": "files_with_matches"
+        },
+        {
+          "pattern": "needle",
+          "path": "sample",
+          "output_mode": "content"
+        },
+        {
+          "pattern": "needle",
+          "path": "sample",
+          "output_mode": "count"
+        }
+      ],
+      "toolResults": [
+        {
+          "content": "Found 2 files\nsample\\visible.txt\nsample\\.hidden.txt"
+        },
+        {
+          "content": "sample\\.hidden.txt:1:needle\nsample\\visible.txt:1:needle\nsample\\visible.txt:2:needle"
+        },
+        {
+          "content": "sample\\.hidden.txt:1\nsample\\visible.txt:2\n\nFound 3 total occurrences across 2 files."
+        }
+      ]
+    },
+    {
+      "name": "folders-default",
+      "env": {},
+      "layout": "folders",
+      "tool": "Glob",
+      "inputs": [
+        {
+          "pattern": "*.txt",
+          "path": "sample"
+        }
+      ],
+      "toolResults": [
+        {
+          "content": "sample\\.hidden\\a.txt\nsample\\ignored\\a.txt\nsample\\visible\\a.txt"
+        }
+      ]
+    },
+    {
+      "name": "folders-hidden",
+      "env": {
+        "CLAUDE_CODE_GLOB_HIDDEN": "false"
+      },
+      "layout": "folders",
+      "tool": "Glob",
+      "inputs": [
+        {
+          "pattern": "*.txt",
+          "path": "sample"
+        }
+      ],
+      "toolResults": [
+        {
+          "content": "sample\\ignored\\a.txt\nsample\\visible\\a.txt"
+        }
+      ]
+    },
+    {
+      "name": "folders-ignore",
+      "env": {
+        "CLAUDE_CODE_GLOB_NO_IGNORE": "false"
+      },
+      "layout": "folders",
+      "tool": "Glob",
+      "inputs": [
+        {
+          "pattern": "*.txt",
+          "path": "sample"
+        }
+      ],
+      "toolResults": [
+        {
+          "content": "sample\\.hidden\\a.txt\nsample\\visible\\a.txt"
+        }
+      ]
+    },
+    {
+      "name": "folders-both",
+      "env": {
+        "CLAUDE_CODE_GLOB_HIDDEN": "false",
+        "CLAUDE_CODE_GLOB_NO_IGNORE": "false"
+      },
+      "layout": "folders",
+      "tool": "Glob",
+      "inputs": [
+        {
+          "pattern": "*.txt",
+          "path": "sample"
+        }
+      ],
+      "toolResults": [
+        {
+          "content": "sample\\visible\\a.txt"
+        }
+      ]
+    }
+  ],
+  "coverage": "The positive Glob pattern overrides the filters for explicitly matching files but hidden and ignored directories are omitted when their respective variables are false. Each Grep backend switch on and off has identical output in the three modes on this Windows build without ripgrep on PATH."
+}

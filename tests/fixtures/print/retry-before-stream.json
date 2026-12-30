@@ -1,0 +1,693 @@
+{
+  "case": "print-retry-before-stream",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "5788674f-5fec-4724-9528-e722033fbf10",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "fresh profile, workspace, home and temporary directories; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
+    "project instruction-file discovery disabled (CLAUDE_CODE_DISABLE_CLAUDE_MDS=1), as in the first measurement; the probe root lies outside the account's home directory, and no directory between the workspace and the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git",
+    "dummy API key; provider base URL at the loopback recording mock (tools/mock-provider)",
+    "telemetry, nonessential traffic and updates disabled; NO_PROXY=127.0.0.1,localhost; HTTPS_PROXY and HTTP_PROXY at a loopback logger on the probe's own port, 127.0.0.1:19150, which held it with exclusive use for the whole session and reset every connection. It logged no connection during these runs, and every Provider request recorded went to the mock",
+    "system variables passed through: SystemRoot, windir, SystemDrive, ComSpec and PATHEXT only. ProgramFiles is not set, so system/init reports Windows PowerShell as powershell_path (see programFilesCheck in print/stream-json-two-deltas.json)",
+    "color disabled",
+    "stdin piped and already at EOF; stdout and stderr piped separately",
+    "the comparator runs in its own hidden console, with no terminal on its standard streams, and with Ctrl+C processing enabled as a shell would start it",
+    "the mock answers the first two Messages requests with an API error status and an error body before any streaming, then streams 'Hello world.' at once",
+    "error bodies: 529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}, 500 {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"Internal server error\"}}; no retry-after or x-should-retry header"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": "see variants",
+  "stdinUtf8": "",
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--target-model",
+      "claude-opus-5-5",
+      "--respond",
+      "status:{status}",
+      "--respond",
+      "status:{status}",
+      "--respond",
+      "reply:Hello world."
+    ]
+  },
+  "expected": {
+    "allRequests": "every attempt goes to the same destination with a byte-identical body and identical headers, including X-Stainless-Retry-Count: 0",
+    "retryDelay": "the wait before retry n (n = 1..10) is min(500 ms x 2^(n-1), 32000 ms) plus 0-25%: retry 1 500-625 ms, retry 2 1000-1250 ms; max_retries is 10. Retries 3-10 and the cap are measured in print/invalid-key-401.json"
+  },
+  "variants": [
+    {
+      "variant": "529-text",
+      "argv": [
+        "-p",
+        "Say hello."
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:529",
+        "--respond",
+        "status:529",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "expected": {
+        "stdoutUtf8": "Hello world.\n",
+        "retryNotice": "none: with stderr piped no retry line is written",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 3,
+        "responses": [
+          529,
+          529,
+          200
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            566,
+            631
+          ],
+          "afterAttempt2": [
+            1102,
+            1131
+          ]
+        },
+        "entriesAfterExit": {
+          "profile": [
+            ".claude.json",
+            "backups/",
+            "backups/.claude.json.backup.{epochMs}",
+            "plugins/",
+            "plugins/store/",
+            "plugins/store/cc-plugin-agents-md_builtin-{hash}.json",
+            "projects/",
+            "projects/{projectKey}/",
+            "projects/{projectKey}/memory/",
+            "projects/{projectKey}/{sessionId}.jsonl",
+            "sessions/"
+          ],
+          "temporary directory": [
+            "claude/"
+          ]
+        },
+        "stillEmptyAfterExit": [
+          "workspace",
+          "home (excluding the probe directories inside it)",
+          "local app data",
+          "roaming app data"
+        ]
+      }
+    },
+    {
+      "variant": "529-sj",
+      "argv": [
+        "-p",
+        "Say hello.",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:529",
+        "--respond",
+        "status:529",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 1,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 529,
+              "error": "overloaded",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 2,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 529,
+              "error": "overloaded",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "id": "msg_mock_000003",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hello world."
+                  }
+                ],
+                "stop_reason": null,
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 1
+                },
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "timestamp": "{isoTime}",
+              "request_id": "req_mock_000003"
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "end_turn",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0.00014800000000000002,
+              "usage": {
+                "input_tokens": 12,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 5,
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 5,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00014800000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "Hello world.",
+              "ttft_ms": "{ms}",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid}",
+              "ttft_stream_ms": "{ms}",
+              "time_to_request_ms": "{ms}",
+              "first_content_frame_ms": "{ms}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 5,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00014800000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "apiRetryTiming": "each api_retry record is written a few milliseconds after the error response, before the wait; retry_delay_ms announces the wait",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 3,
+        "responses": [
+          529,
+          529,
+          200
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            552,
+            589
+          ],
+          "afterAttempt2": [
+            1210,
+            1227
+          ]
+        },
+        "entriesAfterExit": {
+          "profile": [
+            ".claude.json",
+            "backups/",
+            "backups/.claude.json.backup.{epochMs}",
+            "plugins/",
+            "plugins/store/",
+            "plugins/store/cc-plugin-agents-md_builtin-{hash}.json",
+            "projects/",
+            "projects/{projectKey}/",
+            "projects/{projectKey}/memory/",
+            "projects/{projectKey}/{sessionId}.jsonl",
+            "sessions/"
+          ],
+          "temporary directory": [
+            "claude/"
+          ]
+        },
+        "stillEmptyAfterExit": [
+          "workspace",
+          "home (excluding the probe directories inside it)",
+          "local app data",
+          "roaming app data"
+        ],
+        "observedAnnouncedDelayMs": {
+          "attempt1": [
+            543,
+            583
+          ],
+          "attempt2": [
+            1206,
+            1211
+          ]
+        }
+      }
+    },
+    {
+      "variant": "500-text",
+      "argv": [
+        "-p",
+        "Say hello."
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:500",
+        "--respond",
+        "status:500",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "expected": {
+        "stdoutUtf8": "Hello world.\n",
+        "retryNotice": "none: with stderr piped no retry line is written",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 3,
+        "responses": [
+          500,
+          500,
+          200
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            516,
+            608
+          ],
+          "afterAttempt2": [
+            1043,
+            1056
+          ]
+        },
+        "entriesAfterExit": {
+          "profile": [
+            ".claude.json",
+            "backups/",
+            "backups/.claude.json.backup.{epochMs}",
+            "plugins/",
+            "plugins/store/",
+            "plugins/store/cc-plugin-agents-md_builtin-{hash}.json",
+            "projects/",
+            "projects/{projectKey}/",
+            "projects/{projectKey}/memory/",
+            "projects/{projectKey}/{sessionId}.jsonl",
+            "sessions/"
+          ],
+          "temporary directory": [
+            "claude/"
+          ]
+        },
+        "stillEmptyAfterExit": [
+          "workspace",
+          "home (excluding the probe directories inside it)",
+          "local app data",
+          "roaming app data"
+        ]
+      }
+    },
+    {
+      "variant": "500-sj",
+      "argv": [
+        "-p",
+        "Say hello.",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "providerPlan": [
+        "--respond",
+        "status:500",
+        "--respond",
+        "status:500",
+        "--respond",
+        "reply:Hello world."
+      ],
+      "expected": {
+        "stdoutFraming": "as in print/stream-json-two-deltas.json",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 1,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 500,
+              "error": "server_error",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "type": "system",
+              "subtype": "api_retry",
+              "attempt": 2,
+              "max_retries": 10,
+              "retry_delay_ms": "{ms}",
+              "error_status": 500,
+              "error": "server_error",
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "written_at": "{isoTime}"
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "type": "assistant",
+              "message": {
+                "id": "msg_mock_000003",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hello world."
+                  }
+                ],
+                "stop_reason": null,
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 1
+                },
+                "context_management": null
+              },
+              "parent_tool_use_id": null,
+              "session_id": "{sessionId}",
+              "uuid": "{uuid}",
+              "timestamp": "{isoTime}",
+              "request_id": "req_mock_000003"
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "duration_api_ms": "{ms}",
+              "stop_reason": "end_turn",
+              "session_id": "{sessionId}",
+              "total_cost_usd": 0.00014800000000000002,
+              "usage": {
+                "input_tokens": 12,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 5,
+                "output_tokens_details": {
+                  "thinking_tokens": 0
+                },
+                "server_tool_use": {
+                  "web_search_requests": 0,
+                  "web_fetch_requests": 0
+                },
+                "service_tier": "standard",
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "inference_geo": "",
+                "iterations": [],
+                "speed": "standard",
+                "fallback_credit": null
+              },
+              "modelUsage": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 5,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00014800000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "fast_mode_state": "off",
+              "fast_mode_disabled_reason": "sdk_opt_in_required",
+              "subagent_stats": {
+                "spawned": 0,
+                "requested": {
+                  "background": 0,
+                  "foreground": 0,
+                  "unset": 0
+                },
+                "started_in_background": 0,
+                "max_depth": 0,
+                "spawned_by_subagents": 0,
+                "completed": 0,
+                "failed": 0,
+                "killed": {
+                  "parent": 0,
+                  "user": 0,
+                  "system": 0
+                },
+                "refused": {
+                  "depth_limit": 0,
+                  "concurrency_limit": 0,
+                  "budget": 0
+                },
+                "by_type": {}
+              },
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "Hello world.",
+              "ttft_ms": "{ms}",
+              "type": "result",
+              "duration_ms": "{ms}",
+              "uuid": "{uuid}",
+              "ttft_stream_ms": "{ms}",
+              "time_to_request_ms": "{ms}",
+              "first_content_frame_ms": "{ms}",
+              "queued_turn_count": 0,
+              "result_index": 0,
+              "model_usage_since_last_result": {
+                "claude-opus-5-5": {
+                  "inputTokens": 12,
+                  "outputTokens": 5,
+                  "cacheReadInputTokens": 0,
+                  "cacheCreationInputTokens": 0,
+                  "webSearchRequests": 0,
+                  "costUSD": 0.00014800000000000002,
+                  "contextWindow": 1000000,
+                  "maxOutputTokens": 128000,
+                  "thinkingTokens": 0,
+                  "cacheCreationEphemeral5mInputTokens": 0,
+                  "cacheCreationEphemeral1hInputTokens": 0,
+                  "canonicalModel": "claude-opus-5-5",
+                  "provider": "firstParty",
+                  "costBasis": "list"
+                }
+              },
+              "written_at": "{isoTime}"
+            }
+          }
+        ],
+        "apiRetryTiming": "each api_retry record is written a few milliseconds after the error response, before the wait; retry_delay_ms announces the wait",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 3,
+        "responses": [
+          500,
+          500,
+          200
+        ],
+        "observedGapsMs": {
+          "afterAttempt1": [
+            543,
+            629
+          ],
+          "afterAttempt2": [
+            1085,
+            1152
+          ]
+        },
+        "entriesAfterExit": {
+          "profile": [
+            ".claude.json",
+            "backups/",
+            "backups/.claude.json.backup.{epochMs}",
+            "plugins/",
+            "plugins/store/",
+            "plugins/store/cc-plugin-agents-md_builtin-{hash}.json",
+            "projects/",
+            "projects/{projectKey}/",
+            "projects/{projectKey}/memory/",
+            "projects/{projectKey}/{sessionId}.jsonl",
+            "sessions/"
+          ],
+          "temporary directory": [
+            "claude/"
+          ]
+        },
+        "stillEmptyAfterExit": [
+          "workspace",
+          "home (excluding the probe directories inside it)",
+          "local app data",
+          "roaming app data"
+        ],
+        "observedAnnouncedDelayMs": {
+          "attempt1": [
+            536,
+            623
+          ],
+          "attempt2": [
+            1080,
+            1148
+          ]
+        }
+      }
+    }
+  ],
+  "identity": {
+    "undecided": {
+      "model": "claude-opus-5-5 is the comparator's built-in default for an API key; ADR 0001 forbids a built-in model list (see print/json-result.json)",
+      "result": "modelUsage, total_cost_usd, contextWindow, maxOutputTokens, canonicalModel, provider, costBasis and fast_mode_* come from the comparator's built-in model catalog and price list (see print/json-result.json)",
+      "init": "apiKeySource names the comparator's key variable; claude_code_version takes {packageVersion}; analytics_disabled, product_feedback_disabled, served_by_anthropic, fast_mode_*, ultrathink_*, per_turn_effort_active and view_mode are vendor feature state",
+      "apiRetry": "error names ('overloaded', 'server_error') are the comparator's own categories"
+    }
+  },
+  "normalizations": [
+    "{sessionId} is the session UUID v4, the same in every record of a run and in the session file name; {uuid} is a fresh UUID v4 per record; {isoTime} is a UTC ISO 8601 timestamp with milliseconds and Z; \"{ms}\" stands for a non-negative integer number of milliseconds.",
+    "{workspace} is the workspace path; {profile} the configuration directory; {projectKey} the workspace path with every character other than letters and digits replaced by '-'; {hex32} is 32 lowercase hex digits; {windowsPowerShell} is the path of Windows PowerShell, WindowsPowerShell\\v1.0\\powershell.exe under the Windows system directory; {epochMs} and {hash} as in print/stdin-text.json.",
+    "{packageVersion} is the product version (ADR 0001 substitution).",
+    "Numbers keep JavaScript's shortest round-trip formatting, e.g. 0.00014800000000000002.",
+    "msg_mock_{seq} message ids and req_mock_{seq} request ids are the mock's own values, echoed from its message_start event and request-id response header; {seq} counts the mock's requests from 1.",
+    "Profile entries are the comparator's own layout under its configuration directory; ADR 0001 gives Ryuzi its own data directory, so the layout is recorded, not prescribed.",
+    "The profile's .last-cleanup depends on how long the process runs. The comparator writes it from background housekeeping scheduled 5000 ms after start-up, on a timer that does not keep the process alive, so the file exists only if the process is still running when that housekeeping completes. It is never compared. These runs exited 2.0-2.3 s after the probe started them and lack it; a longer run may have it.",
+    "retry_delay_ms and the request gaps are jittered; compare them against the delay rule, not as exact values."
+  ],
+  "coverage": "Two errors before a successful stream, for 529 and 500. Not covered: errors after streaming started (see connection-dropped-mid-stream.json), retry-after headers, 429, exhausting all ten retries, --fallback-model, and the stderr retry notice that static reading shows only when stderr is a terminal."
+}

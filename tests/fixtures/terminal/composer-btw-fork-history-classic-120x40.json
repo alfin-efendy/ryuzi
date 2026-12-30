@@ -1,0 +1,461 @@
+{
+  "case": "composer-btw-fork-history-classic-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "f05c59f4-74ee-4480-b7f7-be3dd6b5e3de",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set, using the main screen",
+  "conditions": [
+    "Pin 22c67de30d21ccd5. Each run starts with a fresh home, profile, app data, temporary directory and trusted workspace {ws}. No workspace files or local settings were seeded. One interactive launch inside a command sandbox.",
+    "The seed in {profile}\\.claude.json has hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key approved in customApiKeyResponses and hasTrustDialogAccepted true for {ws}. User settings in {profile}\\settings.json are {\"theme\":\"auto\",\"disableAutoMode\":\"disable\",\"tui\":\"default\"}. The classic renderer starts in manual mode.",
+    "No inherited environment. PATH contains the Windows system directories, Wbem and Windows PowerShell. HOME and USERPROFILE point to {home}, CLAUDE_CONFIG_DIR to {profile}, TEMP and TMP to {temp}, APPDATA to {home}\\AppData\\Roaming and LOCALAPPDATA to {home}\\AppData\\Local. WT_SESSION={wtSession} and NO_COLOR=1.",
+    "ANTHROPIC_API_KEY={dummyKey} and ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort} for the loopback mock Provider. HTTP_PROXY and HTTPS_PROXY use the dead proxy at http://127.0.0.1:{proxyPort} with NO_PROXY=127.0.0.1,localhost.",
+    "DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND='{sh}' '{sshStub}'. No non-loopback connections or leftover processes recorded.",
+    "Wait up to 90000 ms for the composer, then 1500 ms before start. Keys and typed text use win32-input-mode records. The opening composer follows fixtures/terminal/composer-editing-classic-120x40.json $.steps[0].rows with the manual footer on row 8 from fixtures/terminal/slow-classic-reply-120x40.json $.variants[0].steps[0].rows.14.",
+    "After each Enter wait up to 25000 ms for FORK_PARENT_REPLY, FORK_SIDE_REPLY or FORK_DONE respectively, then sleep 1500 ms. The waits are optional. After f wait 1500 ms before btw-after-fork. Send Ctrl+C twice and wait up to 20000 ms for exit."
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse",
+      "--queue-events",
+      "queue-4.sse"
+    ]
+  },
+  "scripts": [
+    { "id": "msg_p03a_btw_1", "text": "FORK_PARENT_REPLY", "request": 2 },
+    { "id": "msg_p03a_btw_2", "text": "FORK_SIDE_REPLY", "request": 3 },
+    { "id": "msg_p03a_btw_3", "text": "FORK_DONE", "request": 4 },
+    { "id": "msg_p03a_btw_4", "text": "FORK_EXTRA", "request": 5 }
+  ],
+  "steps": [
+    {
+      "input": { "text": "FORK_PARENT", "keys": ["Enter"] },
+      "after": "parent",
+      "rows": {
+        "5": "❯ FORK_PARENT",
+        "7": "● FORK_PARENT_REPLY",
+        "9": "✻ {pastVerb} for 0s · done {clock}",
+        "12": "❯"
+      },
+      "drawnCursor": { "row": 12, "column": 2 },
+      "cursor": { "col": 118, "pendingWrap": false, "row": 14, "visible": false },
+      "note": "Row 14 matches the opening footer."
+    },
+    {
+      "input": { "text": "/btw FORK_SIDE", "keys": ["Enter"] },
+      "after": "btw-before-fork",
+      "rows": {
+        "11": "❯ /btw FORK_SIDE",
+        "12": "",
+        "13": "  /btw FORK_SIDE",
+        "14": "",
+        "15": "    FORK_SIDE_REPLY",
+        "16": ""
+      },
+      "cursor": { "col": 38, "pendingWrap": false, "row": 17, "visible": false },
+      "note": "Row 17 matches fixtures/terminal/composer-btw-120x40.json $.expected.steps[0].rows.39. No inverse cursor cell in this overlay."
+    },
+    {
+      "input": { "keys": ["f"] },
+      "after": "key-f",
+      "rows": { "18": "✻ {pastVerb} for 0s · done {clock}", "21": "❯" },
+      "drawnCursor": { "row": 21, "column": 2 },
+      "cursor": { "col": 59, "pendingWrap": false, "row": 23, "visible": false },
+      "note": "Rows 11–16 already match btw-after-fork. Row 23 matches fixtures/background/subagent-bash-120x40.json $.launches[0].steps[7].rows.39."
+    },
+    {
+      "after": "btw-after-fork",
+      "rows": {
+        "11": "❯ /btw FORK_SIDE",
+        "12": "  ⎿  ⑂ forked forkside ({agentSuffix})",
+        "14": "● Agent \"FORK_SIDE\" finished · 0s",
+        "16": "● FORK_EXTRA",
+        "21": "❯"
+      },
+      "drawnCursor": { "row": 21, "column": 2 },
+      "cursor": { "col": 119, "pendingWrap": false, "row": 23, "visible": false },
+      "note": "The ← for agents suffix has disappeared. Row 23 matches fixtures/background/subagent-run-120x40.json $.launches[0].steps[8].rows.39."
+    },
+    {
+      "input": { "text": "FORK_FOLLOWUP" },
+      "after": "type-followup",
+      "rows": { "21": "❯ FORK_FOLLOWUP" },
+      "drawnCursor": { "row": 21, "column": 15 },
+      "cursor": { "col": 16, "pendingWrap": false, "row": 21, "visible": false },
+      "note": "The same status remains on row 23."
+    },
+    {
+      "input": { "keys": ["Enter"] },
+      "after": "followup",
+      "rows": { "20": "❯ FORK_FOLLOWUP", "22": "● ok", "24": "✻ {pastVerb} for 0s · done {clock}", "27": "❯" },
+      "drawnCursor": { "row": 27, "column": 2 },
+      "cursor": { "col": 44, "pendingWrap": false, "row": 29, "visible": false },
+      "note": "Row 29 matches fixtures/background/subagent-run-120x40.json $.launches[0].steps[8].rows.39. The optional wait for FORK_DONE expired. The follow-up received ok."
+    }
+  ],
+  "expected": {
+    "providerRequests": 7,
+    "toolsOffered": "Requests 2–5 and 7. Order as in fixtures/authorization/plan-mode-questions-120x40.json $.provider.tools. Input keys, types and description lengths for each tool and its properties match fixtures/terminal/composer-shell-mode-120x40.json $.expected.tools. No case markers occur in those descriptions.",
+    "sessionId": "Requests 1–7 all carry {sessionId} in X-Claude-Code-Session-Id and in session_id within the JSON string metadata.user_id. This is also the main journal identifier.",
+    "systemCharacters": [70, 57, 7386],
+    "reminder": {
+      "place": "Each non-title request, messages[0].content[0], as in fixtures/terminal/composer-shell-exit-code-120x40.json $.expected.reminder",
+      "characters": 580
+    },
+    "firstRequest": {
+      "titleRequest": "fixtures/selection/session-naming-key-form-120x40.json $.cases[0].steps[1].requestsByKeyForm.api03[0]",
+      "systemCharacters": [70, 57, 3059],
+      "message": 0,
+      "role": "user",
+      "block": 0,
+      "characters": 212,
+      "markers": ["FORK_PARENT"],
+      "reply": "ok"
+    },
+    "secondRequest": {
+      "message": 0,
+      "role": "user",
+      "block": 1,
+      "type": "text",
+      "text": "FORK_PARENT",
+      "environment": { "message": 1, "block": 0, "characters": 10367, "marker": "# Environment" }
+    },
+    "thirdRequest": {
+      "messageRoles": ["user", "system", "assistant", "user"],
+      "messages": [
+        "Message 0 repeats both user blocks of request 2. Message 1 carries the same environment as a string of 10367 characters.",
+        { "message": 2, "role": "assistant", "text": ["FORK_PARENT_REPLY"] },
+        { "message": 3, "block": 1, "type": "text", "text": "FORK_SIDE" }
+      ],
+      "note": "For the reminder in message 3 see fixtures/terminal/composer-btw-120x40.json $.expected.requests[2].history[3], $.expected.requests[2].textCharacters.sideQuestionReminder and $.expected.requests[2].markers."
+    },
+    "fourthRequest": {
+      "systemCharacters": [91, 57, 7386],
+      "messageRoles": ["user", "system", "assistant", "user", "assistant", "user"],
+      "messages": [
+        "Messages 0–2 repeat the text and roles of request 3.",
+        { "message": 3, "role": "user", "text": "FORK_SIDE" },
+        { "message": 4, "role": "assistant", "text": ["FORK_SIDE_REPLY"] },
+        { "message": 5, "role": "user", "text": ["{forkPrompt}"] }
+      ],
+      "textCharacters": { "forkPrompt": 974 },
+      "markers": ["<fork-boilerplate>", "FORK_SIDE"],
+      "note": "FORK_SIDE follows the closing fork-boilerplate tag in block 0. The side reply is replayed here. The queued reply to this request is FORK_DONE."
+    },
+    "fifthRequest": {
+      "messageRoles": ["user", "system", "assistant", "user"],
+      "messages": [
+        "Messages 0–2 repeat the text and roles of request 3.",
+        {
+          "message": 3,
+          "role": "user",
+          "text": [
+            "<command-name>/btw</command-name>\n            <command-message>btw</command-message>\n            <command-args>FORK_SIDE</command-args>\n",
+            "<local-command-stdout>⑂ forked forkside ({agentSuffix})</local-command-stdout>\n",
+            "{taskReminder}"
+          ]
+        }
+      ],
+      "textCharacters": { "taskReminder": 1215 },
+      "markers": ["<system-reminder>", "<task-notification>", "FORK_SIDE", "FORK_DONE"],
+      "note": "Block 2 includes the notification from main record 32 with FORK_SIDE in summary and FORK_DONE in result. No FORK_SIDE_REPLY."
+    },
+    "sixthRequest": {
+      "titleRequest": "fixtures/selection/session-naming-key-form-120x40.json $.cases[0].steps[1].requestsByKeyForm.api03[0]",
+      "systemCharacters": [70, 57, 3059],
+      "message": 0,
+      "role": "user",
+      "block": 0,
+      "characters": 214,
+      "markers": ["FORK_FOLLOWUP"],
+      "reply": "ok"
+    },
+    "seventhRequest": {
+      "messageRoles": ["user", "system", "assistant", "user", "assistant", "user"],
+      "messages": [
+        "Messages 0–3 repeat the roles and text of request 5, including the same three blocks in message 3.",
+        { "message": 4, "role": "assistant", "text": ["FORK_EXTRA"] },
+        { "message": 5, "role": "user", "text": ["FORK_FOLLOWUP"] }
+      ],
+      "reply": "ok"
+    },
+    "exitCode": 0,
+    "files": {
+      "workspace": "No entries.",
+      "profile": "History lists display values in {profile}\\history.jsonl in file order. Record keys as in fixtures/terminal/composer-btw-120x40.json $.expected.files.history.keys.",
+      "history": ["FORK_PARENT", "/btw FORK_SIDE", "FORK_FOLLOWUP"],
+      "sessionFile": {
+        "path": "{profile}\\projects\\{projectKey}\\{sessionId}.jsonl",
+        "records": [
+          {
+            "record": 21,
+            "type": "system",
+            "subtype": "turn_duration",
+            "keys": "As in fixtures/terminal/interactive-stream-endings-120x40.json $.variants[2].expected.sessionFile.system[1].keys",
+            "uuid": "{parentLastUuid}"
+          },
+          {
+            "record": 27,
+            "type": "system",
+            "subtype": "informational",
+            "keys": [
+              "parentUuid",
+              "isSidechain",
+              "type",
+              "subtype",
+              "content",
+              "isMeta",
+              "timestamp",
+              "uuid",
+              "level",
+              "launchedAgentId",
+              "userType",
+              "entrypoint",
+              "cwd",
+              "sessionId",
+              "version",
+              "gitBranch"
+            ],
+            "parentUuid": "{parentLastUuid}",
+            "content": "Started in the background: FORK_SIDE",
+            "launchedAgentId": "{agentId}"
+          },
+          {
+            "record": 28,
+            "type": "system",
+            "subtype": "local_command",
+            "keys": [
+              "parentUuid",
+              "isSidechain",
+              "type",
+              "subtype",
+              "content",
+              "level",
+              "timestamp",
+              "uuid",
+              "isMeta",
+              "userType",
+              "entrypoint",
+              "cwd",
+              "sessionId",
+              "version",
+              "gitBranch"
+            ],
+            "content": "<command-name>/btw</command-name>\n            <command-message>btw</command-message>\n            <command-args>FORK_SIDE</command-args>"
+          },
+          {
+            "record": 29,
+            "type": "system",
+            "subtype": "local_command",
+            "keys": "As in fixtures/terminal/composer-tasks-key-and-keybindings-120x40.json $.expected.files.sessionFile.records[2].keys",
+            "content": "<local-command-stdout>⑂ forked forkside ({agentSuffix})</local-command-stdout>",
+            "commandRun": { "command": "btw", "args": "FORK_SIDE" }
+          },
+          {
+            "record": 30,
+            "type": "queue-operation",
+            "operation": "enqueue",
+            "contentCharacters": 684,
+            "markers": ["<task-notification>", "FORK_SIDE", "FORK_DONE"]
+          },
+          { "record": 31, "type": "queue-operation", "operation": "dequeue" },
+          {
+            "record": 32,
+            "type": "user",
+            "keys": [
+              "parentUuid",
+              "isSidechain",
+              "promptId",
+              "type",
+              "message",
+              "uuid",
+              "timestamp",
+              "permissionMode",
+              "origin",
+              "promptSource",
+              "sentAtMs",
+              "rowSource",
+              "turnOrigin",
+              "turnPromptId",
+              "turnPosition",
+              "queueSkipAttachments",
+              "userType",
+              "entrypoint",
+              "cwd",
+              "sessionId",
+              "version",
+              "gitBranch"
+            ],
+            "origin": { "kind": "task-notification", "producer": "session-task", "runId": "{runId}" },
+            "turnOrigin": "task_notification",
+            "turnPosition": { "promptIndex": 1, "turnIndex": 2 },
+            "message": {
+              "role": "user",
+              "contentCharacters": 684,
+              "markers": ["<task-notification>", "FORK_SIDE", "FORK_DONE"]
+            }
+          }
+        ],
+        "note": "Records 28 and 29 lack the final LF of the corresponding wire blocks. Records 30 and 31 use the keys of fixtures/terminal/composer-shell-mode-120x40.json $.expected.cases[\"cx-bang-busy\"].files.sessionFile.queueOperations[0] and [1]. Record 32 has the same notification as record 30, with task-id {agentId} and status completed. The main journal has no FORK_SIDE_REPLY. Assistant records 35 and 40 hold FORK_EXTRA and ok, with FORK_FOLLOWUP in user record 38."
+      },
+      "fork": {
+        "path": "{profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\agent-{agentId}.jsonl",
+        "records": [
+          {
+            "record": 0,
+            "type": "fork-context-ref",
+            "keys": ["type", "agentId", "parentSessionId", "parentLastUuid", "contextLength"],
+            "agentId": "{agentId}",
+            "parentSessionId": "{sessionId}",
+            "parentLastUuid": "{parentLastUuid}",
+            "contextLength": 13
+          },
+          {
+            "record": 1,
+            "type": "user",
+            "keys": [
+              "parentUuid",
+              "isSidechain",
+              "promptId",
+              "agentId",
+              "type",
+              "message",
+              "rowSource",
+              "uuid",
+              "timestamp",
+              "userType",
+              "entrypoint",
+              "cwd",
+              "sessionId",
+              "version",
+              "gitBranch",
+              "toolLimits"
+            ],
+            "parentUuid": null,
+            "uuid": "{forkUuid1}",
+            "message": { "role": "user", "content": "FORK_SIDE" }
+          },
+          {
+            "record": 2,
+            "type": "assistant",
+            "keys": [
+              "parentUuid",
+              "isSidechain",
+              "agentId",
+              "type",
+              "uuid",
+              "timestamp",
+              "message",
+              "isApiErrorMessage",
+              "madeBy",
+              "userType",
+              "entrypoint",
+              "cwd",
+              "sessionId",
+              "version",
+              "gitBranch",
+              "toolLimits"
+            ],
+            "parentUuid": "{forkUuid1}",
+            "uuid": "{forkUuid2}",
+            "message": {
+              "role": "assistant",
+              "content": [
+                { "type": "text", "text": "FORK_SIDE_REPLY" }
+              ]
+            }
+          },
+          {
+            "record": 3,
+            "type": "user",
+            "parentUuid": "{forkUuid2}",
+            "uuid": "{forkUuid3}",
+            "keys": "Same as fork record 1.",
+            "message": { "role": "user", "contentCharacters": 974, "markers": ["<fork-boilerplate>", "FORK_SIDE"] }
+          },
+          {
+            "record": 4,
+            "type": "assistant",
+            "keys": [
+              "parentUuid",
+              "isSidechain",
+              "agentId",
+              "message",
+              "apiBlockIndex",
+              "requestId",
+              "requestRef",
+              "requestedModel",
+              "promptCacheRequested",
+              "attributionAgent",
+              "type",
+              "uuid",
+              "timestamp",
+              "effort",
+              "perTurnEffort",
+              "madeBy",
+              "userType",
+              "entrypoint",
+              "cwd",
+              "sessionId",
+              "version",
+              "gitBranch",
+              "toolLimits"
+            ],
+            "parentUuid": "{forkUuid3}",
+            "uuid": "{forkUuid4}",
+            "message": {
+              "role": "assistant",
+              "content": [
+                { "type": "text", "text": "FORK_DONE" }
+              ]
+            }
+          }
+        ],
+        "note": "Record 0 points to the main turn_duration record 21. Records 1–4 each have isSidechain true, agentId {agentId} and sessionId {sessionId}. Record 3 has one text block equal to request 4 message 5 block 0. Only selected message fields are shown."
+      },
+      "forkMetadata": {
+        "path": "{profile}\\projects\\{projectKey}\\{sessionId}\\subagents\\agent-{agentId}.meta.json",
+        "agentType": "fork",
+        "isFork": true,
+        "isBuiltIn": true,
+        "description": "FORK_SIDE",
+        "name": "forkside",
+        "spawnDepth": 1,
+        "requestShape": "background",
+        "requestNonInteractive": false,
+        "model": "inherit",
+        "finished": true
+      }
+    }
+  },
+  "identity": {
+    "undecided": {
+      "header": "Claude Code v2.1.337 and Opus 5.5 appear in the header. The launch identifier in argv and provider.args is claude-opus-5-5. Session naming uses claude-haiku-5-5.",
+      "profile": "The .claude.json name and CLAUDE_ and ANTHROPIC_ environment names are captured spellings.",
+      "request": "The system blocks name Claude Code and Anthropic. The attribution reminder names Claude Code and Claude Opus 5.5. The environment names Claude, Claude Code and Anthropic.",
+      "session": "X-Claude-Code-Session-Id is the captured header spelling."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory. Its ws, profile and temp subdirectories are {ws}, {profile} and {temp}. {dummyKey} replaces the offline API key, {mockPort} and {proxyPort} the loopback ports and {wtSession} the terminal identifier. {sh} and {sshStub} replace the forward-slash paths to the shell and SSH stub.",
+    "Rows and columns start at zero. Compare only the listed rows, treating U+00A0 as a space and ignoring trailing spaces. drawnCursor locates the inverse cell. cursor records the terminal cursor separately. {pastVerb} replaces the completion verb and {clock} the local completion time.",
+    "scripts lists the queued replies in file order. Each script has six events. request is the one-based arrival number including title requests, or null for an unused reply. Where present, delayMs is the hold before the first event. Capture and mock times in ms are observations on separate clocks.",
+    "Messages, blocks and journal records start at zero. Counts are Unicode characters before substitutions. systemCharacters follows system[].text and defaults to the non-title requests. Message text in an array denotes successive text blocks. String content has no block index. Title requests get ok without consuming a script.",
+    "{projectKey} is the workspace directory key. {sessionId} is the shared Session UUID. {agentId} is the fork identifier and {agentSuffix} its last four characters in the screen, wire and journal text. {parentLastUuid} is the UUID of main record 21. {forkUuid1} through {forkUuid4} are the UUIDs of fork records 1–4. {runId} is the origin identifier of the task notification.",
+    "The default systemCharacters applies to requests 2, 3, 5 and 7. {forkPrompt} is the fork instruction. {taskReminder} wraps the task notification. Repeated messages compare roles and text only."
+  ],
+  "coverage": "btw-fork-history — One run inside a command sandbox. One completed side question forked with f and one follow-up in the same Session. The optional wait expired. A follow-up answered by FORK_DONE was not measured. No second fork, concurrent parent Turn or reopening of either journal was measured."
+}

@@ -1,0 +1,97 @@
+{
+  "case": "print-temporary-directory-order",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "6452795d-8e60-4163-ac56-e7107315e2ec",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "fresh profile, workspace and home per run under a probe root on another drive than the account's home; the home directory is the workspace's parent and also holds the profile, app data and every temporary directory of the case (tempA, tempB, tempC, tempD). No directory from the probe root up to the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git",
+    "project instruction-file discovery disabled so no directory above the probe root can contribute",
+    "dummy API key; provider base URL at the loopback recording mock (tools/mock-provider) answering every Messages request with a streamed one-line reply; ANTHROPIC_MODEL=claude-opus-5-5",
+    "environment built from scratch: system variables and a minimal PATH; telemetry, nonessential traffic and updates disabled. Only the temporary-directory variables a case names are set; the others are absent",
+    "HTTPS_PROXY and HTTP_PROXY at a refusing logger on the node's assigned loopback port; NO_PROXY=127.0.0.1,localhost. The logger recorded no connection in any run",
+    "color disabled",
+    "piped stdin, stdout and stderr; stdin holds the prompt and LF, then EOF",
+    "the process shares the harness's console: no creation flag gives it a console of its own",
+    "the process starts suspended inside a job object, so every process that joins its job is counted"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "ANTHROPIC_MODEL": "claude-opus-5-5",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "reply": "Mock reply.",
+    "usage": { "input_tokens": 12, "output_tokens": 5 }
+  },
+  "argv": ["-p"],
+  "stdinUtf8": "Reply with one line.\n",
+  "cases": [
+    {
+      "temporaryVariables": { "TEMP": "{tempA}", "TMP": "{tempB}" },
+      "claudeDirectoryUnder": "{tempA}",
+      "emptyAfterExit": ["{tempB}"],
+      "note": "TEMP is read before TMP"
+    },
+    {
+      "temporaryVariables": { "TEMP": "{tempA}" },
+      "claudeDirectoryUnder": "{tempA}",
+      "emptyAfterExit": []
+    },
+    {
+      "temporaryVariables": { "TMP": "{tempB}" },
+      "claudeDirectoryUnder": "{tempB}",
+      "emptyAfterExit": [],
+      "note": "TMP is used when TEMP is absent"
+    },
+    {
+      "temporaryVariables": { "TEMP": "{tempA}", "TMP": "{tempB}", "CLAUDE_CODE_TMPDIR": "{tempC}" },
+      "claudeDirectoryUnder": "{tempC}",
+      "emptyAfterExit": ["{tempA}", "{tempB}"],
+      "note": "CLAUDE_CODE_TMPDIR replaces the root; claude/ is created directly under it"
+    },
+    {
+      "temporaryVariables": { "TEMP": "{tempA}", "TMP": "{tempB}", "CLAUDE_TMPDIR": "{tempD}" },
+      "claudeDirectoryUnder": "{tempA}",
+      "emptyAfterExit": ["{tempB}", "{tempD}"],
+      "note": "CLAUDE_TMPDIR does not move claude/; by static reading it only feeds the environment of sandboxed shell commands"
+    },
+    {
+      "temporaryVariables": { "TEMP": "{tempA}", "TMP": "{tempB}", "CLAUDE_CODE_TMPDIR": "{tempC}", "CLAUDE_TMPDIR": "{tempD}" },
+      "claudeDirectoryUnder": "{tempC}",
+      "emptyAfterExit": ["{tempA}", "{tempB}", "{tempD}"]
+    }
+  ],
+  "neitherTempNorTmp": {
+    "temporaryVariables": {},
+    "fixture": "fixtures/print/temporary-root-without-temp-or-tmp.json",
+    "evidenceId": "09c4fbb8-7b62-4387-b3e0-884107ebd033",
+    "summary": "With neither TEMP nor TMP set (or both empty), claude/ goes under SystemRoot\\temp, else windir\\temp, else the relative undefined\\temp, each created when missing. Measured with SystemRoot and windir pointed into the run's own directories as a stated condition (ADR 0031), which changes whether the loopback request can be sent; see that fixture.",
+    "staticReadingEvidenceId": "66118c2d-87cd-4144-91c5-97712b3e6677"
+  },
+  "expected": {
+    "stdoutUtf8": "Mock reply.\n",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "providerRequests": 1,
+    "request": "the same request as fixtures/print/stdin-text.json expected.request, model claude-opus-5-5, with 'Reply with one line.' and LF as the last user text block",
+    "temporaryDirectory": {
+      "persistent": ["claude/"],
+      "transient": ["claude/fswatch-probe-{hex}/", "claude/fswatch-probe-{hex}/probe"],
+      "where": "under the directory claudeDirectoryUnder names; every other temporary directory of the case stays empty"
+    },
+    "profile": "the entries of fixtures/print/stdin-text.json expected.entriesAfterExit.profile",
+    "stillEmptyAfterExit": ["workspace", "home (excluding the probe directories inside it)", "local app data", "roaming app data"],
+    "processes": { "created": 1, "runningAfterExit": 0 }
+  },
+  "staticReading": "The temporary root is CLAUDE_CODE_TMPDIR when it is set and not empty, otherwise the runtime's os.tmpdir(); claude/ is joined to that root. CLAUDE_TMPDIR is read only for the environment of sandboxed shell commands.",
+  "normalizations": [
+    "{tempA} to {tempD} are distinct per-run directories; {hex} is random.",
+    "The file-watch probe is transient (ADR 0015): in one of the two TMP-only runs the process exited after the probe was removed, leaving claude/ alone, and every other run left the probe. Compare the persistent claude/ only; under ADR 0019 Ryuzi's counterpart is an empty ryuzi/ in the same place.",
+    "Profile entries are the comparator's own layout under its configuration directory, as in fixtures/print/stdin-text.json; they are recorded, not prescribed."
+  ],
+  "coverage": "Six arrangements of TEMP, TMP, CLAUDE_CODE_TMPDIR and CLAUDE_TMPDIR, twice each, with print mode answering a prompt on stdin. Neither TEMP nor TMP set, and both empty, are in fixtures/print/temporary-root-without-temp-or-tmp.json (see neitherTempNorTmp). Not covered: an empty value beside a non-empty one, relative values, a root that does not exist, and the tree a tool call adds under claude/ (fixtures/settings/permission-allow-vs-deny-print.json)."
+}

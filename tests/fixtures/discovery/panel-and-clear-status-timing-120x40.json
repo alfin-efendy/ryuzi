@@ -1,0 +1,600 @@
+{
+ "case": "panel-and-clear-status-timing-120x40",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "c3ff8ec3-55f6-42c6-908e-29faab9a00b8",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "fresh profile, home, app data, temporary and workspace directories for each run, all in one run directory under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH (System32, Windows, Wbem, WindowsPowerShell), plus Git for Windows' cmd directory where a case says git is on PATH; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; NO_PROXY=127.0.0.1,localhost; HTTPS_PROXY and HTTP_PROXY at a refusing loopback logger on the node's assigned proxy port (measured: 127.0.0.1:19130), which answers every connection with 403; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok')",
+  "seeded onboarding: before launch 1 the probe wrote the profile's .claude.json (hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters in customApiKeyResponses.approved, and hasTrustDialogAccepted true for the folders a case names, keyed by the path with forward slashes) and settings.json ({\"theme\": \"auto\"}). No onboarding screen or trust dialog was shown",
+  "launch 1 of every run is the seeded profile's first start: the composer, 8 s idle, then Ctrl+C twice. In it the comparator tried the official plugin marketplace through the proxy (CONNECT downloads.claude.ai:443, and CONNECT github.com:443 when git is on PATH), which the logger refused; the attempt is recorded in .claude.json with a retry time. The measured launches are relaunches into that profile and workspace. Precondition (fixtures/discovery/warmup-marketplace-record-120x40.json, evidence 43c5b924-c44d-453c-b6a5-bc19eee4b0ef): the measured launches' empty proxyEvents hold only because launch 1 recorded the marketplace attempt in .claude.json (officialMarketplaceAutoInstallAttempted true, a next retry time after the measured launch's start) before its Ctrl+C. On an idle machine that took under 1 s from the composer's first frame; with every logical processor busy it took up to 8.6 s, past the 8 s idle, so a run that repeats this case checks the record before the measured launch instead of relying on the idle time. Without the record the measured launch makes the attempt itself and its proxyEvents are not empty; without git the attempt is the single CONNECT downloads.claude.ai:443 and the record's fail reason is git_unavailable (this fixture's rows were not re-run without the record)",
+  "API key profile without a claude.ai account; default model and effort; ANTHROPIC_API_KEY held a dummy key beginning 'sk-ant-api03-', sent as x-api-key with no Authorization header; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset",
+  "keys are win32-input-mode records; typed text is sent in one write",
+  "a probe watcher polled the profile's top level, sessions/ and backups/ and the temporary directory's claude/ tree about once a millisecond in every launch (as in evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc)",
+  "the workspace is not a git repository and holds only README.md ('# Probe workspace' and one line); git is not on PATH; the probe contributed no commands, skills, agents, plugins or MCP servers",
+  "launch 2, a relaunch, runs all steps in one process; the first command was typed in one write 2.93 s after the composer's first frame, each Enter followed its typed command 1.65 to 1.76 s later, and each Esc or next command came 3.3 to 6.2 s after the previous key (harness times of this evidence)",
+  "the mock answers every request with a streamed 'ok' at once"
+ ],
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [],
+ "stdinUtf8": null,
+ "summary": "sessions/{pid}.json while a panel is open and closed (/help, /model), and the new session ID that /clear writes, before and after a turn: observed only (ADR 0015)",
+ "contributions": {},
+ "statusRule": "opening /help or /model rewrites sessions/{pid}.json with status 'waiting' and waitingFor 'dialog open'; closing the panel with Esc rewrites it with status 'idle' and removes waitingFor. /clear does not write 'busy' or 'waiting': it rewrites the file once, changing sessionId and updatedAt while status stays 'idle' (statusUpdatedAt is kept), and the name ('ws-' and two hexadecimal digits, nameSource 'derived') is kept. A prompt after /clear writes 'busy' and then 'idle' under the new session ID",
+ "transcriptFiles": "stepFiles lists the profile's changes per step. The session's transcript projects/{projectKey}/{sessionId 1}.jsonl was first written in the step where /model closed and the transcript showed the command and its result, not when /help opened or closed. Each /clear modified the old session's transcript and added the new session's transcript file in the same step; the turn after the first /clear also added projects/{projectKey}/memory",
+ "requestAfterClear": "the first prompt after /clear sends one request, the turn, with no session-naming request (each launch's first prompt in fixtures/discovery/submission-status-timing-120x40.json sends one first). Its user message holds the attribution reminder, the local-command caveat, the /clear command tags and its empty output, then the prompt, as ADR 0027 records from F06's clear-and-export fixture (evidence 21d76a21-8107-424e-975e-250d78b5b560). ADR 0027 makes leaving out the /clear records a deliberate difference for Ryuzi",
+ "verificationDifference": "the F03 ticket records, from the verification of 54a402e, 'busy' 30.7 ms after the Enter of /clear. In both runs here the only write after /clear's Enter changed sessionId and updatedAt, with status 'idle' and statusUpdatedAt unchanged, so no 'busy' was written; the case that verification timed is not in this evidence",
+ "decision": "ADR 0015: the session files are timed effects, observed and not compared. sessionTimeline lists every change of sessions/ the watcher saw, in order, with the fields of sessions/{pid}.json after it; 'after' names the event it is timed from (the composer's first frame, or the latest input write before it, as step label and key); observedMs gives the smallest and the largest time seen in the two runs. These are observations, not bounds",
+ "launches": [
+  {
+   "name": "launch 2",
+   "steps": [
+    {
+     "input": {
+      "text": "/help"
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ /help",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 2000
+     },
+     "rows": {
+      "rowRange": [
+       4,
+       39
+      ],
+      "24": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+      "25": "  Help  General   Commands   Custom commands",
+      "39": "  ←/→ to switch · Esc to close",
+      "panel": "rows not listed belong to the open panel and are not repeated here"
+     },
+     "note": "the help panel of fixtures/terminal/help-120x40.json opens"
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ],
+      "waitMs": 2000
+     },
+     "rows": {
+      "rowRange": [
+       4,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "text": "/model"
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "31": "  ❯ /model                      Switch model (currently {activeModelLabel})",
+      "32": "    /auto-mode-setup            Teach auto mode about your environment",
+      "33": "    /code-review                {bundledSkillDescription '/code-review'}",
+      "34": "    /effort                     Set the model's effort level",
+      "35": "    /update-config              {bundledSkillDescription '/update-config'}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ /model",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 2000
+     },
+     "rows": {
+      "rowRange": [
+       4,
+       39
+      ],
+      "27": "  Select model",
+      "39": "  ↑/↓ to navigate · s to use this session only · Enter to save · Esc to cancel",
+      "panel": "rows not listed belong to the open panel and are not repeated here"
+     },
+     "note": "the model picker opens (its rows are not copied: they hold prices and model descriptions)"
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ],
+      "waitMs": 2000
+     },
+     "rows": {
+      "rowRange": [
+       4,
+       39
+      ],
+      "6": "❯ /model",
+      "7": "  ⎿  Kept model as {activeModelLabel} (default)",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "Esc keeps the model; the transcript records the command and its result, and the session's transcript file is created now"
+    },
+    {
+     "input": {
+      "text": "/clear"
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "34": "  ❯ /clear                      Start a new session with empty context; loops carry over, and the old one stays in",
+      "35": "                                /resume",
+      "36": "{ruleFullWidth}",
+      "37": "❯ /clear",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 2500
+     },
+     "rows": {
+      "rowRange": [
+       4,
+       39
+      ],
+      "6": "❯ /clear",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "/clear on a session with no turn: the transcript is cleared to the command line, a new session ID is written and a new transcript file created"
+    },
+    {
+     "input": {
+      "text": "hello"
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ hello",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 4000
+     },
+     "rows": {
+      "rowRange": [
+       4,
+       39
+      ],
+      "6": "❯ /clear",
+      "8": "❯ hello",
+      "10": "● ok",
+      "12": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "one request only: no session-naming request is sent for this first prompt after /clear"
+    },
+    {
+     "input": {
+      "text": "/clear"
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "34": "  ❯ /clear                      Start a new session with empty context; loops carry over, and the old one stays in",
+      "35": "                                /resume",
+      "36": "{ruleFullWidth}",
+      "37": "❯ /clear",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 2500
+     },
+     "rows": {
+      "rowRange": [
+       4,
+       39
+      ],
+      "6": "❯ /clear",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "/clear after a turn: as the first, with a third session ID"
+    }
+   ],
+   "files": {
+    "profile": [
+     "added history.jsonl",
+     "added projects",
+     "added projects/{projectKey}",
+     "added projects/{projectKey}/memory",
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "stepFiles": {
+    "hb": [
+     "profile: added history.jsonl"
+    ],
+    "ob": [
+     "profile: modified history.jsonl"
+    ],
+    "oc": [
+     "profile: added projects",
+     "profile: added projects/{projectKey}",
+     "profile: added projects/{projectKey}/{sessionId 1}.jsonl"
+    ],
+    "e2": [
+     "profile: added projects/{projectKey}/{sessionId 2}.jsonl",
+     "profile: modified history.jsonl",
+     "profile: modified projects/{projectKey}/{sessionId 1}.jsonl"
+    ],
+    "p2": [
+     "profile: added projects/{projectKey}/memory",
+     "profile: modified history.jsonl",
+     "profile: modified projects/{projectKey}/{sessionId 2}.jsonl"
+    ],
+    "x2": [
+     "profile: added projects/{projectKey}/{sessionId 3}.jsonl",
+     "profile: modified history.jsonl",
+     "profile: modified projects/{projectKey}/{sessionId 2}.jsonl"
+    ],
+    "q": [
+     "profile: modified projects/{projectKey}/{sessionId 3}.jsonl"
+    ]
+   },
+   "mockRequests": [
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-opus-5-5",
+     "stream": true,
+     "tools": 15,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "{attributionReminder}",
+        "{localCommandCaveat}",
+        "<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args></command-args>\n",
+        "<local-command-stdout></local-command-stdout>\n",
+        "hello"
+       ]
+      },
+      {
+       "role": "system",
+       "content": [
+        "{environmentBlock: 'Is a git repository: false', 'Shell: bash'}"
+       ]
+      }
+     ]
+    }
+   ],
+   "proxyEvents": [],
+   "sessionTimeline": [
+    {
+     "change": "added",
+     "file": "sessions/{pid}.{hash}.key.tmp.{hex8}",
+     "after": "first frame",
+     "observedMs": [
+      -217,
+      -177
+     ]
+    },
+    {
+     "change": "added",
+     "file": "sessions/{pid}.{hash}.key",
+     "after": "first frame",
+     "observedMs": [
+      -213,
+      -175
+     ]
+    },
+    {
+     "change": "removed",
+     "file": "sessions/{pid}.{hash}.key.tmp.{hex8}",
+     "after": "first frame",
+     "observedMs": [
+      -213,
+      -175
+     ]
+    },
+    {
+     "change": "added",
+     "file": "sessions/{pid}.json",
+     "fields": {
+      "sessionId": "{sessionId 1}",
+      "name": "ws-{hex2}",
+      "nameSource": "derived"
+     },
+     "after": "first frame",
+     "observedMs": [
+      -127,
+      -110
+     ]
+    },
+    {
+     "change": "modified",
+     "file": "sessions/{pid}.json",
+     "fields": {
+      "status": "idle",
+      "sessionId": "{sessionId 1}",
+      "name": "ws-{hex2}",
+      "nameSource": "derived"
+     },
+     "changedKeys": [
+      "status",
+      "statusUpdatedAt",
+      "updatedAt"
+     ],
+     "after": "first frame",
+     "observedMs": [
+      25,
+      27
+     ]
+    },
+    {
+     "change": "modified",
+     "file": "sessions/{pid}.json",
+     "fields": {
+      "status": "waiting",
+      "waitingFor": "dialog open",
+      "sessionId": "{sessionId 1}",
+      "name": "ws-{hex2}",
+      "nameSource": "derived"
+     },
+     "changedKeys": [
+      "status",
+      "statusUpdatedAt",
+      "updatedAt",
+      "waitingFor"
+     ],
+     "after": "hb key:Enter",
+     "observedMs": [
+      50,
+      55
+     ]
+    },
+    {
+     "change": "modified",
+     "file": "sessions/{pid}.json",
+     "fields": {
+      "status": "idle",
+      "sessionId": "{sessionId 1}",
+      "name": "ws-{hex2}",
+      "nameSource": "derived"
+     },
+     "changedKeys": [
+      "status",
+      "statusUpdatedAt",
+      "updatedAt",
+      "waitingFor"
+     ],
+     "after": "hc key:Esc",
+     "observedMs": [
+      76,
+      80
+     ]
+    },
+    {
+     "change": "modified",
+     "file": "sessions/{pid}.json",
+     "fields": {
+      "status": "waiting",
+      "waitingFor": "dialog open",
+      "sessionId": "{sessionId 1}",
+      "name": "ws-{hex2}",
+      "nameSource": "derived"
+     },
+     "changedKeys": [
+      "status",
+      "statusUpdatedAt",
+      "updatedAt",
+      "waitingFor"
+     ],
+     "after": "ob key:Enter",
+     "observedMs": [
+      24,
+      28
+     ]
+    },
+    {
+     "change": "modified",
+     "file": "sessions/{pid}.json",
+     "fields": {
+      "status": "idle",
+      "sessionId": "{sessionId 1}",
+      "name": "ws-{hex2}",
+      "nameSource": "derived"
+     },
+     "changedKeys": [
+      "status",
+      "statusUpdatedAt",
+      "updatedAt",
+      "waitingFor"
+     ],
+     "after": "oc key:Esc",
+     "observedMs": [
+      82,
+      84
+     ]
+    },
+    {
+     "change": "modified",
+     "file": "sessions/{pid}.json",
+     "fields": {
+      "status": "idle",
+      "sessionId": "{sessionId 2}",
+      "name": "ws-{hex2}",
+      "nameSource": "derived"
+     },
+     "changedKeys": [
+      "sessionId",
+      "updatedAt"
+     ],
+     "after": "e2 key:Enter",
+     "observedMs": [
+      18,
+      23
+     ]
+    },
+    {
+     "change": "modified",
+     "file": "sessions/{pid}.json",
+     "fields": {
+      "status": "busy",
+      "sessionId": "{sessionId 2}",
+      "name": "ws-{hex2}",
+      "nameSource": "derived"
+     },
+     "changedKeys": [
+      "status",
+      "statusUpdatedAt",
+      "updatedAt"
+     ],
+     "after": "p2 key:Enter",
+     "observedMs": [
+      56
+     ]
+    },
+    {
+     "change": "modified",
+     "file": "sessions/{pid}.json",
+     "fields": {
+      "status": "idle",
+      "sessionId": "{sessionId 2}",
+      "name": "ws-{hex2}",
+      "nameSource": "derived"
+     },
+     "changedKeys": [
+      "status",
+      "statusUpdatedAt",
+      "updatedAt"
+     ],
+     "after": "p2 key:Enter",
+     "observedMs": [
+      194,
+      198
+     ]
+    },
+    {
+     "change": "modified",
+     "file": "sessions/{pid}.json",
+     "fields": {
+      "status": "idle",
+      "sessionId": "{sessionId 3}",
+      "name": "ws-{hex2}",
+      "nameSource": "derived"
+     },
+     "changedKeys": [
+      "sessionId",
+      "updatedAt"
+     ],
+     "after": "x2 key:Enter",
+     "observedMs": [
+      20,
+      23
+     ]
+    },
+    {
+     "change": "removed",
+     "file": "sessions/{pid}.json",
+     "after": "q key:Ctrl+C",
+     "observedMs": [
+      9,
+      10
+     ]
+    },
+    {
+     "change": "removed",
+     "file": "sessions/{pid}.{hash}.key",
+     "after": "q key:Ctrl+C",
+     "observedMs": [
+      10
+     ]
+    }
+   ]
+  }
+ ],
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/slash-menu-120x40.json and fixtures/discovery/mention-submit-120x40.json: {productName}, {assistantName}, {activeModelLabel} and {instructionsFile} in built-in descriptions, {ruleFullWidth}, {padTo118}, {bundledSkillDescription '/name'} and {agentRow 'name'} for a built-in agent's mention row (' selected' when the row starts with '  ❯ '). {workspace} is the launch folder and {runDir} the run directory that holds the profile, home, temporary and workspace directories, both with backslashes. {logo}, {version} and {billingLabel} follow fixtures/terminal/relaunch-trusted-workspace.json.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), as in fixtures/terminal/composer-editing-120x40.json; prompt echoes in the transcript use an ordinary space. drawnCursor is the single inverse cell the comparator draws as its cursor.",
+  "Step inputs: text is typed in one write at the cursor. afterDraft \"\" means the driver first deleted the draft that the previous step left with Backspace presses (two more than its length) and typed the text into the empty composer. A text step without afterDraft is typed into the draft the previous step left, which is empty at the start of a launch. keys are sent in order. repeat n sends the keys n times, one press at a time once the screen has settled; 'selected' lists the selection after each press. Rows are read about 500 ms after the output that followed the input settled (400 ms of quiet), unless waitMs says otherwise.",
+  "Row 35, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json. Row 35 is listed only when a menu row or notice holds it; footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch added, modified or removed, read from the step snapshots and the watcher (the key file's temporary sessions/{pid}.{hash}.key.tmp.{hex8} is left out, as in the earlier fixtures); timedTemp lists the file-watch probe claude/fswatch-probe-{hex12}/ and its file probe, read from the watcher. Both are timed effects, observed but not compared (ADR 0015); sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid}, {hash} and {hex12} and gives the order of the writes.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
+  "In mockRequests, {attributionReminder} and {environmentBlock} stand for comparator text that is not copied, as in fixtures/discovery/mention-submit-120x40.json; {localCommandCaveat} stands for the comparator's caveat that the following command ran locally and was not a request to the model. The command tags and the empty local output are copied.",
+  "In sessionTimeline and stepFiles, {sessionId n} is the n-th session ID of the launch, 'ws-{hex2}' the derived name and {projectKey} the workspace path's project key (fixtures/discovery/mention-submit-120x40.json). A second sighting of a just-created file with the same content is left out, as in sessionFiles.remeasure of fixtures/discovery/slash-menu-120x40.json.",
+  "{verb}, {seconds} and {clock} in the completion line vary and are not compared."
+ ],
+ "coverage": "Two runs in fresh run directories (run-wait-1 and run-wait-2 of this evidence) agreed on every listed row, file change, mock request, proxy event and the order and fields of every session-file change, after the normalizations; the times differ and are given as observed. Unverified: other panels and pickers (/config, /resume, /permissions), choosing a model in the picker, a panel opened while busy, /clear while a turn runs, /clear in the classic renderer, and what /resume shows for the cleared sessions."
+}

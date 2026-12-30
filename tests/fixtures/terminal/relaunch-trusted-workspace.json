@@ -1,0 +1,105 @@
+{
+  "case": "relaunch-trusted-workspace",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "325ce115-577a-4221-b1f8-1dc7e26da03f",
+  "earlierEvidence": {
+    "15cfed00-848f-437a-b3d8-866f96c50475": "the first measurement (second launch of that evidence). Its workspaces lay outside the account's home directory, but only .claude, CLAUDE.md and CLAUDE.local.md were ruled out in their ancestors. The wave 4 runs (evidenceId) agree with every row, cursor, mode set, title, query, exit code and compared file change it backed",
+    "d79cd721-6084-4323-ad6a-7a245e45b1b0": "the earlier timed-row runs; the wave 4 runs agree with them within the tolerance"
+  },
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the environment of fixtures/terminal/first-run-120x40.json. Every directory of a run (profile, home, app data, temporary directory and workspace) lies under one probe root on another drive than the account's home, and neither that root nor any ancestor holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; the probe script checked this before each run. The workspace path is 26 characters long",
+    "launch 1 of each run is the first launch of fixtures/terminal/first-run-120x40.json: onboarding completed, the key approved and the workspace trusted, then Ctrl+C twice after 3 s, with no prompt submitted. This fixture is launch 2, into the same profile and workspace",
+    "only the built-in commands are available: no skills, plugins or custom commands in the profile, and no .claude directory in the workspace or any of its ancestors"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "expected": {
+    "firstFrame": {
+      "buffer": "alternate",
+      "cursorVisible": false,
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} {workspace}",
+        "35": "{padTo118}◐ medium · /effort",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+      },
+      "otherRows": "blank: no auto-mode notice and no first-run screens",
+      "timedRows": "rows 35 and 39 as they stand from about 0.1 s to about 10 s after this frame; see timedEffects",
+      "drawnCursor": { "row": 37, "column": 2, "style": "inverse cell" },
+      "focus": "the composer; typed text goes into the draft",
+      "modesSet": ["alternate screen (1049)", "mouse 1000, 1002, 1003 and 1006", "bracketed paste (2004)", "focus reporting (1004)", "2031", "kitty keyboard flags 5 pushed", "modifyOtherKeys 2"],
+      "title": "set to '✳ {productName}' after starting as '{command}' and '{productName}'",
+      "unansweredQueries": ["CSI >0q", "CSI ?u", "OSC 7501;?"],
+      "files": { "profile": ["modified .claude.json"], "note": "the session files and the file-watch probe are transient and listed under transientFiles" },
+      "network": "none: the relaunch opens no proxy connection and sends no request to the model mock"
+    },
+    "idleThreeSeconds": "the frame does not change; the timed rows expire only about 10 s after the first frame",
+    "typeSlashExit": {
+      "rows": {
+        "34": "  ❯ /exit                       Exit the CLI",
+        "35": "    /context                    Show what fills the context",
+        "36": "{ruleFullWidth}",
+        "37": "❯ /exit",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "menu": "the command menu opens directly above the composer's top rule with two entries, '/exit' selected and '/context'. Both descriptions start at column 32. That column is shared by all entries and follows the longest name among all available commands, not among the entries shown, so column 32 holds only for the built-in command set; skills or plugins with longer names move it to the right",
+      "drawnCursor": { "row": 37, "column": 7 }
+    },
+    "submitSlashExit": {
+      "exitCode": 0,
+      "buffer": "main",
+      "cursorVisible": true,
+      "mainScreen": "empty, with the cursor at row 0, column 0; no resume hint",
+      "modesReset": ["mouse 1000, 1002, 1003 and 1006", "alternate screen", "2031", "bracketed paste", "kitty keyboard flags popped", "modifyOtherKeys reset (CSI >4m)", "title cleared"],
+      "modesLeftSet": ["focus reporting (1004), until the console host closes"],
+      "files": { "profile": ["added history.jsonl with one entry whose display is \"/exit\"", "modified .claude.json"] },
+      "leftAfterExit": "profile: .claude.json, settings.json, one .claude.json backup, history.jsonl and an empty sessions/; temporary directory: an empty claude/; home and workspace unchanged"
+    }
+  },
+  "negativePath": "with an untrusted workspace or an unfinished onboarding, the first frame is the trust dialog or the onboarding instead (see trust-decline.json and first-run-120x40.json)",
+  "normalizations": [
+    "Placeholders as in first-run-120x40.json. The composer prompt is ❯ followed by a no-break space (U+00A0), written \\u00a0 in the two rows 37; the menu pointer in row 34 uses an ordinary space.",
+    "The hidden cursor position and byte sequences are not compared. Timing is compared only for the rows in timedEffects, within the stated tolerance. transientFiles and every 'observed' value are recorded, not compared (ADR 0015)."
+  ],
+  "timedEffects": {
+    "evidenceId": "325ce115-577a-4221-b1f8-1dc7e26da03f",
+    "conditions": [
+      "launch 2 of two further runs (relaunchT/t1 and t2 of evidenceId) under the conditions above, each in its own fresh profile and workspace prepared by launch 1",
+      "no input: a snapshot every 100 ms for 14 s, then Ctrl+C twice. The steps above come from two other runs (relaunch/r1 and r2), whose footer gained the suffix 85 ms after the first frame in both",
+      "times are milliseconds from the arrival of the output chunk that holds the composer's first frame; an onset or expiry is the arrival of the chunk that draws or erases the text"
+    ],
+    "effortNotice": {
+      "row": 35,
+      "text": "{padTo118}◐ medium · /effort",
+      "onset": "in the first frame",
+      "expiry": "erased (CSI K from its first cell) 9962 and 9975 ms after the first frame (9973 and 9974 in d79cd721); row 35 stays blank afterwards"
+    },
+    "agentsSuffix": {
+      "row": 39,
+      "onset": "the first frame's footer reads '  ⏵⏵ auto mode on'; ' (shift+tab to cycle) · ← for agents' is added 109 and 90 ms later (80 and 90 in d79cd721)",
+      "expiry": "' · ← for agents' is erased 9988 and 10003 ms after the first frame (9998 and 10000 in d79cd721), leaving '  ⏵⏵ auto mode on (shift+tab to cycle)'"
+    },
+    "tolerance": "onset within 0.2 s of the first frame; expiry between 9.5 and 10.5 s after it",
+    "staticReading": "as in fixtures/terminal/first-run-120x40.json timedEffects"
+  },
+  "transientFiles": {
+    "rule": "ADR 0015: observed, not compared. These files are left out of the file lists above; only the files left after exit are compared",
+    "evidenceId": "325ce115-577a-4221-b1f8-1dc7e26da03f",
+    "reference": "milliseconds from the arrival of the chunk holding the composer's first frame. A file change seen in a snapshot happened between the previous snapshot and that one, written (from, to]. Runs t1 and t2 took a snapshot every 100 ms, r1 and r2 every 200 ms",
+    "observed": {
+      "sessions/{pid}.{hash}.key": "present in the first snapshot, 1 ms after the first frame, in all four runs; removed in the exit step",
+      "sessions/{pid}.json": "present in the first snapshot; rewritten (status idle) within (1, 124], (1, 122], (1, 222] and (1, 222]; removed in the exit step",
+      "temp claude/fswatch-probe-{hex12}/probe": "added within (1, 124], (1, 122], (1, 222] and (1, 222]; removed within (250, 354], (345, 450], (232, 444] and (229, 441]. The empty claude/ directory remains",
+      ".claude.json boot write": "one write within (9928, 10032] and (9928, 10035] in t1 and t2 removes this process's fullscreenBootPending entry, which was present in the first snapshot. A .claude.json.lock and a .claude.json.tmp.* file of a write showed once, in t1, within (1, 132]"
+    }
+  },
+  "coverage": "Two runs in separate fresh profiles (relaunch/r1 and r2 of evidenceId) agreed on every step's rows, inverse cells, buffer, modes, title, queries, exit code and compared file changes after the normalizations, and with the earlier evidence 15cfed00. Two more runs (relaunchT/t1 and t2) agreed on every 100 ms snapshot's rows; they differed only in when transient files showed. Neither launch 2 opened a proxy connection or sent a model request; launch 1's proxy traffic is that of first-run-120x40.json. That the description column follows the longest available command name comes from reading the bundle and from earlier runs whose menu included extra skills (column 35 there); it was not varied on purpose."
+}

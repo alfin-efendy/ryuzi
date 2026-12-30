@@ -1,0 +1,143 @@
+{
+  "case": "invalid-key-401-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "b2536fc3-7e97-44eb-a910-b74caab29f98",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor; the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on (CLAUDE_CODE_DISABLE_CLAUDE_MDS is not set)",
+    "the environment is built from scratch: a minimal PATH (system32, Windows, Wbem, WindowsPowerShell), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05w3AA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19140 and NO_COLOR=1",
+    "127.0.0.1:19140 is owned by the probe. During the first launch it terminates CONNECT to api.anthropic.com:443 and platform.claude.com:443 with a probe CA (NODE_EXTRA_CA_CERTS) and answers the two reachability GETs; it refuses every other request with 403 (each first launch also tried CONNECT downloads.claude.ai:443). During the measured relaunch it logs and refuses everything; it saw no connection in any measured relaunch",
+    "a first launch in the same run completes the theme, custom-key approval, security notes and workspace trust, then exits with Ctrl+C twice; only the relaunch (no arguments) is described here",
+    "the loopback mock (tools/mock-provider) answers requests for other models (the session-title request to claude-haiku-5-5) at once with a streamed 'ok'; plans given with --respond apply, in order, to requests for claude-opus-5-5 only",
+    "the session-title request is a helper request. With a base URL other than Anthropic's, the comparator sends helper requests to claude-haiku-5-5 only while ANTHROPIC_AUTH_TOKEN is unset and the key (not a /login managed key) starts with 'sk-ant-' and has 'api' as its 8th-10th characters; with any other key form, or with ANTHROPIC_AUTH_TOKEN set, they go to the main model, claude-opus-5-5, and take that model's --respond plans in turn. ANTHROPIC_SMALL_FAST_MODEL, or else ANTHROPIC_DEFAULT_HAIKU_MODEL, names the helper model instead (static reading, chunk-48dbct1s.js and chunk-gx03qqms.js). Every run here had such a key and none of those variables, and every claude-haiku-5-5 request it logged was the session-naming request, one per submitted prompt, sent with the main request (wave-4 key-form sweep, read from each run's driver and request log)",
+    "every claude-opus-5-5 request is answered at once with HTTP 401 and the body {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid x-api-key\"}}; the session-title request still succeeds",
+    "after Enter the harness takes 15 snapshots about 108 ms apart, then one snapshot as soon as each of 'attempt 3/10' to 'attempt 10/10' appears and one when the retry row is gone",
+    "keys are win32-input-mode records; terminal queries are left unanswered"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--respond",
+      "status:401",
+      "(15 times)"
+    ]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "Say hello.",
+        "keys": [
+          "Enter"
+        ]
+      },
+      "rows": {
+        "6": "❯ Say hello.",
+        "34": "✻ API error · retrying in 1s · attempt 1/10",
+        "35": "{effortNotice}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt{agentsSuffix}"
+      },
+      "title": "{titleSpinner} {productName}",
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      }
+    },
+    {
+      "after": "attempts 2-10",
+      "rows": {
+        "34": "✻ {label} · retrying in {ceilSeconds}s · attempt {k}/10"
+      },
+      "labels": "attempts 1 and 2: 'API error'; attempts 3-10: '401 invalid x-api-key' (status and the provider's message)",
+      "countdowns": "the first value shown for attempts 3-10 was 3s, 5s, 9s, 20s, 33s, 40s, 37s and 38s in one run and 3s, 5s, 9s, 19s, 37s, 37s, 40s and 33s in the other; values follow the jittered waits below rounded up, so they are not compared",
+      "transient": "when a countdown reached 0 the row read '✻ API error · retrying… · attempt {k}/10' until the next request; one such frame was caught in each run (k 1 in one, 2 in the other)",
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "note": "the composer stays empty and focused, 'esc to interrupt' stays in the footer, the title spinner turns; no other row changes"
+    },
+    {
+      "after": "the eleventh 401",
+      "rows": {
+        "6": "❯ Say hello.",
+        "7": "  ⎿  Invalid API key · Fix external API key",
+        "34": "",
+        "35": "",
+        "36": "{ruleFullWidth}",
+        "37": "❯ Once fixed, resend your message",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "title": "✳ {productName}",
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "timing": "drawn 30-35 ms after the last 401 response in the two runs; not compared",
+      "note": "the error is a result row under the prompt: two spaces, U+23BF, U+0020 and U+00A0, then the text (row 7 writes the U+00A0 as a space, which the normalizations compare as a space), not an '∷ API Error' row. 'Once fixed, resend your message' is the composer's placeholder: the drawn cursor sits on its first cell and the draft is empty"
+    },
+    {
+      "input": {
+        "keys": [
+          "Ctrl+C",
+          "Ctrl+C"
+        ]
+      },
+      "exitCode": 0,
+      "buffer": "main",
+      "mainScreen": {
+        "1": "Resume this session with:",
+        "2": "{command} --resume {sessionId}"
+      },
+      "note": "the first Ctrl+C shows '  Press Ctrl-C again to exit' on row 39; the second exits"
+    }
+  ],
+  "expected": {
+    "providerRequests": "one session-title request and 11 claude-opus-5-5 requests (1 + 10 retries) to the same destination with identical bodies",
+    "retryWaits": {
+      "rule": "min(500 x 2^(n-1), 32000) ms plus 0-25 % jitter before attempt n+1, as in print/invalid-key-401.json: 500-625, 1000-1250, 2000-2500, 4000-5000, 8000-10000 and 16000-20000 ms, then 32000-40000 ms for waits 7-10; a measured gap adds the client's scheduling time",
+      "observedGapsMs": "per wait, the two runs' values, smaller first: 534 and 561; 1023 and 1023; 2216 and 2303; 4610 and 4775; 8100 and 8158; 18403 and 19429; 32153 and 36991; 36543 and 39175; 36771 and 39545; 32839 and 37030. From each 401 to the next request on the mock's clock; not compared"
+    },
+    "firstToLastRequest": {
+      "rule": "the ten waits add up to 159.5-199.4 s by the rule, plus the client's scheduling time",
+      "observedSeconds": "181.1 in both runs, 179.9 in an independent re-run; not compared"
+    },
+    "sessionFile": "a synthetic assistant message with isApiErrorMessage true, error 'authentication_failed' and the text 'Invalid API key · Fix external API key'",
+    "files": {
+      "workspace": "no entries",
+      "home": "no entries outside the probe directories",
+      "credentialManager": "no target added or removed"
+    },
+    "decisionInput": "Retries, settled by ADR 0009 (D7): an invalid key is retried ten times over about three minutes before the Turn fails"
+  },
+  "identity": {
+    "undecided": {
+      "errorText": "'Invalid API key · Fix external API key' and the placeholder are the comparator's wording"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in terminal/stream-two-chunks-120x40.json: {spinner} is one animation frame of · ✢ ✳ ✶ ✻ ✽ *; {titleSpinner} is ◐ or ◑; {verb} is a random present-participle verb and {pastVerb} a random past-tense verb; {seconds} is elapsed whole seconds; {clock} is local time as h:mm AM/PM; {sessionId} is the session UUID; {productName} is the comparator's name in the title. {logo}, {version}, {activeModelLabel}, {billingLabel}, {workspace} ('~\\workspace' here), {command}, {ruleFullWidth} and {padTo118} are as in terminal/first-run-120x40.json.",
+    "Rows not listed are blank or unchanged from the previous step. Trailing spaces are ignored. The composer prompt is ❯ followed by U+00A0. In rows that start with '  ⎿', the space after ⎿ is U+00A0 in committed rows and in tip rows and U+0020 while a tool runs; both are compared as a space.",
+    "Timed rows: row 35 shows the effort notice '{padTo118}◐ medium · /effort' from the composer's first frame until about 10 s later, and the footer ends with ' · ← for agents' only while the draft is empty and only until about 10 s after that frame. This is the rule F03 recorded for the composer (evidence 09b62de4-c66a-4917-8174-ffe4f648ad99). Neither row is tied to the Turn's events. {effortNotice} matches the notice or a blank row 35 and {agentsSuffix} matches the suffix or nothing; they are written in every step where either state can occur under the stated conditions, and a step that gives row 35 as '' or the footer without {agentsSuffix} always comes more than 10 s after the composer's first frame.",
+    "A drawn cursor is an inverse one-cell span (NO_COLOR leaves no other style). The terminal cursor stays hidden in the alternate buffer.",
+    "Frames are compared after the screen settled; byte sequences, repaint order and timing within a step are not compared unless a step gives a time.",
+    "{label}, {ceilSeconds} and {k} are as described in the steps."
+  ],
+  "coverage": "Two runs in separate fresh profiles (runs tty-error-401-1 and tty-error-401-2) agreed on every listed row, title, drawn cursor, exit status and request count. Not covered: Esc during these waits, typing a draft during them, a 401 after a success, and 403."
+}

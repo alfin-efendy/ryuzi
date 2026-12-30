@@ -1,0 +1,1027 @@
+{
+  "case": "composer-shell-mode-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "f75f7927-9e5f-41e6-a869-336d666026e6",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set, using the alternate screen",
+  "conditions": [
+    "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5. One interactive launch per run with a fresh home, profile, temporary directory and trusted workspace {ws}. The default fullscreen renderer starts in manual mode.",
+    "The harness seeds {profile}\\.claude.json with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key approved in customApiKeyResponses and hasTrustDialogAccepted true for the workspace. {profile}\\settings.json contains {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The harness seeds {home}\\edit.py. The stand-in editor appends \" EDITED_PI\" to its last argument and logs that path in {home}\\edit.log.",
+    "The harness inherits no environment variables. HOME and USERPROFILE are {home}, APPDATA and LOCALAPPDATA are under {home}, TEMP and TMP are {home}\\temp, and CLAUDE_CONFIG_DIR is {profile}. PATH contains the Windows system directories and PowerShell. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND names an SSH stub.",
+    "DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1. EDITOR and VISUAL both run {python} -I {home}\\edit.py.",
+    "ANTHROPIC_API_KEY={dummyKey} and ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort} for the loopback mock Provider. HTTPS_PROXY and HTTP_PROXY point to the closed port at http://127.0.0.1:{proxyPort}. NO_PROXY=127.0.0.1,localhost.",
+    "The driver waits up to 90000 ms for the composer, sleeps 1500 ms and records the start snapshot. Text and keys use win32-input-mode records. The exit sequence is Ctrl+C twice, followed by a wait for exit of up to 20000 ms.",
+    "cx-bang-leave and the initial command attempts ran in a command sandbox. Git Bash failed to start there. cx-bang and cx-bang-fail (run-2 each) and cx-bang-busy (run-3) ran again outside that sandbox with the same harness. The command results below are from those last runs.",
+    "In cx-bang type !, sleep 1500 ms, type echo bang-one and press Enter. Wait for bang-one and sleep 2000 ms. Type What did I run? and press Enter. Wait for BANG_REPLY and sleep 1500 ms. The mock replies BANG_REPLY then BANG_EXTRA to Opus. Title requests get ok.",
+    "In cx-bang-leave type !, wait 600 ms, Backspace, wait 1500 ms. Type !, wait 600 ms, Escape, wait 1500 ms. Type abc, wait 300 ms, type ! and wait 800 ms.",
+    "In cx-bang-fail type !, wait 400 ms, type the command below in one write and press Enter. Wait for ERR_RHO and sleep 2500 ms. The mock reply is UNUSED.",
+    "In cx-bang-busy type Wait please. and press Enter. The mock holds BUSY_DONE for 6000 ms and replies SECOND_DONE to the next Opus request. In run-1 the driver sleeps 1000 ms after submission, types !echo busy-two, sends Enter separately and sleeps 400 ms. In runs 2 and 3 a third write sends \"!echo busy-two\r\" after the prompt and Enter. Take snap-at-once, wait for BUSY_DONE and sleep 3000 ms before snap-after. The text waits after submission have a 20000 ms timeout."
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "expected": {
+    "before": {
+      "after": "start",
+      "rows": {
+        "35": "{padTo100}◐ medium · /effort",
+        "36": "{ruleFullWidth}",
+        "37": "❯",
+        "38": "{ruleFullWidth}"
+      },
+      "drawnCursor": [37, 2],
+      "note": "Row 39 matches fixtures/terminal/model-origin-display.json $.cases[0].composer.rows[\"39\"]."
+    },
+    "cases": {
+      "cx-bang": {
+        "steps": [
+          {
+            "after": "bang-mode",
+            "rows": {
+              "35": "{padTo100}◐ medium · /effort",
+              "36": "{ruleFullWidth}",
+              "37": "!",
+              "38": "{ruleFullWidth}",
+              "39": "  ! for shell mode"
+            },
+            "drawnCursor": [37, 2],
+            "note": "The prompt mark changes to ! and the draft stays empty."
+          },
+          {
+            "after": "type-cmd",
+            "rows": {
+              "35": "{padTo100}◐ medium · /effort",
+              "37": "! echo bang-one",
+              "39": "  ! for shell mode"
+            },
+            "drawnCursor": [37, 15]
+          },
+          {
+            "after": "submit-cmd",
+            "rows": {
+              "6": "! echo bang-one",
+              "7": "  ⎿  Running…",
+              "37": "❯",
+              "39": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+            },
+            "drawnCursor": [37, 2]
+          },
+          {
+            "after": "snap-cmd",
+            "rows": {
+              "6": "! echo bang-one",
+              "7": "  ⎿  bang-one",
+              "8": "",
+              "9": "● BANG_REPLY",
+              "11": "✻ {pastVerb} for 0s · done {clock}",
+              "35": "{padTo100}◐ medium · /effort",
+              "37": "❯",
+              "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+            },
+            "drawnCursor": [37, 2],
+            "note": "One request and its reply precede the follow-up prompt."
+          },
+          {
+            "after": "ask",
+            "rows": {
+              "6": "! echo bang-one",
+              "7": "  ⎿  bang-one",
+              "9": "● BANG_REPLY",
+              "11": "✻ {pastVerb} for 0s · done {clock}",
+              "13": "❯ What did I run?",
+              "15": "● BANG_EXTRA",
+              "17": "✻ {pastVerb} for 0s · done {clock}",
+              "35": "",
+              "37": "❯",
+              "39": "  ⏸ manual mode on · ? for shortcuts"
+            },
+            "drawnCursor": [37, 2]
+          }
+        ],
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "<bash-input>echo bang-one</bash-input>\n",
+                  "<bash-stdout>bang-one</bash-stdout><bash-stderr></bash-stderr>"
+                ]
+              },
+              {
+                "role": "system",
+                "text": ["{date}"]
+              }
+            ],
+            "stream": true,
+            "systemCharacters": [70, 57, 7376],
+            "textCharacters": {
+              "systemReminder": 580,
+              "date": 27
+            },
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 6
+              }
+            ]
+          },
+          {
+            "note": "Model and tools match fixtures/sessions/title-reply-json-120x40.json $.launches[0].steps[0].requests[0].",
+            "history": [
+              {
+                "role": "user",
+                "text": ["{titlePrompt}"]
+              }
+            ],
+            "stream": true,
+            "systemCharacters": [70, 57, 3059],
+            "textCharacters": {
+              "titlePrompt": 216
+            },
+            "markers": ["What did I run?"],
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 6
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "<bash-input>echo bang-one</bash-input>\n",
+                  "<bash-stdout>bang-one</bash-stdout><bash-stderr></bash-stderr>"
+                ]
+              },
+              {
+                "role": "system",
+                "text": "{date}"
+              },
+              {
+                "role": "assistant",
+                "text": ["BANG_REPLY"]
+              },
+              {
+                "role": "user",
+                "text": "What did I run?"
+              },
+              {
+                "role": "system",
+                "text": ["{environment}"]
+              }
+            ],
+            "stream": true,
+            "systemCharacters": [70, 57, 7376],
+            "textCharacters": {
+              "systemReminder": 580,
+              "date": 27,
+              "environment": 10333
+            },
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 6
+              }
+            ]
+          }
+        ],
+        "files": {
+          "history": {
+            "path": "{profile}\\history.jsonl",
+            "keys": ["display", "pastedContents", "timestamp", "project", "sessionId"],
+            "display": ["!echo bang-one", "What did I run?"]
+          },
+          "sessionFile": {
+            "localUserRecords": [
+              {
+                "keys": [
+                  "parentUuid",
+                  "isSidechain",
+                  "promptId",
+                  "type",
+                  "message",
+                  "uuid",
+                  "timestamp",
+                  "rowSource",
+                  "userType",
+                  "entrypoint",
+                  "cwd",
+                  "sessionId",
+                  "version",
+                  "gitBranch"
+                ],
+                "message": {
+                  "role": "user",
+                  "content": "<bash-input>echo bang-one</bash-input>"
+                }
+              },
+              {
+                "keys": [
+                  "parentUuid",
+                  "isSidechain",
+                  "promptId",
+                  "type",
+                  "message",
+                  "uuid",
+                  "timestamp",
+                  "rowSource",
+                  "turnOrigin",
+                  "turnPromptId",
+                  "turnPosition",
+                  "userType",
+                  "entrypoint",
+                  "cwd",
+                  "sessionId",
+                  "version",
+                  "gitBranch"
+                ],
+                "message": {
+                  "role": "user",
+                  "content": "<bash-stdout>bang-one</bash-stdout><bash-stderr></bash-stderr>"
+                },
+                "turnPosition": {
+                  "promptIndex": 1,
+                  "turnIndex": 1
+                }
+              }
+            ]
+          }
+        },
+        "note": "Requests 1 and 3 start with the same user message. The shell input and output follow the reminder as two text blocks. The journal stores them in two local user records, with no final LF on the input."
+      },
+      "cx-bang-leave": {
+        "steps": [
+          {
+            "after": "snap-bang-1",
+            "rows": {
+              "35": "{padTo100}◐ medium · /effort",
+              "36": "{ruleFullWidth}",
+              "37": "!",
+              "38": "{ruleFullWidth}",
+              "39": "  ! for shell mode"
+            },
+            "drawnCursor": [37, 2]
+          },
+          {
+            "after": "after-bs",
+            "rows": {
+              "35": "{padTo100}◐ medium · /effort",
+              "37": "❯",
+              "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+            },
+            "drawnCursor": [37, 2],
+            "note": "Backspace returns to the normal prompt."
+          },
+          {
+            "after": "snap-bang-2",
+            "rows": {
+              "35": "{padTo100}◐ medium · /effort",
+              "37": "!",
+              "39": "  ! for shell mode"
+            },
+            "drawnCursor": [37, 2]
+          },
+          {
+            "after": "after-esc",
+            "rows": {
+              "35": "",
+              "37": "❯",
+              "39": "  ⏸ manual mode on · ? for shortcuts"
+            },
+            "drawnCursor": [37, 2],
+            "note": "Escape also leaves shell mode."
+          },
+          {
+            "after": "snap-abc-bang",
+            "rows": {
+              "35": "",
+              "37": "❯ abc!",
+              "39": "  ⏸ manual mode on"
+            },
+            "drawnCursor": [37, 6],
+            "note": "After abc the exclamation mark is part of the draft."
+          }
+        ],
+        "requests": [],
+        "files": "No history.jsonl or project journal in the saved profile."
+      },
+      "cx-bang-fail": {
+        "command": "{pythonFwd} -I -c \"import sys; print('ERR_RHO', file=sys.stderr); sys.exit(3)\"",
+        "steps": [
+          {
+            "after": "type-cmd",
+            "rows": {
+              "34": "{padTo100}◐ medium · /effort",
+              "35": "{ruleFullWidth}",
+              "36": "! {pythonFwd} -I -c \"import sys; print('ERR_RHO', file=sys.stderr);",
+              "37": "  sys.exit(3)\"",
+              "38": "{ruleFullWidth}",
+              "39": "  ! for shell mode"
+            },
+            "drawnCursor": [37, 14]
+          },
+          {
+            "after": "submit-cmd",
+            "rows": {
+              "6": "! {pythonFwd} -I -c \"import sys; print('ERR_RHO', file=sys.stderr);",
+              "7": "  sys.exit(3)\"",
+              "8": "  ⎿  Running…",
+              "37": "❯",
+              "39": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+            },
+            "drawnCursor": [37, 2]
+          },
+          {
+            "after": "snap-err",
+            "rows": {
+              "6": "! {pythonFwd} -I -c \"import sys; print('ERR_RHO', file=sys.stderr);",
+              "7": "  sys.exit(3)\"",
+              "8": "  ⎿  ERR_RHO",
+              "9": "",
+              "10": "",
+              "11": "● UNUSED",
+              "13": "✻ {pastVerb} for 0s · done {clock}",
+              "37": "❯",
+              "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+            },
+            "drawnCursor": [37, 2],
+            "note": "The continuation starts in column 2. The output row shows ERR_RHO. The request preserves CRLF inside bash-stderr."
+          }
+        ],
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": [
+                  "{systemReminder}",
+                  "<bash-input>{pythonFwd} -I -c \"import sys; print('ERR_RHO', file=sys.stderr); sys.exit(3)\"</bash-input>\n",
+                  "<bash-stdout></bash-stdout><bash-stderr>ERR_RHO\r\n</bash-stderr>"
+                ]
+              },
+              {
+                "role": "system",
+                "text": ["{date}"]
+              }
+            ],
+            "stream": true,
+            "systemCharacters": [70, 57, 7386],
+            "textCharacters": {
+              "systemReminder": 580,
+              "date": 27
+            },
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 6
+              }
+            ]
+          }
+        ],
+        "files": {
+          "history": {
+            "path": "{profile}\\history.jsonl",
+            "keys": ["display", "pastedContents", "timestamp", "project", "sessionId"],
+            "display": ["!{pythonFwd} -I -c \"import sys; print('ERR_RHO', file=sys.stderr); sys.exit(3)\""]
+          },
+          "sessionFile": {
+            "localUserRecords": [
+              {
+                "keys": [
+                  "parentUuid",
+                  "isSidechain",
+                  "promptId",
+                  "type",
+                  "message",
+                  "uuid",
+                  "timestamp",
+                  "rowSource",
+                  "userType",
+                  "entrypoint",
+                  "cwd",
+                  "sessionId",
+                  "version",
+                  "gitBranch"
+                ],
+                "message": {
+                  "role": "user",
+                  "content": "<bash-input>{pythonFwd} -I -c \"import sys; print('ERR_RHO', file=sys.stderr); sys.exit(3)\"</bash-input>"
+                }
+              },
+              {
+                "keys": [
+                  "parentUuid",
+                  "isSidechain",
+                  "promptId",
+                  "type",
+                  "message",
+                  "uuid",
+                  "timestamp",
+                  "rowSource",
+                  "turnOrigin",
+                  "turnPromptId",
+                  "turnPosition",
+                  "userType",
+                  "entrypoint",
+                  "cwd",
+                  "sessionId",
+                  "version",
+                  "gitBranch"
+                ],
+                "message": {
+                  "role": "user",
+                  "content": "<bash-stdout></bash-stdout><bash-stderr>ERR_RHO\r\n</bash-stderr>"
+                },
+                "turnPosition": {
+                  "promptIndex": 1,
+                  "turnIndex": 1
+                }
+              }
+            ]
+          }
+        }
+      },
+      "cx-bang-busy": {
+        "steps": [
+          {
+            "after": "submit-p1",
+            "rows": {
+              "6": "❯ Wait please.",
+              "34": "{spinner} {verb}…",
+              "35": "{padTo100}◐ medium · /effort",
+              "37": "❯",
+              "39": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+            },
+            "drawnCursor": [37, 2]
+          },
+          {
+            "after": "send-bang-busy",
+            "rows": {
+              "6": "❯ Wait please.",
+              "8": "! echo busy-two",
+              "34": "{spinner} {verb}…",
+              "35": "{padTo100}◐ medium · /effort",
+              "36": "{ruleFullWidth}",
+              "38": "{ruleFullWidth}",
+              "39": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+            },
+            "drawnCursor": [37, 2],
+            "note": "Rows 9 and 37 match fixtures/terminal/queued-prompt-120x40.json $.variants[0].steps[3].rows. Run-2 also shows these rows at snap-at-once, with a different spinner."
+          },
+          {
+            "after": "snap-at-once",
+            "rows": {
+              "6": "❯ Wait please.",
+              "8": "● BUSY_DONE",
+              "10": "✻ {pastVerb} for 6s · done {clock}",
+              "12": "! echo busy-two",
+              "13": "  ⎿  Running…",
+              "34": "",
+              "35": "",
+              "37": "❯",
+              "39": "  ⏸ manual mode on · esc to interrupt"
+            },
+            "drawnCursor": [37, 2],
+            "note": "Run-3 already shows BUSY_DONE and the running command here."
+          },
+          {
+            "after": "snap-after",
+            "rows": {
+              "6": "❯ Wait please.",
+              "8": "● BUSY_DONE",
+              "10": "✻ {pastVerb} for 6s · done {clock}",
+              "12": "! echo busy-two",
+              "13": "  ⎿  busy-two",
+              "15": "● SECOND_DONE",
+              "17": "✻ {pastVerb} for 0s · done {clock}",
+              "35": "",
+              "37": "❯",
+              "39": "  ⏸ manual mode on · ? for shortcuts"
+            },
+            "drawnCursor": [37, 2]
+          }
+        ],
+        "requests": [
+          {
+            "note": "Model and tools match fixtures/sessions/title-reply-json-120x40.json $.launches[0].steps[0].requests[0].",
+            "history": [
+              {
+                "role": "user",
+                "text": ["{titlePrompt}"]
+              }
+            ],
+            "stream": true,
+            "systemCharacters": [70, 57, 3059],
+            "textCharacters": {
+              "titlePrompt": 213
+            },
+            "markers": ["Wait please."],
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 6
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": ["{systemReminder}", "Wait please."]
+              },
+              {
+                "role": "system",
+                "text": ["{environment}"]
+              }
+            ],
+            "stream": true,
+            "systemCharacters": [70, 57, 7386],
+            "textCharacters": {
+              "systemReminder": 580,
+              "environment": 10367
+            },
+            "delayMs": 6000,
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 6
+              }
+            ]
+          },
+          {
+            "model": "claude-opus-5-5",
+            "history": [
+              {
+                "role": "user",
+                "text": ["{systemReminder}", "Wait please."]
+              },
+              {
+                "role": "system",
+                "text": "{environment}"
+              },
+              {
+                "role": "assistant",
+                "text": ["BUSY_DONE"]
+              },
+              {
+                "role": "user",
+                "text": ["<bash-input>echo busy-two</bash-input>\n", "<bash-stdout>busy-two</bash-stdout><bash-stderr></bash-stderr>"]
+              }
+            ],
+            "stream": true,
+            "systemCharacters": [70, 57, 7386],
+            "textCharacters": {
+              "systemReminder": 580,
+              "environment": 10367
+            },
+            "ends": [
+              {
+                "type": "response",
+                "status": 200,
+                "events": 6
+              }
+            ]
+          }
+        ],
+        "files": {
+          "history": {
+            "path": "{profile}\\history.jsonl",
+            "keys": ["display", "pastedContents", "timestamp", "project", "sessionId"],
+            "display": ["Wait please.", "!echo busy-two"]
+          },
+          "sessionFile": {
+            "queueOperations": [
+              {
+                "keys": ["type", "operation", "timestamp", "sessionId", "content"],
+                "recordType": "fixtures/terminal/queued-input-during-529-wait-120x40.json $.variants[2].expected.sessionFile.recordTypes[16]",
+                "content": "echo busy-two"
+              },
+              {
+                "keys": ["type", "operation", "timestamp", "sessionId"],
+                "recordType": "fixtures/terminal/queued-input-during-529-wait-120x40.json $.variants[2].expected.sessionFile.recordTypes[17]"
+              }
+            ],
+            "localUserRecords": [
+              {
+                "keys": [
+                  "parentUuid",
+                  "isSidechain",
+                  "promptId",
+                  "type",
+                  "message",
+                  "uuid",
+                  "timestamp",
+                  "sentAtMs",
+                  "rowSource",
+                  "userType",
+                  "entrypoint",
+                  "cwd",
+                  "sessionId",
+                  "version",
+                  "gitBranch"
+                ],
+                "message": {
+                  "role": "user",
+                  "content": "<bash-input>echo busy-two</bash-input>"
+                }
+              },
+              {
+                "keys": [
+                  "parentUuid",
+                  "isSidechain",
+                  "promptId",
+                  "type",
+                  "message",
+                  "uuid",
+                  "timestamp",
+                  "rowSource",
+                  "turnOrigin",
+                  "turnPromptId",
+                  "turnPosition",
+                  "userType",
+                  "entrypoint",
+                  "cwd",
+                  "sessionId",
+                  "version",
+                  "gitBranch"
+                ],
+                "message": {
+                  "role": "user",
+                  "content": "<bash-stdout>busy-two</bash-stdout><bash-stderr></bash-stderr>"
+                },
+                "turnPosition": {
+                  "promptIndex": 2,
+                  "turnIndex": 2
+                }
+              }
+            ]
+          }
+        },
+        "note": "Request 3 follows the completion of request 2 and includes BUSY_DONE before the shell blocks. The queue record contains echo busy-two without the ! prefix."
+      }
+    },
+    "afterExit": "All eight launches exited with code 0.",
+    "toolNames": "In array order from fixtures/selection/task-tools-offer-by-model.json $.cases[4].observed.launches[0].requests[0].tools",
+    "tools": [
+      {
+        "descriptionCharacters": 3047,
+        "input": {
+          "description": "string",
+          "prompt": "string",
+          "subagent_type": "string",
+          "model": "string",
+          "effort": "string",
+          "isolation": "string"
+        },
+        "inputDescriptionCharacters": {
+          "description": 42,
+          "prompt": 33,
+          "subagent_type": 50,
+          "model": 358,
+          "effort": 341,
+          "isolation": 221
+        }
+      },
+      {
+        "descriptionCharacters": 2083,
+        "input": {
+          "questions": "array",
+          "questions[]": "object",
+          "questions[].question": "string",
+          "questions[].header": "string",
+          "questions[].options": "array",
+          "questions[].options[]": "object",
+          "questions[].options[].label": "string",
+          "questions[].options[].description": "string",
+          "questions[].options[].preview": "string",
+          "questions[].multiSelect": "boolean",
+          "answers": "object",
+          "answers.*": "string",
+          "annotations": "object",
+          "annotations.*": "object",
+          "annotations.*.preview": "string",
+          "annotations.*.notes": "string",
+          "metadata": "object",
+          "metadata.source": "string"
+        },
+        "inputDescriptionCharacters": {
+          "questions": 41,
+          "questions[].question": 247,
+          "questions[].header": 104,
+          "questions[].options": 228,
+          "questions[].options[].label": 130,
+          "questions[].options[].description": 131,
+          "questions[].options[].preview": 207,
+          "questions[].multiSelect": 122,
+          "answers": 50,
+          "annotations": 108,
+          "annotations.*.preview": 74,
+          "annotations.*.notes": 50,
+          "metadata": 77,
+          "metadata.source": 122
+        }
+      },
+      {
+        "descriptionCharacters": 2669,
+        "input": {
+          "command": "string",
+          "timeout": "number",
+          "description": "string",
+          "run_in_background": "boolean",
+          "dangerouslyDisableSandbox": "boolean"
+        },
+        "inputDescriptionCharacters": {
+          "command": 22,
+          "timeout": 70,
+          "description": 926,
+          "run_in_background": 50,
+          "dangerouslyDisableSandbox": 90
+        }
+      },
+      {
+        "descriptionCharacters": 360,
+        "input": {
+          "file_path": "string",
+          "old_string": "string",
+          "new_string": "string",
+          "replace_all": "boolean"
+        },
+        "inputDescriptionCharacters": {
+          "file_path": 39,
+          "old_string": 19,
+          "new_string": 63,
+          "replace_all": 53
+        }
+      },
+      {
+        "descriptionCharacters": 140,
+        "input": {
+          "pattern": "string",
+          "path": "string"
+        },
+        "inputDescriptionCharacters": {
+          "pattern": 39,
+          "path": 268
+        }
+      },
+      {
+        "descriptionCharacters": 477,
+        "input": {
+          "pattern": "string",
+          "path": "string",
+          "glob": "string",
+          "output_mode": "string",
+          "-B": "number",
+          "-A": "number",
+          "-C": "number",
+          "context": "number",
+          "-n": "boolean",
+          "-i": "boolean",
+          "-o": "boolean",
+          "type": "string",
+          "head_limit": "number",
+          "offset": "number",
+          "multiline": "boolean"
+        },
+        "inputDescriptionCharacters": {
+          "pattern": 61,
+          "path": 80,
+          "glob": 76,
+          "output_mode": 246,
+          "-B": 102,
+          "-A": 101,
+          "-C": 18,
+          "context": 112,
+          "-n": 106,
+          "-i": 31,
+          "-o": 187,
+          "type": 125,
+          "head_limit": 303,
+          "offset": 140,
+          "multiline": 118
+        }
+      },
+      {
+        "descriptionCharacters": 1433,
+        "input": {
+          "channel": "string",
+          "q": "string",
+          "cursor": "string"
+        },
+        "inputDescriptionCharacters": {
+          "channel": 41,
+          "q": 41,
+          "cursor": 96
+        }
+      },
+      {
+        "descriptionCharacters": 790,
+        "input": {
+          "file_path": "string",
+          "offset": "integer",
+          "limit": "integer",
+          "pages": "string",
+          "allow_large": "boolean"
+        },
+        "inputDescriptionCharacters": {
+          "file_path": 37,
+          "offset": 92,
+          "limit": 83,
+          "pages": 113,
+          "allow_large": 281
+        }
+      },
+      {
+        "descriptionCharacters": 574,
+        "input": {
+          "level": "string",
+          "findings": "array",
+          "findings[]": "object",
+          "findings[].file": "string",
+          "findings[].line": "integer",
+          "findings[].summary": "string",
+          "findings[].short_summary": "string",
+          "findings[].failure_scenario": "string",
+          "findings[].category": "string",
+          "findings[].severity": "string",
+          "findings[].verdict": "string",
+          "findings[].outcome": "string"
+        },
+        "inputDescriptionCharacters": {
+          "level": 30,
+          "findings": 60,
+          "findings[].file": 48,
+          "findings[].line": 37,
+          "findings[].summary": 23,
+          "findings[].short_summary": 96,
+          "findings[].failure_scenario": 42,
+          "findings[].category": 110,
+          "findings[].severity": 166,
+          "findings[].verdict": 57,
+          "findings[].outcome": 78
+        }
+      },
+      {
+        "descriptionCharacters": 3396,
+        "input": {
+          "delaySeconds": "number",
+          "reason": "string",
+          "prompt": "string",
+          "stop": "boolean",
+          "noop": "boolean"
+        },
+        "inputDescriptionCharacters": {
+          "delaySeconds": 98,
+          "reason": 136,
+          "prompt": 355,
+          "stop": 154,
+          "noop": 307
+        }
+      },
+      {
+        "descriptionCharacters": 1417,
+        "input": {
+          "skill": "string",
+          "args": "string"
+        },
+        "inputDescriptionCharacters": {
+          "skill": 71,
+          "args": 32
+        }
+      },
+      {
+        "descriptionCharacters": 952,
+        "input": {
+          "query": "string",
+          "max_results": "number"
+        },
+        "inputDescriptionCharacters": {
+          "query": 99,
+          "max_results": 48
+        }
+      },
+      {
+        "descriptionCharacters": 3496,
+        "input": {
+          "script": "string",
+          "name": "string",
+          "description": "string",
+          "title": "string",
+          "args": null,
+          "scriptPath": "string",
+          "resumeFromRunId": "string"
+        },
+        "inputDescriptionCharacters": {
+          "script": 207,
+          "name": 105,
+          "description": 68,
+          "title": 62,
+          "args": 280,
+          "scriptPath": 329,
+          "resumeFromRunId": 568
+        }
+      },
+      {
+        "descriptionCharacters": 83,
+        "input": {},
+        "inputDescriptionCharacters": {}
+      },
+      {
+        "descriptionCharacters": 240,
+        "input": {
+          "file_path": "string",
+          "content": "string"
+        },
+        "inputDescriptionCharacters": {
+          "file_path": 71,
+          "content": 32
+        }
+      }
+    ]
+  },
+  "observed": {
+    "note": "The sandbox attempts put the Git Bash NtCreateDirectoryObject error (0xC0000022) in bash-stderr with empty bash-stdout. This replaced the output block in cx-bang requests 1 and 3 and cx-bang-fail request 1 (message 0, block 2) and cx-bang-busy request 3 (message 3, block 1). These are observations of the sandbox failure only.",
+    "cases": [
+      {
+        "name": "cx-bang",
+        "run": "run-1",
+        "after": "snap-cmd",
+        "rows": {
+          "7": "  ⎿        0 [main] bash ({pid}) {bash}: *** fatal error -",
+          "8": "     NtCreateDirectoryObject(\\BaseNamedObjects\\{msys}): 0xC0000022"
+        },
+        "text": "<bash-stdout></bash-stdout><bash-stderr>      0 [main] bash ({pid}) {bash}: *** fatal error - NtCreateDirectoryObject(\\BaseNamedObjects\\{msys}): 0xC0000022\n</bash-stderr>"
+      },
+      {
+        "name": "cx-bang-fail",
+        "run": "run-1",
+        "after": "snap-err",
+        "rows": {
+          "8": "  ⎿        0 [main] bash ({pid}) {bash}: *** fatal error -",
+          "9": "     NtCreateDirectoryObject(\\BaseNamedObjects\\{msys}): 0xC0000022"
+        },
+        "text": "<bash-stdout></bash-stdout><bash-stderr>      0 [main] bash ({pid}) {bash}: *** fatal error - NtCreateDirectoryObject(\\BaseNamedObjects\\{msys}): 0xC0000022\n</bash-stderr>"
+      },
+      {
+        "name": "cx-bang-busy",
+        "run": "run-1",
+        "after": "snap-after",
+        "rows": {
+          "13": "  ⎿        1 [main] bash ({pid}) {bash}: *** fatal error -",
+          "14": "     NtCreateDirectoryObject(\\BaseNamedObjects\\{msys}): 0xC0000022"
+        },
+        "text": "<bash-stdout></bash-stdout><bash-stderr>      1 [main] bash ({pid}) {bash}: *** fatal error - NtCreateDirectoryObject(\\BaseNamedObjects\\{msys}): 0xC0000022\n</bash-stderr>"
+      },
+      {
+        "name": "cx-bang-busy",
+        "run": "run-2",
+        "after": "snap-after",
+        "rows": {
+          "13": "  ⎿        0 [main] bash ({pid}) {bash}: *** fatal error -",
+          "14": "     NtCreateDirectoryObject(\\BaseNamedObjects\\{msys}): 0xC0000022"
+        },
+        "text": "<bash-stdout></bash-stdout><bash-stderr>      0 [main] bash ({pid}) {bash}: *** fatal error - NtCreateDirectoryObject(\\BaseNamedObjects\\{msys}): 0xC0000022\n</bash-stderr>"
+      }
+    ]
+  },
+  "identity": {
+    "undecided": {
+      "comparator": "Claude Code 2.1.337 is the captured product and version.",
+      "profile": "The seeded profile file is .claude.json. CLAUDE_CONFIG_DIR, CLAUDE_CODE_DISABLE_CLAUDE_MDS and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL name the comparator. ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL name its Provider.",
+      "model": "claude-opus-5-5 is the launch Model.",
+      "titleRequest": "claude-haiku-5-5 is the Model on the session-title request."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws directory and {profile} its profile directory. {python} is the absolute path to the stand-in interpreter. Paths use backslashes.",
+    "{dummyKey} stands for the offline API key, {mockPort} for the loopback Provider port and {proxyPort} for the unused proxy port. WT_SESSION is recorded only as set.",
+    "Only listed rows are compared. Rows and columns count from zero. The after field names the capture step. The drawnCursor pair gives the row and column of the inverse cell. Compare U+00A0 as a space and ignore trailing spaces. {ruleFullWidth} is 120 copies of ─. {padToN} pads with spaces to column N.",
+    "{pythonFwd} is the same interpreter as {python} with forward slashes. It occupied 51 cells before normalization. The command wrap is retained at the captured position.",
+    "{pastVerb} is the completion verb and {clock} the local completion time.",
+    "{spinner} is the animation cell and {verb} the spinner word.",
+    "Requests follow mock arrival order. Each history lists messages in wire order. The text field preserves the distinction between an array of text blocks and a string. Counts use Unicode code points before substitutions. The systemCharacters array follows the top-level system blocks. Each textCharacters entry names a placeholder in that request. {systemReminder} is the attribution reminder and {environment} the environment message. The markers array lists case text found in omitted prose.",
+    "{date} is the system message giving the date.",
+    "{titlePrompt} is the session-title instruction containing the prompt in markers. The observed order of the title and main requests for a prompt is not compared.",
+    "The tools array describes the object schemas on every Opus request. The input map gives property types. A dot descends into an object, [] into array items and * into additional properties. A null value marks an unspecified type. The descriptionCharacters and inputDescriptionCharacters fields count the tool description and the descriptions at the listed input paths in Unicode code points. No case markers occur in them.",
+    "The sessionFile entries select queue operations and local shell records from the project journal. The keys array lists record keys without machine-specific values.",
+    "In the sandbox observations {pid} is the Bash process id, {bash} the executable path and {msys} the generated directory name."
+  ],
+  "coverage": "cx-bang and cx-bang-fail each had two runs. Both runs of each agreed on the typed command, wrapping, request count and order, shell input and mock replies. Only run-2 captured the command output. cx-bang-leave had one run. All three cx-bang-busy runs recorded enqueue and dequeue, three requests and both replies. Run-1 missed the queued screen at snap-at-once, run-2 caught it there and run-3 caught it at send-bang-busy. Only run-3 captured busy-two as output. The command includes sys.exit(3), but how a nonzero exit status is shown or sent was not established. Long output, interrupting a running shell command and recalling shell commands from history were not measured. Image paste and history search were not measured."
+}

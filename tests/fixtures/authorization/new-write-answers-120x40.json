@@ -1,0 +1,564 @@
+{
+  "case": "new-write-answers-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "4e89bab0-3c60-4b76-852e-b67690fd6cd7",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["--permission-mode", "default", "--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "conditions": [
+    "Fresh home, onboarded profile, trusted workspace and temporary directory per launch. Offline inside a command sandbox. The initial profile settings.json holds {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"} with no permission rules.",
+    "The environment, loopback mock and dead proxy follow authorization/batch-no-escape-120x40.json conditions[1..3]. Wait for the composer, then idle 1500 ms. Exit with Ctrl+C twice.",
+    "Main request tools, title handling, reminder and description lengths as in authorization/batch-no-escape-120x40.json expected.providerRequests. Main requests replay preceding completed replies. Queued scripts beyond the main request count are unused."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse",
+      "--queue-events",
+      "queue-4.sse",
+      "--queue-events",
+      "queue-5.sse"
+    ]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "CREATE_PROMPT",
+        "keys": ["Enter"]
+      },
+      "label": "CREATE_ASK",
+      "rows": {
+        "6": "❯ CREATE_PROMPT",
+        "8": "● Write(create.txt)",
+        "28": " create.txt",
+        "31": "  1 CREATE_PREVIEW",
+        "34": " Do you want to create create.txt?"
+      },
+      "note": "Rows 26–39 follow authorization/plan-mode-questions-120x40.json questions.start-write with the listed file, preview and question. Choice 1 has focus."
+    }
+  ],
+  "cases": [
+    {
+      "name": "nwa-choice1",
+      "provider": {
+        "scripts": [
+          {
+            "messageId": "msg_toolu_nwa_choice1_1",
+            "tool": "Write",
+            "id": "toolu_nwa_choice1_1",
+            "input": {
+              "file_path": "{ws}\\create.txt",
+              "content": "CREATE_PREVIEW\n"
+            }
+          },
+          {
+            "messageId": "msg_nwa_choice1_2",
+            "text": "CREATE_DONE"
+          },
+          {
+            "messageId": "msg_toolu_nwa_choice1_3",
+            "tool": "Write",
+            "id": "toolu_nwa_choice1_3",
+            "input": {
+              "file_path": "{ws}\\follow.txt",
+              "content": "FOLLOW_CREATE\n"
+            }
+          },
+          {
+            "messageId": "msg_nwa_choice1_4",
+            "text": "FOLLOW_DONE"
+          },
+          {
+            "messageId": "msg_nwa_choice1_5",
+            "text": "EXTRA_DONE"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "keys": ["Enter"]
+          },
+          "label": "CREATE_ANSWER",
+          "rows": {
+            "9": "  ⎿ \u00a0Wrote 1 line to create.txt",
+            "10": "      1 CREATE_PREVIEW",
+            "12": "● CREATE_DONE",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "input": {
+            "text": "CREATE_NEXT",
+            "keys": ["Enter"]
+          },
+          "label": "FOLLOW_DECISION",
+          "rows": {
+            "16": "❯ CREATE_NEXT",
+            "18": "● Write(follow.txt)",
+            "28": " follow.txt",
+            "31": "  1 FOLLOW_CREATE",
+            "34": " Do you want to create follow.txt?"
+          },
+          "note": "Rows 26–39 follow authorization/plan-mode-questions-120x40.json questions.start-write with the listed file, preview and question. Choice 1 has focus."
+        },
+        {
+          "input": {
+            "keys": ["Escape"]
+          },
+          "label": "FOLLOW_AFTER_ESC",
+          "rows": {
+            "19": "  ⎿ \u00a0Rejected write to follow.txt",
+            "20": "      1 FOLLOW_CREATE",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "note": "The session ends before another request."
+        }
+      ],
+      "expect": {
+        "requests": 3,
+        "order": "title, main, main, title, main",
+        "characters": {
+          "system[2].text": 7376,
+          "messages[1]": 10362,
+          "titles": [
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 214,
+              "markers": ["CREATE_PROMPT"]
+            },
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 212,
+              "markers": ["CREATE_NEXT"]
+            }
+          ]
+        },
+        "permissionMode": ["default", "default", "default"],
+        "results": [
+          {
+            "request": 2,
+            "message": 3,
+            "block": 0,
+            "tool_use_id": "toolu_nwa_choice1_1",
+            "type": "tool_result",
+            "content": "authorization/plan-mode-questions-120x40.json toolResults.toolu_plan_w1 for {ws}\\create.txt",
+            "characters": 171
+          }
+        ],
+        "transcript": [
+          {
+            "line": 28,
+            "tool_use_id": "toolu_nwa_choice1_1",
+            "toolUseResult": ["type", "filePath", "content", "structuredPatch", "originalFile", "userModified"],
+            "permissionDecision": {
+              "decision": "accept",
+              "source": "user_temporary",
+              "grantScope": "once",
+              "reasonCode": "unknown"
+            }
+          },
+          {
+            "line": 42,
+            "tool_use_id": "toolu_nwa_choice1_3",
+            "toolUseResult": "User rejected tool use",
+            "toolDenialKind": "user-rejected",
+            "toolDenialBeforeRun": true
+          }
+        ],
+        "workspaceAfterExit": ["create.txt"],
+        "createTxtBytesUtf8": "CREATE_PREVIEW\n",
+        "fileBytes": {
+          "create.txt": 15
+        }
+      }
+    },
+    {
+      "name": "nwa-choice2",
+      "provider": {
+        "scripts": [
+          {
+            "messageId": "msg_toolu_nwa_choice2_1",
+            "tool": "Write",
+            "id": "toolu_nwa_choice2_1",
+            "input": {
+              "file_path": "{ws}\\create.txt",
+              "content": "CREATE_PREVIEW\n"
+            }
+          },
+          {
+            "messageId": "msg_nwa_choice2_2",
+            "text": "CREATE_DONE"
+          },
+          {
+            "messageId": "msg_toolu_nwa_choice2_3",
+            "tool": "Write",
+            "id": "toolu_nwa_choice2_3",
+            "input": {
+              "file_path": "{ws}\\follow.txt",
+              "content": "FOLLOW_CREATE\n"
+            }
+          },
+          {
+            "messageId": "msg_nwa_choice2_4",
+            "text": "FOLLOW_DONE"
+          },
+          {
+            "messageId": "msg_nwa_choice2_5",
+            "text": "EXTRA_DONE"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "keys": ["Down", "Enter"]
+          },
+          "label": "CREATE_ANSWER",
+          "rows": {
+            "9": "  ⎿ \u00a0Wrote 1 line to create.txt",
+            "10": "      1 CREATE_PREVIEW",
+            "12": "● CREATE_DONE",
+            "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+          }
+        },
+        {
+          "input": {
+            "text": "CREATE_NEXT",
+            "keys": ["Enter"]
+          },
+          "label": "FOLLOW_DECISION",
+          "rows": {
+            "16": "❯ CREATE_NEXT",
+            "18": "● Write(follow.txt)",
+            "19": "  ⎿ \u00a0Wrote 1 line to follow.txt",
+            "20": "      1 FOLLOW_CREATE",
+            "22": "● FOLLOW_DONE",
+            "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+          },
+          "note": "No question."
+        },
+        {
+          "input": {
+            "keys": ["Escape"]
+          },
+          "label": "FOLLOW_AFTER_ESC",
+          "note": "Unchanged after completion."
+        }
+      ],
+      "expect": {
+        "requests": 4,
+        "order": "title, main, main, title, main, main",
+        "characters": {
+          "system[2].text": 7376,
+          "messages[1]": 10362,
+          "titles": [
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 214,
+              "markers": ["CREATE_PROMPT"]
+            },
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 212,
+              "markers": ["CREATE_NEXT"]
+            }
+          ]
+        },
+        "permissionMode": ["default", "default", "acceptEdits"],
+        "results": [
+          {
+            "request": 2,
+            "message": 3,
+            "block": 0,
+            "tool_use_id": "toolu_nwa_choice2_1",
+            "type": "tool_result",
+            "content": "authorization/plan-mode-questions-120x40.json toolResults.toolu_plan_w1 for {ws}\\create.txt",
+            "characters": 171
+          },
+          {
+            "request": 4,
+            "message": 7,
+            "block": 0,
+            "tool_use_id": "toolu_nwa_choice2_3",
+            "type": "tool_result",
+            "content": "authorization/plan-mode-questions-120x40.json toolResults.toolu_plan_w1 for {ws}\\follow.txt",
+            "characters": 171
+          }
+        ],
+        "transcript": [
+          {
+            "line": 28,
+            "tool_use_id": "toolu_nwa_choice2_1",
+            "toolUseResult": ["type", "filePath", "content", "structuredPatch", "originalFile", "userModified"],
+            "permissionDecision": {
+              "decision": "accept",
+              "source": "user_temporary",
+              "grantScope": "session",
+              "reasonCode": "unknown"
+            }
+          },
+          {
+            "line": 43,
+            "tool_use_id": "toolu_nwa_choice2_3",
+            "toolUseResult": ["type", "filePath", "content", "structuredPatch", "originalFile", "userModified"],
+            "permissionDecision": {
+              "decision": "accept",
+              "source": "config",
+              "reasonType": "mode"
+            }
+          }
+        ],
+        "workspaceAfterExit": ["create.txt", "follow.txt"],
+        "createTxtBytesUtf8": "CREATE_PREVIEW\n",
+        "followTxtBytesUtf8": "FOLLOW_CREATE\n",
+        "fileBytes": {
+          "create.txt": 15,
+          "follow.txt": 14
+        }
+      }
+    },
+    {
+      "name": "nwa-no",
+      "provider": {
+        "scripts": [
+          {
+            "messageId": "msg_toolu_nwa_no_1",
+            "tool": "Write",
+            "id": "toolu_nwa_no_1",
+            "input": {
+              "file_path": "{ws}\\create.txt",
+              "content": "CREATE_PREVIEW\n"
+            }
+          },
+          {
+            "messageId": "msg_nwa_no_2",
+            "text": "CREATE_DONE"
+          },
+          {
+            "messageId": "msg_toolu_nwa_no_3",
+            "tool": "Write",
+            "id": "toolu_nwa_no_3",
+            "input": {
+              "file_path": "{ws}\\follow.txt",
+              "content": "FOLLOW_CREATE\n"
+            }
+          },
+          {
+            "messageId": "msg_nwa_no_4",
+            "text": "FOLLOW_DONE"
+          },
+          {
+            "messageId": "msg_nwa_no_5",
+            "text": "EXTRA_DONE"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "keys": ["Down", "Down", "Enter"]
+          },
+          "label": "CREATE_ANSWER",
+          "rows": {
+            "9": "  ⎿ \u00a0Rejected write to create.txt",
+            "10": "      1 CREATE_PREVIEW",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "input": {
+            "text": "CREATE_NEXT",
+            "keys": ["Enter"]
+          },
+          "label": "create-next",
+          "rows": {
+            "12": "❯ CREATE_NEXT",
+            "14": "● CREATE_DONE"
+          }
+        }
+      ],
+      "expect": {
+        "requests": 2,
+        "order": "title, main, title, main",
+        "characters": {
+          "system[2].text": 7366,
+          "messages[1]": 10357,
+          "titles": [
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 214,
+              "markers": ["CREATE_PROMPT"]
+            },
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 212,
+              "markers": ["CREATE_NEXT"]
+            }
+          ]
+        },
+        "permissionMode": ["default", "default", "default"],
+        "results": [
+          {
+            "request": 2,
+            "message": 3,
+            "block": 0,
+            "tool_use_id": "toolu_nwa_no_1",
+            "type": "tool_result",
+            "content": "authorization/grep-glob-default-mode-120x40.json expected.rejection",
+            "characters": 225,
+            "is_error": true
+          }
+        ],
+        "transcript": [
+          {
+            "line": 27,
+            "tool_use_id": "toolu_nwa_no_1",
+            "toolUseResult": "User rejected tool use",
+            "toolDenialKind": "user-rejected",
+            "toolDenialBeforeRun": true
+          }
+        ],
+        "workspaceAfterExit": [],
+        "fileBytes": {}
+      }
+    },
+    {
+      "name": "nwa-esc",
+      "provider": {
+        "scripts": [
+          {
+            "messageId": "msg_toolu_nwa_esc_1",
+            "tool": "Write",
+            "id": "toolu_nwa_esc_1",
+            "input": {
+              "file_path": "{ws}\\create.txt",
+              "content": "CREATE_PREVIEW\n"
+            }
+          },
+          {
+            "messageId": "msg_nwa_esc_2",
+            "text": "CREATE_DONE"
+          },
+          {
+            "messageId": "msg_toolu_nwa_esc_3",
+            "tool": "Write",
+            "id": "toolu_nwa_esc_3",
+            "input": {
+              "file_path": "{ws}\\follow.txt",
+              "content": "FOLLOW_CREATE\n"
+            }
+          },
+          {
+            "messageId": "msg_nwa_esc_4",
+            "text": "FOLLOW_DONE"
+          },
+          {
+            "messageId": "msg_nwa_esc_5",
+            "text": "EXTRA_DONE"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "keys": ["Escape"]
+          },
+          "label": "CREATE_ANSWER",
+          "rows": {
+            "9": "  ⎿ \u00a0Rejected write to create.txt",
+            "10": "      1 CREATE_PREVIEW",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "input": {
+            "text": "CREATE_NEXT",
+            "keys": ["Enter"]
+          },
+          "label": "create-next",
+          "rows": {
+            "12": "❯ CREATE_NEXT",
+            "14": "● CREATE_DONE"
+          }
+        }
+      ],
+      "expect": {
+        "requests": 2,
+        "order": "title, main, title, main",
+        "characters": {
+          "system[2].text": 7368,
+          "messages[1]": 10358,
+          "titles": [
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 214,
+              "markers": ["CREATE_PROMPT"]
+            },
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 212,
+              "markers": ["CREATE_NEXT"]
+            }
+          ]
+        },
+        "permissionMode": ["default", "default", "default"],
+        "results": [
+          {
+            "request": 2,
+            "message": 3,
+            "block": 0,
+            "tool_use_id": "toolu_nwa_esc_1",
+            "type": "tool_result",
+            "content": "authorization/grep-glob-default-mode-120x40.json expected.rejection",
+            "characters": 225,
+            "is_error": true
+          }
+        ],
+        "transcript": [
+          {
+            "line": 27,
+            "tool_use_id": "toolu_nwa_esc_1",
+            "toolUseResult": "User rejected tool use",
+            "toolDenialKind": "user-rejected",
+            "toolDenialBeforeRun": true
+          }
+        ],
+        "workspaceAfterExit": [],
+        "fileBytes": {}
+      }
+    }
+  ],
+  "expected": {
+    "rule": "Choice 1 grants one Write. Choice 2 switches to acceptEdits and the next Write runs without asking. No and Escape both stop the turn. No local settings file or change to profile settings.json in any case.",
+    "providerRequests": "Main request 2 replays the first call at messages[2].content[0]. For No and Escape, messages[3].content is the rejection, authorization/grep-glob-default-mode-120x40.json expected.marker and CREATE_NEXT. For both approvals, request 2 follows automatically. Request 3 carries CREATE_DONE at messages[4].content[0] and CREATE_NEXT at messages[5].content[0], then receives the follow.txt call. Only choice 2 sends request 4, replaying that call at messages[6].content[0].",
+    "followRejected": "Choice 1 records the follow.txt rejection in the session only. Its message.content[0] has is_error true and the 225-character content of authorization/grep-glob-default-mode-120x40.json expected.rejection."
+  },
+  "identity": {
+    "substitutions": [],
+    "undecided": {}
+  },
+  "normalizations": [
+    "The workspace {ws} is {home}\\ws and {profile} is {home}\\profile. {home} replaces the run directory in Windows paths. {dummyKey}, {mockPort}, {proxyPort} and {wtSession} replace the credential, loopback ports and WT_SESSION value.",
+    "Rows, columns, messages and blocks count from zero. Only selected step rows are listed. Keep U+00A0. Main requests count from one, excluding titles. Character counts precede path substitution. Ignore cache_control.",
+    "Write success follows authorization/plan-mode-questions-120x40.json toolResults.toolu_plan_w1 with the named file under {ws}. is_error is absent.",
+    "permissionMode lists the permission-mode records in session order. Transcript lines count from 1. For an accepted Write, toolUseResult lists its keys. Denied calls have no permissionDecision."
+  ],
+  "coverage": "One run each of nwa-choice1, nwa-choice2, nwa-no and nwa-esc. No next-request result measured after denying follow.txt. A subsequent session was not measured."
+}

@@ -1,0 +1,927 @@
+{
+  "case": "image-paste-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "c811ff3f-7b80-4908-bfd0-0c8e07853d94",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set, no terminal replies; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (pin 22c67de30d21ccd5)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "conditions": [
+    "Seven cases, one run each, through the stock harness (driver/f02_09_images.py: explore, unforced, big, text, empty; driver/f02_09_more.py: keys2, follow). Fresh trusted workspace and profile per run, loopback mock Provider, default fullscreen renderer, no arguments.",
+    "The clipboard is the stand-in tools/clipboard-stand-in (its binary powershell.exe) first on PATH, then the system folders; no clipboard was read and no PowerShell started. CLIPBOARD_STAND_IN is image=<the 60x30 PNG of images.small> (explore, unforced, keys2, follow), image=<a 3000x1200 PNG> (big), text=clipboard words (text) or empty (empty).",
+    "CLAUDE_CODE_FORCE_TERMINAL_IMAGES=1 in explore, big, text, empty, keys2 and follow; unset in unforced.",
+    "A key step is the key, then a pause of 1000 ms (2500 ms after Alt+V, 4000 ms for big), then a snapshot after the output was quiet; a typed step is the text, then the same. Enter sends, and the snapshot follows the reply's text."
+  ],
+  "images": {
+    "small": {
+      "width": 60,
+      "height": 30,
+      "bytes": 111,
+      "pngBase64": "iVBORw0KGgoAAAANSUhEUgAAADwAAAAeCAIAAAD/+uoYAAAANklEQVR42u3OMQ0AAAgDMCRNEpKRhIp9TSqgc0lJ9kpGWlpaWlpaWlpaWlpaWlpaWlpaWrqVft/kAsghEdeDAAAAAElFTkSuQmCC"
+    },
+    "big": {
+      "width": 3000,
+      "height": 1200,
+      "bytes": 13234,
+      "sent": "<7769 bytes, 2000x800>"
+    }
+  },
+  "clipboard": {
+    "note": "What the comparator asked the stand-in, in order, for each Alt+V: the image command; when it exits 2 (no image), the text command.",
+    "explore": [
+      {
+        "args": [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Sta",
+          "-Command",
+          "$ErrorActionPreference = 'Stop'; try { Add-Type -AssemblyName System.Windows.Forms; $img = [System.Windows.Forms.Clipboard]::GetImage() } catch { exit 2 }; if ($null -eq $img) { exit 2 }; $img.Save('{temp}\\claude-paste-{hex32}\\clipboard.png', [System.Drawing.Imaging.ImageFormat]::Png)"
+        ],
+        "exit": 0
+      },
+      {
+        "args": [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Sta",
+          "-Command",
+          "$ErrorActionPreference = 'Stop'; try { Add-Type -AssemblyName System.Windows.Forms; $img = [System.Windows.Forms.Clipboard]::GetImage() } catch { exit 2 }; if ($null -eq $img) { exit 2 }; $img.Save('{temp}\\claude-paste-{hex32}\\clipboard.png', [System.Drawing.Imaging.ImageFormat]::Png)"
+        ],
+        "exit": 0
+      },
+      {
+        "args": [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Sta",
+          "-Command",
+          "$ErrorActionPreference = 'Stop'; try { Add-Type -AssemblyName System.Windows.Forms; $img = [System.Windows.Forms.Clipboard]::GetImage() } catch { exit 2 }; if ($null -eq $img) { exit 2 }; $img.Save('{temp}\\claude-paste-{hex32}\\clipboard.png', [System.Drawing.Imaging.ImageFormat]::Png)"
+        ],
+        "exit": 0
+      }
+    ],
+    "text": [
+      {
+        "args": [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Sta",
+          "-Command",
+          "$ErrorActionPreference = 'Stop'; try { Add-Type -AssemblyName System.Windows.Forms; $img = [System.Windows.Forms.Clipboard]::GetImage() } catch { exit 2 }; if ($null -eq $img) { exit 2 }; $img.Save('{temp}\\claude-paste-{hex32}\\clipboard.png', [System.Drawing.Imaging.ImageFormat]::Png)"
+        ],
+        "exit": 2
+      },
+      {
+        "args": [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-Clipboard -Raw"
+        ],
+        "exit": 0
+      }
+    ],
+    "empty": [
+      {
+        "args": [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Sta",
+          "-Command",
+          "$ErrorActionPreference = 'Stop'; try { Add-Type -AssemblyName System.Windows.Forms; $img = [System.Windows.Forms.Clipboard]::GetImage() } catch { exit 2 }; if ($null -eq $img) { exit 2 }; $img.Save('{temp}\\claude-paste-{hex32}\\clipboard.png', [System.Drawing.Imaging.ImageFormat]::Png)"
+        ],
+        "exit": 2
+      },
+      {
+        "args": [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-Clipboard -Raw"
+        ],
+        "exit": 0
+      }
+    ]
+  },
+  "expected": {
+    "rule": "Alt+V with an image on the clipboard puts the chip '[Image #N]' into the draft's text at the cursor, numbered as the next paste; a chip pasted right after a chip comes after a space. A typed character right after a chip comes after a space unless it is a space or one of .,?!:;)]; any other key ends that. Left over a chip's end goes to its start and Right at its start to its end; Backspace at its end and Delete at its start remove the whole chip; Up or Down that lands inside a chip puts the cursor at its end. Esc, Up and Down on one line change nothing here. There is no attachments row. The request's first user message holds the prompt's text, then one image block for each chip the text holds, then for each a text naming where the image was stored. The transcript shows the prompt, then one row '  ⎿  [Image #N]' for each image.",
+    "cases": {
+      "explore": {
+        "force": "1",
+        "clipboard": "image small",
+        "steps": [
+          {
+            "label": "paste-1",
+            "keys": [
+              "Alt+v"
+            ],
+            "draft": {
+              "37": "❯ [Image #1]"
+            },
+            "cursor": [
+              37,
+              12
+            ]
+          },
+          {
+            "label": "paste-2",
+            "keys": [
+              "Alt+v"
+            ],
+            "draft": {
+              "37": "❯ [Image #1] [Image #2]"
+            },
+            "cursor": [
+              37,
+              23
+            ]
+          },
+          {
+            "label": "paste-3",
+            "keys": [
+              "Alt+v"
+            ],
+            "draft": {
+              "37": "❯ [Image #1] [Image #2] [Image #3]"
+            },
+            "cursor": [
+              37,
+              34
+            ]
+          },
+          {
+            "label": "up",
+            "keys": [
+              "Up"
+            ],
+            "draft": {
+              "37": "❯ [Image #1] [Image #2] [Image #3]"
+            },
+            "cursor": [
+              37,
+              34
+            ]
+          },
+          {
+            "label": "left",
+            "keys": [
+              "Left"
+            ],
+            "draft": {
+              "37": "❯ [Image #1] [Image #2] [Image #3]"
+            },
+            "cursor": [
+              37,
+              24
+            ]
+          },
+          {
+            "label": "left-2",
+            "keys": [
+              "Left"
+            ],
+            "draft": {
+              "37": "❯ [Image #1] [Image #2] [Image #3]"
+            },
+            "cursor": [
+              37,
+              23
+            ]
+          },
+          {
+            "label": "right",
+            "keys": [
+              "Right"
+            ],
+            "draft": {
+              "37": "❯ [Image #1] [Image #2] [Image #3]"
+            },
+            "cursor": [
+              37,
+              24
+            ]
+          },
+          {
+            "label": "backspace",
+            "keys": [
+              "Backspace"
+            ],
+            "draft": {
+              "37": "❯ [Image #1] [Image #2][Image #3]"
+            },
+            "cursor": [
+              37,
+              23
+            ]
+          },
+          {
+            "label": "delete",
+            "keys": [
+              "Delete"
+            ],
+            "draft": {
+              "37": "❯ [Image #1] [Image #2]"
+            },
+            "cursor": [
+              37,
+              23
+            ]
+          },
+          {
+            "label": "esc",
+            "keys": [
+              "Escape"
+            ],
+            "draft": {
+              "37": "❯ [Image #1] [Image #2]"
+            },
+            "cursor": [
+              37,
+              23
+            ]
+          },
+          {
+            "label": "up-2",
+            "keys": [
+              "Up"
+            ],
+            "draft": {
+              "37": "❯ [Image #1] [Image #2]"
+            },
+            "cursor": [
+              37,
+              23
+            ]
+          },
+          {
+            "label": "down",
+            "keys": [
+              "Down"
+            ],
+            "draft": {
+              "37": "❯ [Image #1] [Image #2]"
+            },
+            "cursor": [
+              37,
+              23
+            ]
+          },
+          {
+            "label": "send-typed",
+            "text": "Describe it.",
+            "draft": {
+              "37": "❯ [Image #1] [Image #2]Describe it."
+            },
+            "cursor": [
+              37,
+              35
+            ]
+          }
+        ],
+        "transcript": [
+          "❯ [Image #1] [Image #2]Describe it.",
+          "  ⎿  [Image #1]",
+          "  ⎿  [Image #2]",
+          "",
+          "● SEEN-ONE"
+        ],
+        "reply": "SEEN-ONE",
+        "request": {
+          "before": "1 text blocks of the comparator's own reminders",
+          "blocks": [
+            {
+              "type": "text",
+              "text": "[Image #1] [Image #2]Describe it."
+            },
+            {
+              "type": "image",
+              "source": {
+                "type": "base64",
+                "media_type": "image/png",
+                "data": "{small}"
+              }
+            },
+            {
+              "type": "image",
+              "source": {
+                "type": "base64",
+                "media_type": "image/png",
+                "data": "{small}"
+              }
+            },
+            {
+              "type": "text",
+              "text": "[Image: source: {temp}\\claude\\{hash}\\{sessionId}\\images\\1.png]"
+            },
+            {
+              "type": "text",
+              "text": "[Image: source: {temp}\\claude\\{hash}\\{sessionId}\\images\\2.png]"
+            }
+          ],
+          "messages": 2
+        },
+        "raw": {
+          "bytes": 4558,
+          "apc": 0,
+          "apcGraphics": 0,
+          "osc1337": 0,
+          "dcs": 0
+        }
+      },
+      "unforced": {
+        "force": null,
+        "clipboard": "image small",
+        "steps": [
+          {
+            "label": "paste",
+            "keys": [
+              "Alt+v"
+            ],
+            "draft": {
+              "37": "❯ [Image #1]"
+            },
+            "cursor": [
+              37,
+              12
+            ]
+          },
+          {
+            "label": "send-typed",
+            "text": "Describe it.",
+            "draft": {
+              "37": "❯ [Image #1] Describe it."
+            },
+            "cursor": [
+              37,
+              25
+            ]
+          }
+        ],
+        "transcript": [
+          "❯ [Image #1] Describe it.",
+          "  ⎿  [Image #1]",
+          "",
+          "● SEEN-TWO"
+        ],
+        "reply": "SEEN-TWO",
+        "request": {
+          "before": "1 text blocks of the comparator's own reminders",
+          "blocks": [
+            {
+              "type": "text",
+              "text": "[Image #1] Describe it."
+            },
+            {
+              "type": "image",
+              "source": {
+                "type": "base64",
+                "media_type": "image/png",
+                "data": "{small}"
+              }
+            },
+            {
+              "type": "text",
+              "text": "[Image: source: {temp}\\claude\\{hash}\\{sessionId}\\images\\1.png]"
+            }
+          ],
+          "messages": 2
+        },
+        "raw": {
+          "bytes": 3803,
+          "apc": 0,
+          "apcGraphics": 0,
+          "osc1337": 0,
+          "dcs": 0
+        }
+      },
+      "big": {
+        "force": "1",
+        "clipboard": "image big",
+        "steps": [
+          {
+            "label": "paste",
+            "keys": [
+              "Alt+v"
+            ],
+            "draft": {
+              "37": "❯ [Image #1]"
+            },
+            "cursor": [
+              37,
+              12
+            ]
+          },
+          {
+            "label": "send-typed",
+            "text": "Describe it.",
+            "draft": {
+              "37": "❯ [Image #1] Describe it."
+            },
+            "cursor": [
+              37,
+              25
+            ]
+          }
+        ],
+        "transcript": [
+          "❯ [Image #1] Describe it.",
+          "  ⎿  [Image #1]",
+          "",
+          "● SEEN-BIG"
+        ],
+        "reply": "SEEN-BIG",
+        "request": {
+          "before": "1 text blocks of the comparator's own reminders",
+          "blocks": [
+            {
+              "type": "text",
+              "text": "[Image #1] Describe it."
+            },
+            {
+              "type": "image",
+              "source": {
+                "type": "base64",
+                "media_type": "image/png",
+                "data": "<7769 bytes, 2000x800>"
+              }
+            },
+            {
+              "type": "text",
+              "text": "[Image: source: {temp}\\claude\\{hash}\\{sessionId}\\images\\1.png]"
+            }
+          ],
+          "messages": 2
+        },
+        "raw": {
+          "bytes": 3531,
+          "apc": 0,
+          "apcGraphics": 0,
+          "osc1337": 0,
+          "dcs": 0
+        }
+      },
+      "text": {
+        "force": "1",
+        "clipboard": "text clipboard words",
+        "steps": [
+          {
+            "label": "paste",
+            "keys": [
+              "Alt+v"
+            ],
+            "draft": {
+              "37": "❯ clipboard words"
+            },
+            "cursor": [
+              37,
+              17
+            ]
+          }
+        ],
+        "raw": {
+          "bytes": 3109,
+          "apc": 0,
+          "apcGraphics": 0,
+          "osc1337": 0,
+          "dcs": 0
+        }
+      },
+      "empty": {
+        "force": "1",
+        "clipboard": "empty",
+        "notice": {
+          "row35": "{padTo73}no image in clipboard · alt+v to paste images",
+          "draft": {
+            "37": "❯"
+          },
+          "cursor": [
+            37,
+            2
+          ],
+          "shownAfterKeyMs": 66,
+          "lastedMs": 997,
+          "after": {
+            "37": "❯"
+          }
+        },
+        "raw": {
+          "bytes": 3081,
+          "apc": 0,
+          "apcGraphics": 0,
+          "osc1337": 0,
+          "dcs": 0
+        }
+      },
+      "keys2": {
+        "force": "1",
+        "clipboard": "image small",
+        "steps": [
+          {
+            "label": "paste-1",
+            "keys": [
+              "Alt+v"
+            ],
+            "draft": {
+              "37": "❯ [Image #1]"
+            },
+            "cursor": [
+              37,
+              12
+            ]
+          },
+          {
+            "label": "paste-2",
+            "keys": [
+              "Alt+v"
+            ],
+            "draft": {
+              "37": "❯ [Image #1] [Image #2]"
+            },
+            "cursor": [
+              37,
+              23
+            ]
+          },
+          {
+            "label": "bs-1",
+            "keys": [
+              "Backspace"
+            ],
+            "draft": {
+              "37": "❯ [Image #1]"
+            },
+            "cursor": [
+              37,
+              13
+            ]
+          },
+          {
+            "label": "bs-2",
+            "keys": [
+              "Backspace"
+            ],
+            "draft": {
+              "37": "❯ [Image #1]"
+            },
+            "cursor": [
+              37,
+              12
+            ]
+          },
+          {
+            "label": "home",
+            "keys": [
+              "Home"
+            ],
+            "draft": {
+              "37": "❯ [Image #1]"
+            },
+            "cursor": [
+              37,
+              2
+            ]
+          },
+          {
+            "label": "right",
+            "keys": [
+              "Right"
+            ],
+            "draft": {
+              "37": "❯ [Image #1]"
+            },
+            "cursor": [
+              37,
+              12
+            ]
+          },
+          {
+            "label": "left",
+            "keys": [
+              "Left"
+            ],
+            "draft": {
+              "37": "❯ [Image #1]"
+            },
+            "cursor": [
+              37,
+              2
+            ]
+          },
+          {
+            "label": "del-start",
+            "keys": [
+              "Delete"
+            ],
+            "draft": {
+              "37": "❯"
+            },
+            "cursor": [
+              37,
+              2
+            ]
+          },
+          {
+            "label": "line",
+            "text": "abcdefghijkl",
+            "draft": {
+              "37": "❯ abcdefghijkl"
+            },
+            "cursor": [
+              37,
+              14
+            ]
+          },
+          {
+            "label": "newline",
+            "keys": [
+              "Ctrl+j"
+            ],
+            "draft": {
+              "36": "❯ abcdefghijkl",
+              "37": ""
+            },
+            "cursor": [
+              37,
+              2
+            ]
+          },
+          {
+            "label": "paste-3",
+            "keys": [
+              "Alt+v"
+            ],
+            "draft": {
+              "36": "❯ abcdefghijkl",
+              "37": "  [Image #3]"
+            },
+            "cursor": [
+              37,
+              12
+            ]
+          },
+          {
+            "label": "up",
+            "keys": [
+              "Up"
+            ],
+            "draft": {
+              "36": "❯ abcdefghijkl",
+              "37": "  [Image #3]"
+            },
+            "cursor": [
+              36,
+              12
+            ]
+          },
+          {
+            "label": "left-1",
+            "keys": [
+              "Left"
+            ],
+            "draft": {
+              "36": "❯ abcdefghijkl",
+              "37": "  [Image #3]"
+            },
+            "cursor": [
+              36,
+              11
+            ]
+          },
+          {
+            "label": "left-2",
+            "keys": [
+              "Left"
+            ],
+            "draft": {
+              "36": "❯ abcdefghijkl",
+              "37": "  [Image #3]"
+            },
+            "cursor": [
+              36,
+              10
+            ]
+          },
+          {
+            "label": "left-3",
+            "keys": [
+              "Left"
+            ],
+            "draft": {
+              "36": "❯ abcdefghijkl",
+              "37": "  [Image #3]"
+            },
+            "cursor": [
+              36,
+              9
+            ]
+          },
+          {
+            "label": "left-4",
+            "keys": [
+              "Left"
+            ],
+            "draft": {
+              "36": "❯ abcdefghijkl",
+              "37": "  [Image #3]"
+            },
+            "cursor": [
+              36,
+              8
+            ]
+          },
+          {
+            "label": "left-5",
+            "keys": [
+              "Left"
+            ],
+            "draft": {
+              "36": "❯ abcdefghijkl",
+              "37": "  [Image #3]"
+            },
+            "cursor": [
+              36,
+              7
+            ]
+          },
+          {
+            "label": "down",
+            "keys": [
+              "Down"
+            ],
+            "draft": {
+              "36": "❯ abcdefghijkl",
+              "37": "  [Image #3]"
+            },
+            "cursor": [
+              37,
+              12
+            ]
+          },
+          {
+            "label": "del-mid",
+            "keys": [
+              "Delete"
+            ],
+            "draft": {
+              "36": "❯ abcdefghijkl",
+              "37": "  [Image #3]"
+            },
+            "cursor": [
+              37,
+              12
+            ]
+          },
+          {
+            "label": "bs-mid",
+            "keys": [
+              "Backspace"
+            ],
+            "draft": {
+              "36": "❯ abcdefghijkl",
+              "37": ""
+            },
+            "cursor": [
+              37,
+              2
+            ]
+          }
+        ],
+        "raw": {
+          "bytes": 4893,
+          "apc": 0,
+          "apcGraphics": 0,
+          "osc1337": 0,
+          "dcs": 0
+        }
+      },
+      "follow": {
+        "force": "1",
+        "clipboard": "image small",
+        "steps": [
+          {
+            "label": "abc",
+            "text": "abc",
+            "draft": {
+              "37": "❯ abc"
+            },
+            "cursor": [
+              37,
+              5
+            ]
+          },
+          {
+            "label": "paste-1",
+            "keys": [
+              "Alt+v"
+            ],
+            "draft": {
+              "37": "❯ abc[Image #1]"
+            },
+            "cursor": [
+              37,
+              15
+            ]
+          },
+          {
+            "label": "d",
+            "text": "d",
+            "draft": {
+              "37": "❯ abc[Image #1] d"
+            },
+            "cursor": [
+              37,
+              17
+            ]
+          },
+          {
+            "label": "paste-2",
+            "keys": [
+              "Alt+v"
+            ],
+            "draft": {
+              "37": "❯ abc[Image #1] d[Image #2]"
+            },
+            "cursor": [
+              37,
+              27
+            ]
+          },
+          {
+            "label": "right",
+            "keys": [
+              "Right"
+            ],
+            "draft": {
+              "37": "❯ abc[Image #1] d[Image #2]"
+            },
+            "cursor": [
+              37,
+              27
+            ]
+          },
+          {
+            "label": "e",
+            "text": "e",
+            "draft": {
+              "37": "❯ abc[Image #1] d[Image #2]e"
+            },
+            "cursor": [
+              37,
+              28
+            ]
+          },
+          {
+            "label": "paste-3",
+            "keys": [
+              "Alt+v"
+            ],
+            "draft": {
+              "37": "❯ abc[Image #1] d[Image #2]e[Image #3]"
+            },
+            "cursor": [
+              37,
+              38
+            ]
+          },
+          {
+            "label": "dot",
+            "text": ".",
+            "draft": {
+              "37": "❯ abc[Image #1] d[Image #2]e[Image #3]."
+            },
+            "cursor": [
+              37,
+              39
+            ]
+          }
+        ],
+        "raw": {
+          "bytes": 3425,
+          "apc": 0,
+          "apcGraphics": 0,
+          "osc1337": 0,
+          "dcs": 0
+        }
+      }
+    }
+  },
+  "normalizations": [
+    "draft gives the rows between the composer's two rules by their row number (from 0), trailing spaces trimmed; the prompt '❯' is followed by U+00A0, compared as a space. cursor is [row, column] of the one inverse cell there, the drawn cursor.",
+    "transcript gives the rows from the prompt's echo to the reply's first row; '  ⎿  ' has a no-break space after the '⎿', compared as a space.",
+    "In paths {temp} is the launch's temporary folder, {hex32} 32 hex digits, {hash} the 16 hex digits naming the working folder and {sessionId} the Session's ID. The comparator's 'claude' and 'claude-paste-' folder names are Ryuzi's 'ryuzi' and 'ryuzi-paste-' (ADR 0019).",
+    "{small} is images.small.pngBase64; {padToN} pads with spaces so that the text after it starts at cell N.",
+    "request.blocks start at the prompt's text block; the blocks before it are the comparator's reminders, which Ryuzi words as its own (ADR 0025)."
+  ],
+  "coverage": [
+    "Inline images (R34): raw.vt holds no APC (ESC _), no kitty graphics (ESC _G), no ESC ]1337 and no DCS in any case, with CLAUDE_CODE_FORCE_TERMINAL_IMAGES set and unset: a pasted and a sent image are the text [Image #N] in both launches. A control program run under the same conpty-capture wrote an APC (ESC _Gf=100,a=T,t=d;... then ST) and raw.vt received it, so the host did not drop the comparator's: it wrote none. Source: the comparator draws inline images only for its progress mascot (chunk-ysk8xgv5.js, zzo), which is its identity and is left out (ADR 0003), and for the Image element of a plugin's component (chunk-4vjqemqg.js); no case here draws either.",
+    "Attachments row (R43): none appears in the main composer. The Attachments context (attachments:next, :previous, :remove, :exit) belongs to the select option with a text input (svt, chunk-mj5w9p1s.js), which no case here opens.",
+    "The oversized image: 3000x1200 (13234 bytes) was sent as a 2000x800 PNG of 7769 bytes. Source only: chunk-5kd81x6n.js sln for the scaling, chunk-5kd81x6n.js EJe for a BMP turned into PNG.",
+    "The empty clipboard's notice: the snapshot is the wait step's own, taken right after the notice's text appeared; the timing comes from the output chunks. The row-1 hint 'no image in clipboard' and the SSH wording (chunk-7efwbsvy.js) are not recorded.",
+    "Not recorded: the classic renderer, other sizes, a paste while a Turn runs, a resumed Session's images, typing during the clipboard read (chunk-7efwbsvy.js continuesGesture), macOS and WSL commands."
+  ]
+}

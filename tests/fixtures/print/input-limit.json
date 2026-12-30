@@ -1,0 +1,217 @@
+{
+  "case": "print-input-limit",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "ac8ea854-3241-4d13-bb6c-45048e9fc800",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "SHA-256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Inside a command sandbox. Each run has a fresh home, profile, temporary directory and trusted workspace. HOME and USERPROFILE name {home}. TEMP and TMP name {home}\\temp. The working directory is {ws}.",
+    "The initial {profile}\\.claude.json contains only projects with hasTrustDialogAccepted true under the forward-slash spelling of {ws}. User settings in {profile}\\settings.json are {\"disableAutoMode\":\"disable\"}.",
+    "System PATH, color off, telemetry, nonessential traffic and updates disabled. HTTP_PROXY and HTTPS_PROXY point at a dead loopback proxy. NO_PROXY=127.0.0.1,localhost. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND points at a stub.",
+    "Dummy API key and a loopback mock. The default reply for a title request is ok. Stdin closes at EOF after the stated bytes, immediately for empty stdin.",
+    "Each queued stream starts with 12 input tokens and 1 output token, sends one block in one delta and finishes with 5 output tokens. The mock substitutes the requested model."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse"
+    ],
+    "reply": "SIZE_DONE",
+    "usage": {
+      "input_tokens": 12,
+      "output_tokens": 5
+    }
+  },
+  "argv": [
+    "-p",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+  ],
+  "stdinContent": {
+    "prefix": "SIZE_START\n",
+    "repeat": "alpha beta gamma delta\n",
+    "suffix": "SIZE_END\n",
+    "length": "Repeat and truncate the middle to fill stdinBytes including both ends."
+  },
+  "cases": [
+    {
+      "name": "c5-2250k",
+      "stdinBytes": 2250000,
+      "queuedReply": {
+        "file": "queue-1.sse",
+        "id": "msg_c5_1",
+        "stop_reason": "end_turn",
+        "requestSeq": 1
+      },
+      "expect": {
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "SIZE_DONE",
+          "terminal_reason": "completed"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 1,
+        "promptBlock": {
+          "characters": 2250000,
+          "bytes": 2250000,
+          "SIZE_START": 0,
+          "SIZE_END": 2249991,
+          "first60": "SIZE_START\nalpha beta gamma delta\nalpha beta gamma delta\nalp",
+          "last40": "ta\nalpha beta gamma delta\nalphaSIZE_END\n"
+        },
+        "proseCharacters": {
+          "systemTextCharacters": [
+            74,
+            62,
+            7111
+          ],
+          "messages[0].content[0].text": 580,
+          "messages[1].content[0].text": 9259
+        }
+      },
+      "observed": {
+        "stdoutBytes": 1686,
+        "stderrBytes": 0,
+        "seconds": 1.86,
+        "stdoutPrefix60": "{\"duration_api_ms\":103,\"stop_reason\":\"end_turn\",\"session_id\""
+      }
+    },
+    {
+      "name": "c5-2500k",
+      "stdinBytes": 2500000,
+      "queuedReply": {
+        "file": "queue-1.sse",
+        "id": "msg_c5_2",
+        "stop_reason": "end_turn",
+        "requestSeq": 1
+      },
+      "expect": {
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "SIZE_DONE",
+          "terminal_reason": "completed"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 1,
+        "promptBlock": {
+          "characters": 2500000,
+          "bytes": 2500000,
+          "SIZE_START": 0,
+          "SIZE_END": 2499991,
+          "first60": "SIZE_START\nalpha beta gamma delta\nalpha beta gamma delta\nalp",
+          "last40": " gamma delta\nalpha beta gamma dSIZE_END\n"
+        },
+        "proseCharacters": {
+          "systemTextCharacters": [
+            74,
+            62,
+            7111
+          ],
+          "messages[0].content[0].text": 580,
+          "messages[1].content[0].text": 9259
+        }
+      },
+      "observed": {
+        "stdoutBytes": 1685,
+        "stderrBytes": 0,
+        "seconds": 1.75,
+        "stdoutPrefix60": "{\"duration_api_ms\":97,\"stop_reason\":\"end_turn\",\"session_id\":"
+      }
+    },
+    {
+      "name": "c5-2750k",
+      "stdinBytes": 2750000,
+      "queuedReply": {
+        "file": "queue-1.sse",
+        "id": "msg_c5_3",
+        "stop_reason": "end_turn",
+        "requestSeq": 1
+      },
+      "expect": {
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "SIZE_DONE",
+          "terminal_reason": "completed"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 1,
+        "promptBlock": {
+          "characters": 2750000,
+          "bytes": 2750000,
+          "SIZE_START": 0,
+          "SIZE_END": 2749991,
+          "first60": "SIZE_START\nalpha beta gamma delta\nalpha beta gamma delta\nalp",
+          "last40": "alpha beta gamma delta\nalpha beSIZE_END\n"
+        },
+        "proseCharacters": {
+          "systemTextCharacters": [
+            74,
+            62,
+            7111
+          ],
+          "messages[0].content[0].text": 580,
+          "messages[1].content[0].text": 9259
+        }
+      },
+      "observed": {
+        "stdoutBytes": 1686,
+        "stderrBytes": 0,
+        "seconds": 1.77,
+        "stdoutPrefix60": "{\"duration_api_ms\":100,\"stop_reason\":\"end_turn\",\"session_id\""
+      }
+    }
+  ],
+  "expected": {
+    "stdoutFraming": "fixtures/print/json-result.json expected.stdoutFraming",
+    "stdoutJsonTemplate": "fixtures/print/json-result.json expected.stdoutJsonTemplate for key order. The fields recorded here are the ones compared.",
+    "request": {
+      "model": "claude-opus-5-5",
+      "toolsOffered": "fixtures/authorization/bash-default-deny-print.json expected.toolsOffered",
+      "toolInputs": "fixtures/cli/combined-continue-prompt.json expected.request.propertiesInOrder and fixtures/cli/combined-continue-prompt.json expected.request.findingProperties",
+      "descriptionCharacters": "fixtures/cli/combined-continue-prompt.json expected.request.descriptionCharacters",
+      "promptPlacement": "Request 1, user messages[0].content[1].text"
+    },
+    "input": "The prompt block matches stdin byte for byte. Offsets count from zero. The text differs from fixtures/print/large-stdin.json stdinContent.ascii.",
+    "processes": {
+      "runningAfterExit": 0
+    },
+    "nonLoopback": []
+  },
+  "identity": {
+    "undecided": {
+      "model": "claude-opus-5-5 is the supplied model ID.",
+      "profile": ".claude.json and CLAUDE_CONFIG_DIR are comparator names."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws directory and {profile} its profile directory. {dummyKey} and {mockPort} stand for the per-run key and loopback port.",
+    "Each case queues provider.reply once with the ID in queuedReply. The file name is relative to the capture. requestSeq counts from one and is null for an unused reply.",
+    "Elapsed seconds and stream byte counts are observations before normalization.",
+    "Message, block and tool indexes start at zero. Prose lengths count Unicode code points before substitutions. systemTextCharacters follows system[].text in order. Tool description lengths follow tools[].description in every request. No case markers occur in those descriptions or the system text."
+  ],
+  "coverage": "3 variants of print-input-limit, one run each inside a command sandbox. No repeat runs to compare. Exact pipe closure times and onboarding status are unverified. All three sizes reached the Provider. The exact rejection threshold remains unmeasured."
+}

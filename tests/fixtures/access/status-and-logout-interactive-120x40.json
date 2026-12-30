@@ -1,0 +1,114 @@
+{
+  "case": "status-and-logout-interactive-120x40",
+  "family": "F04",
+  "status": "characterized",
+  "evidenceId": "333b4f01-4c0e-4acd-9c24-b9bbba3275be",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "directories, environment and endpoint sampling as in launch-model-flag-120x40.json, with the refusing proxy guard at 127.0.0.1:19140 (it answers CONNECT with 403)",
+    "seeded profile: onboarding completed for this version, the workspace trusted, user settings {\"theme\": \"auto\"} (CRLF). Case 'environment key': a dummy ANTHROPIC_API_KEY (sk-ant-api03-…) whose last 20 characters are approved. Case 'no credential': no key, no token, approved list empty",
+    "the base URL points at the loopback mock; no prompt is sent",
+    "two launches per run: launch 1 runs /status, Esc, /logout; launch 2 starts with the same profile and the same key or no key, and is only watched for 8 s"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "Interactive /logout prints 'Successfully logged out from your Anthropic account.' on a cleared screen and exits with status 0, with or without a credential. It clears the approved key list, marks onboarding as not completed and leaves the trusted workspace and settings.json alone. The next launch therefore starts the first-run onboarding, whose reachability checks went to the proxy here and were refused, so it showed 'Unable to connect to Anthropic services' and exited with status 1. /status shows 'API key: ANTHROPIC_API_KEY' only when the key is set.",
+  "cases": [
+    {
+      "name": "environment key",
+      "launch1": [
+        { "input": null, "label": "the composer at start", "rows": { "2": "{logo} Opus 5.5 · {billingLabel}", "35": "{padTo118}◐ medium · /effort" } },
+        {
+          "input": { "text": "/status", "then": ["Enter"] },
+          "rows": {
+            "3": "  Settings  Status   Config   Usage   Stats",
+            "5": "  Version:                    {version}",
+            "6": "  Session name:               /rename to add a name",
+            "7": "  Session ID:                 {sessionId}",
+            "8": "  Session kind:               interactive",
+            "9": "  Peer address:               uds:\\\\.\\pipe\\LOCAL\\cc-msg-{hex}",
+            "10": "  cwd:                        {workspace}",
+            "11": "  Auth token:                 none",
+            "12": "  API key:                    ANTHROPIC_API_KEY",
+            "13": "  Anthropic base URL:         http://127.0.0.1:{port}",
+            "14": "  Proxy:                      http://127.0.0.1:19140",
+            "16": "  Model:                      Default (claude-opus-5-5)",
+            "17": "  Setting sources:            User settings",
+            "18": "  Managed settings (remote):  not fetched — not available with a custom ANTHROPIC_BASE_URL",
+            "19": "  Organization policy:        not fetched with a custom ANTHROPIC_BASE_URL",
+            "20": "  Auto mode server:           Enabled",
+            "21": "  Features:                   some aren't available while CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC is set, such as",
+            "25": "  System diagnostics",
+            "26": "  ⚠ No write permissions for auto-updates",
+            "28": "  ←/→ to switch · Esc to close"
+          }
+        },
+        { "input": { "keys": ["Esc"] }, "rows": "the composer; nothing is added to the transcript" },
+        {
+          "input": { "text": "/logout", "then": ["Enter"] },
+          "slashMenuRow": "  ❯ /logout                     Sign out from your Anthropic account",
+          "rows": { "1": "Successfully logged out from your Anthropic account." },
+          "cursorVisible": true,
+          "exitCode": 0,
+          "files": {
+            "profile": [
+              "modified .claude.json: customApiKeyResponses removed, hasCompletedOnboarding false, hasAvailableSubscription false, subscriptionNoticeCount 0; lastOnboardingVersion and the project entry (hasTrustDialogAccepted true) kept",
+              "modified history.jsonl",
+              "removed sessions/{pid}.json",
+              "removed sessions/{pid}.key"
+            ]
+          },
+          "settingsBytes": "{\r\n  \"theme\": \"auto\"\r\n}",
+          "note": "the screen is cleared and the message is the only text; the process had exited by the next snapshot. No resume hint is printed"
+        }
+      ],
+      "launch2": {
+        "rows": {
+          "0": "Welcome to {productName} v{version}",
+          "17": " Unable to connect to Anthropic services",
+          "19": " Failed to connect to api.anthropic.com: ERR_PROXY_TUNNEL",
+          "21": " A proxy is configured via https_proxy. Check that it allows connections to the host above. See",
+          "22": " https://code.claude.com/docs/en/network-config",
+          "24": " Check your internet connection and network settings.",
+          "26": " {productName} might not be available in your country. Check supported countries at",
+          "27": " https://anthropic.com/supported-countries"
+        },
+        "exitCode": 1,
+        "proxyRequests": ["CONNECT api.anthropic.com:443", "CONNECT platform.claude.com:443"],
+        "note": "the first-run reachability checks of first-run-120x40.json (negative path); the welcome art fills rows 1-15. .claude.json is not changed"
+      }
+    },
+    {
+      "name": "no credential",
+      "same": "as 'environment key', except: /status has no 'API key' row (rows from 'Anthropic base URL' on move up one), and .claude.json had no customApiKeyResponses before /logout (the start-up rewrite drops the seeded empty lists)",
+      "statusRows": { "11": "  Auth token:                 none", "12": "  Anthropic base URL:         http://127.0.0.1:{port}", "15": "  Model:                      Default (claude-opus-5-5)" },
+      "header": "{logo} Opus 5.5 · {billingLabel}",
+      "logout": "the same message, exit 0 and file changes (without the customApiKeyResponses removal)",
+      "launch2": "the same 'Unable to connect to Anthropic services' screen and exit 1"
+    }
+  ],
+  "expected": {
+    "providerRequests": 0,
+    "proxyRequests": "launch 1: none; launch 2: the two reachability CONNECTs, refused",
+    "nonLoopbackConnections": 0,
+    "credentialStore": "no Windows Credential Manager target added or removed in either launch",
+    "workspace": "unchanged (empty)"
+  },
+  "negativePath": "With no credential, /logout still reports success and resets the onboarding. With the reachability checks answered (api-key-approval-relaunch-120x40.json), launch 2 would show the theme step; not measured here.",
+  "staticOnly": "Interactive /logout calls the same clean-up as auth logout with clearOnboarding set, then exits about 200 ms later. auth logout keeps onboarding and the approved key tail (auth-logout-no-credential.json); the interactive command does not.",
+  "multiProvider": "ADR 0002 binds credentials to the user, per Provider. The comparator's /logout resets its single account, the key consent and the onboarding at once; what Ryuzi's logout removes per Provider is not decided here.",
+  "identity": {
+    "substitute": ["{productName}", "{version}", "{logo}"],
+    "undecided": {
+      "message": "'Successfully logged out from your Anthropic account.' names the comparator's account",
+      "statusRows": "the /status rows and tabs are the comparator's layout"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in launch-model-flag-120x40.json and first-run-120x40.json. The /status session ID, peer address, base-URL port and workspace path are per run.",
+    "Row 35's start-up notice, the footer suffix, the boot write and .claude.json backups follow timedEffects in fixtures/discovery/slash-menu-120x40.json; fullscreenBootPending in .claude.json is part of the boot bookkeeping."
+  ],
+  "coverage": "Each case ran twice, each run two launches in its own fresh directories; the runs agreed on every captured screen, cursor visibility, exit status, file change, settings bytes, listings and proxy entry count after the timed normalizations. No launch made a provider request, connected beyond loopback, or added or removed a credential target."
+}

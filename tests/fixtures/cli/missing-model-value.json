@@ -1,0 +1,26 @@
+{
+  "case": "missing-model-value",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "4b14113c-2242-473a-9601-da529b02e88e",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "fresh profile and workspace; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
+    "no provider keys supplied",
+    "color disabled",
+    "piped stdin, stdout and stderr"
+  ],
+  "argv": ["--model"],
+  "stdinUtf8": "",
+  "expected": {
+    "stdoutUtf8": "",
+    "stderrUtf8": "error: option '--model <model>' argument missing\n",
+    "exitCode": 1,
+    "stillEmptyAfterExit": [
+      "workspace", "home (excluding the probe directories inside it)", "configuration", "local app data", "roaming app data",
+      "temporary directory"
+    ]
+  },
+  "normalizations": []
+}

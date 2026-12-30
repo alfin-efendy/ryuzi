@@ -1,0 +1,447 @@
+{
+ "case": "user-commands-120x40",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "8b5c9d57-2d59-41f2-8dc3-4e394bfd075a",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "the environment of fixtures/discovery/slash-menu-120x40.json: fresh profile, home, app data, temporary and workspace directories for each run, all under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH without git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; a dummy API key; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok'); a loopback responder on the mandated proxy address that answers only the two startup reachability checks and refuses everything else",
+  "every measured launch is a relaunch in a profile and workspace prepared by a first launch that completed onboarding (theme Auto, key approved) and trusted the workspace",
+  "API key profile without a claude.ai account; default model and effort; default fullscreen renderer",
+  "keys are win32-input-mode records; typed text is sent in one write",
+  "the workspace is not a git repository and holds README.md, notes.txt and src/lib.rs; no project commands, skills, agents, plugins or MCP servers",
+  "before launch 1 the probe wrote the three files of 'contributions' into the profile's commands/ directory; between launch 2 and launch 3 it added commands/probe-command-with-a-long-name.md",
+  "launches 2 and 3 of each run, in order; nothing is sent to the model"
+ ],
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [],
+ "stdinUtf8": null,
+ "summary": "user commands from the profile's commands/ directory in the slash menu: order, descriptions, argument hint and description column",
+ "contributions": {
+  "profile": {
+   "commands/aaa-probe.md": "---\ndescription: Probe command whose name sorts first\n---\nSay hello.\n",
+   "commands/deploy.md": "---\ndescription: Deploy the probe build to a target\nargument-hint: \"[environment] [--dry-run]\"\n---\nDeploy the probe build to $ARGUMENTS.\n",
+   "commands/zz-plain.md": "Summarize the probe notes in one paragraph.\n\nKeep it short.\n"
+  },
+  "profileBeforeLaunch3": {
+   "commands/probe-command-with-a-long-name.md": "---\ndescription: User command with a 30-character name\n---\nSay hello.\n"
+  }
+ },
+ "menu": {
+  "order": [
+   "the 58 built-in commands of slash-menu-120x40.json",
+   "/aaa-probe",
+   "/deploy",
+   "/zz-plain",
+   "the 21 prompt commands of slash-menu-120x40.json (/batch ... /workflow-authoring)"
+  ],
+  "userEntries": [
+   {
+    "name": "/aaa-probe",
+    "description": "Probe command whose name sorts first (user)"
+   },
+   {
+    "name": "/deploy",
+    "description": "Deploy the probe build to a target (user)",
+    "argumentHint": "[environment] [--dry-run]"
+   },
+   {
+    "name": "/zz-plain",
+    "description": "Summarize the probe notes in one paragraph. (user)"
+   }
+  ],
+  "naming": "a file <name>.md in the profile's commands/ directory is offered as /<name>",
+  "description": "the description front-matter value, or without it the first line of the body, followed by ' (user)'",
+  "groups": "built-in commands; then the user group (prompt commands from the profile); then the prompt commands that come with the program. Each group is sorted by name. The user group sits between the two groups of slash-menu-120x40.json, so 82 entries in total",
+  "descriptionColumn": "4, plus the longest name among all available commands, plus 3: 32 while '/fewer-permission-prompts' (25 cells) is the longest, 38 with '/probe-command-with-a-long-name' (31 cells). User commands count",
+  "window": "the rule of slash-menu-120x40.json"
+ },
+ "staticReading": "the bundle builds the unfiltered list as: up to five prompt commands with a usage score (none in a fresh profile), then local commands, then prompt commands whose source is user or local settings, then project settings, then managed settings, then the rest, each group sorted with localeCompare on the name. A prompt command's menu description is its description with ' (<source>)' appended: 'user', 'project', 'project, gitignored', 'cli flag' or 'managed'; built-in, bundled and MCP prompts get no suffix",
+ "launches": [
+  {
+   "name": "launch 2: the menu with three user commands",
+   "steps": [
+    {
+     "input": {
+      "text": "/"
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "31": "  ❯ /add-dir                    Add a working directory",
+      "32": "    /auto-mode-setup            Teach auto mode about your environment",
+      "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+      "34": "    /background                 Send this session to the background and free the terminal",
+      "35": "    /branch                     Create a branch of the current conversation at this point",
+      "36": "{ruleFullWidth}",
+      "37": "❯ /",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 37,
+      "column": 3
+     },
+     "note": "the menu opens as in slash-menu-120x40.json: the same first window, the first built-in selected and descriptions at column 32"
+    },
+    {
+     "input": {
+      "keys": [
+       "Up"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       35
+      ],
+      "31": "    /statusline                 Set up the status line",
+      "32": "    /team-onboarding            Help teammates ramp on {productName} with a guide from your usage",
+      "33": "    /update-config              {bundledSkillDescription '/update-config'}",
+      "34": "    /verify                     {bundledSkillDescription '/verify'}",
+      "35": "  ❯ /workflow-authoring         {bundledSkillDescription '/workflow-authoring'}"
+     },
+     "note": "Up on the first entry wraps to the last, which is still /workflow-authoring: the user commands do not end the list"
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       35
+      ],
+      "31": "  ❯ /add-dir                    Add a working directory",
+      "32": "    /auto-mode-setup            Teach auto mode about your environment",
+      "33": "    /autocompact                Set how full the context gets before auto-summarizing",
+      "34": "    /background                 Send this session to the background and free the terminal",
+      "35": "    /branch                     Create a branch of the current conversation at this point"
+     },
+     "note": "Down on the last entry wraps to the first"
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "repeat": 83
+     },
+     "result": "each press selects the next entry in menu.order; the 82nd press returns to /add-dir. No entry is skipped or repeated. The window rule of slash-menu-120x40.json matched the window at all 84 positions checked (the open menu and after each of these 83 presses) in both runs"
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "afterPresses": 58
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       35
+      ],
+      "31": "    /usage                      Show session cost, plan usage, and activity stats",
+      "32": "    /workflows                  Browse running and completed workflows",
+      "33": "  ❯ /aaa-probe                  Probe command whose name sorts first (user)",
+      "34": "    /deploy                     Deploy the probe build to a target (user)",
+      "35": "    /zz-plain                   Summarize the probe notes in one paragraph. (user)"
+     },
+     "selected": "/aaa-probe",
+     "note": "the first user command follows the last built-in command (/workflows)"
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ],
+      "afterPresses": 61
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       35
+      ],
+      "31": "    /deploy                     Deploy the probe build to a target (user)",
+      "32": "    /zz-plain                   Summarize the probe notes in one paragraph. (user)",
+      "33": "  ❯ /batch                      {bundledSkillDescription '/batch'}",
+      "34": "    /claude-api                 {bundledSkillDescription '/claude-api'}",
+      "35": "    /code-review                {bundledSkillDescription '/code-review'}"
+     },
+     "selected": "/batch",
+     "note": "the prompt-command group of slash-menu-120x40.json follows the last user command"
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ /",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "Esc closes the menu and keeps '/'"
+    },
+    {
+     "input": {
+      "text": "/dep",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "35": "  ❯ /deploy                     Deploy the probe build to a target (user)",
+      "36": "{ruleFullWidth}",
+      "37": "❯ /dep",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 37,
+      "column": 6
+     },
+     "note": "'/dep' after the draft was emptied with Backspace. Filtering finds the user command by name"
+    },
+    {
+     "input": {
+      "keys": [
+       "Tab"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ /deploy  [environment] [--dry-run]",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 37,
+      "column": 10
+     },
+     "note": "Tab completes '/deploy ' and shows the argument-hint front-matter value one cell after the cursor, as for built-in commands (filter-and-help.json). Nothing runs"
+    },
+    {
+     "input": {
+      "text": "/zz",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "35": "  ❯ /zz-plain                   Summarize the probe notes in one paragraph. (user)",
+      "36": "{ruleFullWidth}",
+      "37": "❯ /zz",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "a file without front matter is listed with the first line of its body as the description, followed by ' (user)'"
+    },
+    {
+     "input": {
+      "text": "/help",
+      "afterDraft": "",
+      "then": [
+       "Enter",
+       "Right",
+       "Right"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       28,
+       39
+      ],
+      "28": "{overlineFullWidth}",
+      "29": "  Help  General   Commands   Custom commands",
+      "31": "  ⌕ type to search",
+      "33": "  ❯ /aaa-probe   Probe command whose name sorts first (user)",
+      "34": "    /deploy      Deploy the probe build to a target (user)",
+      "35": "    /zz-plain    Summarize the probe notes in one paragraph. (user)",
+      "37": "  For more help: {docsOverviewUrl}",
+      "39": "  ↓ to navigate · ←/→ to switch · Esc to close"
+     },
+     "note": "the Custom commands tab of the help panel lists the user commands in alphabetical order with the same ' (user)' suffix. Its description column is 4, plus the longest name in the tab, plus 3 (17 here). The Commands tab still lists the 79 entries of filter-and-help.json and none of the user commands"
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "Esc closes the panel; the composer is empty"
+    }
+   ],
+   "files": {
+    "profile": [
+     "added history.jsonl"
+    ],
+    "note": "history.jsonl gains '/help'. Nothing else outside sessions/ changes"
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}"
+   ],
+   "mockRequests": [],
+   "proxyEvents": []
+  },
+  {
+   "name": "launch 3: after a fourth user command with a 30-character name was added to the profile",
+   "steps": [
+    {
+     "input": {
+      "text": "/"
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "31": "  ❯ /add-dir                          Add a working directory",
+      "32": "    /auto-mode-setup                  Teach auto mode about your environment",
+      "33": "    /autocompact                      Set how full the context gets before auto-summarizing",
+      "34": "    /background                       Send this session to the background and free the terminal",
+      "35": "    /branch                           Create a branch of the current conversation at this point",
+      "36": "{ruleFullWidth}",
+      "37": "❯ /",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 37,
+      "column": 3
+     },
+     "note": "with /probe-command-with-a-long-name (31 cells) in the profile, every description, built-in ones included, starts at column 38: 4, plus the longest name among the available commands, plus 3"
+    },
+    {
+     "input": {
+      "keys": [
+       "Up"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       35
+      ],
+      "31": "    /statusline                       Set up the status line",
+      "32": "    /team-onboarding                  Help teammates ramp on {productName} with a guide from your usage",
+      "33": "    /update-config                    {bundledSkillDescription '/update-config'}",
+      "34": "    /verify                           {bundledSkillDescription '/verify'}",
+      "35": "  ❯ /workflow-authoring               {bundledSkillDescription '/workflow-authoring'}"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Esc"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ /",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "Esc closes the menu and keeps '/'"
+    },
+    {
+     "input": {
+      "text": "/probe-c",
+      "afterDraft": ""
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "34": "  ❯ /probe-command-with-a-long-name   User command with a 30-character name (user)",
+      "35": "    /aaa-probe                        Probe command whose name sorts first (user)",
+      "36": "{ruleFullWidth}",
+      "37": "❯ /probe-c",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "'/probe-c' after the draft was emptied with Backspace. The long name matches by prefix; /aaa-probe, whose description starts with 'Probe command', is listed after it"
+    }
+   ],
+   "files": {
+    "profile": []
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}"
+   ],
+   "mockRequests": [],
+   "proxyEvents": []
+  }
+ ],
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/slash-menu-120x40.json: {productName}, {assistantName}, {activeModelLabel} and {instructionsFile} in built-in descriptions, {ruleFullWidth}, {padTo118}, {bundledSkillDescription '/name'} for the menu description of a bundled skill or workflow (not copied; 'line k' marks the k-th row of a wrapping one) and {agentRow 'name'} for a built-in agent's mention row (the agent label, padding and a description cut to end with '…'; ' selected' when the row starts with '  ❯ '). {workspace} is the workspace path, {profileDir} the profile directory (CLAUDE_CONFIG_DIR) and {runDir} the run directory that holds both, all with backslashes.",
+  "{overlineFullWidth} is ▔ repeated to the full width and {docsOverviewUrl} is the product's documentation overview link, as in fixtures/discovery/filter-and-help.json.",
+  "{pid} and {hash} vary and are not compared, as in fixtures/discovery/filter-and-help.json. sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid} and {hash}.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a space as in fixtures/terminal/first-run-120x40.json.",
+  "Step inputs: text is typed in one write at the cursor. afterDraft \"\" means the driver first deleted the draft that the previous step left, with Backspace presses (at least one per character), and typed the text into the empty composer; in both runs the screen read before typing showed the composer empty. A text step without afterDraft is typed into the draft that the previous step left, which is empty at the start of a launch. then lists keys sent after the text, in order; the rows describe the screen after the last of them. keys are sent in order. repeat n sends the keys n times, one press at a time once the screen has settled; 'selected' lists the selection after each press, and 'result' describes all n presses. afterPresses k sends nothing more: the rows describe the screen after the k-th press of the preceding repeat.",
+  "Row 35, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json. Row 35 is listed only when a menu row or notice holds it; footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
+  "The profile's commands/ directory is the comparator's; Ryuzi's profile layout follows ADR 0004 (D2). The ' (user)' suffix and the file naming are the measured contract; the directory they come from follows ADR 0004.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch or step added, modified or removed. They are timed effects, observed but not compared (ADR 0015), and stay out of files. sessionFiles in fixtures/discovery/slash-menu-120x40.json gives their timeline: in the fullscreen renderer the key file is written before the first screen (the composer in a relaunch, the theme picker in a first launch), sessions/{pid}.json is created without a status before the composer's first frame, in first launches too, and rewritten with status idle shortly after that frame and again when the status, the name or the session ID changes, and both are removed at exit. The times sessionFiles gives are the smallest and largest values observed, not bounds. Whether a step's snapshot shows a rewrite depends on when the snapshot is taken. timedTemp lists the file-watch probe in the temporary directory: claude/fswatch-probe-{hex12}/ and its file probe, where {hex12} is 12 hexadecimal digits. Every watched process of evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc added it shortly after the composer's first frame, changed the file once or twice and removed both within the first second, before the first input, so no step lists it (sessionFiles.fswatchProbe in fixtures/discovery/slash-menu-120x40.json gives the times observed). It is observed but not compared (ADR 0015)."
+ ],
+ "coverage": "Two runs in fresh directories under a probe root outside the account's home directory (run-user-1 of this evidence, first input 1 s after the composer was first seen, and run-user-2, first input 12 s after, once the timed effects had expired) agreed on every captured screen row, cursor visibility, buffer, exit status, file change, mock request and proxy event of the measured launches, after the normalizations. Unverified: name clashes with built-in commands, files in subdirectories of the profile's commands/ (see project-commands-120x40.json for subdirectories in a project), invalid front matter, other sizes, colors, Windows Terminal itself and the classic renderer."
+}

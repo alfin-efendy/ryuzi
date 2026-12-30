@@ -1,0 +1,3788 @@
+{
+ "case": "tool-search-queries-print",
+ "family": "F07",
+ "status": "characterized",
+ "evidenceId": "727c8742-0359-4eaa-b297-74e782f36636",
+ "platform": "Windows",
+ "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console",
+ "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+ "conditions": [
+  "fresh profile, home, application-data and temporary folders per run; the profile's .claude.json trusts the workspace (interactive runs also carry completed onboarding and the approved key tail, and user settings {\"theme\": \"auto\"})",
+  "environment: DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, HTTPS_PROXY and HTTP_PROXY at a loopback port where nothing listens, NO_PROXY=127.0.0.1,localhost, ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}, ANTHROPIC_API_KEY={dummyKey}; a case's own variables are listed under its environment",
+  "the mock Provider answers the case's mockTargetModel from scriptedReplies in order and every other request (other Models, count_tokens) with a short default; an entry with status is answered as that HTTP error with that JSON body",
+  "one run per case; no MCP server is configured, so the deferred pool holds built-in tools only"
+ ],
+ "summary": "ToolSearch query forms and max_results on the built-in deferred pool, one call per run (print, JSON output).",
+ "expected": {
+  "rule": "each case scripts one ToolSearch call; request 2 shows its result and the tools array that follows. Every matched tool is added to the next tools array complete and with defer_loading:true; a miss or an error adds nothing.",
+  "keyword": "'notebook jupyter' returns NotebookEdit only.",
+  "required": "'+cron create' returns CronCreate, CronDelete, CronList in that order; '+zebra create' returns 'No matching deferred tools found'.",
+  "bareName": "'webfetch' (lower case, a whole tool name) returns WebFetch.",
+  "selectMixedCase": "'SeLeCt:WebFetch, notebookedit ,NotebookEdit' returns WebFetch and NotebookEdit: the prefix is case-insensitive, names are trimmed, and the lower-case name and the exact name give one reference.",
+  "empty": "an empty query returns 'No matching deferred tools found' (no error).",
+  "maxResults": "query 'cron': omitted returns CronDelete, CronList, CronCreate (three, in that order); 0 returns 'No matching deferred tools found'; -1 returns CronDelete, CronList; 1.5 returns CronDelete; 2 returns CronDelete, CronList; the string \"2\" is accepted and behaves as 2.",
+  "malformed": "a missing query gives is_error with '<tool_use_error>InputValidationError: ToolSearch failed due to the following issue:\\nThe required parameter `query` is missing</tool_use_error>'; a number as query gives the same frame with 'The parameter `query` type is expected as `string` but provided as `number`'."
+ },
+ "normalizations": [
+  "{root} is the run folder (also HOME and USERPROFILE), {ws} its workspace, {profile} the configuration folder; 127.0.0.1:{mockPort} is the mock Provider.",
+  "observed.launches[].requests lists the requests that carry a tool list (and any request answered with an error), in order. tools gives the names in the order sent; '(defer_loading)' marks an entry sent with defer_loading:true. newMessages holds the messages after the prefix shared with the request before (cache_control ignored in that comparison, shown where sent).",
+  "A text longer than 700 characters is given as textStart, length, sha256 and keptParagraphs: the paragraphs (split at blank lines, numbered from 0) that name deferred tools, ToolSearch or the task and question tools, in full.",
+  "observed.definitions holds the complete entries, as sent, of ToolSearch, DeferredToolPlaceholder and every entry sent with defer_loading; the other entries are named with the sha256 of their JSON (sorted keys) under otherDefinitionsSha256.",
+  "Interactive steps give the keys and text sent since the step before and the screen rows with trailing blanks and trailing empty rows removed. Clock times and the spinner verb on a 'done' row vary between runs."
+ ],
+ "coverage": "One run per case. Only the comparator is recorded.",
+ "cases": [
+  {
+   "name": "s2-keyword",
+   "environment": {},
+   "mockTargetModel": "claude-opus-5-5",
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_b2_q1",
+      "name": "ToolSearch",
+      "input": {
+       "query": "notebook jupyter"
+      }
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "observed": {
+    "launches": [
+     {
+      "argv": [
+       "-p",
+       "Search the tools.",
+       "--output-format",
+       "json"
+      ],
+      "exitCode": 0,
+      "stdout": [
+       {
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "num_turns": 2,
+        "result": "Done.",
+        "stop_reason": "end_turn",
+        "permission_denials": []
+       }
+      ],
+      "stderrUtf8": "",
+      "requests": [
+       {
+        "n": 1,
+        "model": "claude-opus-5-5",
+        "anthropicBeta": [
+         "claude-code-20250219",
+         "interleaved-thinking-2025-05-14",
+         "context-management-2025-06-27",
+         "per-turn-control-2026-07-01",
+         "mid-conversation-tool-changes-2026-07-01",
+         "thinking-token-count-2026-05-13",
+         "advanced-tool-use-2025-11-20",
+         "effort-2025-11-24"
+        ],
+        "toolCount": 14,
+        "tools": [
+         "Agent",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 2,
+        "messagesKeptFromTheRequestBefore": 0,
+        "newMessages": [
+         {
+          "index": 0,
+          "role": "user",
+          "content": [
+           {
+            "type": "text",
+            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
+           },
+           {
+            "type": "text",
+            "text": "Search the tools."
+           }
+          ]
+         },
+         {
+          "index": 1,
+          "role": "system",
+          "content": [
+           {
+            "type": "text",
+            "text": {
+             "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+             "length": 9202,
+             "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+             "paragraphs": 8,
+             "keptParagraphs": [
+              {
+               "paragraph": 2,
+               "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+              }
+             ]
+            },
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "n": 2,
+        "model": "claude-opus-5-5",
+        "toolCount": 15,
+        "tools": [
+         "Agent",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "NotebookEdit (defer_loading)",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 4,
+        "messagesKeptFromTheRequestBefore": 1,
+        "newMessages": [
+         {
+          "index": 1,
+          "role": "system",
+          "content": {
+           "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+           "length": 9202,
+           "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+           "paragraphs": 8,
+           "keptParagraphs": [
+            {
+             "paragraph": 2,
+             "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+            }
+           ]
+          }
+         },
+         {
+          "index": 2,
+          "role": "assistant",
+          "content": [
+           {
+            "type": "tool_use",
+            "id": "toolu_b2_q1",
+            "name": "ToolSearch",
+            "input": {
+             "query": "notebook jupyter"
+            }
+           }
+          ]
+         },
+         {
+          "index": 3,
+          "role": "user",
+          "content": [
+           {
+            "type": "tool_result",
+            "tool_use_id": "toolu_b2_q1",
+            "content": [
+             {
+              "type": "tool_reference",
+              "tool_name": "NotebookEdit"
+             }
+            ]
+           },
+           {
+            "type": "text",
+            "text": "Tool loaded.",
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "definitions": {
+     "ToolSearch": {
+      "name": "ToolSearch",
+      "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in a message from the system. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "query": {
+         "description": "Query to find deferred tools. Use \"select:<tool_name>\" for direct selection, or keywords to search.",
+         "type": "string"
+        },
+        "max_results": {
+         "description": "Maximum number of results to return (default: 5)",
+         "default": 5,
+         "type": "number"
+        }
+       },
+       "required": [
+        "query"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "DeferredToolPlaceholder": {
+      "name": "DeferredToolPlaceholder",
+      "description": "Reserved placeholder that keeps deferred tool loading active; never call this tool.",
+      "input_schema": {
+       "type": "object",
+       "properties": {}
+      },
+      "defer_loading": true
+     },
+     "NotebookEdit": {
+      "name": "NotebookEdit",
+      "description": "Replaces, inserts, or deletes a single cell in a Jupyter notebook (.ipynb file).\n\nUsage:\n- You must use the Read tool on the notebook in this conversation before editing — this tool will fail otherwise.\n- `notebook_path` must be an absolute path.\n- `cell_id` is the `id` attribute shown in the Read tool's `<cell id=\"...\">` output. It is required for `replace` and `delete`.\n- `edit_mode` defaults to `replace`. Use `insert` to add a new cell after the cell with the given `cell_id` (or at the beginning of the notebook if `cell_id` is omitted) — `cell_type` is required when inserting. Use `delete` to remove the cell.",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "notebook_path": {
+         "description": "The absolute path to the Jupyter notebook file to edit (must be absolute, not relative)",
+         "type": "string"
+        },
+        "cell_id": {
+         "description": "The ID of the cell to edit. When inserting a new cell, the new cell will be inserted after the cell with this ID, or at the beginning if not specified.",
+         "type": "string"
+        },
+        "new_source": {
+         "description": "The new source for the cell",
+         "type": "string"
+        },
+        "cell_type": {
+         "description": "The type of the cell (code or markdown). If not specified, it defaults to the current cell type. If using edit_mode=insert, this is required.",
+         "type": "string",
+         "enum": [
+          "code",
+          "markdown"
+         ]
+        },
+        "edit_mode": {
+         "description": "The type of edit to make (replace, insert, delete). Defaults to replace.",
+         "type": "string",
+         "enum": [
+          "replace",
+          "insert",
+          "delete"
+         ]
+        }
+       },
+       "required": [
+        "notebook_path",
+        "new_source"
+       ],
+       "additionalProperties": false
+      },
+      "defer_loading": true
+     }
+    },
+    "otherDefinitionsSha256": {
+     "Agent": "6df81d0a12394f8e52738aa02122f30df6f04f2ad1847b604844429c635e4e5d",
+     "Bash": "bbad6f355c2b3614d07c7d0f64e3d53760d7200912409fe25e70af54cf28d38b",
+     "Edit": "5cc2775d29fe278bd064ede0ef6fda386f0543ad8292dc7201c2a5eb1df47830",
+     "Glob": "0fa27408bfa96848b533f53aa21a80816e61c8db99e3e7845e9e5ed75de0cc96",
+     "Grep": "9969d1219bb3a63e113aeebbff8d57d190c4732a3866c0f80f6696c1d298830d",
+     "ListAgents": "6018f11a10b32e3a3b4715fa482ea441a101fd4d611714a5c165ca653ab483b6",
+     "Read": "e8ab0edb614a376cb9b2339698a59a90f14616d69200f393b2fb559ef8909fb1",
+     "ReportFindings": "25e38b30f0ebcd2df532c540c63d9a049716f27732ec3849cccc3fcbc8eeda27",
+     "ScheduleWakeup": "be99643732b5b8512fb447720f11c6c040377d2731f16ea0d35eb2c6031827ac",
+     "Skill": "d382dce36efb4b8cc707c69a91a543b52110a51af145fb5362921fde5b4d662d",
+     "Workflow": "0c23aecadf646552a36658cb9dd3c97ec272f85e7c626029392bfdf7a541687c",
+     "Write": "8c510431918d1574d5d6d6a2f79c660f71c127a6ba5d83185ca86e8bf4150292"
+    }
+   }
+  },
+  {
+   "name": "s2-required",
+   "environment": {},
+   "mockTargetModel": "claude-opus-5-5",
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_b2_q1",
+      "name": "ToolSearch",
+      "input": {
+       "query": "+cron create"
+      }
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "observed": {
+    "launches": [
+     {
+      "argv": [
+       "-p",
+       "Search the tools.",
+       "--output-format",
+       "json"
+      ],
+      "exitCode": 0,
+      "stdout": [
+       {
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "num_turns": 2,
+        "result": "Done.",
+        "stop_reason": "end_turn",
+        "permission_denials": []
+       }
+      ],
+      "stderrUtf8": "",
+      "requests": [
+       {
+        "n": 1,
+        "model": "claude-opus-5-5",
+        "anthropicBeta": [
+         "claude-code-20250219",
+         "interleaved-thinking-2025-05-14",
+         "context-management-2025-06-27",
+         "per-turn-control-2026-07-01",
+         "mid-conversation-tool-changes-2026-07-01",
+         "thinking-token-count-2026-05-13",
+         "advanced-tool-use-2025-11-20",
+         "effort-2025-11-24"
+        ],
+        "toolCount": 14,
+        "tools": [
+         "Agent",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 2,
+        "messagesKeptFromTheRequestBefore": 0,
+        "newMessages": [
+         {
+          "index": 0,
+          "role": "user",
+          "content": [
+           {
+            "type": "text",
+            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
+           },
+           {
+            "type": "text",
+            "text": "Search the tools."
+           }
+          ]
+         },
+         {
+          "index": 1,
+          "role": "system",
+          "content": [
+           {
+            "type": "text",
+            "text": {
+             "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+             "length": 9202,
+             "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+             "paragraphs": 8,
+             "keptParagraphs": [
+              {
+               "paragraph": 2,
+               "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+              }
+             ]
+            },
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "n": 2,
+        "model": "claude-opus-5-5",
+        "toolCount": 17,
+        "tools": [
+         "Agent",
+         "Bash",
+         "CronCreate (defer_loading)",
+         "CronDelete (defer_loading)",
+         "CronList (defer_loading)",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 4,
+        "messagesKeptFromTheRequestBefore": 1,
+        "newMessages": [
+         {
+          "index": 1,
+          "role": "system",
+          "content": {
+           "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+           "length": 9202,
+           "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+           "paragraphs": 8,
+           "keptParagraphs": [
+            {
+             "paragraph": 2,
+             "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+            }
+           ]
+          }
+         },
+         {
+          "index": 2,
+          "role": "assistant",
+          "content": [
+           {
+            "type": "tool_use",
+            "id": "toolu_b2_q1",
+            "name": "ToolSearch",
+            "input": {
+             "query": "+cron create"
+            }
+           }
+          ]
+         },
+         {
+          "index": 3,
+          "role": "user",
+          "content": [
+           {
+            "type": "tool_result",
+            "tool_use_id": "toolu_b2_q1",
+            "content": [
+             {
+              "type": "tool_reference",
+              "tool_name": "CronCreate"
+             },
+             {
+              "type": "tool_reference",
+              "tool_name": "CronDelete"
+             },
+             {
+              "type": "tool_reference",
+              "tool_name": "CronList"
+             }
+            ]
+           },
+           {
+            "type": "text",
+            "text": "Tool loaded.",
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "definitions": {
+     "ToolSearch": {
+      "name": "ToolSearch",
+      "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in a message from the system. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "query": {
+         "description": "Query to find deferred tools. Use \"select:<tool_name>\" for direct selection, or keywords to search.",
+         "type": "string"
+        },
+        "max_results": {
+         "description": "Maximum number of results to return (default: 5)",
+         "default": 5,
+         "type": "number"
+        }
+       },
+       "required": [
+        "query"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "DeferredToolPlaceholder": {
+      "name": "DeferredToolPlaceholder",
+      "description": "Reserved placeholder that keeps deferred tool loading active; never call this tool.",
+      "input_schema": {
+       "type": "object",
+       "properties": {}
+      },
+      "defer_loading": true
+     },
+     "CronCreate": {
+      "name": "CronCreate",
+      "description": "Schedule a prompt to be enqueued at a future time. Use for both recurring schedules and one-shot reminders.\n\nUses standard 5-field cron in the user's local timezone: minute hour day-of-month month day-of-week. \"0 9 * * *\" means 9am local — no timezone conversion needed.\n\n## One-shot tasks (recurring: false)\n\nFor \"remind me at X\" or \"at <time>, do Y\" requests — fire once then auto-delete.\nPin minute/hour/day-of-month/month to specific values:\n  \"remind me at 2:30pm today to check the deploy\" → cron: \"30 14 <today_dom> <today_month> *\", recurring: false\n  \"tomorrow morning, run the smoke test\" → cron: \"57 8 <tomorrow_dom> <tomorrow_month> *\", recurring: false\n\n## Recurring jobs (recurring: true, the default)\n\nFor \"every N minutes\" / \"every hour\" / \"weekdays at 9am\" requests:\n  \"*/5 * * * *\" (every 5 min), \"0 * * * *\" (hourly), \"0 9 * * 1-5\" (weekdays at 9am local)\n\n## Avoid the :00 and :30 minute marks when the task allows it\n\nEvery user who asks for \"9am\" gets `0 9`, and every user who asks for \"hourly\" gets `0 *` — which means requests from across the planet land on the API at the same instant. When the user's request is approximate, pick a minute that is NOT 0 or 30:\n  \"every morning around 9\" → \"57 8 * * *\" or \"3 9 * * *\" (not \"0 9 * * *\")\n  \"hourly\" → \"7 * * * *\" (not \"0 * * * *\")\n  \"in an hour or so, remind me to...\" → pick whatever minute you land on, don't round\n\nOnly use minute 0 or 30 when the user names that exact time and clearly means it (\"at 9:00 sharp\", \"at half past\", coordinating with a meeting). When in doubt, nudge a few minutes early or late — the user will not notice, and the fleet will.\n\n## Durability\n\nBy default (durable: false) the job lives only in this Claude session — nothing is written to disk, and the job is gone when Claude exits. Pass durable: true to write to .claude/scheduled_tasks.json so the job survives restarts. If Claude Code can't tell which organization this session is signed in to, the job stays session-only even with durable: true. If the result says \"Session-only\" after durable: true, tell the user that the job won't survive restarts. Only use durable: true when the user explicitly asks for the task to persist (\"keep doing this every day\", \"set this up permanently\"). Most \"remind me in 5 minutes\" / \"check back in an hour\" requests should stay session-only.\n\n## Not for live watching\n\nCronCreate re-runs a prompt at fixed wall-clock intervals. To watch a log file, process, or command output and be notified the moment something changes, use the Monitor tool instead — Monitor streams events as they happen; cron polls on a schedule.\n\n## Runtime behavior\n\nJobs only fire while the REPL is idle (not mid-query). Durable jobs that were saved to .claude/scheduled_tasks.json survive session restarts — on the next launch signed in to the same organization they resume automatically. One-shot durable tasks that were missed while the REPL was closed are surfaced for catch-up. Session-only jobs die with the process. The scheduler shifts each job by a fixed per-job offset on top of whatever you pick: by default a recurring job runs up to 50% of its period late (max 30 min), and a one-shot job landing on :00 or :30 runs up to 90 s early. The result of this tool and of CronList gives each job's actual next run time: when you tell the user when a job will run, give that time, not the minute in the cron expression. Picking an off-minute is still the bigger lever.\n\nRecurring tasks auto-expire after 30 days — they fire one final time, with a note that it is their last run, then are deleted. This bounds session lifetime. Tell the user about the 30-day limit when scheduling recurring jobs.\n\nReturns a job ID you can pass to CronDelete.",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "cron": {
+         "description": "Standard 5-field cron expression in local time: \"M H DoM Mon DoW\" (e.g. \"*/5 * * * *\" = every 5 minutes, \"30 14 28 2 *\" = Feb 28 at 2:30pm local once).",
+         "type": "string"
+        },
+        "prompt": {
+         "description": "The prompt to enqueue at each fire time.",
+         "type": "string"
+        },
+        "recurring": {
+         "description": "true (default) = fire on every cron match until deleted or auto-expired after 30 days. false = fire once at the next match, then auto-delete. Use false for \"remind me at X\" one-shot requests with pinned minute/hour/dom/month.",
+         "type": "boolean"
+        },
+        "durable": {
+         "description": "true = persist to .claude/scheduled_tasks.json and survive restarts (the result says Session-only if the job could not be saved). false (default) = in-memory only, dies when this Claude session ends. Use true only when the user asks the task to survive across sessions.",
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "cron",
+        "prompt"
+       ],
+       "additionalProperties": false
+      },
+      "defer_loading": true
+     },
+     "CronDelete": {
+      "name": "CronDelete",
+      "description": "Cancel a cron job previously scheduled with CronCreate. Removes it from .claude/scheduled_tasks.json (durable jobs) or the in-memory session store (session-only jobs).",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "id": {
+         "description": "Job ID returned by CronCreate.",
+         "type": "string"
+        }
+       },
+       "required": [
+        "id"
+       ],
+       "additionalProperties": false
+      },
+      "defer_loading": true
+     },
+     "CronList": {
+      "name": "CronList",
+      "description": "List all cron jobs scheduled via CronCreate, both durable (.claude/scheduled_tasks.json) and session-only.",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {},
+       "additionalProperties": false
+      },
+      "defer_loading": true
+     }
+    },
+    "otherDefinitionsSha256": {
+     "Agent": "6df81d0a12394f8e52738aa02122f30df6f04f2ad1847b604844429c635e4e5d",
+     "Bash": "bbad6f355c2b3614d07c7d0f64e3d53760d7200912409fe25e70af54cf28d38b",
+     "Edit": "5cc2775d29fe278bd064ede0ef6fda386f0543ad8292dc7201c2a5eb1df47830",
+     "Glob": "0fa27408bfa96848b533f53aa21a80816e61c8db99e3e7845e9e5ed75de0cc96",
+     "Grep": "9969d1219bb3a63e113aeebbff8d57d190c4732a3866c0f80f6696c1d298830d",
+     "ListAgents": "6018f11a10b32e3a3b4715fa482ea441a101fd4d611714a5c165ca653ab483b6",
+     "Read": "e8ab0edb614a376cb9b2339698a59a90f14616d69200f393b2fb559ef8909fb1",
+     "ReportFindings": "25e38b30f0ebcd2df532c540c63d9a049716f27732ec3849cccc3fcbc8eeda27",
+     "ScheduleWakeup": "be99643732b5b8512fb447720f11c6c040377d2731f16ea0d35eb2c6031827ac",
+     "Skill": "d382dce36efb4b8cc707c69a91a543b52110a51af145fb5362921fde5b4d662d",
+     "Workflow": "0c23aecadf646552a36658cb9dd3c97ec272f85e7c626029392bfdf7a541687c",
+     "Write": "8c510431918d1574d5d6d6a2f79c660f71c127a6ba5d83185ca86e8bf4150292"
+    }
+   }
+  },
+  {
+   "name": "s2-required-miss",
+   "environment": {},
+   "mockTargetModel": "claude-opus-5-5",
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_b2_q1",
+      "name": "ToolSearch",
+      "input": {
+       "query": "+zebra create"
+      }
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "observed": {
+    "launches": [
+     {
+      "argv": [
+       "-p",
+       "Search the tools.",
+       "--output-format",
+       "json"
+      ],
+      "exitCode": 0,
+      "stdout": [
+       {
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "num_turns": 2,
+        "result": "Done.",
+        "stop_reason": "end_turn",
+        "permission_denials": []
+       }
+      ],
+      "stderrUtf8": "",
+      "requests": [
+       {
+        "n": 1,
+        "model": "claude-opus-5-5",
+        "anthropicBeta": [
+         "claude-code-20250219",
+         "interleaved-thinking-2025-05-14",
+         "context-management-2025-06-27",
+         "per-turn-control-2026-07-01",
+         "mid-conversation-tool-changes-2026-07-01",
+         "thinking-token-count-2026-05-13",
+         "advanced-tool-use-2025-11-20",
+         "effort-2025-11-24"
+        ],
+        "toolCount": 14,
+        "tools": [
+         "Agent",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 2,
+        "messagesKeptFromTheRequestBefore": 0,
+        "newMessages": [
+         {
+          "index": 0,
+          "role": "user",
+          "content": [
+           {
+            "type": "text",
+            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
+           },
+           {
+            "type": "text",
+            "text": "Search the tools."
+           }
+          ]
+         },
+         {
+          "index": 1,
+          "role": "system",
+          "content": [
+           {
+            "type": "text",
+            "text": {
+             "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+             "length": 9202,
+             "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+             "paragraphs": 8,
+             "keptParagraphs": [
+              {
+               "paragraph": 2,
+               "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+              }
+             ]
+            },
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "n": 2,
+        "model": "claude-opus-5-5",
+        "toolCount": 14,
+        "tools": "as in the request before",
+        "messageCount": 4,
+        "messagesKeptFromTheRequestBefore": 1,
+        "newMessages": [
+         {
+          "index": 1,
+          "role": "system",
+          "content": {
+           "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+           "length": 9202,
+           "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+           "paragraphs": 8,
+           "keptParagraphs": [
+            {
+             "paragraph": 2,
+             "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+            }
+           ]
+          }
+         },
+         {
+          "index": 2,
+          "role": "assistant",
+          "content": [
+           {
+            "type": "tool_use",
+            "id": "toolu_b2_q1",
+            "name": "ToolSearch",
+            "input": {
+             "query": "+zebra create"
+            }
+           }
+          ]
+         },
+         {
+          "index": 3,
+          "role": "user",
+          "content": [
+           {
+            "type": "tool_result",
+            "tool_use_id": "toolu_b2_q1",
+            "content": "No matching deferred tools found",
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "definitions": {
+     "ToolSearch": {
+      "name": "ToolSearch",
+      "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in a message from the system. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "query": {
+         "description": "Query to find deferred tools. Use \"select:<tool_name>\" for direct selection, or keywords to search.",
+         "type": "string"
+        },
+        "max_results": {
+         "description": "Maximum number of results to return (default: 5)",
+         "default": 5,
+         "type": "number"
+        }
+       },
+       "required": [
+        "query"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "DeferredToolPlaceholder": {
+      "name": "DeferredToolPlaceholder",
+      "description": "Reserved placeholder that keeps deferred tool loading active; never call this tool.",
+      "input_schema": {
+       "type": "object",
+       "properties": {}
+      },
+      "defer_loading": true
+     }
+    },
+    "otherDefinitionsSha256": {
+     "Agent": "6df81d0a12394f8e52738aa02122f30df6f04f2ad1847b604844429c635e4e5d",
+     "Bash": "bbad6f355c2b3614d07c7d0f64e3d53760d7200912409fe25e70af54cf28d38b",
+     "Edit": "5cc2775d29fe278bd064ede0ef6fda386f0543ad8292dc7201c2a5eb1df47830",
+     "Glob": "0fa27408bfa96848b533f53aa21a80816e61c8db99e3e7845e9e5ed75de0cc96",
+     "Grep": "9969d1219bb3a63e113aeebbff8d57d190c4732a3866c0f80f6696c1d298830d",
+     "ListAgents": "6018f11a10b32e3a3b4715fa482ea441a101fd4d611714a5c165ca653ab483b6",
+     "Read": "e8ab0edb614a376cb9b2339698a59a90f14616d69200f393b2fb559ef8909fb1",
+     "ReportFindings": "25e38b30f0ebcd2df532c540c63d9a049716f27732ec3849cccc3fcbc8eeda27",
+     "ScheduleWakeup": "be99643732b5b8512fb447720f11c6c040377d2731f16ea0d35eb2c6031827ac",
+     "Skill": "d382dce36efb4b8cc707c69a91a543b52110a51af145fb5362921fde5b4d662d",
+     "Workflow": "0c23aecadf646552a36658cb9dd3c97ec272f85e7c626029392bfdf7a541687c",
+     "Write": "8c510431918d1574d5d6d6a2f79c660f71c127a6ba5d83185ca86e8bf4150292"
+    }
+   }
+  },
+  {
+   "name": "s2-bare-name",
+   "environment": {},
+   "mockTargetModel": "claude-opus-5-5",
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_b2_q1",
+      "name": "ToolSearch",
+      "input": {
+       "query": "webfetch"
+      }
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "observed": {
+    "launches": [
+     {
+      "argv": [
+       "-p",
+       "Search the tools.",
+       "--output-format",
+       "json"
+      ],
+      "exitCode": 0,
+      "stdout": [
+       {
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "num_turns": 2,
+        "result": "Done.",
+        "stop_reason": "end_turn",
+        "permission_denials": []
+       }
+      ],
+      "stderrUtf8": "",
+      "requests": [
+       {
+        "n": 1,
+        "model": "claude-opus-5-5",
+        "anthropicBeta": [
+         "claude-code-20250219",
+         "interleaved-thinking-2025-05-14",
+         "context-management-2025-06-27",
+         "per-turn-control-2026-07-01",
+         "mid-conversation-tool-changes-2026-07-01",
+         "thinking-token-count-2026-05-13",
+         "advanced-tool-use-2025-11-20",
+         "effort-2025-11-24"
+        ],
+        "toolCount": 14,
+        "tools": [
+         "Agent",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 2,
+        "messagesKeptFromTheRequestBefore": 0,
+        "newMessages": [
+         {
+          "index": 0,
+          "role": "user",
+          "content": [
+           {
+            "type": "text",
+            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
+           },
+           {
+            "type": "text",
+            "text": "Search the tools."
+           }
+          ]
+         },
+         {
+          "index": 1,
+          "role": "system",
+          "content": [
+           {
+            "type": "text",
+            "text": {
+             "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+             "length": 9202,
+             "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+             "paragraphs": 8,
+             "keptParagraphs": [
+              {
+               "paragraph": 2,
+               "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+              }
+             ]
+            },
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "n": 2,
+        "model": "claude-opus-5-5",
+        "toolCount": 15,
+        "tools": [
+         "Agent",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "WebFetch (defer_loading)",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 4,
+        "messagesKeptFromTheRequestBefore": 1,
+        "newMessages": [
+         {
+          "index": 1,
+          "role": "system",
+          "content": {
+           "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+           "length": 9202,
+           "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+           "paragraphs": 8,
+           "keptParagraphs": [
+            {
+             "paragraph": 2,
+             "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+            }
+           ]
+          }
+         },
+         {
+          "index": 2,
+          "role": "assistant",
+          "content": [
+           {
+            "type": "tool_use",
+            "id": "toolu_b2_q1",
+            "name": "ToolSearch",
+            "input": {
+             "query": "webfetch"
+            }
+           }
+          ]
+         },
+         {
+          "index": 3,
+          "role": "user",
+          "content": [
+           {
+            "type": "tool_result",
+            "tool_use_id": "toolu_b2_q1",
+            "content": [
+             {
+              "type": "tool_reference",
+              "tool_name": "WebFetch"
+             }
+            ]
+           },
+           {
+            "type": "text",
+            "text": "Tool loaded.",
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "definitions": {
+     "ToolSearch": {
+      "name": "ToolSearch",
+      "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in a message from the system. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "query": {
+         "description": "Query to find deferred tools. Use \"select:<tool_name>\" for direct selection, or keywords to search.",
+         "type": "string"
+        },
+        "max_results": {
+         "description": "Maximum number of results to return (default: 5)",
+         "default": 5,
+         "type": "number"
+        }
+       },
+       "required": [
+        "query"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "DeferredToolPlaceholder": {
+      "name": "DeferredToolPlaceholder",
+      "description": "Reserved placeholder that keeps deferred tool loading active; never call this tool.",
+      "input_schema": {
+       "type": "object",
+       "properties": {}
+      },
+      "defer_loading": true
+     },
+     "WebFetch": {
+      "name": "WebFetch",
+      "description": "Fetches a URL, converts the page to markdown, and answers `prompt` against it using a small fast model.\n\n- Fails on authenticated/private URLs — use an authenticated MCP tool or `gh` for those instead.\n- Fails on localhost and other hostnames without a dot; for a local server, use curl via Bash.\n- HTTP is upgraded to HTTPS. Cross-host redirects are returned to you rather than followed; call again with the redirect URL.\n- Responses are cached for 15 minutes per URL.",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "url": {
+         "description": "The URL to fetch content from",
+         "type": "string",
+         "format": "uri"
+        },
+        "prompt": {
+         "description": "The prompt to run on the fetched content",
+         "type": "string"
+        },
+        "offset": {
+         "description": "Character position in the page text to start reading from. Use it to read on through a page too long for one call, with the value the previous result gave.",
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 9007199254740991
+        }
+       },
+       "required": [
+        "url",
+        "prompt"
+       ],
+       "additionalProperties": false
+      },
+      "defer_loading": true
+     }
+    },
+    "otherDefinitionsSha256": {
+     "Agent": "6df81d0a12394f8e52738aa02122f30df6f04f2ad1847b604844429c635e4e5d",
+     "Bash": "bbad6f355c2b3614d07c7d0f64e3d53760d7200912409fe25e70af54cf28d38b",
+     "Edit": "5cc2775d29fe278bd064ede0ef6fda386f0543ad8292dc7201c2a5eb1df47830",
+     "Glob": "0fa27408bfa96848b533f53aa21a80816e61c8db99e3e7845e9e5ed75de0cc96",
+     "Grep": "9969d1219bb3a63e113aeebbff8d57d190c4732a3866c0f80f6696c1d298830d",
+     "ListAgents": "6018f11a10b32e3a3b4715fa482ea441a101fd4d611714a5c165ca653ab483b6",
+     "Read": "e8ab0edb614a376cb9b2339698a59a90f14616d69200f393b2fb559ef8909fb1",
+     "ReportFindings": "25e38b30f0ebcd2df532c540c63d9a049716f27732ec3849cccc3fcbc8eeda27",
+     "ScheduleWakeup": "be99643732b5b8512fb447720f11c6c040377d2731f16ea0d35eb2c6031827ac",
+     "Skill": "d382dce36efb4b8cc707c69a91a543b52110a51af145fb5362921fde5b4d662d",
+     "Workflow": "0c23aecadf646552a36658cb9dd3c97ec272f85e7c626029392bfdf7a541687c",
+     "Write": "8c510431918d1574d5d6d6a2f79c660f71c127a6ba5d83185ca86e8bf4150292"
+    }
+   }
+  },
+  {
+   "name": "s2-select-mixed-case",
+   "environment": {},
+   "mockTargetModel": "claude-opus-5-5",
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_b2_q1",
+      "name": "ToolSearch",
+      "input": {
+       "query": "SeLeCt:WebFetch, notebookedit ,NotebookEdit"
+      }
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "observed": {
+    "launches": [
+     {
+      "argv": [
+       "-p",
+       "Search the tools.",
+       "--output-format",
+       "json"
+      ],
+      "exitCode": 0,
+      "stdout": [
+       {
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "num_turns": 2,
+        "result": "Done.",
+        "stop_reason": "end_turn",
+        "permission_denials": []
+       }
+      ],
+      "stderrUtf8": "",
+      "requests": [
+       {
+        "n": 1,
+        "model": "claude-opus-5-5",
+        "anthropicBeta": [
+         "claude-code-20250219",
+         "interleaved-thinking-2025-05-14",
+         "context-management-2025-06-27",
+         "per-turn-control-2026-07-01",
+         "mid-conversation-tool-changes-2026-07-01",
+         "thinking-token-count-2026-05-13",
+         "advanced-tool-use-2025-11-20",
+         "effort-2025-11-24"
+        ],
+        "toolCount": 14,
+        "tools": [
+         "Agent",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 2,
+        "messagesKeptFromTheRequestBefore": 0,
+        "newMessages": [
+         {
+          "index": 0,
+          "role": "user",
+          "content": [
+           {
+            "type": "text",
+            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
+           },
+           {
+            "type": "text",
+            "text": "Search the tools."
+           }
+          ]
+         },
+         {
+          "index": 1,
+          "role": "system",
+          "content": [
+           {
+            "type": "text",
+            "text": {
+             "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+             "length": 9202,
+             "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+             "paragraphs": 8,
+             "keptParagraphs": [
+              {
+               "paragraph": 2,
+               "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+              }
+             ]
+            },
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "n": 2,
+        "model": "claude-opus-5-5",
+        "toolCount": 16,
+        "tools": [
+         "Agent",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "NotebookEdit (defer_loading)",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "WebFetch (defer_loading)",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 4,
+        "messagesKeptFromTheRequestBefore": 1,
+        "newMessages": [
+         {
+          "index": 1,
+          "role": "system",
+          "content": {
+           "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+           "length": 9202,
+           "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+           "paragraphs": 8,
+           "keptParagraphs": [
+            {
+             "paragraph": 2,
+             "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+            }
+           ]
+          }
+         },
+         {
+          "index": 2,
+          "role": "assistant",
+          "content": [
+           {
+            "type": "tool_use",
+            "id": "toolu_b2_q1",
+            "name": "ToolSearch",
+            "input": {
+             "query": "SeLeCt:WebFetch, notebookedit ,NotebookEdit"
+            }
+           }
+          ]
+         },
+         {
+          "index": 3,
+          "role": "user",
+          "content": [
+           {
+            "type": "tool_result",
+            "tool_use_id": "toolu_b2_q1",
+            "content": [
+             {
+              "type": "tool_reference",
+              "tool_name": "WebFetch"
+             },
+             {
+              "type": "tool_reference",
+              "tool_name": "NotebookEdit"
+             }
+            ]
+           },
+           {
+            "type": "text",
+            "text": "Tool loaded.",
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "definitions": {
+     "ToolSearch": {
+      "name": "ToolSearch",
+      "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in a message from the system. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "query": {
+         "description": "Query to find deferred tools. Use \"select:<tool_name>\" for direct selection, or keywords to search.",
+         "type": "string"
+        },
+        "max_results": {
+         "description": "Maximum number of results to return (default: 5)",
+         "default": 5,
+         "type": "number"
+        }
+       },
+       "required": [
+        "query"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "DeferredToolPlaceholder": {
+      "name": "DeferredToolPlaceholder",
+      "description": "Reserved placeholder that keeps deferred tool loading active; never call this tool.",
+      "input_schema": {
+       "type": "object",
+       "properties": {}
+      },
+      "defer_loading": true
+     },
+     "NotebookEdit": {
+      "name": "NotebookEdit",
+      "description": "Replaces, inserts, or deletes a single cell in a Jupyter notebook (.ipynb file).\n\nUsage:\n- You must use the Read tool on the notebook in this conversation before editing — this tool will fail otherwise.\n- `notebook_path` must be an absolute path.\n- `cell_id` is the `id` attribute shown in the Read tool's `<cell id=\"...\">` output. It is required for `replace` and `delete`.\n- `edit_mode` defaults to `replace`. Use `insert` to add a new cell after the cell with the given `cell_id` (or at the beginning of the notebook if `cell_id` is omitted) — `cell_type` is required when inserting. Use `delete` to remove the cell.",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "notebook_path": {
+         "description": "The absolute path to the Jupyter notebook file to edit (must be absolute, not relative)",
+         "type": "string"
+        },
+        "cell_id": {
+         "description": "The ID of the cell to edit. When inserting a new cell, the new cell will be inserted after the cell with this ID, or at the beginning if not specified.",
+         "type": "string"
+        },
+        "new_source": {
+         "description": "The new source for the cell",
+         "type": "string"
+        },
+        "cell_type": {
+         "description": "The type of the cell (code or markdown). If not specified, it defaults to the current cell type. If using edit_mode=insert, this is required.",
+         "type": "string",
+         "enum": [
+          "code",
+          "markdown"
+         ]
+        },
+        "edit_mode": {
+         "description": "The type of edit to make (replace, insert, delete). Defaults to replace.",
+         "type": "string",
+         "enum": [
+          "replace",
+          "insert",
+          "delete"
+         ]
+        }
+       },
+       "required": [
+        "notebook_path",
+        "new_source"
+       ],
+       "additionalProperties": false
+      },
+      "defer_loading": true
+     },
+     "WebFetch": {
+      "name": "WebFetch",
+      "description": "Fetches a URL, converts the page to markdown, and answers `prompt` against it using a small fast model.\n\n- Fails on authenticated/private URLs — use an authenticated MCP tool or `gh` for those instead.\n- Fails on localhost and other hostnames without a dot; for a local server, use curl via Bash.\n- HTTP is upgraded to HTTPS. Cross-host redirects are returned to you rather than followed; call again with the redirect URL.\n- Responses are cached for 15 minutes per URL.",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "url": {
+         "description": "The URL to fetch content from",
+         "type": "string",
+         "format": "uri"
+        },
+        "prompt": {
+         "description": "The prompt to run on the fetched content",
+         "type": "string"
+        },
+        "offset": {
+         "description": "Character position in the page text to start reading from. Use it to read on through a page too long for one call, with the value the previous result gave.",
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 9007199254740991
+        }
+       },
+       "required": [
+        "url",
+        "prompt"
+       ],
+       "additionalProperties": false
+      },
+      "defer_loading": true
+     }
+    },
+    "otherDefinitionsSha256": {
+     "Agent": "6df81d0a12394f8e52738aa02122f30df6f04f2ad1847b604844429c635e4e5d",
+     "Bash": "bbad6f355c2b3614d07c7d0f64e3d53760d7200912409fe25e70af54cf28d38b",
+     "Edit": "5cc2775d29fe278bd064ede0ef6fda386f0543ad8292dc7201c2a5eb1df47830",
+     "Glob": "0fa27408bfa96848b533f53aa21a80816e61c8db99e3e7845e9e5ed75de0cc96",
+     "Grep": "9969d1219bb3a63e113aeebbff8d57d190c4732a3866c0f80f6696c1d298830d",
+     "ListAgents": "6018f11a10b32e3a3b4715fa482ea441a101fd4d611714a5c165ca653ab483b6",
+     "Read": "e8ab0edb614a376cb9b2339698a59a90f14616d69200f393b2fb559ef8909fb1",
+     "ReportFindings": "25e38b30f0ebcd2df532c540c63d9a049716f27732ec3849cccc3fcbc8eeda27",
+     "ScheduleWakeup": "be99643732b5b8512fb447720f11c6c040377d2731f16ea0d35eb2c6031827ac",
+     "Skill": "d382dce36efb4b8cc707c69a91a543b52110a51af145fb5362921fde5b4d662d",
+     "Workflow": "0c23aecadf646552a36658cb9dd3c97ec272f85e7c626029392bfdf7a541687c",
+     "Write": "8c510431918d1574d5d6d6a2f79c660f71c127a6ba5d83185ca86e8bf4150292"
+    }
+   }
+  },
+  {
+   "name": "s2-empty",
+   "environment": {},
+   "mockTargetModel": "claude-opus-5-5",
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_b2_q1",
+      "name": "ToolSearch",
+      "input": {
+       "query": ""
+      }
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "observed": {
+    "launches": [
+     {
+      "argv": [
+       "-p",
+       "Search the tools.",
+       "--output-format",
+       "json"
+      ],
+      "exitCode": 0,
+      "stdout": [
+       {
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "num_turns": 2,
+        "result": "Done.",
+        "stop_reason": "end_turn",
+        "permission_denials": []
+       }
+      ],
+      "stderrUtf8": "",
+      "requests": [
+       {
+        "n": 1,
+        "model": "claude-opus-5-5",
+        "anthropicBeta": [
+         "claude-code-20250219",
+         "interleaved-thinking-2025-05-14",
+         "context-management-2025-06-27",
+         "per-turn-control-2026-07-01",
+         "mid-conversation-tool-changes-2026-07-01",
+         "thinking-token-count-2026-05-13",
+         "advanced-tool-use-2025-11-20",
+         "effort-2025-11-24"
+        ],
+        "toolCount": 14,
+        "tools": [
+         "Agent",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 2,
+        "messagesKeptFromTheRequestBefore": 0,
+        "newMessages": [
+         {
+          "index": 0,
+          "role": "user",
+          "content": [
+           {
+            "type": "text",
+            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
+           },
+           {
+            "type": "text",
+            "text": "Search the tools."
+           }
+          ]
+         },
+         {
+          "index": 1,
+          "role": "system",
+          "content": [
+           {
+            "type": "text",
+            "text": {
+             "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+             "length": 9202,
+             "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+             "paragraphs": 8,
+             "keptParagraphs": [
+              {
+               "paragraph": 2,
+               "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+              }
+             ]
+            },
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "n": 2,
+        "model": "claude-opus-5-5",
+        "toolCount": 14,
+        "tools": "as in the request before",
+        "messageCount": 4,
+        "messagesKeptFromTheRequestBefore": 1,
+        "newMessages": [
+         {
+          "index": 1,
+          "role": "system",
+          "content": {
+           "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+           "length": 9202,
+           "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+           "paragraphs": 8,
+           "keptParagraphs": [
+            {
+             "paragraph": 2,
+             "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+            }
+           ]
+          }
+         },
+         {
+          "index": 2,
+          "role": "assistant",
+          "content": [
+           {
+            "type": "tool_use",
+            "id": "toolu_b2_q1",
+            "name": "ToolSearch",
+            "input": {
+             "query": ""
+            }
+           }
+          ]
+         },
+         {
+          "index": 3,
+          "role": "user",
+          "content": [
+           {
+            "type": "tool_result",
+            "tool_use_id": "toolu_b2_q1",
+            "content": "No matching deferred tools found",
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "definitions": {
+     "ToolSearch": {
+      "name": "ToolSearch",
+      "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in a message from the system. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "query": {
+         "description": "Query to find deferred tools. Use \"select:<tool_name>\" for direct selection, or keywords to search.",
+         "type": "string"
+        },
+        "max_results": {
+         "description": "Maximum number of results to return (default: 5)",
+         "default": 5,
+         "type": "number"
+        }
+       },
+       "required": [
+        "query"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "DeferredToolPlaceholder": {
+      "name": "DeferredToolPlaceholder",
+      "description": "Reserved placeholder that keeps deferred tool loading active; never call this tool.",
+      "input_schema": {
+       "type": "object",
+       "properties": {}
+      },
+      "defer_loading": true
+     }
+    },
+    "otherDefinitionsSha256": {
+     "Agent": "6df81d0a12394f8e52738aa02122f30df6f04f2ad1847b604844429c635e4e5d",
+     "Bash": "bbad6f355c2b3614d07c7d0f64e3d53760d7200912409fe25e70af54cf28d38b",
+     "Edit": "5cc2775d29fe278bd064ede0ef6fda386f0543ad8292dc7201c2a5eb1df47830",
+     "Glob": "0fa27408bfa96848b533f53aa21a80816e61c8db99e3e7845e9e5ed75de0cc96",
+     "Grep": "9969d1219bb3a63e113aeebbff8d57d190c4732a3866c0f80f6696c1d298830d",
+     "ListAgents": "6018f11a10b32e3a3b4715fa482ea441a101fd4d611714a5c165ca653ab483b6",
+     "Read": "e8ab0edb614a376cb9b2339698a59a90f14616d69200f393b2fb559ef8909fb1",
+     "ReportFindings": "25e38b30f0ebcd2df532c540c63d9a049716f27732ec3849cccc3fcbc8eeda27",
+     "ScheduleWakeup": "be99643732b5b8512fb447720f11c6c040377d2731f16ea0d35eb2c6031827ac",
+     "Skill": "d382dce36efb4b8cc707c69a91a543b52110a51af145fb5362921fde5b4d662d",
+     "Workflow": "0c23aecadf646552a36658cb9dd3c97ec272f85e7c626029392bfdf7a541687c",
+     "Write": "8c510431918d1574d5d6d6a2f79c660f71c127a6ba5d83185ca86e8bf4150292"
+    }
+   }
+  },
+  {
+   "name": "s2-max-omitted",
+   "environment": {},
+   "mockTargetModel": "claude-opus-5-5",
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_b2_q1",
+      "name": "ToolSearch",
+      "input": {
+       "query": "cron"
+      }
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "observed": {
+    "launches": [
+     {
+      "argv": [
+       "-p",
+       "Search the tools.",
+       "--output-format",
+       "json"
+      ],
+      "exitCode": 0,
+      "stdout": [
+       {
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "num_turns": 2,
+        "result": "Done.",
+        "stop_reason": "end_turn",
+        "permission_denials": []
+       }
+      ],
+      "stderrUtf8": "",
+      "requests": [
+       {
+        "n": 1,
+        "model": "claude-opus-5-5",
+        "anthropicBeta": [
+         "claude-code-20250219",
+         "interleaved-thinking-2025-05-14",
+         "context-management-2025-06-27",
+         "per-turn-control-2026-07-01",
+         "mid-conversation-tool-changes-2026-07-01",
+         "thinking-token-count-2026-05-13",
+         "advanced-tool-use-2025-11-20",
+         "effort-2025-11-24"
+        ],
+        "toolCount": 14,
+        "tools": [
+         "Agent",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 2,
+        "messagesKeptFromTheRequestBefore": 0,
+        "newMessages": [
+         {
+          "index": 0,
+          "role": "user",
+          "content": [
+           {
+            "type": "text",
+            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
+           },
+           {
+            "type": "text",
+            "text": "Search the tools."
+           }
+          ]
+         },
+         {
+          "index": 1,
+          "role": "system",
+          "content": [
+           {
+            "type": "text",
+            "text": {
+             "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+             "length": 9202,
+             "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+             "paragraphs": 8,
+             "keptParagraphs": [
+              {
+               "paragraph": 2,
+               "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+              }
+             ]
+            },
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "n": 2,
+        "model": "claude-opus-5-5",
+        "toolCount": 17,
+        "tools": [
+         "Agent",
+         "Bash",
+         "CronCreate (defer_loading)",
+         "CronDelete (defer_loading)",
+         "CronList (defer_loading)",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 4,
+        "messagesKeptFromTheRequestBefore": 1,
+        "newMessages": [
+         {
+          "index": 1,
+          "role": "system",
+          "content": {
+           "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+           "length": 9202,
+           "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+           "paragraphs": 8,
+           "keptParagraphs": [
+            {
+             "paragraph": 2,
+             "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+            }
+           ]
+          }
+         },
+         {
+          "index": 2,
+          "role": "assistant",
+          "content": [
+           {
+            "type": "tool_use",
+            "id": "toolu_b2_q1",
+            "name": "ToolSearch",
+            "input": {
+             "query": "cron"
+            }
+           }
+          ]
+         },
+         {
+          "index": 3,
+          "role": "user",
+          "content": [
+           {
+            "type": "tool_result",
+            "tool_use_id": "toolu_b2_q1",
+            "content": [
+             {
+              "type": "tool_reference",
+              "tool_name": "CronDelete"
+             },
+             {
+              "type": "tool_reference",
+              "tool_name": "CronList"
+             },
+             {
+              "type": "tool_reference",
+              "tool_name": "CronCreate"
+             }
+            ]
+           },
+           {
+            "type": "text",
+            "text": "Tool loaded.",
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "definitions": {
+     "ToolSearch": {
+      "name": "ToolSearch",
+      "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in a message from the system. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "query": {
+         "description": "Query to find deferred tools. Use \"select:<tool_name>\" for direct selection, or keywords to search.",
+         "type": "string"
+        },
+        "max_results": {
+         "description": "Maximum number of results to return (default: 5)",
+         "default": 5,
+         "type": "number"
+        }
+       },
+       "required": [
+        "query"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "DeferredToolPlaceholder": {
+      "name": "DeferredToolPlaceholder",
+      "description": "Reserved placeholder that keeps deferred tool loading active; never call this tool.",
+      "input_schema": {
+       "type": "object",
+       "properties": {}
+      },
+      "defer_loading": true
+     },
+     "CronCreate": {
+      "name": "CronCreate",
+      "description": "Schedule a prompt to be enqueued at a future time. Use for both recurring schedules and one-shot reminders.\n\nUses standard 5-field cron in the user's local timezone: minute hour day-of-month month day-of-week. \"0 9 * * *\" means 9am local — no timezone conversion needed.\n\n## One-shot tasks (recurring: false)\n\nFor \"remind me at X\" or \"at <time>, do Y\" requests — fire once then auto-delete.\nPin minute/hour/day-of-month/month to specific values:\n  \"remind me at 2:30pm today to check the deploy\" → cron: \"30 14 <today_dom> <today_month> *\", recurring: false\n  \"tomorrow morning, run the smoke test\" → cron: \"57 8 <tomorrow_dom> <tomorrow_month> *\", recurring: false\n\n## Recurring jobs (recurring: true, the default)\n\nFor \"every N minutes\" / \"every hour\" / \"weekdays at 9am\" requests:\n  \"*/5 * * * *\" (every 5 min), \"0 * * * *\" (hourly), \"0 9 * * 1-5\" (weekdays at 9am local)\n\n## Avoid the :00 and :30 minute marks when the task allows it\n\nEvery user who asks for \"9am\" gets `0 9`, and every user who asks for \"hourly\" gets `0 *` — which means requests from across the planet land on the API at the same instant. When the user's request is approximate, pick a minute that is NOT 0 or 30:\n  \"every morning around 9\" → \"57 8 * * *\" or \"3 9 * * *\" (not \"0 9 * * *\")\n  \"hourly\" → \"7 * * * *\" (not \"0 * * * *\")\n  \"in an hour or so, remind me to...\" → pick whatever minute you land on, don't round\n\nOnly use minute 0 or 30 when the user names that exact time and clearly means it (\"at 9:00 sharp\", \"at half past\", coordinating with a meeting). When in doubt, nudge a few minutes early or late — the user will not notice, and the fleet will.\n\n## Durability\n\nBy default (durable: false) the job lives only in this Claude session — nothing is written to disk, and the job is gone when Claude exits. Pass durable: true to write to .claude/scheduled_tasks.json so the job survives restarts. If Claude Code can't tell which organization this session is signed in to, the job stays session-only even with durable: true. If the result says \"Session-only\" after durable: true, tell the user that the job won't survive restarts. Only use durable: true when the user explicitly asks for the task to persist (\"keep doing this every day\", \"set this up permanently\"). Most \"remind me in 5 minutes\" / \"check back in an hour\" requests should stay session-only.\n\n## Not for live watching\n\nCronCreate re-runs a prompt at fixed wall-clock intervals. To watch a log file, process, or command output and be notified the moment something changes, use the Monitor tool instead — Monitor streams events as they happen; cron polls on a schedule.\n\n## Runtime behavior\n\nJobs only fire while the REPL is idle (not mid-query). Durable jobs that were saved to .claude/scheduled_tasks.json survive session restarts — on the next launch signed in to the same organization they resume automatically. One-shot durable tasks that were missed while the REPL was closed are surfaced for catch-up. Session-only jobs die with the process. The scheduler shifts each job by a fixed per-job offset on top of whatever you pick: by default a recurring job runs up to 50% of its period late (max 30 min), and a one-shot job landing on :00 or :30 runs up to 90 s early. The result of this tool and of CronList gives each job's actual next run time: when you tell the user when a job will run, give that time, not the minute in the cron expression. Picking an off-minute is still the bigger lever.\n\nRecurring tasks auto-expire after 30 days — they fire one final time, with a note that it is their last run, then are deleted. This bounds session lifetime. Tell the user about the 30-day limit when scheduling recurring jobs.\n\nReturns a job ID you can pass to CronDelete.",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "cron": {
+         "description": "Standard 5-field cron expression in local time: \"M H DoM Mon DoW\" (e.g. \"*/5 * * * *\" = every 5 minutes, \"30 14 28 2 *\" = Feb 28 at 2:30pm local once).",
+         "type": "string"
+        },
+        "prompt": {
+         "description": "The prompt to enqueue at each fire time.",
+         "type": "string"
+        },
+        "recurring": {
+         "description": "true (default) = fire on every cron match until deleted or auto-expired after 30 days. false = fire once at the next match, then auto-delete. Use false for \"remind me at X\" one-shot requests with pinned minute/hour/dom/month.",
+         "type": "boolean"
+        },
+        "durable": {
+         "description": "true = persist to .claude/scheduled_tasks.json and survive restarts (the result says Session-only if the job could not be saved). false (default) = in-memory only, dies when this Claude session ends. Use true only when the user asks the task to survive across sessions.",
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "cron",
+        "prompt"
+       ],
+       "additionalProperties": false
+      },
+      "defer_loading": true
+     },
+     "CronDelete": {
+      "name": "CronDelete",
+      "description": "Cancel a cron job previously scheduled with CronCreate. Removes it from .claude/scheduled_tasks.json (durable jobs) or the in-memory session store (session-only jobs).",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "id": {
+         "description": "Job ID returned by CronCreate.",
+         "type": "string"
+        }
+       },
+       "required": [
+        "id"
+       ],
+       "additionalProperties": false
+      },
+      "defer_loading": true
+     },
+     "CronList": {
+      "name": "CronList",
+      "description": "List all cron jobs scheduled via CronCreate, both durable (.claude/scheduled_tasks.json) and session-only.",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {},
+       "additionalProperties": false
+      },
+      "defer_loading": true
+     }
+    },
+    "otherDefinitionsSha256": {
+     "Agent": "6df81d0a12394f8e52738aa02122f30df6f04f2ad1847b604844429c635e4e5d",
+     "Bash": "bbad6f355c2b3614d07c7d0f64e3d53760d7200912409fe25e70af54cf28d38b",
+     "Edit": "5cc2775d29fe278bd064ede0ef6fda386f0543ad8292dc7201c2a5eb1df47830",
+     "Glob": "0fa27408bfa96848b533f53aa21a80816e61c8db99e3e7845e9e5ed75de0cc96",
+     "Grep": "9969d1219bb3a63e113aeebbff8d57d190c4732a3866c0f80f6696c1d298830d",
+     "ListAgents": "6018f11a10b32e3a3b4715fa482ea441a101fd4d611714a5c165ca653ab483b6",
+     "Read": "e8ab0edb614a376cb9b2339698a59a90f14616d69200f393b2fb559ef8909fb1",
+     "ReportFindings": "25e38b30f0ebcd2df532c540c63d9a049716f27732ec3849cccc3fcbc8eeda27",
+     "ScheduleWakeup": "be99643732b5b8512fb447720f11c6c040377d2731f16ea0d35eb2c6031827ac",
+     "Skill": "d382dce36efb4b8cc707c69a91a543b52110a51af145fb5362921fde5b4d662d",
+     "Workflow": "0c23aecadf646552a36658cb9dd3c97ec272f85e7c626029392bfdf7a541687c",
+     "Write": "8c510431918d1574d5d6d6a2f79c660f71c127a6ba5d83185ca86e8bf4150292"
+    }
+   }
+  },
+  {
+   "name": "s2-max-0",
+   "environment": {},
+   "mockTargetModel": "claude-opus-5-5",
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_b2_q1",
+      "name": "ToolSearch",
+      "input": {
+       "query": "cron",
+       "max_results": 0
+      }
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "observed": {
+    "launches": [
+     {
+      "argv": [
+       "-p",
+       "Search the tools.",
+       "--output-format",
+       "json"
+      ],
+      "exitCode": 0,
+      "stdout": [
+       {
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "num_turns": 2,
+        "result": "Done.",
+        "stop_reason": "end_turn",
+        "permission_denials": []
+       }
+      ],
+      "stderrUtf8": "",
+      "requests": [
+       {
+        "n": 1,
+        "model": "claude-opus-5-5",
+        "anthropicBeta": [
+         "claude-code-20250219",
+         "interleaved-thinking-2025-05-14",
+         "context-management-2025-06-27",
+         "per-turn-control-2026-07-01",
+         "mid-conversation-tool-changes-2026-07-01",
+         "thinking-token-count-2026-05-13",
+         "advanced-tool-use-2025-11-20",
+         "effort-2025-11-24"
+        ],
+        "toolCount": 14,
+        "tools": [
+         "Agent",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 2,
+        "messagesKeptFromTheRequestBefore": 0,
+        "newMessages": [
+         {
+          "index": 0,
+          "role": "user",
+          "content": [
+           {
+            "type": "text",
+            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
+           },
+           {
+            "type": "text",
+            "text": "Search the tools."
+           }
+          ]
+         },
+         {
+          "index": 1,
+          "role": "system",
+          "content": [
+           {
+            "type": "text",
+            "text": {
+             "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+             "length": 9202,
+             "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+             "paragraphs": 8,
+             "keptParagraphs": [
+              {
+               "paragraph": 2,
+               "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+              }
+             ]
+            },
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "n": 2,
+        "model": "claude-opus-5-5",
+        "toolCount": 14,
+        "tools": "as in the request before",
+        "messageCount": 4,
+        "messagesKeptFromTheRequestBefore": 1,
+        "newMessages": [
+         {
+          "index": 1,
+          "role": "system",
+          "content": {
+           "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+           "length": 9202,
+           "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+           "paragraphs": 8,
+           "keptParagraphs": [
+            {
+             "paragraph": 2,
+             "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+            }
+           ]
+          }
+         },
+         {
+          "index": 2,
+          "role": "assistant",
+          "content": [
+           {
+            "type": "tool_use",
+            "id": "toolu_b2_q1",
+            "name": "ToolSearch",
+            "input": {
+             "query": "cron",
+             "max_results": 0
+            }
+           }
+          ]
+         },
+         {
+          "index": 3,
+          "role": "user",
+          "content": [
+           {
+            "type": "tool_result",
+            "tool_use_id": "toolu_b2_q1",
+            "content": "No matching deferred tools found",
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "definitions": {
+     "ToolSearch": {
+      "name": "ToolSearch",
+      "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in a message from the system. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "query": {
+         "description": "Query to find deferred tools. Use \"select:<tool_name>\" for direct selection, or keywords to search.",
+         "type": "string"
+        },
+        "max_results": {
+         "description": "Maximum number of results to return (default: 5)",
+         "default": 5,
+         "type": "number"
+        }
+       },
+       "required": [
+        "query"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "DeferredToolPlaceholder": {
+      "name": "DeferredToolPlaceholder",
+      "description": "Reserved placeholder that keeps deferred tool loading active; never call this tool.",
+      "input_schema": {
+       "type": "object",
+       "properties": {}
+      },
+      "defer_loading": true
+     }
+    },
+    "otherDefinitionsSha256": {
+     "Agent": "6df81d0a12394f8e52738aa02122f30df6f04f2ad1847b604844429c635e4e5d",
+     "Bash": "bbad6f355c2b3614d07c7d0f64e3d53760d7200912409fe25e70af54cf28d38b",
+     "Edit": "5cc2775d29fe278bd064ede0ef6fda386f0543ad8292dc7201c2a5eb1df47830",
+     "Glob": "0fa27408bfa96848b533f53aa21a80816e61c8db99e3e7845e9e5ed75de0cc96",
+     "Grep": "9969d1219bb3a63e113aeebbff8d57d190c4732a3866c0f80f6696c1d298830d",
+     "ListAgents": "6018f11a10b32e3a3b4715fa482ea441a101fd4d611714a5c165ca653ab483b6",
+     "Read": "e8ab0edb614a376cb9b2339698a59a90f14616d69200f393b2fb559ef8909fb1",
+     "ReportFindings": "25e38b30f0ebcd2df532c540c63d9a049716f27732ec3849cccc3fcbc8eeda27",
+     "ScheduleWakeup": "be99643732b5b8512fb447720f11c6c040377d2731f16ea0d35eb2c6031827ac",
+     "Skill": "d382dce36efb4b8cc707c69a91a543b52110a51af145fb5362921fde5b4d662d",
+     "Workflow": "0c23aecadf646552a36658cb9dd3c97ec272f85e7c626029392bfdf7a541687c",
+     "Write": "8c510431918d1574d5d6d6a2f79c660f71c127a6ba5d83185ca86e8bf4150292"
+    }
+   }
+  },
+  {
+   "name": "s2-max-negative",
+   "environment": {},
+   "mockTargetModel": "claude-opus-5-5",
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_b2_q1",
+      "name": "ToolSearch",
+      "input": {
+       "query": "cron",
+       "max_results": -1
+      }
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "observed": {
+    "launches": [
+     {
+      "argv": [
+       "-p",
+       "Search the tools.",
+       "--output-format",
+       "json"
+      ],
+      "exitCode": 0,
+      "stdout": [
+       {
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "num_turns": 2,
+        "result": "Done.",
+        "stop_reason": "end_turn",
+        "permission_denials": []
+       }
+      ],
+      "stderrUtf8": "",
+      "requests": [
+       {
+        "n": 1,
+        "model": "claude-opus-5-5",
+        "anthropicBeta": [
+         "claude-code-20250219",
+         "interleaved-thinking-2025-05-14",
+         "context-management-2025-06-27",
+         "per-turn-control-2026-07-01",
+         "mid-conversation-tool-changes-2026-07-01",
+         "thinking-token-count-2026-05-13",
+         "advanced-tool-use-2025-11-20",
+         "effort-2025-11-24"
+        ],
+        "toolCount": 14,
+        "tools": [
+         "Agent",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 2,
+        "messagesKeptFromTheRequestBefore": 0,
+        "newMessages": [
+         {
+          "index": 0,
+          "role": "user",
+          "content": [
+           {
+            "type": "text",
+            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
+           },
+           {
+            "type": "text",
+            "text": "Search the tools."
+           }
+          ]
+         },
+         {
+          "index": 1,
+          "role": "system",
+          "content": [
+           {
+            "type": "text",
+            "text": {
+             "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+             "length": 9202,
+             "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+             "paragraphs": 8,
+             "keptParagraphs": [
+              {
+               "paragraph": 2,
+               "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+              }
+             ]
+            },
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "n": 2,
+        "model": "claude-opus-5-5",
+        "toolCount": 16,
+        "tools": [
+         "Agent",
+         "Bash",
+         "CronDelete (defer_loading)",
+         "CronList (defer_loading)",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 4,
+        "messagesKeptFromTheRequestBefore": 1,
+        "newMessages": [
+         {
+          "index": 1,
+          "role": "system",
+          "content": {
+           "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+           "length": 9202,
+           "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+           "paragraphs": 8,
+           "keptParagraphs": [
+            {
+             "paragraph": 2,
+             "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+            }
+           ]
+          }
+         },
+         {
+          "index": 2,
+          "role": "assistant",
+          "content": [
+           {
+            "type": "tool_use",
+            "id": "toolu_b2_q1",
+            "name": "ToolSearch",
+            "input": {
+             "query": "cron",
+             "max_results": -1
+            }
+           }
+          ]
+         },
+         {
+          "index": 3,
+          "role": "user",
+          "content": [
+           {
+            "type": "tool_result",
+            "tool_use_id": "toolu_b2_q1",
+            "content": [
+             {
+              "type": "tool_reference",
+              "tool_name": "CronDelete"
+             },
+             {
+              "type": "tool_reference",
+              "tool_name": "CronList"
+             }
+            ]
+           },
+           {
+            "type": "text",
+            "text": "Tool loaded.",
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "definitions": {
+     "ToolSearch": {
+      "name": "ToolSearch",
+      "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in a message from the system. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "query": {
+         "description": "Query to find deferred tools. Use \"select:<tool_name>\" for direct selection, or keywords to search.",
+         "type": "string"
+        },
+        "max_results": {
+         "description": "Maximum number of results to return (default: 5)",
+         "default": 5,
+         "type": "number"
+        }
+       },
+       "required": [
+        "query"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "DeferredToolPlaceholder": {
+      "name": "DeferredToolPlaceholder",
+      "description": "Reserved placeholder that keeps deferred tool loading active; never call this tool.",
+      "input_schema": {
+       "type": "object",
+       "properties": {}
+      },
+      "defer_loading": true
+     },
+     "CronDelete": {
+      "name": "CronDelete",
+      "description": "Cancel a cron job previously scheduled with CronCreate. Removes it from .claude/scheduled_tasks.json (durable jobs) or the in-memory session store (session-only jobs).",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "id": {
+         "description": "Job ID returned by CronCreate.",
+         "type": "string"
+        }
+       },
+       "required": [
+        "id"
+       ],
+       "additionalProperties": false
+      },
+      "defer_loading": true
+     },
+     "CronList": {
+      "name": "CronList",
+      "description": "List all cron jobs scheduled via CronCreate, both durable (.claude/scheduled_tasks.json) and session-only.",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {},
+       "additionalProperties": false
+      },
+      "defer_loading": true
+     }
+    },
+    "otherDefinitionsSha256": {
+     "Agent": "6df81d0a12394f8e52738aa02122f30df6f04f2ad1847b604844429c635e4e5d",
+     "Bash": "bbad6f355c2b3614d07c7d0f64e3d53760d7200912409fe25e70af54cf28d38b",
+     "Edit": "5cc2775d29fe278bd064ede0ef6fda386f0543ad8292dc7201c2a5eb1df47830",
+     "Glob": "0fa27408bfa96848b533f53aa21a80816e61c8db99e3e7845e9e5ed75de0cc96",
+     "Grep": "9969d1219bb3a63e113aeebbff8d57d190c4732a3866c0f80f6696c1d298830d",
+     "ListAgents": "6018f11a10b32e3a3b4715fa482ea441a101fd4d611714a5c165ca653ab483b6",
+     "Read": "e8ab0edb614a376cb9b2339698a59a90f14616d69200f393b2fb559ef8909fb1",
+     "ReportFindings": "25e38b30f0ebcd2df532c540c63d9a049716f27732ec3849cccc3fcbc8eeda27",
+     "ScheduleWakeup": "be99643732b5b8512fb447720f11c6c040377d2731f16ea0d35eb2c6031827ac",
+     "Skill": "d382dce36efb4b8cc707c69a91a543b52110a51af145fb5362921fde5b4d662d",
+     "Workflow": "0c23aecadf646552a36658cb9dd3c97ec272f85e7c626029392bfdf7a541687c",
+     "Write": "8c510431918d1574d5d6d6a2f79c660f71c127a6ba5d83185ca86e8bf4150292"
+    }
+   }
+  },
+  {
+   "name": "s2-max-fraction",
+   "environment": {},
+   "mockTargetModel": "claude-opus-5-5",
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_b2_q1",
+      "name": "ToolSearch",
+      "input": {
+       "query": "cron",
+       "max_results": 1.5
+      }
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "observed": {
+    "launches": [
+     {
+      "argv": [
+       "-p",
+       "Search the tools.",
+       "--output-format",
+       "json"
+      ],
+      "exitCode": 0,
+      "stdout": [
+       {
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "num_turns": 2,
+        "result": "Done.",
+        "stop_reason": "end_turn",
+        "permission_denials": []
+       }
+      ],
+      "stderrUtf8": "",
+      "requests": [
+       {
+        "n": 1,
+        "model": "claude-opus-5-5",
+        "anthropicBeta": [
+         "claude-code-20250219",
+         "interleaved-thinking-2025-05-14",
+         "context-management-2025-06-27",
+         "per-turn-control-2026-07-01",
+         "mid-conversation-tool-changes-2026-07-01",
+         "thinking-token-count-2026-05-13",
+         "advanced-tool-use-2025-11-20",
+         "effort-2025-11-24"
+        ],
+        "toolCount": 14,
+        "tools": [
+         "Agent",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 2,
+        "messagesKeptFromTheRequestBefore": 0,
+        "newMessages": [
+         {
+          "index": 0,
+          "role": "user",
+          "content": [
+           {
+            "type": "text",
+            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
+           },
+           {
+            "type": "text",
+            "text": "Search the tools."
+           }
+          ]
+         },
+         {
+          "index": 1,
+          "role": "system",
+          "content": [
+           {
+            "type": "text",
+            "text": {
+             "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+             "length": 9202,
+             "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+             "paragraphs": 8,
+             "keptParagraphs": [
+              {
+               "paragraph": 2,
+               "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+              }
+             ]
+            },
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "n": 2,
+        "model": "claude-opus-5-5",
+        "toolCount": 15,
+        "tools": [
+         "Agent",
+         "Bash",
+         "CronDelete (defer_loading)",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 4,
+        "messagesKeptFromTheRequestBefore": 1,
+        "newMessages": [
+         {
+          "index": 1,
+          "role": "system",
+          "content": {
+           "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+           "length": 9202,
+           "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+           "paragraphs": 8,
+           "keptParagraphs": [
+            {
+             "paragraph": 2,
+             "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+            }
+           ]
+          }
+         },
+         {
+          "index": 2,
+          "role": "assistant",
+          "content": [
+           {
+            "type": "tool_use",
+            "id": "toolu_b2_q1",
+            "name": "ToolSearch",
+            "input": {
+             "query": "cron",
+             "max_results": 1.5
+            }
+           }
+          ]
+         },
+         {
+          "index": 3,
+          "role": "user",
+          "content": [
+           {
+            "type": "tool_result",
+            "tool_use_id": "toolu_b2_q1",
+            "content": [
+             {
+              "type": "tool_reference",
+              "tool_name": "CronDelete"
+             }
+            ]
+           },
+           {
+            "type": "text",
+            "text": "Tool loaded.",
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "definitions": {
+     "ToolSearch": {
+      "name": "ToolSearch",
+      "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in a message from the system. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "query": {
+         "description": "Query to find deferred tools. Use \"select:<tool_name>\" for direct selection, or keywords to search.",
+         "type": "string"
+        },
+        "max_results": {
+         "description": "Maximum number of results to return (default: 5)",
+         "default": 5,
+         "type": "number"
+        }
+       },
+       "required": [
+        "query"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "DeferredToolPlaceholder": {
+      "name": "DeferredToolPlaceholder",
+      "description": "Reserved placeholder that keeps deferred tool loading active; never call this tool.",
+      "input_schema": {
+       "type": "object",
+       "properties": {}
+      },
+      "defer_loading": true
+     },
+     "CronDelete": {
+      "name": "CronDelete",
+      "description": "Cancel a cron job previously scheduled with CronCreate. Removes it from .claude/scheduled_tasks.json (durable jobs) or the in-memory session store (session-only jobs).",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "id": {
+         "description": "Job ID returned by CronCreate.",
+         "type": "string"
+        }
+       },
+       "required": [
+        "id"
+       ],
+       "additionalProperties": false
+      },
+      "defer_loading": true
+     }
+    },
+    "otherDefinitionsSha256": {
+     "Agent": "6df81d0a12394f8e52738aa02122f30df6f04f2ad1847b604844429c635e4e5d",
+     "Bash": "bbad6f355c2b3614d07c7d0f64e3d53760d7200912409fe25e70af54cf28d38b",
+     "Edit": "5cc2775d29fe278bd064ede0ef6fda386f0543ad8292dc7201c2a5eb1df47830",
+     "Glob": "0fa27408bfa96848b533f53aa21a80816e61c8db99e3e7845e9e5ed75de0cc96",
+     "Grep": "9969d1219bb3a63e113aeebbff8d57d190c4732a3866c0f80f6696c1d298830d",
+     "ListAgents": "6018f11a10b32e3a3b4715fa482ea441a101fd4d611714a5c165ca653ab483b6",
+     "Read": "e8ab0edb614a376cb9b2339698a59a90f14616d69200f393b2fb559ef8909fb1",
+     "ReportFindings": "25e38b30f0ebcd2df532c540c63d9a049716f27732ec3849cccc3fcbc8eeda27",
+     "ScheduleWakeup": "be99643732b5b8512fb447720f11c6c040377d2731f16ea0d35eb2c6031827ac",
+     "Skill": "d382dce36efb4b8cc707c69a91a543b52110a51af145fb5362921fde5b4d662d",
+     "Workflow": "0c23aecadf646552a36658cb9dd3c97ec272f85e7c626029392bfdf7a541687c",
+     "Write": "8c510431918d1574d5d6d6a2f79c660f71c127a6ba5d83185ca86e8bf4150292"
+    }
+   }
+  },
+  {
+   "name": "s2-max-2",
+   "environment": {},
+   "mockTargetModel": "claude-opus-5-5",
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_b2_q1",
+      "name": "ToolSearch",
+      "input": {
+       "query": "cron",
+       "max_results": 2
+      }
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "observed": {
+    "launches": [
+     {
+      "argv": [
+       "-p",
+       "Search the tools.",
+       "--output-format",
+       "json"
+      ],
+      "exitCode": 0,
+      "stdout": [
+       {
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "num_turns": 2,
+        "result": "Done.",
+        "stop_reason": "end_turn",
+        "permission_denials": []
+       }
+      ],
+      "stderrUtf8": "",
+      "requests": [
+       {
+        "n": 1,
+        "model": "claude-opus-5-5",
+        "anthropicBeta": [
+         "claude-code-20250219",
+         "interleaved-thinking-2025-05-14",
+         "context-management-2025-06-27",
+         "per-turn-control-2026-07-01",
+         "mid-conversation-tool-changes-2026-07-01",
+         "thinking-token-count-2026-05-13",
+         "advanced-tool-use-2025-11-20",
+         "effort-2025-11-24"
+        ],
+        "toolCount": 14,
+        "tools": [
+         "Agent",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 2,
+        "messagesKeptFromTheRequestBefore": 0,
+        "newMessages": [
+         {
+          "index": 0,
+          "role": "user",
+          "content": [
+           {
+            "type": "text",
+            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
+           },
+           {
+            "type": "text",
+            "text": "Search the tools."
+           }
+          ]
+         },
+         {
+          "index": 1,
+          "role": "system",
+          "content": [
+           {
+            "type": "text",
+            "text": {
+             "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+             "length": 9202,
+             "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+             "paragraphs": 8,
+             "keptParagraphs": [
+              {
+               "paragraph": 2,
+               "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+              }
+             ]
+            },
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "n": 2,
+        "model": "claude-opus-5-5",
+        "toolCount": 16,
+        "tools": [
+         "Agent",
+         "Bash",
+         "CronDelete (defer_loading)",
+         "CronList (defer_loading)",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 4,
+        "messagesKeptFromTheRequestBefore": 1,
+        "newMessages": [
+         {
+          "index": 1,
+          "role": "system",
+          "content": {
+           "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+           "length": 9202,
+           "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+           "paragraphs": 8,
+           "keptParagraphs": [
+            {
+             "paragraph": 2,
+             "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+            }
+           ]
+          }
+         },
+         {
+          "index": 2,
+          "role": "assistant",
+          "content": [
+           {
+            "type": "tool_use",
+            "id": "toolu_b2_q1",
+            "name": "ToolSearch",
+            "input": {
+             "query": "cron",
+             "max_results": 2
+            }
+           }
+          ]
+         },
+         {
+          "index": 3,
+          "role": "user",
+          "content": [
+           {
+            "type": "tool_result",
+            "tool_use_id": "toolu_b2_q1",
+            "content": [
+             {
+              "type": "tool_reference",
+              "tool_name": "CronDelete"
+             },
+             {
+              "type": "tool_reference",
+              "tool_name": "CronList"
+             }
+            ]
+           },
+           {
+            "type": "text",
+            "text": "Tool loaded.",
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "definitions": {
+     "ToolSearch": {
+      "name": "ToolSearch",
+      "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in a message from the system. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "query": {
+         "description": "Query to find deferred tools. Use \"select:<tool_name>\" for direct selection, or keywords to search.",
+         "type": "string"
+        },
+        "max_results": {
+         "description": "Maximum number of results to return (default: 5)",
+         "default": 5,
+         "type": "number"
+        }
+       },
+       "required": [
+        "query"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "DeferredToolPlaceholder": {
+      "name": "DeferredToolPlaceholder",
+      "description": "Reserved placeholder that keeps deferred tool loading active; never call this tool.",
+      "input_schema": {
+       "type": "object",
+       "properties": {}
+      },
+      "defer_loading": true
+     },
+     "CronDelete": {
+      "name": "CronDelete",
+      "description": "Cancel a cron job previously scheduled with CronCreate. Removes it from .claude/scheduled_tasks.json (durable jobs) or the in-memory session store (session-only jobs).",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "id": {
+         "description": "Job ID returned by CronCreate.",
+         "type": "string"
+        }
+       },
+       "required": [
+        "id"
+       ],
+       "additionalProperties": false
+      },
+      "defer_loading": true
+     },
+     "CronList": {
+      "name": "CronList",
+      "description": "List all cron jobs scheduled via CronCreate, both durable (.claude/scheduled_tasks.json) and session-only.",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {},
+       "additionalProperties": false
+      },
+      "defer_loading": true
+     }
+    },
+    "otherDefinitionsSha256": {
+     "Agent": "6df81d0a12394f8e52738aa02122f30df6f04f2ad1847b604844429c635e4e5d",
+     "Bash": "bbad6f355c2b3614d07c7d0f64e3d53760d7200912409fe25e70af54cf28d38b",
+     "Edit": "5cc2775d29fe278bd064ede0ef6fda386f0543ad8292dc7201c2a5eb1df47830",
+     "Glob": "0fa27408bfa96848b533f53aa21a80816e61c8db99e3e7845e9e5ed75de0cc96",
+     "Grep": "9969d1219bb3a63e113aeebbff8d57d190c4732a3866c0f80f6696c1d298830d",
+     "ListAgents": "6018f11a10b32e3a3b4715fa482ea441a101fd4d611714a5c165ca653ab483b6",
+     "Read": "e8ab0edb614a376cb9b2339698a59a90f14616d69200f393b2fb559ef8909fb1",
+     "ReportFindings": "25e38b30f0ebcd2df532c540c63d9a049716f27732ec3849cccc3fcbc8eeda27",
+     "ScheduleWakeup": "be99643732b5b8512fb447720f11c6c040377d2731f16ea0d35eb2c6031827ac",
+     "Skill": "d382dce36efb4b8cc707c69a91a543b52110a51af145fb5362921fde5b4d662d",
+     "Workflow": "0c23aecadf646552a36658cb9dd3c97ec272f85e7c626029392bfdf7a541687c",
+     "Write": "8c510431918d1574d5d6d6a2f79c660f71c127a6ba5d83185ca86e8bf4150292"
+    }
+   }
+  },
+  {
+   "name": "s2-max-string",
+   "environment": {},
+   "mockTargetModel": "claude-opus-5-5",
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_b2_q1",
+      "name": "ToolSearch",
+      "input": {
+       "query": "cron",
+       "max_results": "2"
+      }
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "observed": {
+    "launches": [
+     {
+      "argv": [
+       "-p",
+       "Search the tools.",
+       "--output-format",
+       "json"
+      ],
+      "exitCode": 0,
+      "stdout": [
+       {
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "num_turns": 2,
+        "result": "Done.",
+        "stop_reason": "end_turn",
+        "permission_denials": []
+       }
+      ],
+      "stderrUtf8": "",
+      "requests": [
+       {
+        "n": 1,
+        "model": "claude-opus-5-5",
+        "anthropicBeta": [
+         "claude-code-20250219",
+         "interleaved-thinking-2025-05-14",
+         "context-management-2025-06-27",
+         "per-turn-control-2026-07-01",
+         "mid-conversation-tool-changes-2026-07-01",
+         "thinking-token-count-2026-05-13",
+         "advanced-tool-use-2025-11-20",
+         "effort-2025-11-24"
+        ],
+        "toolCount": 14,
+        "tools": [
+         "Agent",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 2,
+        "messagesKeptFromTheRequestBefore": 0,
+        "newMessages": [
+         {
+          "index": 0,
+          "role": "user",
+          "content": [
+           {
+            "type": "text",
+            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
+           },
+           {
+            "type": "text",
+            "text": "Search the tools."
+           }
+          ]
+         },
+         {
+          "index": 1,
+          "role": "system",
+          "content": [
+           {
+            "type": "text",
+            "text": {
+             "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+             "length": 9202,
+             "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+             "paragraphs": 8,
+             "keptParagraphs": [
+              {
+               "paragraph": 2,
+               "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+              }
+             ]
+            },
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "n": 2,
+        "model": "claude-opus-5-5",
+        "toolCount": 16,
+        "tools": [
+         "Agent",
+         "Bash",
+         "CronDelete (defer_loading)",
+         "CronList (defer_loading)",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 4,
+        "messagesKeptFromTheRequestBefore": 1,
+        "newMessages": [
+         {
+          "index": 1,
+          "role": "system",
+          "content": {
+           "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+           "length": 9202,
+           "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+           "paragraphs": 8,
+           "keptParagraphs": [
+            {
+             "paragraph": 2,
+             "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+            }
+           ]
+          }
+         },
+         {
+          "index": 2,
+          "role": "assistant",
+          "content": [
+           {
+            "type": "tool_use",
+            "id": "toolu_b2_q1",
+            "name": "ToolSearch",
+            "input": {
+             "query": "cron",
+             "max_results": 2
+            }
+           }
+          ]
+         },
+         {
+          "index": 3,
+          "role": "user",
+          "content": [
+           {
+            "type": "tool_result",
+            "tool_use_id": "toolu_b2_q1",
+            "content": [
+             {
+              "type": "tool_reference",
+              "tool_name": "CronDelete"
+             },
+             {
+              "type": "tool_reference",
+              "tool_name": "CronList"
+             }
+            ]
+           },
+           {
+            "type": "text",
+            "text": "Tool loaded.",
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "definitions": {
+     "ToolSearch": {
+      "name": "ToolSearch",
+      "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in a message from the system. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "query": {
+         "description": "Query to find deferred tools. Use \"select:<tool_name>\" for direct selection, or keywords to search.",
+         "type": "string"
+        },
+        "max_results": {
+         "description": "Maximum number of results to return (default: 5)",
+         "default": 5,
+         "type": "number"
+        }
+       },
+       "required": [
+        "query"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "DeferredToolPlaceholder": {
+      "name": "DeferredToolPlaceholder",
+      "description": "Reserved placeholder that keeps deferred tool loading active; never call this tool.",
+      "input_schema": {
+       "type": "object",
+       "properties": {}
+      },
+      "defer_loading": true
+     },
+     "CronDelete": {
+      "name": "CronDelete",
+      "description": "Cancel a cron job previously scheduled with CronCreate. Removes it from .claude/scheduled_tasks.json (durable jobs) or the in-memory session store (session-only jobs).",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "id": {
+         "description": "Job ID returned by CronCreate.",
+         "type": "string"
+        }
+       },
+       "required": [
+        "id"
+       ],
+       "additionalProperties": false
+      },
+      "defer_loading": true
+     },
+     "CronList": {
+      "name": "CronList",
+      "description": "List all cron jobs scheduled via CronCreate, both durable (.claude/scheduled_tasks.json) and session-only.",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {},
+       "additionalProperties": false
+      },
+      "defer_loading": true
+     }
+    },
+    "otherDefinitionsSha256": {
+     "Agent": "6df81d0a12394f8e52738aa02122f30df6f04f2ad1847b604844429c635e4e5d",
+     "Bash": "bbad6f355c2b3614d07c7d0f64e3d53760d7200912409fe25e70af54cf28d38b",
+     "Edit": "5cc2775d29fe278bd064ede0ef6fda386f0543ad8292dc7201c2a5eb1df47830",
+     "Glob": "0fa27408bfa96848b533f53aa21a80816e61c8db99e3e7845e9e5ed75de0cc96",
+     "Grep": "9969d1219bb3a63e113aeebbff8d57d190c4732a3866c0f80f6696c1d298830d",
+     "ListAgents": "6018f11a10b32e3a3b4715fa482ea441a101fd4d611714a5c165ca653ab483b6",
+     "Read": "e8ab0edb614a376cb9b2339698a59a90f14616d69200f393b2fb559ef8909fb1",
+     "ReportFindings": "25e38b30f0ebcd2df532c540c63d9a049716f27732ec3849cccc3fcbc8eeda27",
+     "ScheduleWakeup": "be99643732b5b8512fb447720f11c6c040377d2731f16ea0d35eb2c6031827ac",
+     "Skill": "d382dce36efb4b8cc707c69a91a543b52110a51af145fb5362921fde5b4d662d",
+     "Workflow": "0c23aecadf646552a36658cb9dd3c97ec272f85e7c626029392bfdf7a541687c",
+     "Write": "8c510431918d1574d5d6d6a2f79c660f71c127a6ba5d83185ca86e8bf4150292"
+    }
+   }
+  },
+  {
+   "name": "s2-query-missing",
+   "environment": {},
+   "mockTargetModel": "claude-opus-5-5",
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_b2_q1",
+      "name": "ToolSearch",
+      "input": {}
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "observed": {
+    "launches": [
+     {
+      "argv": [
+       "-p",
+       "Search the tools.",
+       "--output-format",
+       "json"
+      ],
+      "exitCode": 0,
+      "stdout": [
+       {
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "num_turns": 2,
+        "result": "Done.",
+        "stop_reason": "end_turn",
+        "permission_denials": []
+       }
+      ],
+      "stderrUtf8": "",
+      "requests": [
+       {
+        "n": 1,
+        "model": "claude-opus-5-5",
+        "anthropicBeta": [
+         "claude-code-20250219",
+         "interleaved-thinking-2025-05-14",
+         "context-management-2025-06-27",
+         "per-turn-control-2026-07-01",
+         "mid-conversation-tool-changes-2026-07-01",
+         "thinking-token-count-2026-05-13",
+         "advanced-tool-use-2025-11-20",
+         "effort-2025-11-24"
+        ],
+        "toolCount": 14,
+        "tools": [
+         "Agent",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 2,
+        "messagesKeptFromTheRequestBefore": 0,
+        "newMessages": [
+         {
+          "index": 0,
+          "role": "user",
+          "content": [
+           {
+            "type": "text",
+            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
+           },
+           {
+            "type": "text",
+            "text": "Search the tools."
+           }
+          ]
+         },
+         {
+          "index": 1,
+          "role": "system",
+          "content": [
+           {
+            "type": "text",
+            "text": {
+             "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+             "length": 9202,
+             "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+             "paragraphs": 8,
+             "keptParagraphs": [
+              {
+               "paragraph": 2,
+               "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+              }
+             ]
+            },
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "n": 2,
+        "model": "claude-opus-5-5",
+        "toolCount": 14,
+        "tools": "as in the request before",
+        "messageCount": 4,
+        "messagesKeptFromTheRequestBefore": 1,
+        "newMessages": [
+         {
+          "index": 1,
+          "role": "system",
+          "content": {
+           "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+           "length": 9202,
+           "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+           "paragraphs": 8,
+           "keptParagraphs": [
+            {
+             "paragraph": 2,
+             "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+            }
+           ]
+          }
+         },
+         {
+          "index": 2,
+          "role": "assistant",
+          "content": [
+           {
+            "type": "tool_use",
+            "id": "toolu_b2_q1",
+            "name": "ToolSearch",
+            "input": {}
+           }
+          ]
+         },
+         {
+          "index": 3,
+          "role": "user",
+          "content": [
+           {
+            "type": "tool_result",
+            "content": "<tool_use_error>InputValidationError: ToolSearch failed due to the following issue:\nThe required parameter `query` is missing</tool_use_error>",
+            "is_error": true,
+            "tool_use_id": "toolu_b2_q1",
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "definitions": {
+     "ToolSearch": {
+      "name": "ToolSearch",
+      "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in a message from the system. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "query": {
+         "description": "Query to find deferred tools. Use \"select:<tool_name>\" for direct selection, or keywords to search.",
+         "type": "string"
+        },
+        "max_results": {
+         "description": "Maximum number of results to return (default: 5)",
+         "default": 5,
+         "type": "number"
+        }
+       },
+       "required": [
+        "query"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "DeferredToolPlaceholder": {
+      "name": "DeferredToolPlaceholder",
+      "description": "Reserved placeholder that keeps deferred tool loading active; never call this tool.",
+      "input_schema": {
+       "type": "object",
+       "properties": {}
+      },
+      "defer_loading": true
+     }
+    },
+    "otherDefinitionsSha256": {
+     "Agent": "6df81d0a12394f8e52738aa02122f30df6f04f2ad1847b604844429c635e4e5d",
+     "Bash": "bbad6f355c2b3614d07c7d0f64e3d53760d7200912409fe25e70af54cf28d38b",
+     "Edit": "5cc2775d29fe278bd064ede0ef6fda386f0543ad8292dc7201c2a5eb1df47830",
+     "Glob": "0fa27408bfa96848b533f53aa21a80816e61c8db99e3e7845e9e5ed75de0cc96",
+     "Grep": "9969d1219bb3a63e113aeebbff8d57d190c4732a3866c0f80f6696c1d298830d",
+     "ListAgents": "6018f11a10b32e3a3b4715fa482ea441a101fd4d611714a5c165ca653ab483b6",
+     "Read": "e8ab0edb614a376cb9b2339698a59a90f14616d69200f393b2fb559ef8909fb1",
+     "ReportFindings": "25e38b30f0ebcd2df532c540c63d9a049716f27732ec3849cccc3fcbc8eeda27",
+     "ScheduleWakeup": "be99643732b5b8512fb447720f11c6c040377d2731f16ea0d35eb2c6031827ac",
+     "Skill": "d382dce36efb4b8cc707c69a91a543b52110a51af145fb5362921fde5b4d662d",
+     "Workflow": "0c23aecadf646552a36658cb9dd3c97ec272f85e7c626029392bfdf7a541687c",
+     "Write": "8c510431918d1574d5d6d6a2f79c660f71c127a6ba5d83185ca86e8bf4150292"
+    }
+   }
+  },
+  {
+   "name": "s2-query-number",
+   "environment": {},
+   "mockTargetModel": "claude-opus-5-5",
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_b2_q1",
+      "name": "ToolSearch",
+      "input": {
+       "query": 5
+      }
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "observed": {
+    "launches": [
+     {
+      "argv": [
+       "-p",
+       "Search the tools.",
+       "--output-format",
+       "json"
+      ],
+      "exitCode": 0,
+      "stdout": [
+       {
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "num_turns": 2,
+        "result": "Done.",
+        "stop_reason": "end_turn",
+        "permission_denials": []
+       }
+      ],
+      "stderrUtf8": "",
+      "requests": [
+       {
+        "n": 1,
+        "model": "claude-opus-5-5",
+        "anthropicBeta": [
+         "claude-code-20250219",
+         "interleaved-thinking-2025-05-14",
+         "context-management-2025-06-27",
+         "per-turn-control-2026-07-01",
+         "mid-conversation-tool-changes-2026-07-01",
+         "thinking-token-count-2026-05-13",
+         "advanced-tool-use-2025-11-20",
+         "effort-2025-11-24"
+        ],
+        "toolCount": 14,
+        "tools": [
+         "Agent",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 2,
+        "messagesKeptFromTheRequestBefore": 0,
+        "newMessages": [
+         {
+          "index": 0,
+          "role": "user",
+          "content": [
+           {
+            "type": "text",
+            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
+           },
+           {
+            "type": "text",
+            "text": "Search the tools."
+           }
+          ]
+         },
+         {
+          "index": 1,
+          "role": "system",
+          "content": [
+           {
+            "type": "text",
+            "text": {
+             "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+             "length": 9202,
+             "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+             "paragraphs": 8,
+             "keptParagraphs": [
+              {
+               "paragraph": 2,
+               "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+              }
+             ]
+            },
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "n": 2,
+        "model": "claude-opus-5-5",
+        "toolCount": 14,
+        "tools": "as in the request before",
+        "messageCount": 4,
+        "messagesKeptFromTheRequestBefore": 1,
+        "newMessages": [
+         {
+          "index": 1,
+          "role": "system",
+          "content": {
+           "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+           "length": 9202,
+           "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+           "paragraphs": 8,
+           "keptParagraphs": [
+            {
+             "paragraph": 2,
+             "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+            }
+           ]
+          }
+         },
+         {
+          "index": 2,
+          "role": "assistant",
+          "content": [
+           {
+            "type": "tool_use",
+            "id": "toolu_b2_q1",
+            "name": "ToolSearch",
+            "input": {
+             "query": 5
+            }
+           }
+          ]
+         },
+         {
+          "index": 3,
+          "role": "user",
+          "content": [
+           {
+            "type": "tool_result",
+            "content": "<tool_use_error>InputValidationError: ToolSearch failed due to the following issue:\nThe parameter `query` type is expected as `string` but provided as `number`</tool_use_error>",
+            "is_error": true,
+            "tool_use_id": "toolu_b2_q1",
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "definitions": {
+     "ToolSearch": {
+      "name": "ToolSearch",
+      "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in a message from the system. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "query": {
+         "description": "Query to find deferred tools. Use \"select:<tool_name>\" for direct selection, or keywords to search.",
+         "type": "string"
+        },
+        "max_results": {
+         "description": "Maximum number of results to return (default: 5)",
+         "default": 5,
+         "type": "number"
+        }
+       },
+       "required": [
+        "query"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "DeferredToolPlaceholder": {
+      "name": "DeferredToolPlaceholder",
+      "description": "Reserved placeholder that keeps deferred tool loading active; never call this tool.",
+      "input_schema": {
+       "type": "object",
+       "properties": {}
+      },
+      "defer_loading": true
+     }
+    },
+    "otherDefinitionsSha256": {
+     "Agent": "6df81d0a12394f8e52738aa02122f30df6f04f2ad1847b604844429c635e4e5d",
+     "Bash": "bbad6f355c2b3614d07c7d0f64e3d53760d7200912409fe25e70af54cf28d38b",
+     "Edit": "5cc2775d29fe278bd064ede0ef6fda386f0543ad8292dc7201c2a5eb1df47830",
+     "Glob": "0fa27408bfa96848b533f53aa21a80816e61c8db99e3e7845e9e5ed75de0cc96",
+     "Grep": "9969d1219bb3a63e113aeebbff8d57d190c4732a3866c0f80f6696c1d298830d",
+     "ListAgents": "6018f11a10b32e3a3b4715fa482ea441a101fd4d611714a5c165ca653ab483b6",
+     "Read": "e8ab0edb614a376cb9b2339698a59a90f14616d69200f393b2fb559ef8909fb1",
+     "ReportFindings": "25e38b30f0ebcd2df532c540c63d9a049716f27732ec3849cccc3fcbc8eeda27",
+     "ScheduleWakeup": "be99643732b5b8512fb447720f11c6c040377d2731f16ea0d35eb2c6031827ac",
+     "Skill": "d382dce36efb4b8cc707c69a91a543b52110a51af145fb5362921fde5b4d662d",
+     "Workflow": "0c23aecadf646552a36658cb9dd3c97ec272f85e7c626029392bfdf7a541687c",
+     "Write": "8c510431918d1574d5d6d6a2f79c660f71c127a6ba5d83185ca86e8bf4150292"
+    }
+   }
+  }
+ ]
+}

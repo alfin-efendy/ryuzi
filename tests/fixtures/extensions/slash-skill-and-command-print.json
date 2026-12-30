@@ -1,0 +1,300 @@
+{
+  "case": "slash-skill-and-command-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "6799472f-1663-4f9d-b1ce-e11d12d3c789",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
+    "the environment is built from scratch: a minimal PATH (system32, Windows, Wbem, WindowsPowerShell; no git), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c10w7probeA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19160, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and C10_HOOK_LOG={home}\\hooklog, a variable only the owned hook script reads",
+    "127.0.0.1:19160 is held by a logger that refuses every request with 403; no comparator process connected to it in any run of the batch",
+    "Git for Windows is installed at its default location and is not on PATH; the comparator finds its bash there and runs every command hook with it",
+    "the workspace is trusted: the profile's .claude.json is seeded with only the workspace's projects entry {\"hasTrustDialogAccepted\": true}; there is no user settings file and no permission rule",
+    "stdin is a pipe closed at once (end of file)",
+    "the mock (tools/mock-provider with no option) answers every request with its default streamed reply 'Mock reply.'"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "C10_HOOK_LOG": "{home}\\hooklog"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [],
+    "reply": "Mock reply."
+  },
+  "contributions": {
+    "workspace": {
+      ".claude/skills/c10-skill/SKILL.md": "---\nname: c10-skill\ndescription: C10 project skill for print checks\n---\nThe C10 project skill body. Arguments: $ARGUMENTS\n",
+      ".claude/commands/c10-cmd.md": "---\ndescription: C10 project command for print checks\nargument-hint: \"[words]\"\n---\nThe C10 project command body with $ARGUMENTS inside.\n"
+    }
+  },
+  "argv": [
+    "-p",
+    "/c10-skill alpha beta"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "/c10-skill, text",
+      "argv": [
+        "-p",
+        "/c10-skill alpha beta"
+      ],
+      "expect": {
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "stdoutUtf8": "Mock reply.\n"
+      }
+    },
+    {
+      "name": "/c10-skill, stream-json",
+      "argv": [
+        "-p",
+        "/c10-skill alpha beta",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "expect": {
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "records": [
+          "system/init",
+          "assistant with one text block 'Mock reply.'",
+          "result: subtype success, is_error false, num_turns 1, result 'Mock reply.'"
+        ],
+        "recordsNote": "no user record for the expanded command",
+        "init": {
+          "slash_commandsStart": [
+            "c10-skill",
+            "c10-cmd",
+            "deep-research"
+          ],
+          "skillsStart": [
+            "c10-skill",
+            "deep-research"
+          ],
+          "counts": {
+            "slash_commands": 46,
+            "skills": 17,
+            "tools": 24
+          }
+        }
+      }
+    },
+    {
+      "name": "/c10-cmd, text",
+      "argv": [
+        "-p",
+        "/c10-cmd alpha beta"
+      ],
+      "expect": {
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "stdoutUtf8": "Mock reply.\n"
+      }
+    },
+    {
+      "name": "/c10-cmd, stream-json",
+      "argv": [
+        "-p",
+        "/c10-cmd alpha beta",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "expect": {
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "records": [
+          "system/init",
+          "assistant with one text block 'Mock reply.'",
+          "result: subtype success, is_error false, num_turns 1, result 'Mock reply.'"
+        ],
+        "recordsNote": "no user record for the expanded command",
+        "init": {
+          "slash_commandsStart": [
+            "c10-skill",
+            "c10-cmd",
+            "deep-research"
+          ],
+          "skillsStart": [
+            "c10-skill",
+            "deep-research"
+          ],
+          "counts": {
+            "slash_commands": 46,
+            "skills": 17,
+            "tools": 24
+          }
+        }
+      }
+    },
+    {
+      "name": "/c10-skill, --disable-slash-commands, text",
+      "argv": [
+        "-p",
+        "/c10-skill alpha beta",
+        "--disable-slash-commands"
+      ],
+      "expect": {
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "stdoutUtf8": "Mock reply.\n"
+      }
+    },
+    {
+      "name": "/c10-skill, --disable-slash-commands, stream-json",
+      "argv": [
+        "-p",
+        "/c10-skill alpha beta",
+        "--disable-slash-commands",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "expect": {
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "records": [
+          "system/init",
+          "assistant with one text block 'Mock reply.'",
+          "result: subtype success, is_error false, num_turns 1, result 'Mock reply.'"
+        ],
+        "recordsNote": "no user record for the expanded command",
+        "init": {
+          "slash_commands": [],
+          "skills": [],
+          "tools": "23 names: Skill removed"
+        }
+      }
+    },
+    {
+      "name": "/c10-cmd, --disable-slash-commands, text",
+      "argv": [
+        "-p",
+        "/c10-cmd alpha beta",
+        "--disable-slash-commands"
+      ],
+      "expect": {
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "stdoutUtf8": "Mock reply.\n"
+      }
+    },
+    {
+      "name": "/c10-cmd, --disable-slash-commands, stream-json",
+      "argv": [
+        "-p",
+        "/c10-cmd alpha beta",
+        "--disable-slash-commands",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "expect": {
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "records": [
+          "system/init",
+          "assistant with one text block 'Mock reply.'",
+          "result: subtype success, is_error false, num_turns 1, result 'Mock reply.'"
+        ],
+        "recordsNote": "no user record for the expanded command",
+        "init": {
+          "slash_commands": [],
+          "skills": [],
+          "tools": "23 names: Skill removed"
+        }
+      }
+    }
+  ],
+  "expected": {
+    "providerRequests": 1,
+    "skill": {
+      "userMessage": [
+        "text: the attribution reminder",
+        "text: '<command-message>c10-skill</command-message>\\n<command-name>/c10-skill</command-name>\\n<command-args>alpha beta</command-args>\\n'",
+        "text: 'Base directory for this skill: {ws}\\.claude\\skills\\c10-skill\\n\\nThe C10 project skill body. Arguments: alpha beta\\n'"
+      ],
+      "note": "the skill body after its front matter, with $ARGUMENTS replaced by the arguments, after a base-directory line"
+    },
+    "command": {
+      "userMessage": [
+        "text: the attribution reminder",
+        "text: '<command-message>c10-cmd</command-message>\\n<command-name>/c10-cmd</command-name>\\n<command-args>alpha beta</command-args>\\n'",
+        "text: 'The C10 project command body with alpha beta inside.\\n'"
+      ],
+      "note": "the command body after its front matter, $ARGUMENTS replaced; no base-directory line"
+    },
+    "listing": "with slash commands enabled the system-role message lists '- c10-skill: C10 project skill for print checks\\n- c10-cmd: C10 project command for print checks\\n' first among the skills available to the Skill tool, and 14 tools are offered (fixtures/authorization/bash-default-deny-print.json)",
+    "disabled": {
+      "userMessage": [
+        "text: <system-reminder>\nThe user's message starts with the slash command /{name}, but no command with that name is available in this session, so it did not run. No slash commands are available in this session. Treat the message as a plain request and do the task with the tools you have. If the task needs that command, tell the user it is not installed in this session. The user can add it as an organization plugin or a project skill. Do not give installation steps you are not sure of. Do not say the command ran.\n</system-reminder>",
+        "text: the attribution reminder",
+        "text: '/{name} alpha beta' (the prompt unchanged)"
+      ],
+      "nameNote": "{name} is c10-skill or c10-cmd, as typed",
+      "toolsOffered": "the 14 names of fixtures/authorization/bash-default-deny-print.json without Skill",
+      "systemRoleMessage": "no skill listing: with the workspace path, which occurs once in it, written as {ws}, the system-role message is 2912 characters, against 9298 with commands enabled. The raw length grows with the workspace path's length",
+      "result": "the command or skill does not run and nothing is expanded; the turn proceeds with stdout 'Mock reply.' and exit status 0"
+    },
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "entriesAfterExit": {
+      "workspace": "the contributions, unchanged",
+      "profile": [
+        ".claude.json",
+        "backups/",
+        "backups/.claude.json.backup.{epochMs}",
+        "plugins/",
+        "plugins/store/",
+        "plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json",
+        "projects/",
+        "projects/{projectKey}/",
+        "projects/{projectKey}/{sessionId}.jsonl",
+        "projects/{projectKey}/memory/",
+        "sessions/"
+      ],
+      "temporary directory": [
+        "claude/",
+        "claude/fswatch-probe-{hex12}/",
+        "claude/fswatch-probe-{hex12}/probe"
+      ]
+    },
+    "credentialManager": "no target added or removed"
+  },
+  "remeasure": {
+    "evidenceId": "289ef147-0d16-46c6-9551-4f2f658da813",
+    "cases": [
+      "every case of this fixture"
+    ],
+    "conditions": [
+      "the conditions, contributions and argv of this fixture, two runs per case (run-1 and run-2), each in a fresh probe root under its own probe directory, whose workspace paths are 42 to 56 characters long; the refusing logger held the runner's assigned port"
+    ],
+    "observed": "the runs agreed with each other and with every expectation of this fixture: stdout, the stream-json records and init counts and order, stderr, exit status, the one request's tools (14, or 13 without Skill), the user message's text blocks, the skill listing or its absence and the directory entries. The system-role message held the workspace path once; written as {ws}, it was 9298 characters in all 8 runs with commands enabled and 2912 in all 8 with --disable-slash-commands, while the raw lengths were 9336 to 9341 and 2959 to 2964. The main evidence's runs and a verifier's runs (26ea8902-daa8-4a1e-9f86-53da27a8dbf1) give the same normalized lengths. No proxy connection and no Credential Manager change"
+  },
+  "staticReading": "a skill's prompt starts with 'Base directory for this skill: {dir}' and a command's does not (chunk-apeq4vjx.js); with no command available the reminder says 'No slash commands are available in this session.', and with some it lists them instead (chunk-apeq4vjx.js)",
+  "identity": {
+    "substitutions": {
+      "projectPaths": ".claude/skills/ and .claude/commands/ become .ryuzi/skills/ and .ryuzi/commands/ (ADR 0005)"
+    },
+    "undecided": {
+      "providerText": "the command-message, command-name and command-args tags, the base-directory line and the --disable-slash-commands reminder are provider-facing text; whether Ryuzi sends the same text is not decided (raised in the F10 characterization)",
+      "attribution": "the attribution reminder as in every print request"
+    }
+  },
+  "normalizations": [
+    "{ws} is the workspace's absolute path with backslashes and {wsFwd} the same with forward slashes; {home} is the run directory (the workspace's parent); {profileDir} is CLAUDE_CONFIG_DIR ({home}\\profile); {dummyKey} and {mockPort} as in fixtures/print/json-result.json.",
+    "{sessionId}, {promptId}, {hookId}, {uuid} and {isoTime} vary per run and are not compared; {projectKey} is the profile's per-workspace directory as in fixtures/discovery/unknown-command.json; {hex16} as in fixtures/authorization/bash-allowed-tools-print.json.",
+    "In hook stdin, a JSON string's backslashes are escaped (\\\\ on the wire); the values are given here unescaped. {transcriptPath} is {profileDir}\\projects\\{projectKey}\\{sessionId}.jsonl.",
+    "Usage, cost, timing and ID fields of result and stream-json records are not compared; the fields listed are compared exactly, in the key order given.",
+    "The .claude.json backup (backups/.claude.json.backup.{epochMs}) and the transient claude/fswatch-probe-{hex12}/ tree in the temporary directory follow ADR 0015 and are not compared.",
+    "The hooklog directory and its files are the owned script's own output, outside the workspace; they are listed only to show which hooks ran."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout (volatile fields removed), stderr, exit status, the request's model, tool names, roles and texts, and every directory entry. Not covered: $ARGUMENTS[n] and $1 forms, a command without $ARGUMENTS, allowed-tools, model or disable-model-invocation front matter, user and plugin commands under -p, an unknown /name with commands enabled, and interactive mode."
+}

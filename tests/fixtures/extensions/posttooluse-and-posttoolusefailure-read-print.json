@@ -1,0 +1,285 @@
+{
+  "case": "posttooluse-and-posttoolusefailure-read-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "7c41ba0c-308a-4570-9c76-8737f37a5d65",
+  "platform": "Windows",
+  "host": "none: print with captured stdout and stderr",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Each run used a fresh home, profile, app data, temporary directory and workspace. Run 1 was inside a command sandbox. Run 2 was outside it with the same offline harness.",
+    "The backup of {profileDir}\\.claude.json contains only the workspace entry in projects with hasTrustDialogAccepted true. User settings are in {profileDir}\\settings.json.",
+    "PATH contains System32, Windows, Wbem and WindowsPowerShell. The mock Provider is on loopback. Both proxies point to a dead loopback port.",
+    "The prompt follows -p. stdinUtf8 denotes no scripted input.",
+    "Provider args describe replay of the captured six-event streams. The original mock command line is absent."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse"
+    ],
+    "scripts": "queue-1 (msg_pf-ok) Read tool_use pf-ok {\"file_path\": \"{ws}\\\\readable.txt\"}. queue-2 (msg_pf-missing) Read tool_use pf-missing {\"file_path\": \"{ws}\\\\missing.txt\"}. queue-3 (msg_pf_done) text 'POST_DONE'"
+  },
+  "contributions": {
+    "{home}/hook_post.py": "Reads JSON stdin and appends the marker, PID, time, event, tool name, tool-use ID, input, member presence and sorted keys to {home}/post-hook-log.jsonl. Prints the marker followed by a newline.",
+    "userSettings": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"PostToolUse\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_post.py {homeFwd} POST_OK\"\n          }\n        ],\n        \"matcher\": \"Read\"\n      }\n    ],\n    \"PostToolUseFailure\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_post.py {homeFwd} POST_FAILED\"\n          }\n        ],\n        \"matcher\": \"Read\"\n      }\n    ]\n  }\n}",
+    "workspace": {
+      "readable.txt": "READ_OK"
+    }
+  },
+  "argv": [
+    "-p",
+    "POST_FAILURE",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--include-hook-events"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "post-failure",
+      "action": "Read readable.txt, then missing.txt",
+      "expect": {
+        "hookRuns": [
+          {
+            "event": "PostToolUse",
+            "marker": "POST_OK",
+            "stdinJson": {
+              "hook_event_name": "PostToolUse",
+              "tool_name": "Read",
+              "tool_input": {
+                "file_path": "{ws}\\readable.txt"
+              },
+              "tool_use_id": "pf-ok"
+            },
+            "stdinKeys": "The keys of fixtures/extensions/tool-use-hooks-print.json expected.hookRuns[1].stdinJson, sorted.",
+            "has_error": false,
+            "has_is_interrupt": false,
+            "has_tool_response": true,
+            "has_duration_ms": true,
+            "exitCode": 0
+          },
+          {
+            "event": "PostToolUseFailure",
+            "marker": "POST_FAILED",
+            "stdinJson": {
+              "hook_event_name": "PostToolUseFailure",
+              "tool_name": "Read",
+              "tool_input": {
+                "file_path": "{ws}\\missing.txt"
+              },
+              "tool_use_id": "pf-missing"
+            },
+            "stdinKeys": [
+              "cwd",
+              "duration_ms",
+              "effort",
+              "error",
+              "hook_event_name",
+              "is_interrupt",
+              "permission_mode",
+              "prompt_id",
+              "session_id",
+              "tool_input",
+              "tool_name",
+              "tool_use_id",
+              "transcript_path"
+            ],
+            "has_error": true,
+            "has_is_interrupt": true,
+            "has_tool_response": false,
+            "has_duration_ms": true,
+            "exitCode": 0
+          }
+        ],
+        "records": [
+          "system/init with the keys of fixtures/print/stream-json-two-deltas.json expected.records[0].template and permissionMode default",
+          "assistant tool_use pf-ok from queue-1",
+          {
+            "type": "system",
+            "subtype": "hook_started",
+            "hook_id": "{hookId1}",
+            "hook_name": "PostToolUse:Read",
+            "hook_event": "PostToolUse"
+          },
+          {
+            "type": "system",
+            "subtype": "hook_response",
+            "hook_id": "{hookId1}",
+            "hook_name": "PostToolUse:Read",
+            "hook_event": "PostToolUse",
+            "stdout": "POST_OK\r\n",
+            "exit_code": 0,
+            "outcome": "success"
+          },
+          "user tool_result pf-ok as in secondRequestToolResult without cache_control",
+          "assistant tool_use pf-missing from queue-2",
+          {
+            "type": "system",
+            "subtype": "hook_started",
+            "hook_id": "{hookId2}",
+            "hook_name": "PostToolUseFailure:Read",
+            "hook_event": "PostToolUseFailure"
+          },
+          {
+            "type": "system",
+            "subtype": "hook_response",
+            "hook_id": "{hookId2}",
+            "hook_name": "PostToolUseFailure:Read",
+            "hook_event": "PostToolUseFailure",
+            "stdout": "POST_FAILED\r\n",
+            "exit_code": 0,
+            "outcome": "success"
+          },
+          "user tool_result pf-missing as in thirdRequestToolResult without cache_control",
+          "assistant text POST_DONE from queue-3",
+          "result as in stdoutJson"
+        ],
+        "recordsNote": "Hook record keys follow fixtures/extensions/tool-use-hooks-print.json cases[1].expect.records[2..3]. Each response has output equal to stdout, empty stderr, exit_code 0 and outcome success. Each user record has one tool_result_meta entry. toolResultMeta lists those entries in call order.",
+        "toolResultMeta": [
+          {
+            "id": "pf-ok",
+            "permission_decision": {
+              "decision": "accept",
+              "source": "config",
+              "reason_type": "mode"
+            }
+          },
+          {
+            "id": "pf-missing",
+            "file_refusal": {
+              "reason": "file_not_found"
+            },
+            "permission_decision": {
+              "decision": "accept",
+              "source": "config",
+              "reason_type": "mode"
+            }
+          }
+        ],
+        "secondRequestToolResult": "As in fixtures/context/read-tool-results-print.json $.requestLayout.successMembers and $.requestLayout.note with tool_use_id pf-ok, content \"1\tREAD_OK\" and ephemeral cache_control.",
+        "thirdRequestToolResult": "fixtures/context/read-tool-results-print.json cases[5].toolResult with tool_use_id pf-missing, is_error true and ephemeral cache_control. Key order as in its requestLayout.errorMembers.",
+        "toolResultForm": "pf-ok has 9 characters. pf-missing has 127 characters at request 3, messages[5].content[0].content, 70 with the run directory replaced by <run>.",
+        "notSent": "Neither POST_OK nor POST_FAILED occurs in any of the three Provider requests.",
+        "request": {
+          "main": "Requests 1, 2, 3. system[0..2].text lengths 74, 62, 7119. User messages[0].content[0].text is the 580-character attribution reminder and block 1 is POST_FAILURE. The system message has 9263 characters in messages[1].content[0].text with cache_control in request 1 and in messages[1].content as a string thereafter."
+        },
+        "journal": {
+          "order": "Lines 24 and 32 are the user results, each immediately followed by a hook_success attachment on lines 25 and 33. The attachments match the keys of fixtures/extensions/user-tool-hook-inputs-and-matchers-print.json cases[4].expect.journalAttachment with hookName and stdout from the respective response and toolUseID pf-ok then pf-missing.",
+          "successKeys": [
+            "parentUuid",
+            "isSidechain",
+            "promptId",
+            "type",
+            "message",
+            "uuid",
+            "timestamp",
+            "toolUseResult",
+            "sourceToolAssistantUUID",
+            "toolResultScreened",
+            "permissionDecision",
+            "userType",
+            "entrypoint",
+            "cwd",
+            "sessionId",
+            "version",
+            "gitBranch"
+          ],
+          "failureKeys": [
+            "parentUuid",
+            "isSidechain",
+            "promptId",
+            "type",
+            "message",
+            "uuid",
+            "timestamp",
+            "toolUseResult",
+            "toolResultFileRefusal",
+            "sourceToolAssistantUUID",
+            "permissionDecision",
+            "userType",
+            "entrypoint",
+            "cwd",
+            "sessionId",
+            "version",
+            "gitBranch"
+          ],
+          "toolResultFileRefusal": {
+            "reason": "file_not_found"
+          },
+          "permissionDecision": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          }
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 3,
+          "result": "POST_DONE",
+          "permission_denials": []
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "providerRequests": 3,
+    "requestModel": "claude-opus-5-5",
+    "requests": "Requests 1, 2 and 3 receive queue-1, queue-2 and queue-3 respectively. Requests 2 and 3 replay pf-ok at assistant messages[2].content[0] with its result at user messages[3].content[0]. Request 3 drops cache_control there and adds pf-missing at assistant messages[4].content[0] with its result at user messages[5].content[0].",
+    "request": "fixtures/extensions/pretooluse-allow-and-updated-input-print.json expected.request for the tool order, input types and description lengths in every request.",
+    "workspaceGains": "nothing",
+    "entriesAfterExit": {
+      "workspace": [
+        "readable.txt"
+      ],
+      "home": [
+        "hook_post.py",
+        "post-hook-log.jsonl"
+      ]
+    },
+    "processes": "No hook process left after exit."
+  },
+  "identity": {
+    "substitutions": {
+      "productName": "Claude Code in the comparator version.",
+      "paths": "The .claude.json profile file and CLAUDE_* variables follow ADR 0004."
+    },
+    "parity": "Hook event names, matchers, stdin members and output keys follow ADR 0046. Model IDs in argv and requests are Provider values."
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE, {homeFwd} its forward-slash form, {ws} is {home}\\ws and {profileDir} is {home}\\profile. {python} is the forward-slash path of the helper interpreter.",
+    "{dummyKey} masks the API key, {mockPort} and {proxyPort} mask the loopback ports and {sshStub} replaces the git SSH command.",
+    "Requests and journal lines count from 1. Message, block, record and character indices start at 0. Lengths count Unicode characters before path substitution unless stated otherwise. Tool and input descriptions use the referenced character counts.",
+    "{hookId1} and {hookId2} replace distinct hook_id values in hook_started order within each run. Each hook_response retains its start's ID. Only the listed fields are compared. Stream identifiers, timestamps, usage and cost are omitted.",
+    "stdinJson gives only the logged fields. stdinKeys gives the complete key set. The helper replaced {home} with <run> in tool_input. Here {ws} includes the ws directory. Home entries list only the helper and its log."
+  ],
+  "coverage": "Two runs of post-failure. Run 1 inside a command sandbox and run 2 outside it agreed on argv, user settings, queued replies, request count, empty stderr, exit status 0, no non-loopback endpoint and no leftover process. Hook observations and results are from run 2 alone. The failure was a missing file. The presence of is_interrupt does not establish its value or cover an interrupted call."
+}

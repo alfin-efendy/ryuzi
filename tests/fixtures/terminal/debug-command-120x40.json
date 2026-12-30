@@ -1,0 +1,149 @@
+{
+  "case": "debug-command-120x40",
+  "family": "F01",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "the comparator harness's pseudo console, 120 columns by 40 rows",
+  "comparator": "SHA-256 prefix 22c67de30d21ccd5",
+  "recording": "the comparator harness's case file f01_25_debug.py, label f01-25, one run per case; the smoke check printed the pin above before the cases ran. Every case ended with exit code 0, no step failure and no connection other than loopback",
+  "conditions": [
+    "Each run has a fresh home, profile, temporary directory and workspace. HOME and USERPROFILE name the run's directory, CLAUDE_CONFIG_DIR names {home}\\profile, TEMP and TMP name the run's temp directory, and the working directory is {home}\\ws.",
+    "System PATH, color off, telemetry, nonessential traffic and updates disabled. HTTP_PROXY and HTTPS_PROXY point at a dead loopback proxy. NO_PROXY=127.0.0.1,localhost.",
+    "Dummy API key and a loopback mock; each case queues one text reply per /debug it submits (the case's 'replies'). The launch adds --permission-mode default and the case's 'args'.",
+    "Debug logging is off at the launch unless the case's args turn it on."
+  ],
+  "normalizations": [
+    "{session} is the Session ID, a lowercase UUID; the same value in a case's notice, log path and prompt.",
+    "{log} is the debug log of the Session, {home}\\profile\\debug\\{session}.txt, written as an absolute path in the prompt and with the home directory as '~' on the screen.",
+    "{bundledSkillPrompt} stands for the prose of the comparator's bundled /debug skill. Its text is not copied (ADR 0025: prose sent to the Provider is Ryuzi's own); 'prompt' lists the facts its text carries, which Ryuzi's own prompt carries in its own words.",
+    "{bundledSkillDescription '/name'} stands for the menu description of another bundled skill, as in fixtures/discovery/slash-menu-120x40.json."
+  ],
+  "commandList": {
+    "note": "the list as /deb and then /debug are typed, not submitted: both show the same rows, the first focused. /debug is a bundled skill of the comparator and sorts with the prompt commands (fixtures/discovery/slash-menu-120x40.json, order). Its description has no identity term to substitute (ADR 0003). No request was sent.",
+    "typed": ["/deb", "/debug"],
+    "rows": {
+      "32": "  ❯ /debug                      Turn on debug logging and investigate problems",
+      "33": "    /update-config              {bundledSkillDescription '/update-config'}",
+      "34": "    /claude-api                 {bundledSkillDescription '/claude-api'}",
+      "35": "    /plugin-authoring           {bundledSkillDescription '/plugin-authoring'}"
+    },
+    "debugRow": {
+      "name": "/debug",
+      "description": "Turn on debug logging and investigate problems",
+      "focused": true
+    },
+    "providerRequests": 0
+  },
+  "commonRun": {
+    "screen": [
+      "❯ {typed line}",
+      "",
+      "∷ Logging to ~\\profile\\debug\\{session}.txt",
+      "",
+      "● {reply}"
+    ],
+    "screenNote": "the notice row comes under the submitted line, before the reply, at every /debug, whether it turned logging on or found it on",
+    "userMessage": "the /debug Turn's user message holds, after the reminders of a first prompt (none on a later prompt), one text block of command tags and one text block of the prompt",
+    "commandTags": "<command-message>debug</command-message>\n<command-name>/debug</command-name>\n",
+    "commandTagsWithArguments": "<command-message>debug</command-message>\n<command-name>/debug</command-name>\n<command-args>{arguments}</command-args>\n",
+    "prompt": "{bundledSkillPrompt}",
+    "promptFacts": [
+      "It asks the Model to help the user debug an issue in the current Session.",
+      "When debug logging was off until this /debug, a section says so: nothing before this /debug was captured, logging is now active at {log}, the user is to reproduce the issue and the log is to be read again, and the program can be restarted with --debug to capture from the launch. When logging was already on, the section is left out.",
+      "It names the Session's debug log, {log}, then either 'No log file exists yet.' or 'Log size: {size}' with a section of the last 20 lines: the last 64 KiB of the file split at LF, its last 20 parts joined with LF, angle brackets escaped as &lt; and &gt; (the prompt says so), in a fenced block.",
+      "{size} is the file's size: '{n} bytes' under 1 KiB, else kilobytes with one decimal and a trailing '.0' dropped ('594 bytes', '7.1KB').",
+      "It says to grep the whole file for [ERROR] and [WARN] lines.",
+      "It holds the issue: the arguments as typed, or a default asking to read the log and summarize its errors, warnings and notable issues.",
+      "It names the user, project and local settings files.",
+      "It ends with numbered instructions: review the issue, use the last lines for the log's format and look for [ERROR] and [WARN] entries, stack traces and failure patterns, explain the findings plainly, suggest fixes or next steps.",
+      "The comparator's text also has a daemon section (no daemon running, the daemon log's path) and suggests its documentation subagent; Ryuzi has neither."
+    ],
+    "allowedTools": ["Read", "Grep", "Glob"],
+    "debugLog": "{home}\\profile\\debug\\{session}.txt with a 'latest' link beside it; it gains lines from the /debug Turn on"
+  },
+  "cases": [
+    {
+      "name": "debug-run",
+      "args": [],
+      "replies": ["DEBUG-DONE"],
+      "typed": ["/debug"],
+      "expect": {
+        "screen": [
+          "❯ /debug",
+          "",
+          "∷ Logging to ~\\profile\\debug\\{session}.txt",
+          "",
+          "● DEBUG-DONE"
+        ],
+        "userMessageTextBlocks": ["{reminder}", "commandTags", "prompt"],
+        "promptCharacters": 2013,
+        "justEnabled": true,
+        "log": "No log file exists yet.",
+        "issue": "default",
+        "debugLogLinesAfterRun": 78
+      }
+    },
+    {
+      "name": "debug-run-arg",
+      "args": [],
+      "replies": ["DEBUG-ARG-DONE"],
+      "typed": ["/debug the tool call hangs"],
+      "expect": {
+        "screen": [
+          "❯ /debug the tool call hangs",
+          "",
+          "∷ Logging to ~\\profile\\debug\\{session}.txt",
+          "",
+          "● DEBUG-ARG-DONE"
+        ],
+        "commandTags": "<command-message>debug</command-message>\n<command-name>/debug</command-name>\n<command-args>the tool call hangs</command-args>\n",
+        "justEnabled": true,
+        "log": "No log file exists yet.",
+        "issue": "the tool call hangs"
+      }
+    },
+    {
+      "name": "debug-twice",
+      "args": [],
+      "replies": ["FIRST-DONE", "SECOND-DONE"],
+      "typed": ["/debug", "/debug"],
+      "expect": {
+        "first": {
+          "justEnabled": true,
+          "log": "No log file exists yet."
+        },
+        "second": {
+          "notice": "∷ Logging to ~\\profile\\debug\\{session}.txt, the same file as the first",
+          "userMessageTextBlocks": ["commandTags", "prompt"],
+          "promptCharacters": 4142,
+          "justEnabled": false,
+          "log": "Log size: 7.1KB, then the last 20 lines: the log's last 19 lines and the empty part after its final LF"
+        }
+      }
+    },
+    {
+      "name": "debug-on-small",
+      "args": ["--debug=STARTUP"],
+      "replies": ["SMALL-DONE"],
+      "typed": ["/debug"],
+      "expect": {
+        "justEnabled": false,
+        "log": "Log size: 594 bytes, then the last 20 lines: the 8 [STARTUP] lines and the empty part after the final LF"
+      }
+    },
+    {
+      "name": "debug-on-nofile",
+      "args": ["--debug=nosuchcategory"],
+      "replies": ["NOFILE-DONE"],
+      "typed": ["/debug"],
+      "expect": {
+        "justEnabled": false,
+        "log": "No log file exists yet."
+      }
+    }
+  ],
+  "notes": [
+    "debug-on-small and debug-on-nofile need debug logging turned on at an interactive launch, which Ryuzi's shell does not do (fixtures/print/debug-filter-and-file.json covers print mode); a second /debug in one Session (debug-twice) shows the same 'already on' prompt.",
+    "The raw captures stay in the comparator harness's case folder."
+  ]
+}

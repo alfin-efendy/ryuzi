@@ -1,0 +1,224 @@
+{
+  "case": "plugin-skill-disabled-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "9cd1ec57-7532-46a4-b328-7cf6a3edd9a5",
+  "platform": "Windows",
+  "host": "none: print mode in a Windows job with conhost.exe, stdout and stderr captured separately",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Inside a command sandbox with a fresh home, profile, application data, temporary directory and trusted workspace {ws} per run. The plugin directory is a sibling of {ws}. No permission rules or project settings are seeded.",
+    "The profile's .claude.json seed contains only projects with projects[{wsFwd}].hasTrustDialogAccepted true. User settings in {profileDir}\\settings.json are {\"disableAutoMode\":\"disable\"}.",
+    "The offline harness uses a loopback mock Provider and a dead loopback proxy. PATH contains system32, Windows, Wbem and WindowsPowerShell. GIT_SSH_COMMAND names the Git shell and a local SSH stub.",
+    "The prompt comes from argv. No stdin payload is specified. Both requests use the queue."
+  ],
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitSh}' '{sshStub}'",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse"
+    ],
+    "scripts": [
+      {
+        "messageId": "msg_ps-off",
+        "toolUse": {
+          "id": "ps-off",
+          "name": "Skill",
+          "input": {
+            "skill": "scope-probe:writer"
+          }
+        },
+        "request": 1,
+        "replayedIn": [
+          2
+        ]
+      },
+      {
+        "messageId": "msg_p29_off_1",
+        "text": "PLUGIN_OFF_DONE",
+        "request": 2
+      }
+    ]
+  },
+  "contributions": {
+    "../plugin/.claude-plugin/plugin.json": "{\"name\": \"scope-probe\", \"version\": \"1.0.0\"}",
+    "../plugin/skills/writer/SKILL.md": "---\nname: writer\ndescription: PLUGIN_OFF_DESC\ndisable-model-invocation: true\n---\nPLUGIN_OFF_BODY\n"
+  },
+  "argv": [
+    "-p",
+    "TRY_PLUGIN_OFF",
+    "--plugin-dir",
+    "../plugin",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "plugin-skill-disabled",
+      "argv": [
+        "-p",
+        "TRY_PLUGIN_OFF",
+        "--plugin-dir",
+        "../plugin",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "records": [
+          "system/init",
+          "assistant with the ps-off call in provider.scripts[0]",
+          "user with the error for ps-off",
+          "assistant with the text in provider.scripts[1]",
+          "result"
+        ],
+        "init": {
+          "plugins": [
+            {
+              "name": "scope-probe",
+              "path": "{home}\\plugin",
+              "source": "scope-probe@inline",
+              "version": "1.0.0"
+            }
+          ],
+          "note": "The remaining plugins at indexes 1 through 4 match fixtures/extensions/plugin-dir-print.json cases[1].expect.init.plugins[1..4]. The tools array matches fixtures/context/tool-search-select-print.json cases[0].observed.launches[0].stdout[0].tools.",
+          "slash_commandsStart": "fixtures/extensions/plugin-dir-print.json $.cases[1].expect.init.slash_commandsStart with scope-probe:writer in place of both c10-plugin entries.",
+          "skillsStart": "fixtures/extensions/plugin-dir-print.json $.cases[1].expect.init.skillsStart with scope-probe:writer in place of c10-plugin:c10-plugin-skill.",
+          "plugin_errors": "fixtures/extensions/plugin-dir-print.json $.cases[1].expect.init.plugin_errors",
+          "counts": {
+            "slash_commands": 45,
+            "skills": 17
+          }
+        },
+        "system[].text": [
+          74,
+          62,
+          7139
+        ],
+        "request1.messages[1].content[0]": {
+          "role": "system",
+          "type": "text",
+          "characters": 9273,
+          "markers": []
+        },
+        "firstRequest": "Neither PLUGIN_OFF_DESC nor scope-probe:writer occurs in system, tools or messages. Skill is offered. The user prompt TRY_PLUGIN_OFF is at messages[0].content[1].text.",
+        "request2.messages[2].content[0]": "The assistant call from the reply to request 1, provider.scripts[0].toolUse.",
+        "request2.messages[3]": {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "content": {
+                "startsWith": "<tool_use_error>Skill scope-probe:writer cannot be used with Skill tool due to disable-model-invocation.",
+                "chars": 316,
+                "rest": "One space, 194 characters of guidance mentioning /scope-probe:writer and the closing </tool_use_error> tag. See fixtures/extensions/skill-tool-print.json cases[4].expect.secondRequestNewMessages[1].content[0].content for the project skill form."
+              },
+              "is_error": true,
+              "tool_use_id": "ps-off",
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ]
+        },
+        "note": "No following base-directory block. Neither request contains PLUGIN_OFF_BODY or PLUGIN_OFF_DESC. Request 2 retains the 9273-character environment as the string messages[1].content.",
+        "streamUser": {
+          "message": "content[0] matches request 2 messages[3].content[0] without cache_control.",
+          "tool_use_result": {
+            "startsWith": "Error: Skill scope-probe:writer cannot be used with Skill tool due to disable-model-invocation.",
+            "chars": 290,
+            "rest": "One space and the same 194 characters of guidance."
+          }
+        },
+        "journalUserRecords": [
+          {
+            "keys": "fixtures/extensions/skill-tool-print.json cases[4].expect.journalUserRecords[0].keys",
+            "toolResultTypedCommand": "scope-probe:writer",
+            "toolUseResult": "Same as the stream user record's tool_use_result."
+          }
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "PLUGIN_OFF_DONE",
+          "stop_reason": "end_turn",
+          "terminal_reason": "completed",
+          "permission_denials": []
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "requestModel": "The --model argument on both requests.",
+    "toolsOffered": "fixtures/extensions/skill-tool-print.json expected.toolsOffered in order on both requests.",
+    "descriptionLengths": "fixtures/extensions/skill-discovery-and-invocation-print.json expected.descriptionLengths on both requests. No plugin markers occur in tools.",
+    "inputTypes": {
+      "Skill": "fixtures/extensions/skill-tool-print.json expected.definitions[0]"
+    },
+    "request": "The system text lengths apply to both requests. The attribution reminder at messages[0].content[0] matches fixtures/extensions/skill-discovery-and-invocation-print.json expected.request (580 characters). No plugin markers occur in the reminder or the system array.",
+    "entriesAfterExit": {
+      "workspace": "Empty. Both plugin contributions are outside {ws}.",
+      "profile": "fixtures/extensions/skill-tool-print.json expected.entriesAfterExit.profile. The profile settings.json still contains only disableAutoMode."
+    },
+    "network": "No non-loopback endpoint observed.",
+    "processes": "None left."
+  },
+  "identity": {
+    "substitutions": {
+      "profile": "fixtures/extensions/plugin-dir-hook-data-print.json identity.substitutions.profile",
+      "pluginDirectory": "fixtures/extensions/plugin-dir-hook-data-print.json identity.substitutions.pluginDirectory"
+    },
+    "undecided": {
+      "provider": "fixtures/extensions/plugin-dir-hook-data-print.json identity.provider",
+      "catalog": "claude-api in both init lists and the referenced cc-plugin-* built-ins belong to the comparator's catalog.",
+      "pluginStore": "fixtures/extensions/skill-tool-print.json identity.undecided.pluginStore"
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE, {ws} is {home}\\ws, {wsFwd} uses forward slashes and {profileDir} is {home}\\profile. Contribution keys are relative to {ws} with forward slashes. Absolute paths use backslashes except for {wsFwd} and the Git shell and SSH stub paths {gitSh} and {sshStub}.",
+    "{dummyKey} replaces the dummy API key. {mockPort} and {proxyPort} replace the loopback mock and dead proxy ports.",
+    "Provider args describe replay. Each script corresponds to one six-event queue file in order. request is the one-based capture sequence number answered. replayedIn lists later requests carrying that assistant block. Message, block and tool indexes start at zero. Lengths count Unicode characters before path substitution. Prose lengths describe these captures only.",
+    "{projectKey}, {sessionId} and {epochMs} in the referenced profile entries replace the workspace directory key, session identifier and backup timestamp.",
+    "stdinUtf8 denotes no supplied input. Compare only listed stream fields and referenced entries. Ignore generated identifiers, timing, usage and cost."
+  ],
+  "coverage": "One run of plugin-skill-disabled inside a command sandbox. No repeat comparison. The plugin skill appeared in both init lists and was absent from the first request. The call returned an error without a skill body. Interactive selection, direct slash invocation and file permissions for this disabled skill were not exercised."
+}

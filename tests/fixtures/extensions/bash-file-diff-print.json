@@ -1,0 +1,1396 @@
+{
+ "case": "bash-file-diff-print",
+ "family": "F08",
+ "status": "characterized",
+ "platform": "Windows",
+ "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+ "recording": {
+  "caseFile": "stock/tip-t-f08-04/driver/f08_04.py",
+  "command": "pwsh -NoProfile -File <orchestrator>/tmp/stock-run.ps1 -Dir <orchestrator>/stock/tip-t-f08-04 -File driver/f08_04.py -Case <case>",
+  "smokePin": "22c67de30d21ccd5",
+  "date": "2026-12-29",
+  "safeModeFile": "stock/tip-t-f08-04/driver/review_safe.py: safe-mode (its safe-print), and in bypassPermissions safe-print-bypass, 2026-12-30"
+ },
+ "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console",
+ "conditions": [
+  "Offline harness: fresh home, profile, app data and temporary directories; loopback mock Provider (pymock.py); proxy variables name a dead loopback port; no sign-in; one launch at a time.",
+  "The Workspace is <run>\\ws with the files of `files`; `core.autocrlf` is false and .claude/ is excluded.",
+  "Hooks for PostToolUse and PostToolUseFailure on Bash append their input to a file outside the Workspace; userSettings and localSettings leave them and the allow rules (Bash, Edit, Write, Read) out."
+ ],
+ "files": {
+  "a.txt": "line 1 to line 12, a line each",
+  "gone.txt": "bye\n",
+  "src/lib.rs": "fn main() {\n    let x = 1;\n    println!(\"{x}\");\n}\n"
+ },
+ "commands": [
+  "sed -i 's/line 3$/line three/' a.txt && echo hello > new.txt && rm gone.txt",
+  "for i in 1 2 3 4 5 6 7 8; do echo n$i > many$i.txt; done",
+  "echo x >> a.txt; false",
+  "printf '\\0\\1\\2\\3' > data.bin",
+  "echo hi"
+ ],
+ "summary": "Five Bash calls of one Turn, with their hook inputs. With `bashEditDiffEnabled` in the user settings, with CLAUDE_CODE_BASH_EDIT_DIFF=1 or in bypassPermissions a command that changed files has a `bashEditDiff` in the hook's tool_response: up to five files with hunks, the number of further ones, and the names of the changed, created and deleted files. A binary file is only counted. A failed command, one that changed nothing and one outside a repository have none. CLAUDE_CODE_BASH_EDIT_DIFF=0 and a false in the local settings switch it off; a true in the local settings alone does not switch it on.",
+ "coverage": "Recorded once each. The stream-json `tool_use_result` of each call equals the hook's tool_response in every case, but for a member `screened`, true, which the stream's bashEditDiff has beside it. With --safe-mode no hook runs, the stream's bashEditDiff is the same, and its `screened` is false.",
+ "normalizations": [
+  "<run> stands for the run's folder."
+ ],
+ "cases": [
+  {
+   "name": "setting",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--permission-mode",
+    "default"
+   ],
+   "env": {},
+   "userSettings": {
+    "bashEditDiffEnabled": true
+   },
+   "localSettings": {},
+   "workspace": "a repository whose one commit holds the files",
+   "expect": {
+    "hooks": [
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "sed -i 's/line 3$/line three/' a.txt && echo hello > new.txt && rm gone.txt",
+      "tool_response": {
+       "stdout": "",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false,
+       "bashEditDiff": {
+        "files": [
+         {
+          "filePath": "<run>\\ws\\a.txt",
+          "hunks": [
+           {
+            "oldStart": 1,
+            "oldLines": 6,
+            "newStart": 1,
+            "newLines": 6,
+            "lines": [
+             " line 1",
+             " line 2",
+             "-line 3",
+             "+line three",
+             " line 4",
+             " line 5",
+             " line 6"
+            ]
+           }
+          ]
+         },
+         {
+          "filePath": "<run>\\ws\\gone.txt",
+          "hunks": [
+           {
+            "oldStart": 1,
+            "oldLines": 1,
+            "newStart": 0,
+            "newLines": 0,
+            "lines": [
+             "-bye"
+            ]
+           }
+          ],
+          "deleted": true
+         },
+         {
+          "filePath": "<run>\\ws\\new.txt",
+          "hunks": [
+           {
+            "oldStart": 0,
+            "oldLines": 0,
+            "newStart": 1,
+            "newLines": 1,
+            "lines": [
+             "+hello"
+            ]
+           }
+          ],
+          "created": true
+         }
+        ],
+        "moreFiles": 0,
+        "changedFiles": [
+         "<run>\\ws\\a.txt",
+         "<run>\\ws\\gone.txt",
+         "<run>\\ws\\new.txt"
+        ],
+        "createdFiles": [
+         "<run>\\ws\\new.txt"
+        ],
+        "deletedFiles": [
+         "<run>\\ws\\gone.txt"
+        ]
+       }
+      }
+     },
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "for i in 1 2 3 4 5 6 7 8; do echo n$i > many$i.txt; done",
+      "tool_response": {
+       "stdout": "",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false,
+       "bashEditDiff": {
+        "files": [
+         {
+          "filePath": "<run>\\ws\\many1.txt",
+          "hunks": [
+           {
+            "oldStart": 0,
+            "oldLines": 0,
+            "newStart": 1,
+            "newLines": 1,
+            "lines": [
+             "+n1"
+            ]
+           }
+          ],
+          "created": true
+         },
+         {
+          "filePath": "<run>\\ws\\many2.txt",
+          "hunks": [
+           {
+            "oldStart": 0,
+            "oldLines": 0,
+            "newStart": 1,
+            "newLines": 1,
+            "lines": [
+             "+n2"
+            ]
+           }
+          ],
+          "created": true
+         },
+         {
+          "filePath": "<run>\\ws\\many3.txt",
+          "hunks": [
+           {
+            "oldStart": 0,
+            "oldLines": 0,
+            "newStart": 1,
+            "newLines": 1,
+            "lines": [
+             "+n3"
+            ]
+           }
+          ],
+          "created": true
+         },
+         {
+          "filePath": "<run>\\ws\\many4.txt",
+          "hunks": [
+           {
+            "oldStart": 0,
+            "oldLines": 0,
+            "newStart": 1,
+            "newLines": 1,
+            "lines": [
+             "+n4"
+            ]
+           }
+          ],
+          "created": true
+         },
+         {
+          "filePath": "<run>\\ws\\many5.txt",
+          "hunks": [
+           {
+            "oldStart": 0,
+            "oldLines": 0,
+            "newStart": 1,
+            "newLines": 1,
+            "lines": [
+             "+n5"
+            ]
+           }
+          ],
+          "created": true
+         }
+        ],
+        "moreFiles": 3,
+        "changedFiles": [
+         "<run>\\ws\\many1.txt",
+         "<run>\\ws\\many2.txt",
+         "<run>\\ws\\many3.txt",
+         "<run>\\ws\\many4.txt",
+         "<run>\\ws\\many5.txt",
+         "<run>\\ws\\many6.txt",
+         "<run>\\ws\\many7.txt",
+         "<run>\\ws\\many8.txt"
+        ],
+        "createdFiles": [
+         "<run>\\ws\\many1.txt",
+         "<run>\\ws\\many2.txt",
+         "<run>\\ws\\many3.txt",
+         "<run>\\ws\\many4.txt",
+         "<run>\\ws\\many5.txt",
+         "<run>\\ws\\many6.txt",
+         "<run>\\ws\\many7.txt",
+         "<run>\\ws\\many8.txt"
+        ]
+       }
+      }
+     },
+     {
+      "hook_event_name": "PostToolUseFailure",
+      "command": "echo x >> a.txt; false"
+     },
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "printf '\\0\\1\\2\\3' > data.bin",
+      "tool_response": {
+       "stdout": "",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false,
+       "bashEditDiff": {
+        "files": [],
+        "moreFiles": 1,
+        "changedFiles": [
+         "<run>\\ws\\data.bin"
+        ],
+        "createdFiles": [
+         "<run>\\ws\\data.bin"
+        ]
+       }
+      }
+     },
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "echo hi",
+      "tool_response": {
+       "stdout": "hi",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "env",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--permission-mode",
+    "default"
+   ],
+   "env": {
+    "CLAUDE_CODE_BASH_EDIT_DIFF": "1"
+   },
+   "userSettings": {},
+   "localSettings": {},
+   "workspace": "a repository whose one commit holds the files",
+   "expect": {
+    "hooks": [
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "sed -i 's/line 3$/line three/' a.txt && echo hello > new.txt && rm gone.txt",
+      "tool_response": {
+       "stdout": "",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false,
+       "bashEditDiff": {
+        "files": [
+         {
+          "filePath": "<run>\\ws\\a.txt",
+          "hunks": [
+           {
+            "oldStart": 1,
+            "oldLines": 6,
+            "newStart": 1,
+            "newLines": 6,
+            "lines": [
+             " line 1",
+             " line 2",
+             "-line 3",
+             "+line three",
+             " line 4",
+             " line 5",
+             " line 6"
+            ]
+           }
+          ]
+         },
+         {
+          "filePath": "<run>\\ws\\gone.txt",
+          "hunks": [
+           {
+            "oldStart": 1,
+            "oldLines": 1,
+            "newStart": 0,
+            "newLines": 0,
+            "lines": [
+             "-bye"
+            ]
+           }
+          ],
+          "deleted": true
+         },
+         {
+          "filePath": "<run>\\ws\\new.txt",
+          "hunks": [
+           {
+            "oldStart": 0,
+            "oldLines": 0,
+            "newStart": 1,
+            "newLines": 1,
+            "lines": [
+             "+hello"
+            ]
+           }
+          ],
+          "created": true
+         }
+        ],
+        "moreFiles": 0,
+        "changedFiles": [
+         "<run>\\ws\\a.txt",
+         "<run>\\ws\\gone.txt",
+         "<run>\\ws\\new.txt"
+        ],
+        "createdFiles": [
+         "<run>\\ws\\new.txt"
+        ],
+        "deletedFiles": [
+         "<run>\\ws\\gone.txt"
+        ]
+       }
+      }
+     },
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "for i in 1 2 3 4 5 6 7 8; do echo n$i > many$i.txt; done",
+      "tool_response": {
+       "stdout": "",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false,
+       "bashEditDiff": {
+        "files": [
+         {
+          "filePath": "<run>\\ws\\many1.txt",
+          "hunks": [
+           {
+            "oldStart": 0,
+            "oldLines": 0,
+            "newStart": 1,
+            "newLines": 1,
+            "lines": [
+             "+n1"
+            ]
+           }
+          ],
+          "created": true
+         },
+         {
+          "filePath": "<run>\\ws\\many2.txt",
+          "hunks": [
+           {
+            "oldStart": 0,
+            "oldLines": 0,
+            "newStart": 1,
+            "newLines": 1,
+            "lines": [
+             "+n2"
+            ]
+           }
+          ],
+          "created": true
+         },
+         {
+          "filePath": "<run>\\ws\\many3.txt",
+          "hunks": [
+           {
+            "oldStart": 0,
+            "oldLines": 0,
+            "newStart": 1,
+            "newLines": 1,
+            "lines": [
+             "+n3"
+            ]
+           }
+          ],
+          "created": true
+         },
+         {
+          "filePath": "<run>\\ws\\many4.txt",
+          "hunks": [
+           {
+            "oldStart": 0,
+            "oldLines": 0,
+            "newStart": 1,
+            "newLines": 1,
+            "lines": [
+             "+n4"
+            ]
+           }
+          ],
+          "created": true
+         },
+         {
+          "filePath": "<run>\\ws\\many5.txt",
+          "hunks": [
+           {
+            "oldStart": 0,
+            "oldLines": 0,
+            "newStart": 1,
+            "newLines": 1,
+            "lines": [
+             "+n5"
+            ]
+           }
+          ],
+          "created": true
+         }
+        ],
+        "moreFiles": 3,
+        "changedFiles": [
+         "<run>\\ws\\many1.txt",
+         "<run>\\ws\\many2.txt",
+         "<run>\\ws\\many3.txt",
+         "<run>\\ws\\many4.txt",
+         "<run>\\ws\\many5.txt",
+         "<run>\\ws\\many6.txt",
+         "<run>\\ws\\many7.txt",
+         "<run>\\ws\\many8.txt"
+        ],
+        "createdFiles": [
+         "<run>\\ws\\many1.txt",
+         "<run>\\ws\\many2.txt",
+         "<run>\\ws\\many3.txt",
+         "<run>\\ws\\many4.txt",
+         "<run>\\ws\\many5.txt",
+         "<run>\\ws\\many6.txt",
+         "<run>\\ws\\many7.txt",
+         "<run>\\ws\\many8.txt"
+        ]
+       }
+      }
+     },
+     {
+      "hook_event_name": "PostToolUseFailure",
+      "command": "echo x >> a.txt; false"
+     },
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "printf '\\0\\1\\2\\3' > data.bin",
+      "tool_response": {
+       "stdout": "",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false,
+       "bashEditDiff": {
+        "files": [],
+        "moreFiles": 1,
+        "changedFiles": [
+         "<run>\\ws\\data.bin"
+        ],
+        "createdFiles": [
+         "<run>\\ws\\data.bin"
+        ]
+       }
+      }
+     },
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "echo hi",
+      "tool_response": {
+       "stdout": "hi",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "env0",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--permission-mode",
+    "default"
+   ],
+   "env": {
+    "CLAUDE_CODE_BASH_EDIT_DIFF": "0"
+   },
+   "userSettings": {
+    "bashEditDiffEnabled": true
+   },
+   "localSettings": {},
+   "workspace": "a repository whose one commit holds the files",
+   "expect": {
+    "hooks": [
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "sed -i 's/line 3$/line three/' a.txt && echo hello > new.txt && rm gone.txt",
+      "tool_response": {
+       "stdout": "",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false
+      }
+     },
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "for i in 1 2 3 4 5 6 7 8; do echo n$i > many$i.txt; done",
+      "tool_response": {
+       "stdout": "",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false
+      }
+     },
+     {
+      "hook_event_name": "PostToolUseFailure",
+      "command": "echo x >> a.txt; false"
+     },
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "printf '\\0\\1\\2\\3' > data.bin",
+      "tool_response": {
+       "stdout": "",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false
+      }
+     },
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "echo hi",
+      "tool_response": {
+       "stdout": "hi",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "off",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--permission-mode",
+    "default"
+   ],
+   "env": {},
+   "userSettings": {},
+   "localSettings": {},
+   "workspace": "a repository whose one commit holds the files",
+   "expect": {
+    "hooks": [
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "sed -i 's/line 3$/line three/' a.txt && echo hello > new.txt && rm gone.txt",
+      "tool_response": {
+       "stdout": "",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false
+      }
+     },
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "for i in 1 2 3 4 5 6 7 8; do echo n$i > many$i.txt; done",
+      "tool_response": {
+       "stdout": "",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false
+      }
+     },
+     {
+      "hook_event_name": "PostToolUseFailure",
+      "command": "echo x >> a.txt; false"
+     },
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "printf '\\0\\1\\2\\3' > data.bin",
+      "tool_response": {
+       "stdout": "",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false
+      }
+     },
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "echo hi",
+      "tool_response": {
+       "stdout": "hi",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "bypass",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--permission-mode",
+    "bypassPermissions"
+   ],
+   "env": {},
+   "userSettings": {},
+   "localSettings": {},
+   "workspace": "a repository whose one commit holds the files",
+   "expect": {
+    "hooks": [
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "sed -i 's/line 3$/line three/' a.txt && echo hello > new.txt && rm gone.txt",
+      "tool_response": {
+       "stdout": "",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false,
+       "bashEditDiff": {
+        "files": [
+         {
+          "filePath": "<run>\\ws\\a.txt",
+          "hunks": [
+           {
+            "oldStart": 1,
+            "oldLines": 6,
+            "newStart": 1,
+            "newLines": 6,
+            "lines": [
+             " line 1",
+             " line 2",
+             "-line 3",
+             "+line three",
+             " line 4",
+             " line 5",
+             " line 6"
+            ]
+           }
+          ]
+         },
+         {
+          "filePath": "<run>\\ws\\gone.txt",
+          "hunks": [
+           {
+            "oldStart": 1,
+            "oldLines": 1,
+            "newStart": 0,
+            "newLines": 0,
+            "lines": [
+             "-bye"
+            ]
+           }
+          ],
+          "deleted": true
+         },
+         {
+          "filePath": "<run>\\ws\\new.txt",
+          "hunks": [
+           {
+            "oldStart": 0,
+            "oldLines": 0,
+            "newStart": 1,
+            "newLines": 1,
+            "lines": [
+             "+hello"
+            ]
+           }
+          ],
+          "created": true
+         }
+        ],
+        "moreFiles": 0,
+        "changedFiles": [
+         "<run>\\ws\\a.txt",
+         "<run>\\ws\\gone.txt",
+         "<run>\\ws\\new.txt"
+        ],
+        "createdFiles": [
+         "<run>\\ws\\new.txt"
+        ],
+        "deletedFiles": [
+         "<run>\\ws\\gone.txt"
+        ]
+       }
+      }
+     },
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "for i in 1 2 3 4 5 6 7 8; do echo n$i > many$i.txt; done",
+      "tool_response": {
+       "stdout": "",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false,
+       "bashEditDiff": {
+        "files": [
+         {
+          "filePath": "<run>\\ws\\many1.txt",
+          "hunks": [
+           {
+            "oldStart": 0,
+            "oldLines": 0,
+            "newStart": 1,
+            "newLines": 1,
+            "lines": [
+             "+n1"
+            ]
+           }
+          ],
+          "created": true
+         },
+         {
+          "filePath": "<run>\\ws\\many2.txt",
+          "hunks": [
+           {
+            "oldStart": 0,
+            "oldLines": 0,
+            "newStart": 1,
+            "newLines": 1,
+            "lines": [
+             "+n2"
+            ]
+           }
+          ],
+          "created": true
+         },
+         {
+          "filePath": "<run>\\ws\\many3.txt",
+          "hunks": [
+           {
+            "oldStart": 0,
+            "oldLines": 0,
+            "newStart": 1,
+            "newLines": 1,
+            "lines": [
+             "+n3"
+            ]
+           }
+          ],
+          "created": true
+         },
+         {
+          "filePath": "<run>\\ws\\many4.txt",
+          "hunks": [
+           {
+            "oldStart": 0,
+            "oldLines": 0,
+            "newStart": 1,
+            "newLines": 1,
+            "lines": [
+             "+n4"
+            ]
+           }
+          ],
+          "created": true
+         },
+         {
+          "filePath": "<run>\\ws\\many5.txt",
+          "hunks": [
+           {
+            "oldStart": 0,
+            "oldLines": 0,
+            "newStart": 1,
+            "newLines": 1,
+            "lines": [
+             "+n5"
+            ]
+           }
+          ],
+          "created": true
+         }
+        ],
+        "moreFiles": 3,
+        "changedFiles": [
+         "<run>\\ws\\many1.txt",
+         "<run>\\ws\\many2.txt",
+         "<run>\\ws\\many3.txt",
+         "<run>\\ws\\many4.txt",
+         "<run>\\ws\\many5.txt",
+         "<run>\\ws\\many6.txt",
+         "<run>\\ws\\many7.txt",
+         "<run>\\ws\\many8.txt"
+        ],
+        "createdFiles": [
+         "<run>\\ws\\many1.txt",
+         "<run>\\ws\\many2.txt",
+         "<run>\\ws\\many3.txt",
+         "<run>\\ws\\many4.txt",
+         "<run>\\ws\\many5.txt",
+         "<run>\\ws\\many6.txt",
+         "<run>\\ws\\many7.txt",
+         "<run>\\ws\\many8.txt"
+        ]
+       }
+      }
+     },
+     {
+      "hook_event_name": "PostToolUseFailure",
+      "command": "echo x >> a.txt; false"
+     },
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "printf '\\0\\1\\2\\3' > data.bin",
+      "tool_response": {
+       "stdout": "",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false,
+       "bashEditDiff": {
+        "files": [],
+        "moreFiles": 1,
+        "changedFiles": [
+         "<run>\\ws\\data.bin"
+        ],
+        "createdFiles": [
+         "<run>\\ws\\data.bin"
+        ]
+       }
+      }
+     },
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "echo hi",
+      "tool_response": {
+       "stdout": "hi",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "local-setting",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--permission-mode",
+    "default"
+   ],
+   "env": {},
+   "userSettings": {},
+   "localSettings": {
+    "bashEditDiffEnabled": true
+   },
+   "workspace": "a repository whose one commit holds the files",
+   "expect": {
+    "hooks": [
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "sed -i 's/line 3$/line three/' a.txt && echo hello > new.txt && rm gone.txt",
+      "tool_response": {
+       "stdout": "",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false
+      }
+     },
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "for i in 1 2 3 4 5 6 7 8; do echo n$i > many$i.txt; done",
+      "tool_response": {
+       "stdout": "",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false
+      }
+     },
+     {
+      "hook_event_name": "PostToolUseFailure",
+      "command": "echo x >> a.txt; false"
+     },
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "printf '\\0\\1\\2\\3' > data.bin",
+      "tool_response": {
+       "stdout": "",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false
+      }
+     },
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "echo hi",
+      "tool_response": {
+       "stdout": "hi",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "local-false",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--permission-mode",
+    "default"
+   ],
+   "env": {},
+   "userSettings": {
+    "bashEditDiffEnabled": true
+   },
+   "localSettings": {
+    "bashEditDiffEnabled": false
+   },
+   "workspace": "a repository whose one commit holds the files",
+   "expect": {
+    "hooks": [
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "sed -i 's/line 3$/line three/' a.txt && echo hello > new.txt && rm gone.txt",
+      "tool_response": {
+       "stdout": "",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false
+      }
+     },
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "for i in 1 2 3 4 5 6 7 8; do echo n$i > many$i.txt; done",
+      "tool_response": {
+       "stdout": "",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false
+      }
+     },
+     {
+      "hook_event_name": "PostToolUseFailure",
+      "command": "echo x >> a.txt; false"
+     },
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "printf '\\0\\1\\2\\3' > data.bin",
+      "tool_response": {
+       "stdout": "",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false
+      }
+     },
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "echo hi",
+      "tool_response": {
+       "stdout": "hi",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "plain-folder",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--permission-mode",
+    "default"
+   ],
+   "env": {},
+   "userSettings": {
+    "bashEditDiffEnabled": true
+   },
+   "localSettings": {},
+   "workspace": "no repository",
+   "expect": {
+    "hooks": [
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "sed -i 's/line 3$/line three/' a.txt && echo hello > new.txt && rm gone.txt",
+      "tool_response": {
+       "stdout": "",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false
+      }
+     },
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "for i in 1 2 3 4 5 6 7 8; do echo n$i > many$i.txt; done",
+      "tool_response": {
+       "stdout": "",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false
+      }
+     },
+     {
+      "hook_event_name": "PostToolUseFailure",
+      "command": "echo x >> a.txt; false"
+     },
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "printf '\\0\\1\\2\\3' > data.bin",
+      "tool_response": {
+       "stdout": "",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false
+      }
+     },
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "echo hi",
+      "tool_response": {
+       "stdout": "hi",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "no-commit",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--permission-mode",
+    "default"
+   ],
+   "env": {},
+   "userSettings": {
+    "bashEditDiffEnabled": true
+   },
+   "localSettings": {},
+   "workspace": "a repository without a commit: a.txt was added, then got a 13th line; the other files are untracked",
+   "expect": {
+    "hooks": [
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "sed -i 's/line 3$/line three/' a.txt && echo hello > new.txt && rm gone.txt",
+      "tool_response": {
+       "stdout": "",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false,
+       "bashEditDiff": {
+        "files": [
+         {
+          "filePath": "<run>\\ws\\a.txt",
+          "hunks": [
+           {
+            "oldStart": 1,
+            "oldLines": 6,
+            "newStart": 1,
+            "newLines": 6,
+            "lines": [
+             " line 1",
+             " line 2",
+             "-line 3",
+             "+line three",
+             " line 4",
+             " line 5",
+             " line 6"
+            ]
+           }
+          ]
+         },
+         {
+          "filePath": "<run>\\ws\\gone.txt",
+          "hunks": [
+           {
+            "oldStart": 1,
+            "oldLines": 1,
+            "newStart": 0,
+            "newLines": 0,
+            "lines": [
+             "-bye"
+            ]
+           }
+          ],
+          "deleted": true
+         },
+         {
+          "filePath": "<run>\\ws\\new.txt",
+          "hunks": [
+           {
+            "oldStart": 0,
+            "oldLines": 0,
+            "newStart": 1,
+            "newLines": 1,
+            "lines": [
+             "+hello"
+            ]
+           }
+          ],
+          "created": true
+         }
+        ],
+        "moreFiles": 0,
+        "changedFiles": [
+         "<run>\\ws\\a.txt",
+         "<run>\\ws\\gone.txt",
+         "<run>\\ws\\new.txt"
+        ],
+        "createdFiles": [
+         "<run>\\ws\\new.txt"
+        ],
+        "deletedFiles": [
+         "<run>\\ws\\gone.txt"
+        ]
+       }
+      }
+     },
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "for i in 1 2 3 4 5 6 7 8; do echo n$i > many$i.txt; done",
+      "tool_response": {
+       "stdout": "",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false,
+       "bashEditDiff": {
+        "files": [
+         {
+          "filePath": "<run>\\ws\\many1.txt",
+          "hunks": [
+           {
+            "oldStart": 0,
+            "oldLines": 0,
+            "newStart": 1,
+            "newLines": 1,
+            "lines": [
+             "+n1"
+            ]
+           }
+          ],
+          "created": true
+         },
+         {
+          "filePath": "<run>\\ws\\many2.txt",
+          "hunks": [
+           {
+            "oldStart": 0,
+            "oldLines": 0,
+            "newStart": 1,
+            "newLines": 1,
+            "lines": [
+             "+n2"
+            ]
+           }
+          ],
+          "created": true
+         },
+         {
+          "filePath": "<run>\\ws\\many3.txt",
+          "hunks": [
+           {
+            "oldStart": 0,
+            "oldLines": 0,
+            "newStart": 1,
+            "newLines": 1,
+            "lines": [
+             "+n3"
+            ]
+           }
+          ],
+          "created": true
+         },
+         {
+          "filePath": "<run>\\ws\\many4.txt",
+          "hunks": [
+           {
+            "oldStart": 0,
+            "oldLines": 0,
+            "newStart": 1,
+            "newLines": 1,
+            "lines": [
+             "+n4"
+            ]
+           }
+          ],
+          "created": true
+         },
+         {
+          "filePath": "<run>\\ws\\many5.txt",
+          "hunks": [
+           {
+            "oldStart": 0,
+            "oldLines": 0,
+            "newStart": 1,
+            "newLines": 1,
+            "lines": [
+             "+n5"
+            ]
+           }
+          ],
+          "created": true
+         }
+        ],
+        "moreFiles": 3,
+        "changedFiles": [
+         "<run>\\ws\\many1.txt",
+         "<run>\\ws\\many2.txt",
+         "<run>\\ws\\many3.txt",
+         "<run>\\ws\\many4.txt",
+         "<run>\\ws\\many5.txt",
+         "<run>\\ws\\many6.txt",
+         "<run>\\ws\\many7.txt",
+         "<run>\\ws\\many8.txt"
+        ],
+        "createdFiles": [
+         "<run>\\ws\\many1.txt",
+         "<run>\\ws\\many2.txt",
+         "<run>\\ws\\many3.txt",
+         "<run>\\ws\\many4.txt",
+         "<run>\\ws\\many5.txt",
+         "<run>\\ws\\many6.txt",
+         "<run>\\ws\\many7.txt",
+         "<run>\\ws\\many8.txt"
+        ]
+       }
+      }
+     },
+     {
+      "hook_event_name": "PostToolUseFailure",
+      "command": "echo x >> a.txt; false"
+     },
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "printf '\\0\\1\\2\\3' > data.bin",
+      "tool_response": {
+       "stdout": "",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false,
+       "bashEditDiff": {
+        "files": [],
+        "moreFiles": 1,
+        "changedFiles": [
+         "<run>\\ws\\data.bin"
+        ],
+        "createdFiles": [
+         "<run>\\ws\\data.bin"
+        ]
+       }
+      }
+     },
+     {
+      "hook_event_name": "PostToolUse",
+      "command": "echo hi",
+      "tool_response": {
+       "stdout": "hi",
+       "stderr": "",
+       "interrupted": false,
+       "isImage": false,
+       "noOutputExpected": false
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "safe-mode",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--safe-mode",
+    "--permission-mode",
+    "default"
+   ],
+   "env": {},
+   "userSettings": {
+    "bashEditDiffEnabled": true
+   },
+   "localSettings": {},
+   "workspace": "a repository whose one commit holds the files",
+   "expect": {
+    "hooks": [],
+    "stream": "as in setting"
+   }
+  }
+ ]
+}

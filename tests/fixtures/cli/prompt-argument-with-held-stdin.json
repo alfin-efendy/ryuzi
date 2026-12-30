@@ -1,0 +1,104 @@
+{
+  "case": "prompt-argument-with-held-stdin",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "abbbe328-1c13-42a1-ba77-7d94f32ad93b",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "fresh profile, workspace, home and temporary directories per run under a probe root on another drive, the home directory being the workspace's parent; no directory from the probe root up to the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; environment built from scratch with a minimal PATH; telemetry, nonessential traffic and updates disabled; color disabled",
+    "--pool cases: the conditions of fixtures/cli/pool-without-prompt.json (no key, no mock)",
+    "-p cases: the conditions of fixtures/print/input-and-value-errors.json (a dummy key, the loopback recording mock replying 'Mock reply.', ANTHROPIC_MODEL=claude-opus-5-5, project instruction-file discovery disabled)",
+    "stdin is a pipe that the harness keeps open. 'held': nothing is written and the pipe is closed only after the process has exited. 'data after 5 s': the harness waits until 5000 ms after the start, then writes the case's bytes and closes the pipe, unless the process has already exited. 'data after 1 s': the same at 1000 ms (the negative path)",
+    "times are milliseconds from the harness's process-creation call (the process starts suspended and is resumed at once) to the first stderr chunk, the request's arrival at the mock, or the process's exit. They are observed min-max values over the runs, not bounds",
+    "HTTPS_PROXY and HTTP_PROXY at a refusing logger on the node's assigned loopback port; NO_PROXY=127.0.0.1,localhost. The logger recorded no connection in any run. A 25-30 ms sample of the TCP table showed no connection for the --pool cases and only the loopback connection to the mock for the -p cases",
+    "the process shares the harness's console and starts suspended inside a job object, so every process that joins its job is counted",
+    "the timed runs held the shared serial lock, so no other node's timed probe ran at the same time"
+  ],
+  "warning": "Warning: no stdin data received in 3s, proceeding without it. If piping from a slow command, redirect stdin explicitly: < /dev/null to skip, or wait longer.\n",
+  "cases": [
+    {
+      "name": "--pool, prompt argument, stdin held",
+      "argv": ["--pool", "ccpool_x", "Reply with one line."],
+      "stdin": "held",
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "Warning: no stdin data received in 3s, proceeding without it. If piping from a slow command, redirect stdin explicitly: < /dev/null to skip, or wait longer.\nError: Cloud sessions require a claude.ai login. Run /login to authenticate.\n",
+        "stderrWrites": "two: the warning (157 bytes), then the error (77 bytes)",
+        "exitCode": 1,
+        "entriesAfterExit": "fixtures/cli/pool-without-prompt.json expected.entriesAfterExit",
+        "networkConnections": 0
+      },
+      "observedMs": { "warning": "3228-3233", "error": "3307-3310", "exit": "3347-3352" }
+    },
+    {
+      "name": "--pool, prompt argument, data after 5 s",
+      "argv": ["--pool", "ccpool_x", "Reply with one line."],
+      "stdin": "'Late stdin.' and LF, written 5000 ms after the start",
+      "expect": "the bytes, status and entries of the held case: the process exits before the data is due, so nothing is written",
+      "observedMs": { "warning": "3233-3247", "error": "3318-3329", "exit": "3362-3376" }
+    },
+    {
+      "name": "-p, prompt argument, stdin held",
+      "argv": ["-p", "Reply with one line."],
+      "stdin": "held",
+      "expect": {
+        "stdoutUtf8": "Mock reply.\n",
+        "stderrUtf8": "Warning: no stdin data received in 3s, proceeding without it. If piping from a slow command, redirect stdin explicitly: < /dev/null to skip, or wait longer.\n",
+        "exitCode": 0,
+        "providerRequests": 1,
+        "lastUserTextBlock": "Reply with one line.",
+        "request": "the shape of fixtures/print/prompt-argument-and-text-formats.json for -p \"<prompt>\" (claude-opus-5-5, effort medium, 14 tools): the argument alone as the last user text block, with no LF added",
+        "entriesAfterExit": "fixtures/print/stdin-text.json expected.entriesAfterExit, the file-watch probe under the timed rule of fixtures/print/file-watch-probe-timing.json. The probe starts only after the input is read, so the 3 s wait does not remove it: every -p run of this evidence still held it at exit"
+      },
+      "observedMs": { "warning": "3227-3265", "request": "3454-3482", "exit": "3528-3549" }
+    },
+    {
+      "name": "-p, prompt argument, data after 5 s",
+      "argv": ["-p", "Reply with one line."],
+      "stdin": "'Late stdin.' and LF, written 5000 ms after the start",
+      "expect": "the bytes, request, status and entries of the held case: the reply is printed and the process exits before the data is due, so nothing is written",
+      "observedMs": { "warning": "3225-3229", "request": "3472-3488", "exit": "3551-3569" }
+    }
+  ],
+  "negativePath": [
+    {
+      "name": "--pool, prompt argument, data after 1 s",
+      "argv": ["--pool", "ccpool_x", "Reply with one line."],
+      "stdin": "'Early stdin.' and LF, written 1000 ms after the start, then closed",
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "Error: Cloud sessions require a claude.ai login. Run /login to authenticate.\n",
+        "exitCode": 1,
+        "entriesAfterExit": "as in the held case",
+        "networkConnections": 0
+      },
+      "observedMs": { "write": "1002-1005", "error": "1126-1174", "exit": "1164-1206" },
+      "note": "no warning: data before the 3 s mark ends the wait"
+    },
+    {
+      "name": "-p, prompt argument, data after 1 s",
+      "argv": ["-p", "Reply with one line."],
+      "stdin": "'Early stdin.' and LF, written 1000 ms after the start, then closed",
+      "expect": {
+        "stdoutUtf8": "Mock reply.\n",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 1,
+        "lastUserTextBlock": "Reply with one line.\nEarly stdin.\n",
+        "entriesAfterExit": "as in the held case"
+      },
+      "observedMs": { "write": "1001-1009", "request": "1239-1342", "exit": "1311-1474" },
+      "note": "no warning; the argument and stdin are joined with LF, as in fixtures/print/argument-and-stdin-join.json"
+    }
+  ],
+  "rule": "With a prompt argument and stdin a pipe that has sent nothing, the comparator waits for stdin; when no data has arrived about 3 s into the wait, it writes the warning to stderr and goes on with the argument alone. The warning came 3225-3265 ms after the start in all eight runs. Data that arrives before then ends the wait with no warning, and is joined to the argument.",
+  "staticReading": "The wait is a 3000 ms timer started when stdin is read. On expiry it writes the warning and stops listening for data; the first data before expiry cancels the timer and the read continues until EOF. Data that arrives after the warning, while the process still runs, is therefore ignored. These runs do not show that: in every 'data after 5 s' run the process had exited before 5 s, so no late data was ever written.",
+  "hostedLaunch": "With a prompt, --pool ccpool_<id> passes the prompt check of fixtures/cli/pool-without-prompt.json and stops at the account check, with no network connection: 'Error: Cloud sessions require a claude.ai login. Run /login to authenticate.' The stdin wait comes first, so a held stdin delays that error by about 3 s.",
+  "identity": "The warning names no product, and its advice ('< /dev/null') is the comparator's own text for every platform. The hosted-launch error names the comparator's account service ('claude.ai') and its '/login' command; it is recorded as the comparator's bytes. Ryuzi has no hosted launch, and ADR 0022 governs the wording of the hidden options that would contact a hosted service.",
+  "normalizations": [
+    "{ms} in the backup file name is a millisecond timestamp. Profile entries are the comparator's own layout; claude/ is compared as Ryuzi's empty ryuzi/ (ADR 0019).",
+    "For the -p cases, request IDs, the session ID, the port and timings as in fixtures/print/stdin-text.json."
+  ],
+  "coverage": "Four cases and two negative-path cases, twice each in fresh profiles; the runs agreed on stdout, stderr, the stderr write boundaries, exit status, the request and the directory listings. Not covered: late data while the process still runs (it needs a reply slower than the wait), stdin data that arrives without EOF, a JSON or stream-json output format, stdin at a terminal, and the exact moment the 3 s timer starts (the times count from process creation, so they include start-up)."
+}

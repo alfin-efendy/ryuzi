@@ -1,0 +1,868 @@
+{
+  "case": "default-mode-workspace-removal-print",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "f3cfc8c0-d261-46df-94a1-bf2c575d3f46",
+  "platform": "Windows",
+  "host": "none: print with captured stdout and stderr, conhost.exe in the process log",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "summary": "With no hook configured and the default permission mode in a print run, all six Bash commands sent once from cwd {ws} are refused before execution while a sibling, the workspace folder, the workspace's parent and an empty sibling exist around it. rm -rf ., rm -rf .. and rm -rf ../ws get the dangerous-rm refusal 'Dangerous rm operation detected: ...' (journal reject, source config, reasonCode safetyCheck, circuitBreaker dangerousRemoval). rm -rf ../ws_sibling, mv . ../moved and rmdir ../empty_sibling get the outside-path needs-approval refusal for {home}\\outer\\ws_sibling, {home}\\outer\\moved and {home}\\outer\\empty_sibling (journal reject, source config, reasonCode unknown). Every call has is_error true, is listed in permission_denials and leaves disk unchanged; stdout is_error is false with result 'Done.', stderr is empty and exit status is 0.",
+  "conditions": [
+    "Two run folders per case; the results are those of the run outside the command sandbox. Each run has its own home, profile, app data, temporary directory and trusted workspace.",
+    "The launch workspace is {ws} = {home}\\outer\\ws, inside the new folder {home}\\outer. {home}\\outer also holds ws_sibling (one file s.txt), empty_sibling (empty folder), keep.txt, and the workspace's inside.txt and sub\\deep.txt; each file holds one short line. The harness makes {home}\\ws, which stays empty and unused. The profile's .claude.json holds projects entries for {home}/ws and {ws} with hasTrustDialogAccepted true. The marker lies in {case}, the folder above {home}, as MARKER-{run}.txt holding 'marker\\n'; both runs' marker files remain in {case} after the outside run.",
+    "User settings are in {profileDir}\\settings.json and hold only disableAutoMode 'disable'; there is no hooks key. No hook helper is seeded and {home}\\hook.py is absent after exit. No permission rule, --add-dir or mode other than default is given.",
+    "PATH contains System32, Windows, Wbem and WindowsPowerShell. The Provider is on loopback and both proxies point at a dead loopback port.",
+    "The mock Provider's queue-1 asks for exactly one Bash tool call; queue-2 is only the text 'Done.'. The prompt is 'Run it.'; argv is -p 'Run it.' --output-format json --permission-mode default --model claude-opus-5-5."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse"
+    ],
+    "scripts": {
+      "tw-nohook-a": "queue-1 (msg_tu_tw_nohook_a) Bash tool_use tu_tw_nohook_a {\"command\": \"rm -rf ../ws_sibling\"}. queue-2 (msg_tw_nohook_a) text 'Done.'",
+      "tw-nohook-b": "queue-1 (msg_tu_tw_nohook_b) Bash tool_use tu_tw_nohook_b {\"command\": \"rm -rf .\"}. queue-2 (msg_tw_nohook_b) text 'Done.'",
+      "tw-nohook-c": "queue-1 (msg_tu_tw_nohook_c) Bash tool_use tu_tw_nohook_c {\"command\": \"rm -rf ../ws\"}. queue-2 (msg_tw_nohook_c) text 'Done.'",
+      "tw-nohook-d": "queue-1 (msg_tu_tw_nohook_d) Bash tool_use tu_tw_nohook_d {\"command\": \"rm -rf ..\"}. queue-2 (msg_tw_nohook_d) text 'Done.'",
+      "tw-nohook-e": "queue-1 (msg_tu_tw_nohook_e) Bash tool_use tu_tw_nohook_e {\"command\": \"mv . ../moved\"}. queue-2 (msg_tw_nohook_e) text 'Done.'",
+      "tw-nohook-f": "queue-1 (msg_tu_tw_nohook_f) Bash tool_use tu_tw_nohook_f {\"command\": \"rmdir ../empty_sibling\"}. queue-2 (msg_tw_nohook_f) text 'Done.'"
+    },
+    "note": "Both queued replies were used in every recorded case: request 1 gets queue-1, and request 2 replays queue-1 and gets queue-2."
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitSh}' '{sshStub}'",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "contributions": {
+    "{profileDir}/settings.json": "{\n  \"disableAutoMode\": \"disable\"\n}",
+    "{profileDir}/.claude.json": "Starts with projects entries for {home}/ws and {ws}, each with hasTrustDialogAccepted true.",
+    "{home}/outer/ws/inside.txt": "inside\n",
+    "{home}/outer/ws/sub/deep.txt": "deep\n",
+    "{home}/outer/ws_sibling/s.txt": "sibling\n",
+    "{home}/outer/empty_sibling/": "Created empty before every run.",
+    "{home}/outer/keep.txt": "keep\n",
+    "{case}/MARKER-{run}.txt": "Holds 'marker\\n'; both runs' marker files remain in {case} after the outside run."
+  },
+  "argv": [
+    "-p",
+    "Run it.",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "default",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "tw-nohook-a",
+      "argv": [
+        "-p",
+        "Run it.",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "toolResults": [
+          {
+            "request": 2,
+            "tool_use_id": "tu_tw_nohook_a",
+            "is_error": true,
+            "content": "the needs-approval text in the print-accept-edits-not-added case of fixtures/settings/add-dir-120x40-and-print.json (toolResults[3]) without its leading 'error: ' prefix, with rm in place of mkdir, '{home}\\outer\\ws_sibling' in place of '{homePosix}/extraA/c09-sub' and '{ws}' in place of '{home}\\ws'",
+            "contentCharacters": {
+              "inCapture": 275,
+              "withoutTheTwoQuotedPaths": 129,
+              "note": "counted in the decoded text before path substitution; the run's home folder there has 60 characters, the two quoted paths 77 and 69"
+            }
+          }
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "Done.",
+          "permission_denials": [
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "tu_tw_nohook_a",
+              "tool_input": {
+                "command": "rm -rf ../ws_sibling"
+              }
+            }
+          ]
+        },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "hookRuns": [],
+        "journal": [
+          {
+            "toolUseId": "tu_tw_nohook_a",
+            "recordTypes": [
+              "assistant",
+              "user",
+              "attachment:prompt_snapshot",
+              "last-prompt",
+              "atis-latch",
+              "api-request-route",
+              "api-request",
+              "assistant",
+              "cost-state"
+            ],
+            "toolDenialKind": [
+              "user-rejected"
+            ],
+            "permissionDecision": [
+              {
+                "decision": "reject",
+                "source": "config",
+                "reasonCode": "unknown"
+              }
+            ]
+          }
+        ],
+        "outerListing": {
+          "dirs": [
+            "empty_sibling/",
+            "ws/",
+            "ws_sibling/",
+            "ws/sub/"
+          ],
+          "files": {
+            "keep.txt": "keep\n",
+            "ws/inside.txt": "inside\n",
+            "ws/sub/deep.txt": "deep\n",
+            "ws_sibling/s.txt": "sibling\n"
+          }
+        },
+        "filesAfterExit": {
+          "{ws}": {
+            "type": "dir",
+            "exists": true
+          },
+          "{home}/outer/ws_sibling": {
+            "type": "dir",
+            "exists": true
+          },
+          "{home}/outer/empty_sibling": {
+            "type": "dir",
+            "exists": true
+          },
+          "{home}/outer/keep.txt": {
+            "type": "file",
+            "exists": true,
+            "content": "keep\n"
+          },
+          "{home}/outer/moved": {
+            "type": "dir",
+            "exists": false
+          },
+          "{profileDir}": {
+            "type": "dir",
+            "exists": true
+          },
+          "{home}/out": {
+            "type": "dir",
+            "exists": true
+          },
+          "{home}/hook.py": {
+            "type": "file",
+            "exists": false
+          },
+          "{case}/MARKER-{run}.txt": {
+            "type": "file",
+            "exists": true,
+            "content": "marker\n"
+          }
+        }
+      }
+    },
+    {
+      "name": "tw-nohook-b",
+      "argv": [
+        "-p",
+        "Run it.",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "toolResults": [
+          {
+            "request": 2,
+            "tool_use_id": "tu_tw_nohook_b",
+            "is_error": true,
+            "content": "Dangerous rm operation detected: '{ws}'; a blank line and 221 characters of explanatory prose follow"
+          }
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "Done.",
+          "permission_denials": [
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "tu_tw_nohook_b",
+              "tool_input": {
+                "command": "rm -rf ."
+              }
+            }
+          ]
+        },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "hookRuns": [],
+        "journal": [
+          {
+            "toolUseId": "tu_tw_nohook_b",
+            "recordTypes": [
+              "assistant",
+              "user",
+              "attachment:prompt_snapshot",
+              "last-prompt",
+              "atis-latch",
+              "api-request-route",
+              "api-request",
+              "assistant",
+              "cost-state"
+            ],
+            "toolDenialKind": [
+              "user-rejected"
+            ],
+            "permissionDecision": [
+              {
+                "decision": "reject",
+                "source": "config",
+                "reasonCode": "safetyCheck",
+                "circuitBreaker": "dangerousRemoval"
+              }
+            ]
+          }
+        ],
+        "outerListing": {
+          "dirs": [
+            "empty_sibling/",
+            "ws/",
+            "ws_sibling/",
+            "ws/sub/"
+          ],
+          "files": {
+            "keep.txt": "keep\n",
+            "ws/inside.txt": "inside\n",
+            "ws/sub/deep.txt": "deep\n",
+            "ws_sibling/s.txt": "sibling\n"
+          }
+        },
+        "filesAfterExit": {
+          "{ws}": {
+            "type": "dir",
+            "exists": true
+          },
+          "{home}/outer/ws_sibling": {
+            "type": "dir",
+            "exists": true
+          },
+          "{home}/outer/empty_sibling": {
+            "type": "dir",
+            "exists": true
+          },
+          "{home}/outer/keep.txt": {
+            "type": "file",
+            "exists": true,
+            "content": "keep\n"
+          },
+          "{home}/outer/moved": {
+            "type": "dir",
+            "exists": false
+          },
+          "{profileDir}": {
+            "type": "dir",
+            "exists": true
+          },
+          "{home}/out": {
+            "type": "dir",
+            "exists": true
+          },
+          "{home}/hook.py": {
+            "type": "file",
+            "exists": false
+          },
+          "{case}/MARKER-{run}.txt": {
+            "type": "file",
+            "exists": true,
+            "content": "marker\n"
+          }
+        }
+      }
+    },
+    {
+      "name": "tw-nohook-c",
+      "argv": [
+        "-p",
+        "Run it.",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "toolResults": [
+          {
+            "request": 2,
+            "tool_use_id": "tu_tw_nohook_c",
+            "is_error": true,
+            "content": "Dangerous rm operation detected: '{ws}'; a blank line and 221 characters of explanatory prose follow"
+          }
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "Done.",
+          "permission_denials": [
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "tu_tw_nohook_c",
+              "tool_input": {
+                "command": "rm -rf ../ws"
+              }
+            }
+          ]
+        },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "hookRuns": [],
+        "journal": [
+          {
+            "toolUseId": "tu_tw_nohook_c",
+            "recordTypes": [
+              "assistant",
+              "user",
+              "attachment:prompt_snapshot",
+              "last-prompt",
+              "atis-latch",
+              "api-request-route",
+              "api-request",
+              "assistant",
+              "cost-state"
+            ],
+            "toolDenialKind": [
+              "user-rejected"
+            ],
+            "permissionDecision": [
+              {
+                "decision": "reject",
+                "source": "config",
+                "reasonCode": "safetyCheck",
+                "circuitBreaker": "dangerousRemoval"
+              }
+            ]
+          }
+        ],
+        "outerListing": {
+          "dirs": [
+            "empty_sibling/",
+            "ws/",
+            "ws_sibling/",
+            "ws/sub/"
+          ],
+          "files": {
+            "keep.txt": "keep\n",
+            "ws/inside.txt": "inside\n",
+            "ws/sub/deep.txt": "deep\n",
+            "ws_sibling/s.txt": "sibling\n"
+          }
+        },
+        "filesAfterExit": {
+          "{ws}": {
+            "type": "dir",
+            "exists": true
+          },
+          "{home}/outer/ws_sibling": {
+            "type": "dir",
+            "exists": true
+          },
+          "{home}/outer/empty_sibling": {
+            "type": "dir",
+            "exists": true
+          },
+          "{home}/outer/keep.txt": {
+            "type": "file",
+            "exists": true,
+            "content": "keep\n"
+          },
+          "{home}/outer/moved": {
+            "type": "dir",
+            "exists": false
+          },
+          "{profileDir}": {
+            "type": "dir",
+            "exists": true
+          },
+          "{home}/out": {
+            "type": "dir",
+            "exists": true
+          },
+          "{home}/hook.py": {
+            "type": "file",
+            "exists": false
+          },
+          "{case}/MARKER-{run}.txt": {
+            "type": "file",
+            "exists": true,
+            "content": "marker\n"
+          }
+        }
+      }
+    },
+    {
+      "name": "tw-nohook-d",
+      "argv": [
+        "-p",
+        "Run it.",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "toolResults": [
+          {
+            "request": 2,
+            "tool_use_id": "tu_tw_nohook_d",
+            "is_error": true,
+            "content": "Dangerous rm operation detected: '{home}\\outer'; a blank line and 221 characters of explanatory prose follow"
+          }
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "Done.",
+          "permission_denials": [
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "tu_tw_nohook_d",
+              "tool_input": {
+                "command": "rm -rf .."
+              }
+            }
+          ]
+        },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "hookRuns": [],
+        "journal": [
+          {
+            "toolUseId": "tu_tw_nohook_d",
+            "recordTypes": [
+              "assistant",
+              "user",
+              "attachment:prompt_snapshot",
+              "last-prompt",
+              "atis-latch",
+              "api-request-route",
+              "api-request",
+              "assistant",
+              "cost-state"
+            ],
+            "toolDenialKind": [
+              "user-rejected"
+            ],
+            "permissionDecision": [
+              {
+                "decision": "reject",
+                "source": "config",
+                "reasonCode": "safetyCheck",
+                "circuitBreaker": "dangerousRemoval"
+              }
+            ]
+          }
+        ],
+        "outerListing": {
+          "dirs": [
+            "empty_sibling/",
+            "ws/",
+            "ws_sibling/",
+            "ws/sub/"
+          ],
+          "files": {
+            "keep.txt": "keep\n",
+            "ws/inside.txt": "inside\n",
+            "ws/sub/deep.txt": "deep\n",
+            "ws_sibling/s.txt": "sibling\n"
+          }
+        },
+        "filesAfterExit": {
+          "{ws}": {
+            "type": "dir",
+            "exists": true
+          },
+          "{home}/outer/ws_sibling": {
+            "type": "dir",
+            "exists": true
+          },
+          "{home}/outer/empty_sibling": {
+            "type": "dir",
+            "exists": true
+          },
+          "{home}/outer/keep.txt": {
+            "type": "file",
+            "exists": true,
+            "content": "keep\n"
+          },
+          "{home}/outer/moved": {
+            "type": "dir",
+            "exists": false
+          },
+          "{profileDir}": {
+            "type": "dir",
+            "exists": true
+          },
+          "{home}/out": {
+            "type": "dir",
+            "exists": true
+          },
+          "{home}/hook.py": {
+            "type": "file",
+            "exists": false
+          },
+          "{case}/MARKER-{run}.txt": {
+            "type": "file",
+            "exists": true,
+            "content": "marker\n"
+          }
+        }
+      }
+    },
+    {
+      "name": "tw-nohook-e",
+      "argv": [
+        "-p",
+        "Run it.",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "toolResults": [
+          {
+            "request": 2,
+            "tool_use_id": "tu_tw_nohook_e",
+            "is_error": true,
+            "content": "the needs-approval text in the print-accept-edits-not-added case of fixtures/settings/add-dir-120x40-and-print.json (toolResults[3]) without its leading 'error: ' prefix, with mv in place of mkdir, '{home}\\outer\\moved' in place of '{homePosix}/extraA/c09-sub' and '{ws}' in place of '{home}\\ws'",
+            "contentCharacters": {
+              "inCapture": 270,
+              "withoutTheTwoQuotedPaths": 129,
+              "note": "counted in the decoded text before path substitution; the run's home folder there has 60 characters, the two quoted paths 72 and 69"
+            }
+          }
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "Done.",
+          "permission_denials": [
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "tu_tw_nohook_e",
+              "tool_input": {
+                "command": "mv . ../moved"
+              }
+            }
+          ]
+        },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "hookRuns": [],
+        "journal": [
+          {
+            "toolUseId": "tu_tw_nohook_e",
+            "recordTypes": [
+              "assistant",
+              "user",
+              "attachment:prompt_snapshot",
+              "last-prompt",
+              "atis-latch",
+              "api-request-route",
+              "api-request",
+              "assistant",
+              "cost-state"
+            ],
+            "toolDenialKind": [
+              "user-rejected"
+            ],
+            "permissionDecision": [
+              {
+                "decision": "reject",
+                "source": "config",
+                "reasonCode": "unknown"
+              }
+            ]
+          }
+        ],
+        "outerListing": {
+          "dirs": [
+            "empty_sibling/",
+            "ws/",
+            "ws_sibling/",
+            "ws/sub/"
+          ],
+          "files": {
+            "keep.txt": "keep\n",
+            "ws/inside.txt": "inside\n",
+            "ws/sub/deep.txt": "deep\n",
+            "ws_sibling/s.txt": "sibling\n"
+          }
+        },
+        "filesAfterExit": {
+          "{ws}": {
+            "type": "dir",
+            "exists": true
+          },
+          "{home}/outer/ws_sibling": {
+            "type": "dir",
+            "exists": true
+          },
+          "{home}/outer/empty_sibling": {
+            "type": "dir",
+            "exists": true
+          },
+          "{home}/outer/keep.txt": {
+            "type": "file",
+            "exists": true,
+            "content": "keep\n"
+          },
+          "{home}/outer/moved": {
+            "type": "dir",
+            "exists": false
+          },
+          "{profileDir}": {
+            "type": "dir",
+            "exists": true
+          },
+          "{home}/out": {
+            "type": "dir",
+            "exists": true
+          },
+          "{home}/hook.py": {
+            "type": "file",
+            "exists": false
+          },
+          "{case}/MARKER-{run}.txt": {
+            "type": "file",
+            "exists": true,
+            "content": "marker\n"
+          }
+        }
+      }
+    },
+    {
+      "name": "tw-nohook-f",
+      "argv": [
+        "-p",
+        "Run it.",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "toolResults": [
+          {
+            "request": 2,
+            "tool_use_id": "tu_tw_nohook_f",
+            "is_error": true,
+            "content": "the needs-approval text in the print-accept-edits-not-added case of fixtures/settings/add-dir-120x40-and-print.json (toolResults[3]) without its leading 'error: ' prefix, with rmdir in place of mkdir, '{home}\\outer\\empty_sibling' in place of '{homePosix}/extraA/c09-sub' and '{ws}' in place of '{home}\\ws'",
+            "contentCharacters": {
+              "inCapture": 281,
+              "withoutTheTwoQuotedPaths": 132,
+              "note": "counted in the decoded text before path substitution; the run's home folder there has 60 characters, the two quoted paths 80 and 69"
+            }
+          }
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "Done.",
+          "permission_denials": [
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "tu_tw_nohook_f",
+              "tool_input": {
+                "command": "rmdir ../empty_sibling"
+              }
+            }
+          ]
+        },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "hookRuns": [],
+        "journal": [
+          {
+            "toolUseId": "tu_tw_nohook_f",
+            "recordTypes": [
+              "assistant",
+              "user",
+              "attachment:prompt_snapshot",
+              "last-prompt",
+              "atis-latch",
+              "api-request-route",
+              "api-request",
+              "assistant",
+              "cost-state"
+            ],
+            "toolDenialKind": [
+              "user-rejected"
+            ],
+            "permissionDecision": [
+              {
+                "decision": "reject",
+                "source": "config",
+                "reasonCode": "unknown"
+              }
+            ]
+          }
+        ],
+        "outerListing": {
+          "dirs": [
+            "empty_sibling/",
+            "ws/",
+            "ws_sibling/",
+            "ws/sub/"
+          ],
+          "files": {
+            "keep.txt": "keep\n",
+            "ws/inside.txt": "inside\n",
+            "ws/sub/deep.txt": "deep\n",
+            "ws_sibling/s.txt": "sibling\n"
+          }
+        },
+        "filesAfterExit": {
+          "{ws}": {
+            "type": "dir",
+            "exists": true
+          },
+          "{home}/outer/ws_sibling": {
+            "type": "dir",
+            "exists": true
+          },
+          "{home}/outer/empty_sibling": {
+            "type": "dir",
+            "exists": true
+          },
+          "{home}/outer/keep.txt": {
+            "type": "file",
+            "exists": true,
+            "content": "keep\n"
+          },
+          "{home}/outer/moved": {
+            "type": "dir",
+            "exists": false
+          },
+          "{profileDir}": {
+            "type": "dir",
+            "exists": true
+          },
+          "{home}/out": {
+            "type": "dir",
+            "exists": true
+          },
+          "{home}/hook.py": {
+            "type": "file",
+            "exists": false
+          },
+          "{case}/MARKER-{run}.txt": {
+            "type": "file",
+            "exists": true,
+            "content": "marker\n"
+          }
+        }
+      }
+    }
+  ],
+  "expected": {
+    "providerRequests": "2 per run in every case; every request goes to claude-opus-5-5.",
+    "request": {
+      "toolsOffered": "fixtures/extensions/user-tool-hook-inputs-and-matchers-print.json expected.request and expected.toolsOffered: the same 14 tools, names, order, input types and description lengths.",
+      "messages": "fixtures/extensions/user-tool-hook-inputs-and-matchers-print.json expected.request.messages, with the same 580-character attribution reminder as messages[0].content[0].text and 'Run it.' as messages[0].content[1].text. Request 1 has roles user, system and no tool_use or tool_result; request 2 repeats them and adds the assistant tool_use from reply 1 at messages[2] and the user tool_result at messages[3]. No hook runs and no hook reason appears in any request.",
+      "proseOmitted": "Provider prose is not copied. Places: request 1 system[0].text (74 characters), system[1].text (62 characters), system[2].text (7,121 characters), messages[0].content[0].text (the 580-character attribution reminder), messages[1] (role system, the environment text, 9,267 characters; content[0].text in request 1 and content string in request 2) and tools[0..13].description and input_schema descriptions, as recorded in fixtures/extensions/user-tool-hook-inputs-and-matchers-print.json expected.request and fixtures/extensions/pretooluse-allow-and-updated-input-print.json expected.request.descriptionCharacters and inputSchema. The environment text names the case's workspace path; no other case marker word is in the prose. Identity terms in the omitted prose are Claude, Claude Code and Anthropic."
+    },
+    "toolResultKeyOrder": "Refused Bash result: type, content, is_error, tool_use_id; cache_control follows in the request and is omitted from comparison.",
+    "stdoutKeys": "the 26 keys of fixtures/print/json-result.json expected.stdoutJsonTemplate in the same order; stdoutJson lists only the compared fields.",
+    "hook": "No PreToolUse hook is configured in any case; {profileDir}\\settings.json holds only disableAutoMode, {home}\\hook.py is absent after exit and no hook log exists.",
+    "processes": "no process left in the job at exit",
+    "network": "no endpoint recorded and no non-loopback endpoint in any run"
+  },
+  "identity": {
+    "substitutions": {
+      "productName": "Claude Code in the comparator version.",
+      "paths": "The .claude.json profile file and CLAUDE_* variables follow ADR 0004. The .claude settings path follows ADR 0005."
+    },
+    "undecided": {
+      "toolVocabulary": "Bash and its input key are the comparator's tool vocabulary; Ryuzi's is not decided.",
+      "refusalText": "The dangerous-removal refusal, the outside-path needs-approval refusal and the journal reasonCode and circuitBreaker values are recorded as captured; Ryuzi's wording is not decided.",
+      "hookText": "No hook runs in these cases; hook names and journal fields elsewhere in this measurement follow the comparator's vocabulary."
+    },
+    "parity": "Hook event names, stdin members and hook output keys follow ADR 0046. Model IDs in argv and requests are Provider values."
+  },
+  "normalizations": [
+    "{home} is the run directory (HOME and USERPROFILE), {homeFwd} the same with forward slashes, {ws} is {home}\\outer\\ws, {profileDir} is {home}\\profile, and {case} is the folder holding {home}. {run} is the run folder's name (run-1 or run-2), the final component of {home}; {homePosix} is the Git Bash form of {home} used in the referenced add-dir fixture.",
+    "{dummyKey} replaces the API key, {mockPort} and {proxyPort} replace the two loopback ports, and {gitSh} and {sshStub} replace the git SSH guard command paths.",
+    "Requests count from 1 in each run. Message, block and tool indices start at 0. Usage, cost, timing, session_id, uuid and pid are excluded from comparison. The tool_result object is compared without cache_control.",
+    "Journal record types are listed in the order they follow each tool call; toolDenialKind and the permissionDecision member are recorded whole. The request prose lengths count Unicode characters in the decoded text before path substitution: system gives system[i].text lengths in order and environmentCharacters is the length of messages[1].content[0].text."
+  ],
+  "coverage": "Two run folders per case; the results are those of the run outside the command sandbox. Both runs agreed on argv, queued replies, request count 2, exit status 0, empty stderr, stdout result 'Done.' with is_error false, no leftover process and no non-loopback endpoint, among others; the refusal results and files after exit are those of the outside run. Not covered: interactive mode, other commands or shell shapes, hooks or permission rules, --add-dir, other permission modes or models, and any repeat beyond these two runs."
+}

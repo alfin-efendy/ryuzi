@@ -1,0 +1,2600 @@
+{
+  "case": "queued-input-during-529-wait-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "b219baf6-1208-4fd8-b434-833d9f7d9449",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root of its own, on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor (checked before each run); the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on",
+    "the environment is built from scratch: SystemRoot, SystemDrive, windir, ComSpec, PATHEXT, OS, PROCESSOR_ARCHITECTURE, NUMBER_OF_PROCESSORS, a minimal PATH (system32, Windows, Wbem, WindowsPowerShell; no git), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05w9AA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_MODEL, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19100, WT_SESSION and NODE_EXTRA_CA_CERTS at a copy of the probe CA in the run's directories and NO_COLOR=1; ProgramFiles is not set",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND at a probe stub that logs its arguments and exits 255 are set in every run; the stub logged nothing",
+    "127.0.0.1:19100 is owned by the probe for the whole session: during the first launches it answers the two reachability checks under a probe CA (NODE_EXTRA_CA_CERTS) and refuses every other CONNECT; during every measured relaunch it refuses every connection, and it logged none",
+    "conpty-capture (main's sources, last changed in 295f295) at 120x40 with 2000 lines of scrollback; a first launch completes onboarding (theme, custom key, security notes, trust) and exits by two Ctrl+C; the relaunch in the same directories is measured. 'Say hello.' is typed 12.5 s after the composer's first frame and Enter follows; 1 s after the retry row appears 'Say two.' is typed and sent with Enter, then 'Say three.' (two-prompts-queued), or '/effort low' and 'Say four.' (prompt-slash-command-prompt), or 1 s later ctrl+x ctrl+s (prompt-then-send-now); snapshots every second for 40 s, then after 2.5 s more, then two Ctrl+C.",
+    "times are ms from the composer's first frame of the relaunch on the capture clock; mock times are aligned by a sync tick",
+    "the loopback mock is tools/mock-provider as on main (last changed in 00c547b), built outside the repository; the first main request is answered 529 with retry-after: 20; the next main requests get 'Reply one.', 'Reply two.' and so on in order; the session-title request to claude-haiku-5-5 gets the default stream"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": "the variant's providerArgs, with {script:NAME} for the path of the script NAME below"
+  },
+  "variants": [
+    {
+      "variant": "two-prompts-queued",
+      "runs": [
+        "tty-q-many-1",
+        "tty-q-many-2"
+      ],
+      "providerArgs": [
+        "--reply",
+        "Hello world.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--respond",
+        "status:529;retry-after=20",
+        "--respond",
+        "reply:Reply one.",
+        "--respond",
+        "reply:Reply two.",
+        "--respond",
+        "reply:Reply three.",
+        "--respond",
+        "reply:Reply four."
+      ],
+      "steps": [
+        {
+          "labels": [
+            "sync"
+          ],
+          "rows": {},
+          "title": "",
+          "buffer": "main",
+          "observedMs": {
+            "tty-q-many-1": [
+              -662,
+              -662
+            ],
+            "tty-q-many-2": [
+              -827,
+              -827
+            ]
+          }
+        },
+        {
+          "labels": [
+            "ready"
+          ],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\workspace",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-many-1": [
+              635,
+              635
+            ],
+            "tty-q-many-2": [
+              585,
+              585
+            ]
+          }
+        },
+        {
+          "labels": [
+            "idle-wait",
+            "idle"
+          ],
+          "rows": {
+            "35": "",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-many-1": [
+              13161,
+              13573
+            ],
+            "tty-q-many-2": [
+              13117,
+              13533
+            ]
+          }
+        },
+        {
+          "labels": [
+            "submit-typed",
+            "submit-enter"
+          ],
+          "rows": {
+            "37": "❯ Say hello."
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 12
+          },
+          "observedMs": {
+            "tty-q-many-1": [
+              14000,
+              14077
+            ],
+            "tty-q-many-2": [
+              13961,
+              14036
+            ]
+          }
+        },
+        {
+          "labels": [
+            "retry-row",
+            "wait"
+          ],
+          "rows": {
+            "6": "❯ Say hello.",
+            "34": "✻ API error · retrying in {n}s · attempt 1/10",
+            "37": "❯",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-many-1": [
+              14171,
+              15189
+            ],
+            "tty-q-many-2": [
+              14127,
+              15141
+            ]
+          }
+        },
+        {
+          "labels": [
+            "q2-typed"
+          ],
+          "rows": {
+            "37": "❯ Say two.",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 10
+          },
+          "observedMs": {
+            "tty-q-many-1": [
+              15610,
+              15610
+            ],
+            "tty-q-many-2": [
+              15560,
+              15560
+            ]
+          }
+        },
+        {
+          "labels": [
+            "q2-enter",
+            "q2-queued"
+          ],
+          "rows": {
+            "8": "❯ Say two.",
+            "9": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "37": "❯ Press up to edit queued messages",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-many-1": [
+              16510,
+              17031
+            ],
+            "tty-q-many-2": [
+              16449,
+              16974
+            ]
+          }
+        },
+        {
+          "labels": [
+            "q3-typed"
+          ],
+          "rows": {
+            "37": "❯ Say three.",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 12
+          },
+          "observedMs": {
+            "tty-q-many-1": [
+              17504,
+              17504
+            ],
+            "tty-q-many-2": [
+              17428,
+              17428
+            ]
+          }
+        },
+        {
+          "labels": [
+            "q3-enter",
+            "w-18"
+          ],
+          "rows": {
+            "9": "",
+            "10": "❯ Say three.",
+            "11": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "37": "❯ Press up to edit queued messages",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-many-1": [
+              17993,
+              37782
+            ],
+            "tty-q-many-2": [
+              18373,
+              38132
+            ]
+          }
+        },
+        {
+          "labels": [
+            "w-gap19",
+            "settled"
+          ],
+          "rows": {
+            "8": "● Reply one.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "11": "",
+            "12": "❯ Say two.",
+            "14": "❯ Say three.",
+            "16": "● Reply two.",
+            "18": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "34": "",
+            "37": "❯",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-many-1": [
+              38799,
+              61618
+            ],
+            "tty-q-many-2": [
+              39137,
+              61957
+            ]
+          }
+        },
+        {
+          "labels": [
+            "ctrl-c-1"
+          ],
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-many-1": [
+              62106,
+              62106
+            ],
+            "tty-q-many-2": [
+              62444,
+              62444
+            ]
+          }
+        },
+        {
+          "labels": [
+            "ctrl-c-2",
+            "after-console-close"
+          ],
+          "rows": {
+            "1": "Resume this session with:",
+            "2": "claude --resume {sessionId}",
+            "3": "",
+            "6": "",
+            "8": "",
+            "10": "",
+            "12": "",
+            "14": "",
+            "16": "",
+            "18": "",
+            "36": "",
+            "37": "",
+            "38": "",
+            "39": ""
+          },
+          "title": "",
+          "buffer": "main",
+          "observedMs": {
+            "tty-q-many-1": [
+              62595,
+              63534
+            ],
+            "tty-q-many-2": [
+              62932,
+              63876
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "requests": [
+          {
+            "model": "claude-haiku-5-5",
+            "response": {
+              "status": 200,
+              "eventsWritten": 7,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello."
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 529,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello."
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 7,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-haiku-5-5",
+            "response": {
+              "status": 200,
+              "eventsWritten": 7,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello."
+                  }
+                ]
+              },
+              "{environmentMessage, with its text as a plain string content and no cache_control}",
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Reply one."
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Say two.\n"
+                  },
+                  {
+                    "type": "text",
+                    "text": "Say three.",
+                    "cache_control": {
+                      "type": "ephemeral"
+                    }
+                  }
+                ]
+              }
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 7,
+              "completed": true
+            }
+          }
+        ],
+        "sessionFile": {
+          "recordTypes": [
+            "file-history-snapshot",
+            "user",
+            "attachment:environment",
+            "attachment:model",
+            "attachment:deferred_tools_delta",
+            "attachment:agent_listing_delta",
+            "attachment:skill_listing",
+            "attachment:auto_mode",
+            "attachment:session_context",
+            "attachment:date",
+            "attachment:remote_session_change",
+            "attachment:prompt_snapshot",
+            "api-request-shape",
+            "api-request-blob",
+            "api-request-blob",
+            "api-request",
+            "queue-operation:enqueue",
+            "queue-operation:enqueue",
+            "api-request",
+            "queue-operation:dequeue",
+            "queue-operation:dequeue",
+            "assistant",
+            "attachment:prompt_snapshot",
+            "system:turn_duration",
+            "file-history-snapshot",
+            "file-history-snapshot",
+            "user",
+            "user",
+            "api-request-blob",
+            "api-request",
+            "assistant",
+            "system:turn_duration"
+          ],
+          "metadataTypes": [
+            "api-request-route",
+            "atis-latch",
+            "cost-state",
+            "last-prompt",
+            "mode",
+            "permission-mode"
+          ],
+          "conversation": [
+            {
+              "parentUuid": null,
+              "promptId": "{uuid1}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Say hello."
+              },
+              "uuid": "{uuid2}",
+              "origin": {
+                "kind": "human"
+              },
+              "turnPromptId": "{uuid1}"
+            },
+            {
+              "parentUuid": "{uuid3}",
+              "message": {
+                "id": "msg_mock_000003",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Reply one."
+                  }
+                ],
+                "stop_reason": "end_turn",
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 5,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "stop_details": null
+              },
+              "serverClassifierRequest": "{uuid4}",
+              "apiBlockIndex": 0,
+              "requestId": "req_mock_000003",
+              "requestRef": "{uuid5}",
+              "requestedModel": "claude-opus-5-5",
+              "promptCacheRequested": "5m",
+              "type": "assistant",
+              "uuid": "{uuid6}",
+              "effort": "medium",
+              "perTurnEffort": "medium",
+              "madeBy": "model",
+              "session_id": "{sessionId}"
+            },
+            {
+              "parentUuid": "{uuid7}",
+              "type": "system",
+              "subtype": "turn_duration",
+              "durationMs": "{ms}",
+              "messageCount": 13,
+              "uuid": "{uuid8}",
+              "isMeta": false
+            },
+            {
+              "parentUuid": "{uuid8}",
+              "promptId": "{uuid9}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Say two."
+              },
+              "uuid": "{uuid10}",
+              "origin": {
+                "kind": "human"
+              },
+              "turnPromptId": "{uuid9}"
+            },
+            {
+              "parentUuid": "{uuid10}",
+              "promptId": "{uuid11}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Say three."
+              },
+              "uuid": "{uuid12}",
+              "origin": {
+                "kind": "human"
+              },
+              "turnPromptId": "{uuid11}"
+            },
+            {
+              "parentUuid": "{uuid12}",
+              "message": {
+                "id": "msg_mock_000005",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Reply two."
+                  }
+                ],
+                "stop_reason": "end_turn",
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 5,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "stop_details": null
+              },
+              "serverClassifierRequest": "{uuid13}",
+              "apiBlockIndex": 0,
+              "requestId": "req_mock_000005",
+              "requestRef": "{uuid14}",
+              "requestedModel": "claude-opus-5-5",
+              "promptCacheRequested": "5m",
+              "type": "assistant",
+              "uuid": "{uuid15}",
+              "effort": "medium",
+              "perTurnEffort": "medium",
+              "madeBy": "model",
+              "session_id": "{sessionId}"
+            },
+            {
+              "parentUuid": "{uuid15}",
+              "type": "system",
+              "subtype": "turn_duration",
+              "durationMs": "{ms}",
+              "messageCount": 17,
+              "uuid": "{uuid16}",
+              "isMeta": false
+            }
+          ]
+        },
+        "mainScreenAfterExit": [
+          "Resume this session with:",
+          "claude --resume {sessionId}"
+        ],
+        "exitCode": 0,
+        "observedEnterMs": [
+          14077,
+          14036
+        ],
+        "observedRequestMs": [
+          [
+            14139,
+            14139,
+            38099,
+            38175,
+            38175
+          ],
+          [
+            14085,
+            14085,
+            38773,
+            38847,
+            38847
+          ]
+        ],
+        "observedRetryRows": {
+          "tty-q-many-1": [
+            [
+              14171,
+              14171,
+              "✻ API error · retrying in 24s · attempt 1/10"
+            ],
+            [
+              15184,
+              15610,
+              "✻ API error · retrying in 23s · attempt 1/10"
+            ],
+            [
+              16510,
+              17031,
+              "✻ API error · retrying in 22s · attempt 1/10"
+            ],
+            [
+              17504,
+              17993,
+              "✻ API error · retrying in 21s · attempt 1/10"
+            ],
+            [
+              18498,
+              18502,
+              "✻ API error · retrying in 20s · attempt 1/10"
+            ],
+            [
+              19520,
+              19523,
+              "✻ API error · retrying in 19s · attempt 1/10"
+            ],
+            [
+              20528,
+              20531,
+              "✻ API error · retrying in 18s · attempt 1/10"
+            ],
+            [
+              21538,
+              21542,
+              "✻ API error · retrying in 17s · attempt 1/10"
+            ],
+            [
+              22548,
+              22551,
+              "✻ API error · retrying in 16s · attempt 1/10"
+            ],
+            [
+              23568,
+              23572,
+              "✻ API error · retrying in 15s · attempt 1/10"
+            ],
+            [
+              24586,
+              24589,
+              "✻ API error · retrying in 14s · attempt 1/10"
+            ],
+            [
+              25593,
+              25598,
+              "✻ API error · retrying in 13s · attempt 1/10"
+            ],
+            [
+              26607,
+              26610,
+              "✻ API error · retrying in 12s · attempt 1/10"
+            ],
+            [
+              27621,
+              27624,
+              "✻ API error · retrying in 11s · attempt 1/10"
+            ],
+            [
+              28628,
+              28632,
+              "✻ API error · retrying in 10s · attempt 1/10"
+            ],
+            [
+              29645,
+              29649,
+              "✻ API error · retrying in 9s · attempt 1/10"
+            ],
+            [
+              30656,
+              30660,
+              "✻ API error · retrying in 8s · attempt 1/10"
+            ],
+            [
+              31679,
+              31682,
+              "✻ API error · retrying in 7s · attempt 1/10"
+            ],
+            [
+              32697,
+              32701,
+              "✻ API error · retrying in 6s · attempt 1/10"
+            ],
+            [
+              33714,
+              33717,
+              "✻ API error · retrying in 5s · attempt 1/10"
+            ],
+            [
+              34732,
+              34736,
+              "✻ API error · retrying in 4s · attempt 1/10"
+            ],
+            [
+              35740,
+              35744,
+              "✻ API error · retrying in 3s · attempt 1/10"
+            ],
+            [
+              36761,
+              36764,
+              "✻ API error · retrying in 2s · attempt 1/10"
+            ],
+            [
+              37779,
+              37782,
+              "✻ API error · retrying in 1s · attempt 1/10"
+            ]
+          ],
+          "tty-q-many-2": [
+            [
+              14127,
+              14127,
+              "✻ API error · retrying in 25s · attempt 1/10"
+            ],
+            [
+              15136,
+              15560,
+              "✻ API error · retrying in 24s · attempt 1/10"
+            ],
+            [
+              16449,
+              16449,
+              "✻ API error · retrying in 23s · attempt 1/10"
+            ],
+            [
+              16971,
+              17428,
+              "✻ API error · retrying in 22s · attempt 1/10"
+            ],
+            [
+              18373,
+              18373,
+              "✻ API error · retrying in 21s · attempt 1/10"
+            ],
+            [
+              18883,
+              18886,
+              "✻ API error · retrying in 20s · attempt 1/10"
+            ],
+            [
+              19891,
+              19895,
+              "✻ API error · retrying in 19s · attempt 1/10"
+            ],
+            [
+              20909,
+              20912,
+              "✻ API error · retrying in 18s · attempt 1/10"
+            ],
+            [
+              21917,
+              21921,
+              "✻ API error · retrying in 17s · attempt 1/10"
+            ],
+            [
+              22936,
+              22939,
+              "✻ API error · retrying in 16s · attempt 1/10"
+            ],
+            [
+              23945,
+              23948,
+              "✻ API error · retrying in 15s · attempt 1/10"
+            ],
+            [
+              24961,
+              24964,
+              "✻ API error · retrying in 14s · attempt 1/10"
+            ],
+            [
+              25976,
+              25980,
+              "✻ API error · retrying in 13s · attempt 1/10"
+            ],
+            [
+              26991,
+              26994,
+              "✻ API error · retrying in 12s · attempt 1/10"
+            ],
+            [
+              27998,
+              28002,
+              "✻ API error · retrying in 11s · attempt 1/10"
+            ],
+            [
+              29009,
+              29014,
+              "✻ API error · retrying in 10s · attempt 1/10"
+            ],
+            [
+              30028,
+              30031,
+              "✻ API error · retrying in 9s · attempt 1/10"
+            ],
+            [
+              31047,
+              31050,
+              "✻ API error · retrying in 8s · attempt 1/10"
+            ],
+            [
+              32053,
+              32058,
+              "✻ API error · retrying in 7s · attempt 1/10"
+            ],
+            [
+              33067,
+              33070,
+              "✻ API error · retrying in 6s · attempt 1/10"
+            ],
+            [
+              34074,
+              34078,
+              "✻ API error · retrying in 5s · attempt 1/10"
+            ],
+            [
+              35082,
+              35087,
+              "✻ API error · retrying in 4s · attempt 1/10"
+            ],
+            [
+              36101,
+              36106,
+              "✻ API error · retrying in 3s · attempt 1/10"
+            ],
+            [
+              37116,
+              37118,
+              "✻ API error · retrying in 2s · attempt 1/10"
+            ],
+            [
+              38129,
+              38132,
+              "✻ API error · retrying in 1s · attempt 1/10"
+            ]
+          ]
+        },
+        "mainRequestOutputConfig": [
+          {
+            "effort": "medium"
+          },
+          {
+            "effort": "medium"
+          },
+          {
+            "effort": "medium"
+          }
+        ]
+      }
+    },
+    {
+      "variant": "prompt-slash-command-prompt",
+      "runs": [
+        "tty-q-slash-1",
+        "tty-q-slash-2"
+      ],
+      "providerArgs": [
+        "--reply",
+        "Hello world.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--respond",
+        "status:529;retry-after=20",
+        "--respond",
+        "reply:Reply one.",
+        "--respond",
+        "reply:Reply two.",
+        "--respond",
+        "reply:Reply three.",
+        "--respond",
+        "reply:Reply four."
+      ],
+      "steps": [
+        {
+          "labels": [
+            "sync"
+          ],
+          "rows": {},
+          "title": "",
+          "buffer": "main",
+          "observedMs": {
+            "tty-q-slash-1": [
+              -743,
+              -743
+            ],
+            "tty-q-slash-2": [
+              -513,
+              -513
+            ]
+          }
+        },
+        {
+          "labels": [
+            "ready"
+          ],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\workspace",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-slash-1": [
+              555,
+              555
+            ],
+            "tty-q-slash-2": [
+              508,
+              508
+            ]
+          }
+        },
+        {
+          "labels": [
+            "idle-wait",
+            "idle"
+          ],
+          "rows": {
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-slash-1": [
+              13077,
+              13488
+            ],
+            "tty-q-slash-2": [
+              13029,
+              13436
+            ]
+          }
+        },
+        {
+          "labels": [
+            "submit-typed",
+            "submit-enter"
+          ],
+          "rows": {
+            "37": "❯ Say hello."
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 12
+          },
+          "observedMs": {
+            "tty-q-slash-1": [
+              13907,
+              13982
+            ],
+            "tty-q-slash-2": [
+              13856,
+              13932
+            ]
+          }
+        },
+        {
+          "labels": [
+            "retry-row",
+            "wait"
+          ],
+          "rows": {
+            "6": "❯ Say hello.",
+            "34": "✻ API error · retrying in {n}s · attempt 1/10",
+            "37": "❯",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-slash-1": [
+              14059,
+              15087
+            ],
+            "tty-q-slash-2": [
+              14054,
+              15078
+            ]
+          }
+        },
+        {
+          "labels": [
+            "q2-typed"
+          ],
+          "rows": {
+            "37": "❯ Say two.",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 10
+          },
+          "observedMs": {
+            "tty-q-slash-1": [
+              15508,
+              15508
+            ],
+            "tty-q-slash-2": [
+              15505,
+              15505
+            ]
+          }
+        },
+        {
+          "labels": [
+            "q2-enter",
+            "q2-queued"
+          ],
+          "rows": {
+            "8": "❯ Say two.",
+            "9": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "37": "❯ Press up to edit queued messages",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-slash-1": [
+              16383,
+              16900
+            ],
+            "tty-q-slash-2": [
+              16385,
+              16904
+            ]
+          }
+        },
+        {
+          "labels": [
+            "q3-typed"
+          ],
+          "rows": {
+            "37": "❯ /effort low",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 13
+          },
+          "observedMs": {
+            "tty-q-slash-1": [
+              17355,
+              17355
+            ],
+            "tty-q-slash-2": [
+              17358,
+              17358
+            ]
+          }
+        },
+        {
+          "labels": [
+            "q3-enter",
+            "q3-queued"
+          ],
+          "rows": {
+            "2": "▝▜██████▀  Opus 5.5 with low effort · API Usage Billing",
+            "35": "  Set effort level to low (saved as your default for new sessions): Quick, straightforward implementation with minima…",
+            "37": "❯ Press up to edit queued messages",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-slash-1": [
+              18297,
+              18820
+            ],
+            "tty-q-slash-2": [
+              17832,
+              18355
+            ]
+          }
+        },
+        {
+          "labels": [
+            "q4-typed"
+          ],
+          "rows": {
+            "37": "❯ Say four.",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 11
+          },
+          "observedMs": {
+            "tty-q-slash-1": [
+              19274,
+              19274
+            ],
+            "tty-q-slash-2": [
+              18776,
+              18776
+            ]
+          }
+        },
+        {
+          "labels": [
+            "q4-enter",
+            "w-3"
+          ],
+          "rows": {
+            "9": "",
+            "10": "❯ Say four.",
+            "11": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "37": "❯ Press up to edit queued messages",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-slash-1": [
+              20228,
+              24799
+            ],
+            "tty-q-slash-2": [
+              19351,
+              24941
+            ]
+          }
+        },
+        {
+          "labels": [
+            "w-gap4",
+            "w-12"
+          ],
+          "rows": {
+            "35": ""
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-slash-1": [
+              25815,
+              33923
+            ],
+            "tty-q-slash-2": [
+              25957,
+              38152
+            ]
+          }
+        },
+        {
+          "labels": [
+            "w-gap13",
+            "settled"
+          ],
+          "rows": {
+            "8": "● Reply one.",
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "11": "",
+            "12": "❯ Say two.",
+            "14": "❯ Say four.",
+            "16": "● Reply two.",
+            "18": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "34": "",
+            "37": "❯",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-slash-1": [
+              34939,
+              63823
+            ],
+            "tty-q-slash-2": [
+              39167,
+              62977
+            ]
+          }
+        },
+        {
+          "labels": [
+            "ctrl-c-1"
+          ],
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-slash-1": [
+              64308,
+              64308
+            ],
+            "tty-q-slash-2": [
+              63460,
+              63460
+            ]
+          }
+        },
+        {
+          "labels": [
+            "ctrl-c-2",
+            "after-console-close"
+          ],
+          "rows": {
+            "1": "Resume this session with:",
+            "2": "claude --resume {sessionId}",
+            "3": "",
+            "6": "",
+            "8": "",
+            "10": "",
+            "12": "",
+            "14": "",
+            "16": "",
+            "18": "",
+            "36": "",
+            "37": "",
+            "38": "",
+            "39": ""
+          },
+          "title": "",
+          "buffer": "main",
+          "observedMs": {
+            "tty-q-slash-1": [
+              64797,
+              65730
+            ],
+            "tty-q-slash-2": [
+              63948,
+              64883
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "requests": [
+          {
+            "model": "claude-haiku-5-5",
+            "response": {
+              "status": 200,
+              "eventsWritten": 7,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello."
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 529,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello."
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 7,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-haiku-5-5",
+            "response": {
+              "status": 200,
+              "eventsWritten": 7,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello."
+                  }
+                ]
+              },
+              "{environmentMessage, with its text as a plain string content and no cache_control}",
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Reply one."
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Say two.\n"
+                  },
+                  {
+                    "type": "text",
+                    "text": "Say four.",
+                    "cache_control": {
+                      "type": "ephemeral"
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [],
+                "output_config": {
+                  "effort": "low"
+                }
+              }
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 7,
+              "completed": true
+            }
+          }
+        ],
+        "sessionFile": {
+          "recordTypes": [
+            "file-history-snapshot",
+            "user",
+            "attachment:environment",
+            "attachment:model",
+            "attachment:deferred_tools_delta",
+            "attachment:agent_listing_delta",
+            "attachment:skill_listing",
+            "attachment:auto_mode",
+            "attachment:session_context",
+            "attachment:date",
+            "attachment:remote_session_change",
+            "attachment:prompt_snapshot",
+            "api-request-shape",
+            "api-request-blob",
+            "api-request-blob",
+            "api-request",
+            "queue-operation:enqueue",
+            "queue-operation:enqueue",
+            "api-request",
+            "queue-operation:dequeue",
+            "queue-operation:dequeue",
+            "assistant",
+            "attachment:prompt_snapshot",
+            "system:turn_duration",
+            "file-history-snapshot",
+            "file-history-snapshot",
+            "user",
+            "user",
+            "api-request-blob",
+            "api-request-blob",
+            "api-request",
+            "assistant",
+            "system:turn_duration"
+          ],
+          "metadataTypes": [
+            "api-request-route",
+            "atis-latch",
+            "cost-state",
+            "last-prompt",
+            "mode",
+            "permission-mode"
+          ],
+          "conversation": [
+            {
+              "parentUuid": null,
+              "promptId": "{uuid1}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Say hello."
+              },
+              "uuid": "{uuid2}",
+              "origin": {
+                "kind": "human"
+              },
+              "turnPromptId": "{uuid1}"
+            },
+            {
+              "parentUuid": "{uuid3}",
+              "message": {
+                "id": "msg_mock_000003",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Reply one."
+                  }
+                ],
+                "stop_reason": "end_turn",
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 5,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "stop_details": null
+              },
+              "serverClassifierRequest": "{uuid4}",
+              "apiBlockIndex": 0,
+              "requestId": "req_mock_000003",
+              "requestRef": "{uuid5}",
+              "requestedModel": "claude-opus-5-5",
+              "promptCacheRequested": "5m",
+              "type": "assistant",
+              "uuid": "{uuid6}",
+              "effort": "medium",
+              "perTurnEffort": "medium",
+              "madeBy": "model",
+              "session_id": "{sessionId}"
+            },
+            {
+              "parentUuid": "{uuid7}",
+              "type": "system",
+              "subtype": "turn_duration",
+              "durationMs": "{ms}",
+              "messageCount": 13,
+              "uuid": "{uuid8}",
+              "isMeta": false
+            },
+            {
+              "parentUuid": "{uuid8}",
+              "promptId": "{uuid9}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Say two."
+              },
+              "uuid": "{uuid10}",
+              "origin": {
+                "kind": "human"
+              },
+              "turnPromptId": "{uuid9}"
+            },
+            {
+              "parentUuid": "{uuid10}",
+              "promptId": "{uuid11}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Say four."
+              },
+              "uuid": "{uuid12}",
+              "origin": {
+                "kind": "human"
+              },
+              "turnPromptId": "{uuid11}"
+            },
+            {
+              "parentUuid": "{uuid12}",
+              "message": {
+                "id": "msg_mock_000005",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Reply two."
+                  }
+                ],
+                "stop_reason": "end_turn",
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 5,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "stop_details": null
+              },
+              "serverClassifierRequest": "{uuid13}",
+              "apiBlockIndex": 0,
+              "requestId": "req_mock_000005",
+              "requestRef": "{uuid14}",
+              "requestedModel": "claude-opus-5-5",
+              "promptCacheRequested": "5m",
+              "type": "assistant",
+              "uuid": "{uuid15}",
+              "effort": "low",
+              "perTurnEffort": "low",
+              "madeBy": "model",
+              "session_id": "{sessionId}"
+            },
+            {
+              "parentUuid": "{uuid15}",
+              "type": "system",
+              "subtype": "turn_duration",
+              "durationMs": "{ms}",
+              "messageCount": 17,
+              "uuid": "{uuid16}",
+              "isMeta": false
+            }
+          ]
+        },
+        "mainScreenAfterExit": [
+          "Resume this session with:",
+          "claude --resume {sessionId}"
+        ],
+        "exitCode": 0,
+        "observedEnterMs": [
+          13982,
+          13932
+        ],
+        "observedRequestMs": [
+          [
+            14014,
+            14015,
+            34533,
+            34609,
+            34609
+          ],
+          [
+            14003,
+            14004,
+            38942,
+            39039,
+            39040
+          ]
+        ],
+        "observedRetryRows": {
+          "tty-q-slash-1": [
+            [
+              14059,
+              14059,
+              "✻ API error · retrying in 21s · attempt 1/10"
+            ],
+            [
+              15082,
+              15508,
+              "✻ API error · retrying in 20s · attempt 1/10"
+            ],
+            [
+              16383,
+              16383,
+              "✻ API error · retrying in 19s · attempt 1/10"
+            ],
+            [
+              16897,
+              17355,
+              "✻ API error · retrying in 18s · attempt 1/10"
+            ],
+            [
+              18297,
+              18297,
+              "✻ API error · retrying in 17s · attempt 1/10"
+            ],
+            [
+              18817,
+              19274,
+              "✻ API error · retrying in 16s · attempt 1/10"
+            ],
+            [
+              20228,
+              20228,
+              "✻ API error · retrying in 15s · attempt 1/10"
+            ],
+            [
+              20743,
+              20746,
+              "✻ API error · retrying in 14s · attempt 1/10"
+            ],
+            [
+              21758,
+              21761,
+              "✻ API error · retrying in 13s · attempt 1/10"
+            ],
+            [
+              22767,
+              22771,
+              "✻ API error · retrying in 12s · attempt 1/10"
+            ],
+            [
+              23778,
+              23782,
+              "✻ API error · retrying in 11s · attempt 1/10"
+            ],
+            [
+              24795,
+              24799,
+              "✻ API error · retrying in 10s · attempt 1/10"
+            ],
+            [
+              25815,
+              25819,
+              "✻ API error · retrying in 9s · attempt 1/10"
+            ],
+            [
+              26836,
+              26840,
+              "✻ API error · retrying in 8s · attempt 1/10"
+            ],
+            [
+              27849,
+              27852,
+              "✻ API error · retrying in 7s · attempt 1/10"
+            ],
+            [
+              28856,
+              28859,
+              "✻ API error · retrying in 6s · attempt 1/10"
+            ],
+            [
+              29864,
+              29868,
+              "✻ API error · retrying in 5s · attempt 1/10"
+            ],
+            [
+              30883,
+              30886,
+              "✻ API error · retrying in 4s · attempt 1/10"
+            ],
+            [
+              31897,
+              31900,
+              "✻ API error · retrying in 3s · attempt 1/10"
+            ],
+            [
+              32910,
+              32913,
+              "✻ API error · retrying in 2s · attempt 1/10"
+            ],
+            [
+              33920,
+              33923,
+              "✻ API error · retrying in 1s · attempt 1/10"
+            ]
+          ],
+          "tty-q-slash-2": [
+            [
+              14054,
+              14054,
+              "✻ API error · retrying in 25s · attempt 1/10"
+            ],
+            [
+              15072,
+              15505,
+              "✻ API error · retrying in 24s · attempt 1/10"
+            ],
+            [
+              16385,
+              16904,
+              "✻ API error · retrying in 23s · attempt 1/10"
+            ],
+            [
+              17358,
+              17832,
+              "✻ API error · retrying in 22s · attempt 1/10"
+            ],
+            [
+              18350,
+              18776,
+              "✻ API error · retrying in 21s · attempt 1/10"
+            ],
+            [
+              19351,
+              19868,
+              "✻ API error · retrying in 20s · attempt 1/10"
+            ],
+            [
+              20880,
+              20884,
+              "✻ API error · retrying in 19s · attempt 1/10"
+            ],
+            [
+              21889,
+              21893,
+              "✻ API error · retrying in 18s · attempt 1/10"
+            ],
+            [
+              22900,
+              22904,
+              "✻ API error · retrying in 17s · attempt 1/10"
+            ],
+            [
+              23918,
+              23922,
+              "✻ API error · retrying in 16s · attempt 1/10"
+            ],
+            [
+              24937,
+              24941,
+              "✻ API error · retrying in 15s · attempt 1/10"
+            ],
+            [
+              25957,
+              25962,
+              "✻ API error · retrying in 13s · attempt 1/10"
+            ],
+            [
+              26972,
+              26975,
+              "✻ API error · retrying in 12s · attempt 1/10"
+            ],
+            [
+              27978,
+              27982,
+              "✻ API error · retrying in 11s · attempt 1/10"
+            ],
+            [
+              29001,
+              29005,
+              "✻ API error · retrying in 10s · attempt 1/10"
+            ],
+            [
+              30021,
+              30024,
+              "✻ API error · retrying in 9s · attempt 1/10"
+            ],
+            [
+              31034,
+              31037,
+              "✻ API error · retrying in 8s · attempt 1/10"
+            ],
+            [
+              32046,
+              32049,
+              "✻ API error · retrying in 7s · attempt 1/10"
+            ],
+            [
+              33056,
+              33060,
+              "✻ API error · retrying in 6s · attempt 1/10"
+            ],
+            [
+              34077,
+              34080,
+              "✻ API error · retrying in 5s · attempt 1/10"
+            ],
+            [
+              35098,
+              35102,
+              "✻ API error · retrying in 4s · attempt 1/10"
+            ],
+            [
+              36116,
+              36120,
+              "✻ API error · retrying in 3s · attempt 1/10"
+            ],
+            [
+              37138,
+              37141,
+              "✻ API error · retrying in 2s · attempt 1/10"
+            ],
+            [
+              38148,
+              38152,
+              "✻ API error · retrying in 1s · attempt 1/10"
+            ]
+          ]
+        },
+        "mainRequestOutputConfig": [
+          {
+            "effort": "medium"
+          },
+          {
+            "effort": "medium"
+          },
+          {
+            "effort": "low"
+          }
+        ]
+      }
+    },
+    {
+      "variant": "prompt-then-send-now",
+      "runs": [
+        "tty-q-sendnow-1",
+        "tty-q-sendnow-2"
+      ],
+      "providerArgs": [
+        "--reply",
+        "Hello world.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--respond",
+        "status:529;retry-after=20",
+        "--respond",
+        "reply:Reply one.",
+        "--respond",
+        "reply:Reply two.",
+        "--respond",
+        "reply:Reply three.",
+        "--respond",
+        "reply:Reply four."
+      ],
+      "steps": [
+        {
+          "labels": [
+            "sync"
+          ],
+          "rows": {},
+          "title": "",
+          "buffer": "main",
+          "observedMs": {
+            "tty-q-sendnow-1": [
+              -558,
+              -558
+            ],
+            "tty-q-sendnow-2": [
+              -548,
+              -548
+            ]
+          }
+        },
+        {
+          "labels": [
+            "ready"
+          ],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\workspace",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-sendnow-1": [
+              527,
+              527
+            ],
+            "tty-q-sendnow-2": [
+              503,
+              503
+            ]
+          }
+        },
+        {
+          "labels": [
+            "idle-wait",
+            "idle"
+          ],
+          "rows": {
+            "35": "",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-sendnow-1": [
+              13056,
+              13468
+            ],
+            "tty-q-sendnow-2": [
+              13024,
+              13437
+            ]
+          }
+        },
+        {
+          "labels": [
+            "submit-typed",
+            "submit-enter"
+          ],
+          "rows": {
+            "37": "❯ Say hello."
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 12
+          },
+          "observedMs": {
+            "tty-q-sendnow-1": [
+              13909,
+              13985
+            ],
+            "tty-q-sendnow-2": [
+              13867,
+              13944
+            ]
+          }
+        },
+        {
+          "labels": [
+            "retry-row",
+            "wait"
+          ],
+          "rows": {
+            "6": "❯ Say hello.",
+            "34": "✻ API error · retrying in {n}s · attempt 1/10",
+            "37": "❯",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-sendnow-1": [
+              14061,
+              15091
+            ],
+            "tty-q-sendnow-2": [
+              14006,
+              15037
+            ]
+          }
+        },
+        {
+          "labels": [
+            "q2-typed"
+          ],
+          "rows": {
+            "37": "❯ Say two.",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 10
+          },
+          "observedMs": {
+            "tty-q-sendnow-1": [
+              15656,
+              15656
+            ],
+            "tty-q-sendnow-2": [
+              15458,
+              15458
+            ]
+          }
+        },
+        {
+          "labels": [
+            "q2-enter",
+            "before-send-now"
+          ],
+          "rows": {
+            "8": "❯ Say two.",
+            "9": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "37": "❯ Press up to edit queued messages",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-sendnow-1": [
+              16651,
+              18188
+            ],
+            "tty-q-sendnow-2": [
+              16321,
+              17834
+            ]
+          }
+        },
+        {
+          "labels": [
+            "send-now"
+          ],
+          "rows": {
+            "9": "",
+            "34": "{spinner} {verb}…",
+            "37": "❯"
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-sendnow-1": [
+              18340,
+              18340
+            ],
+            "tty-q-sendnow-2": [
+              17972,
+              17972
+            ]
+          }
+        },
+        {
+          "labels": [
+            "sn-gap0",
+            "settled"
+          ],
+          "rows": {
+            "10": "● Reply one.",
+            "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "34": "",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-sendnow-1": [
+              18446,
+              64716
+            ],
+            "tty-q-sendnow-2": [
+              18094,
+              64306
+            ]
+          }
+        },
+        {
+          "labels": [
+            "ctrl-c-1"
+          ],
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-q-sendnow-1": [
+              65200,
+              65200
+            ],
+            "tty-q-sendnow-2": [
+              64792,
+              64792
+            ]
+          }
+        },
+        {
+          "labels": [
+            "ctrl-c-2",
+            "after-console-close"
+          ],
+          "rows": {
+            "1": "Resume this session with:",
+            "2": "claude --resume {sessionId}",
+            "3": "",
+            "6": "",
+            "8": "",
+            "10": "",
+            "12": "",
+            "36": "",
+            "37": "",
+            "38": "",
+            "39": ""
+          },
+          "title": "",
+          "buffer": "main",
+          "observedMs": {
+            "tty-q-sendnow-1": [
+              65693,
+              66637
+            ],
+            "tty-q-sendnow-2": [
+              65269,
+              66207
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "requests": [
+          {
+            "model": "claude-haiku-5-5",
+            "response": {
+              "status": 200,
+              "eventsWritten": 7,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello."
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 529,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-haiku-5-5",
+            "response": {
+              "status": 200,
+              "eventsWritten": 7,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello.\n"
+                  },
+                  {
+                    "type": "text",
+                    "text": "Say two."
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 7,
+              "completed": true
+            }
+          }
+        ],
+        "sessionFile": {
+          "recordTypes": [
+            "file-history-snapshot",
+            "user",
+            "attachment:environment",
+            "attachment:model",
+            "attachment:deferred_tools_delta",
+            "attachment:agent_listing_delta",
+            "attachment:skill_listing",
+            "attachment:auto_mode",
+            "attachment:session_context",
+            "attachment:date",
+            "attachment:remote_session_change",
+            "attachment:prompt_snapshot",
+            "api-request-shape",
+            "api-request-blob",
+            "api-request-blob",
+            "api-request",
+            "queue-operation:enqueue",
+            "queue-operation:dequeue",
+            "file-history-snapshot",
+            "user",
+            "api-request-blob",
+            "api-request",
+            "assistant",
+            "attachment:prompt_snapshot",
+            "system:turn_duration"
+          ],
+          "metadataTypes": [
+            "api-request-route",
+            "atis-latch",
+            "cost-state",
+            "last-prompt",
+            "mode",
+            "permission-mode"
+          ],
+          "conversation": [
+            {
+              "parentUuid": null,
+              "promptId": "{uuid1}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Say hello."
+              },
+              "uuid": "{uuid2}",
+              "origin": {
+                "kind": "human"
+              },
+              "turnPromptId": "{uuid1}"
+            },
+            {
+              "parentUuid": "{uuid3}",
+              "promptId": "{uuid4}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Say two."
+              },
+              "uuid": "{uuid5}",
+              "origin": {
+                "kind": "human"
+              },
+              "turnPromptId": "{uuid4}"
+            },
+            {
+              "parentUuid": "{uuid5}",
+              "message": {
+                "id": "msg_mock_000004",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Reply one."
+                  }
+                ],
+                "stop_reason": "end_turn",
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 5,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "stop_details": null
+              },
+              "serverClassifierRequest": "{uuid6}",
+              "apiBlockIndex": 0,
+              "requestId": "req_mock_000004",
+              "requestRef": "{uuid7}",
+              "requestedModel": "claude-opus-5-5",
+              "promptCacheRequested": "5m",
+              "type": "assistant",
+              "uuid": "{uuid8}",
+              "effort": "medium",
+              "perTurnEffort": "medium",
+              "madeBy": "model",
+              "session_id": "{sessionId}"
+            },
+            {
+              "parentUuid": "{uuid9}",
+              "type": "system",
+              "subtype": "turn_duration",
+              "durationMs": "{ms}",
+              "messageCount": 14,
+              "uuid": "{uuid10}",
+              "isMeta": false
+            }
+          ]
+        },
+        "mainScreenAfterExit": [
+          "Resume this session with:",
+          "claude --resume {sessionId}"
+        ],
+        "exitCode": 0,
+        "observedEnterMs": [
+          13985,
+          13944
+        ],
+        "observedRequestMs": [
+          [
+            14034,
+            14034,
+            18315,
+            18315
+          ],
+          [
+            13985,
+            13985,
+            17976,
+            17976
+          ]
+        ],
+        "observedRetryRows": {
+          "tty-q-sendnow-1": [
+            [
+              14061,
+              14061,
+              "✻ API error · retrying in 22s · attempt 1/10"
+            ],
+            [
+              15087,
+              15091,
+              "✻ API error · retrying in 21s · attempt 1/10"
+            ],
+            [
+              15656,
+              15656,
+              "✻ API error · retrying in 20s · attempt 1/10"
+            ],
+            [
+              16651,
+              17173,
+              "✻ API error · retrying in 19s · attempt 1/10"
+            ],
+            [
+              18188,
+              18188,
+              "✻ API error · retrying in 18s · attempt 1/10"
+            ]
+          ],
+          "tty-q-sendnow-2": [
+            [
+              14006,
+              14006,
+              "✻ API error · retrying in 25s · attempt 1/10"
+            ],
+            [
+              15031,
+              15458,
+              "✻ API error · retrying in 24s · attempt 1/10"
+            ],
+            [
+              16321,
+              16321,
+              "✻ API error · retrying in 23s · attempt 1/10"
+            ],
+            [
+              16826,
+              16830,
+              "✻ API error · retrying in 22s · attempt 1/10"
+            ],
+            [
+              17834,
+              17834,
+              "✻ API error · retrying in 21s · attempt 1/10"
+            ]
+          ]
+        },
+        "mainRequestOutputConfig": [
+          {
+            "effort": "medium"
+          },
+          {
+            "effort": "medium"
+          }
+        ]
+      }
+    }
+  ],
+  "expected": {
+    "summary": "During a 529 retry wait ('✻ API error · retrying in {n}s · attempt 1/10', counting down once a second from the retry-after value plus jitter), a prompt typed and sent with Enter is queued: it is drawn as a prompt row under the waiting prompt with '  ⎿  Queued · ctrl+x ctrl+s to send now' below it, the composer shows the placeholder 'Press up to edit queued messages' and the footer keeps ' · esc to interrupt'. A second queued prompt is drawn under the first, and the 'Queued' line moves under it: one such line for the whole queue.",
+    "manyPrompts": "When the wait ends, the retry of 'Say hello.' is sent and answered; then all queued prompts are sent together as one user message, one block per prompt with an LF added to every block but the last ('Say two.\\n', 'Say three.'), and answered by one reply. The final screen shows the first reply and completion row, then each queued prompt as its own prompt row, then one reply and one completion row.",
+    "slashCommand": "'/effort low' typed during the wait is not queued: it runs at once, the logo row shows 'with low effort' and a row confirms 'Set effort level to low (saved as your default for new sessions): …', then '○ low · /effort' is drawn at the right of row 35 until it expires. The prompts before and after it are queued and sent together as in the previous variant, after the retry, and only the request after the command carries output_config effort low (the first request and the retry carry medium). Its messages end with one more after the queued prompts: a system-role message with empty content that carries its own output_config, effort low.",
+    "sendNow": "ctrl+x ctrl+s with a queued prompt ends the wait at once: the queued row's hint goes, the spinner returns and one request is sent at once holding the waiting prompt and the queued one in one user message ('Say hello.\\n', 'Say two.'); its reply is drawn once, after both prompt rows. No retry of the first prompt alone is sent and no interruption row is drawn.",
+    "countdown": "observedRetryRows gives, per run, each distinct raw text of the retry row with the first and last capture times at which it was seen.",
+    "staticRule": "chunk-apeq4vjx.js: when the request's messages are built, RWo writes a system-role message {role: 'system', content: [], output_config} after a history message whose effort statement EWo kept (an api_system message with outputConfig.effort, here the one /effort low left); the conditions EWo checks besides that (two flags and a date attachment span) were not traced further. The LF between merged prompt blocks is KRa's, as in print/max-tokens-follow-up-lf.json."
+  },
+  "normalizations": [
+    "Placeholders as in terminal/stream-two-chunks-120x40.json: {spinner}, {titleSpinner}, {verb}, {pastVerb}, {seconds}, {minutes}, {tokens}, {clock} and {sessionId}; '  ⎿  {tip}' is a spinner tip row; 'retrying in {n}s' stands for the retry countdown's value.",
+    "A step lists the rows that changed since the previous step; the first step lists its non-blank rows. Trailing spaces are ignored. labels give the first and last driver step at which the state was seen in the first run. drawnCursor is the one inverse cell (NO_COLOR leaves no other attribute); the terminal's own cursor is hidden and not compared.",
+    "observedMs gives, per run, the first and last capture times at which the step's state was seen; observedEnterMs and observedRequestMs (mock arrival of each request, in order) are per run; observed values are not compared.",
+    "requests lists every request of the relaunch in order; for claude-opus-5-5 the messages are given as in print/no-content-block-follow-up.json ({attributionReminder}, {environmentMessage}) with the mock's response (status, events written, completed); the session-title request to claude-haiku-5-5 and the first main request are sent together (within 50 ms) and the title request is listed first whatever their arrival order.",
+    "Session-file records are normalized as in print/no-content-block-follow-up.json, and mode and permission-mode records are left out of sessionFile.recordTypes and listed in sessionFile.metadataTypes as well: the comparator writes them only in its session-metadata batch, together with last-prompt and atis-latch, and appends that batch again asynchronously once enough bytes have been written since the last one (chunk-apeq4vjx.js), so records written meanwhile can come before it; their number and position vary with timing and are not compared. Observed, not compared: in one prompt-slash-command-prompt run of the independent check a9884c87-466f-493f-8236-5a3d5afdfb35 (six relaunches at a time) a batch came after the two queued user records and before the third request's two api-request-blob records, and none followed the last system:turn_duration; every other run of this fixture, in b219baf6-1208-4fd8-b434-833d9f7d9449, in a9884c87-466f-493f-8236-5a3d5afdfb35 and in the re-measurement 57365b18-6183-4a43-b23c-638d85bed1d0, wrote three batches: at the start of the file, after the first api-request and after the last system:turn_duration.",
+    "A step with notSeenIn was caught only by the snapshots of the other run; each such state was seen in one snapshot only, shorter than the snapshot interval, so missing it is a sampling gap and not a difference. Steps are in the order of their first capture time, and each lists the rows changed since the step before it.",
+    "observedRetryRows are raw rows, not normalized, and are not compared.",
+    "mainRequestOutputConfig gives each claude-opus-5-5 request's output_config in order, the same in both runs; it is compared.",
+    "In prompt-slash-command-prompt the effort indicator ('○ low · /effort' at the right of row 35) is left out of the compared rows: it expires on its own timer, before or after the replies depending on the retry wait's jitter."
+  ],
+  "coverage": "Each variant ran twice: a first launch for onboarding, then the measured relaunch; both runs agreed on every distinct screen state in order (rows, title, buffer, drawn cursor), apart from states shorter than the snapshot interval that only one run's snapshots caught (notSeenIn), and on the requests and their histories, the session file, the main screen after exit and exit status 0. Not covered: Up to edit a queued prompt during a retry wait (terminal/queued-prompt-120x40.json covers it while streaming), Esc with queued prompts in a retry wait, a queued prompt when every retry fails, 80x24, color and the classic renderer. After review the session record order was measured again in 57365b18-6183-4a43-b23c-638d85bed1d0: the three variants ran two, three and two more times, relaunches up to eight at a time, and every run matched every compared value."
+}

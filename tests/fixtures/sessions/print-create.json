@@ -1,0 +1,86 @@
+{
+  "case": "print-session-create",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "6eff9fba-7a4a-44a3-8104-c312ecbe6ccb",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "fresh profile, home, app data and temporary directories per run under a probe root on another drive than the account's home directory, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git between it and the drive root; the home directory holds the profile (CLAUDE_CONFIG_DIR), app data, temporary directory and the workspace ws-a, an empty directory that is not a git repository",
+    "the environment is built from scratch: minimal PATH without git, NO_COLOR=1, telemetry, nonessential traffic and the autoupdater off, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, HTTPS_PROXY and HTTP_PROXY at the node's assigned loopback port with nothing listening there, NO_PROXY=127.0.0.1,localhost",
+    "a fresh dummy key in ANTHROPIC_API_KEY; ANTHROPIC_BASE_URL at the loopback recording mock (tools/mock-provider), answering every Messages request with 'Reply one.' (12 input and 5 output tokens)",
+    "stdin empty and piped; stdout and stderr piped; the profile is empty before the launch"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": { "tool": "tools/mock-provider", "reply": "Reply one." },
+  "argv": ["-p", "First prompt.", "--output-format", "json"],
+  "stdinUtf8": "",
+  "workingDirectory": "ws-a",
+  "expected": {
+    "exitCode": 0,
+    "stderrUtf8": "",
+    "stdout": "the JSON result of fixtures/print/json-result.json with result 'Reply one.', num_turns 1 and total_cost_usd 0.00014800000000000002",
+    "providerRequests": 1,
+    "requestMessages": "[user: one reminder block, then 'First prompt.'], [system: bundled text, not recorded]",
+    "identity": "one fresh UUID v4 {sessionId}: the JSON result's session_id, the X-Claude-Code-Session-Id header, metadata.user_id's session_id, the sessionId of every record in the session file and the file's name are all equal",
+    "sessionFile": {
+      "path": "{profile}/projects/{projectKey}/{sessionId}.jsonl",
+      "projectKey": "the working directory's absolute path with every character outside A-Z, a-z and 0-9 replaced by '-'; for example D:\\probe\\ws-a gives D--probe-ws-a. Read from the bundle and not measured: a key longer than 200 characters is cut to 200 and '-' plus a base-36 hash of the path is appended",
+      "encoding": "UTF-8 without BOM; one compact JSON object per line, each ended by LF; no CR",
+      "records": [
+        "api-request-route {provider: 'customEndpoint', credential: 'key'}",
+        "queue-operation {operation: 'enqueue', content: 'First prompt.'}",
+        "queue-operation {operation: 'dequeue'}",
+        "user: parentUuid null, message {role: 'user', content: 'First prompt.'} (a plain string), entrypoint 'sdk-cli', userType 'external', promptSource 'sdk', isSidechain false, gitBranch 'HEAD', cwd the working directory, version '2.1.337'",
+        "attachment x5 (attachment.type environment, model, deferred_tools_delta, agent_listing_delta, skill_listing)",
+        "atis-latch",
+        "attachment x4 (session_context, date, remote_session_change, prompt_snapshot)",
+        "api-request-shape",
+        "api-request-blob x2 (the request's user and system messages; the system text is a bundled asset and is not recorded here)",
+        "api-request",
+        "assistant: message text 'Reply one.'",
+        "attachment (prompt_snapshot)",
+        "last-prompt {lastPrompt: 'First prompt.', leafUuid: the uuid of the attachment before it}",
+        "atis-latch",
+        "api-request-route",
+        "cost-state (totalCostUSD of the session so far)"
+      ],
+      "recordCount": 24,
+      "sizeObserved": "153188 to 153293 bytes in the first-step files of the ten print runs of this wave that create one (observed, not compared); most of it is the api-request-blob and api-request-shape records",
+      "ancestry": "every record carries sessionId. The records with a uuid (user, the ten attachments, assistant) form one parentUuid chain in file order: the user record's parent is null, each later one's parent is the record with a uuid just before it. Records without a uuid sit between them and are not part of the chain"
+    },
+    "profileAfterExit": {
+      "entries": [
+        ".claude.json", "backups/", "backups/.claude.json.backup.{epochMs}", "plugins/", "plugins/store/",
+        "plugins/store/cc-plugin-agents-md_builtin-{hash}.json", "projects/", "projects/{projectKey}/",
+        "projects/{projectKey}/{sessionId}.jsonl", "projects/{projectKey}/memory/", "sessions/"
+      ],
+      "claudeJson": "top-level keys firstStartTime, firstStartVersion, machineID, opusProMigrationComplete, seenNotifications, hasResetAutoModeOptInForDefaultOffer, migrationVersion, userID, pluginUsage and lowerAutoWindowAskedOf; no projects key",
+      "absent": "no history.jsonl: a print-mode prompt is not added to the prompt history",
+      "emptyDirectories": ["projects/{projectKey}/memory/", "sessions/"]
+    },
+    "temporaryDirectoryAfterExit": ["claude/"],
+    "unchanged": ["the workspace", "app data", "the home directory outside the probe directories"]
+  },
+  "negativePath": "none in this entry; refused session IDs and resume targets are in print-resume.json and print-session-id.json",
+  "normalizations": [
+    "{sessionId} is a fresh UUID v4 per run; {projectKey} follows the rule above; {epochMs} and {hash} are per run.",
+    "Record field values other than those listed (timestamps, uuids, promptId, request IDs, hashes, durations) are not compared.",
+    "The profile's file names and formats are the comparator's own layout. ADR 0001 gives Ryuzi its own data directory, so the record list is the reference for what a session holds and how it is chained, not a format Ryuzi must copy.",
+    "transientFiles are observed, not compared (ADR 0015)."
+  ],
+  "transientFiles": {
+    "rule": "ADR 0015: observed, not compared",
+    "observed": {
+      "temp claude/fswatch-probe-{hex12}/probe": "left after exit in run 1 and gone in run 2; in later multi-step print runs some steps left one and others did not",
+      "sessions/{pid}.json": "not seen after exit; sessions/ stays empty"
+    }
+  },
+  "timing": "exit 457 and 1627 ms after launch (observed, not compared; evidenceId)",
+  "coverage": "Two runs in separate fresh profiles (create/run-1 and run-2 of evidenceId) agreed on the exit code, streams after normalization, request messages, record types, order, sessionId values, parentUuid chain and the profile entries after exit, apart from the transient file-watch probe. The same first step opens every multi-step print fixture of this family (eight more runs), with the same record sequence. Text and stream-json output, a git workspace and a working directory whose key exceeds 200 characters were not measured."
+}

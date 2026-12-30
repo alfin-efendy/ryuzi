@@ -1,0 +1,224 @@
+{
+  "case": "web-tools-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "7c2f5e01-c87c-4d29-a61c-c348dad1f7d2",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["--permission-mode", "default"],
+  "stdinUtf8": null,
+  "conditions": [
+    "the conditions of authorization/bash-prompt-amend-120x40.json (fresh directories, environment, git egress guard, seeded onboarding and workspace trust, no permission rule). HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19110, held by a logger that answers every request with 403 and forwards nothing; NO_PROXY=127.0.0.1,localhost",
+    "the page server of authorization/web-tools-print.json speaks TLS on 127.0.0.1:{pagePort} with the batch's self-signed certificate for IP 127.0.0.1, named in NODE_EXTRA_CA_CERTS, and serves GET /page.html (153 bytes of HTML)",
+    "the profile's settings.json is {\"theme\": \"auto\", \"skipWebFetchPreflight\": true}, except in the preflight case, where it is {\"theme\": \"auto\"}",
+    "the mock (tools/mock-provider --reply ok --target-model claude-opus-5-5, one --queue-events script per queued turn) answers the claude-opus-5-5 requests in order with: WebFetch toolu_c08_081601 {\"url\": \"https://127.0.0.1:{pagePort}/page.html\", \"prompt\": \"Summarize the page.\"}; text 'Fetch done.'; WebSearch toolu_c08_081602 {\"query\": \"c08 probe query\"}; text 'Mock search answer.' (consumed by the search's own request); text 'Search done.'. Requests for claude-haiku-5-5 (titles and the page summary) get 'ok'. The rule case's queue is listed with that case",
+    "no call goes through ToolSearch: the main requests offer 15 tools, WebFetch and WebSearch are named only in the deferred-tools list carried in the messages (13 entries: CronCreate, CronDelete, CronList, EnterPlanMode, EnterWorktree, ExitPlanMode, ExitWorktree, Monitor, NotebookEdit, SendMessage, TaskStop, WebFetch, WebSearch), and the direct tool_use blocks are accepted"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "…", "--queue-events", "queue-5.sse"]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "Fetch the page.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "6": "❯ Fetch the page.",
+        "8": "● Fetch(https://127.0.0.1:{pagePort}/page.html)",
+        "27": "{ruleFullWidth}",
+        "28": " Fetch",
+        "29": " Claude wants to fetch content from 127.0.0.1",
+        "31": "{dashedRuleFullWidth}",
+        "32": " url: https://127.0.0.1:{pagePort}/page.html",
+        "33": " prompt: Summarize the page.",
+        "34": "{dashedRuleFullWidth}",
+        "36": " Do you want to allow Claude to fetch this content?",
+        "37": " ❯ 1. Yes",
+        "38": "   2. Yes, and don't ask again for 127.0.0.1",
+        "39": "   3. No, and tell Claude what to do differently (esc)"
+      },
+      "title": "✳ {productName}",
+      "drawnCursor": null,
+      "note": "WebFetch is offered interactively and prompts (print mode denies it: authorization/web-tools-print.json). The prompt names the host; choice 2 grants the domain; choice 3 names Esc. No hint row is drawn on the 40-row screen"
+    },
+    {
+      "input": {
+        "keys": ["Down", "Down", "Down", "Up", "Up", "Up"]
+      },
+      "rows": {
+        "37": " ❯ 1. Yes",
+        "38": "   2. Yes, and don't ask again for 127.0.0.1",
+        "39": "   3. No, and tell Claude what to do differently (esc)"
+      },
+      "note": "focus 2 (' ❯ 2. Yes, and don't ask again for 127.0.0.1'), 3, 3, 3, 2, 1: the arrow-key rule of authorization/bash-prompt-deny-120x40.json"
+    },
+    {
+      "input": {
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "8": "● Fetch(https://127.0.0.1:{pagePort}/page.html)",
+        "9": "  ⎿  Received 153 bytes (200 OK)",
+        "11": "● Fetch done.",
+        "13": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "35": "",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "note": "the page server logs one GET /page.html with the request headers of authorization/web-tools-print.json (User-Agent 'Claude-User ({productVersionToken}; +{supportUrl})'); a claude-haiku-5-5 request with no tools carries the page as Markdown and the prompt, as in print mode, and its answer 'ok' is the result"
+    },
+    {
+      "input": {
+        "text": "Search the web.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "15": "❯ Search the web.",
+        "17": "● Web Search(\"c08 probe query\")",
+        "28": "{ruleFullWidth}",
+        "29": " Tool use",
+        "30": " │ Claude wants to search the web for: c08 probe query",
+        "31": "{dashedRuleFullWidth}",
+        "32": " Web Search(\"c08 probe query\")",
+        "33": "{dashedRuleFullWidth}",
+        "34": " Do you want to proceed?",
+        "35": " ❯ 1. Yes",
+        "36": "   2. Yes, and don't ask again for Web Search commands in {ws}",
+        "37": "   3. No",
+        "39": " Esc to cancel · Tab to amend"
+      },
+      "title": "✳ {productName}",
+      "drawnCursor": null,
+      "note": "WebSearch's prompt is the generic tool prompt, with the input shown behind a '│' bar"
+    },
+    {
+      "input": {
+        "keys": ["Down", "Down", "Down", "Up", "Up", "Up"]
+      },
+      "rows": {
+        "35": " ❯ 1. Yes",
+        "36": "   2. Yes, and don't ask again for Web Search commands in {ws}",
+        "37": "   3. No",
+        "39": " Esc to cancel · Tab to amend"
+      },
+      "note": "focus 2 shows ' Esc to cancel' alone, focus 3 the full hint; the arrow-key rule as above"
+    },
+    {
+      "input": {
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "17": "● Web Search(\"c08 probe query\")",
+        "18": "  ⎿  Did no searches",
+        "20": "● Search done.",
+        "22": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "35": "",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      },
+      "note": "the search is a claude-opus-5-5 request through the mock with the one server tool of authorization/web-tools-print.json; the mock's text answer holds no search blocks, hence 'Did no searches'"
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C", "Ctrl+C"]
+      },
+      "exitCode": 0
+    }
+  ],
+  "cases": [
+    {
+      "name": "--allowedTools \"WebFetch(domain:127.0.0.1)\" WebSearch (e16-allowed)",
+      "argv": ["--permission-mode", "default", "--allowedTools", "WebFetch(domain:127.0.0.1)", "WebSearch"],
+      "expect": "neither call prompts; the rows are the steps' result rows ('  ⎿  Received 153 bytes (200 OK)', '  ⎿  Did no searches'). As nothing prompts, row 35 of both composer frames is {effortNotice}, not ''. The transcript records permissionDecision {\"decision\": \"accept\", \"source\": \"config\", \"reasonType\": \"rule\", \"ruleSource\": \"cliArg\"} for both. Requests, page request and results as the steps"
+    },
+    {
+      "name": "choice 2 on the WebFetch prompt, then a second fetch and Esc on WebSearch (e16-rule)",
+      "provider": {
+        "tool": "tools/mock-provider",
+        "scripts": "WebFetch toolu_c08_081601 (as the steps); text 'Fetch done.'; WebFetch toolu_c08_081604 (the same URL, prompt 'Summarize the page again.'); text 'Fetch again done.'; WebSearch toolu_c08_081602; text 'Second answer.'"
+      },
+      "keys": "Down and Enter at the WebFetch prompt; submit 'Fetch it again.'; submit 'Search the web.', Esc at its prompt; submit 'Second prompt.'",
+      "rows": {
+        "after Down": { "37": "   1. Yes", "38": " ❯ 2. Yes, and don't ask again for 127.0.0.1" },
+        "after the second fetch": { "15": "❯ Fetch it again.", "17": "● Fetch(https://127.0.0.1:{pagePort}/page.html)", "18": "  ⎿  Received 153 bytes (200 OK)", "20": "● Fetch again done.", "22": "✻ {pastVerb} for {seconds}s · done {clock}", "35": "", "37": "❯ ", "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}" },
+        "after Esc": { "27": "  ⎿  Interrupted · What should Claude do instead?", "35": "", "37": "❯ ", "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}" }
+      },
+      "expect": "choice 2 writes {ws}\\.claude\\settings.local.json, a new file: '{\\n  \"permissions\": {\\n    \"allow\": [\\n      \"WebFetch(domain:127.0.0.1)\"\\n    ]\\n  }\\n}\\n', and the home directory's git ignore file {home}\\.config\\git\\ignore, also new (with its directories .config\\ and .config\\git\\): '**/.claude/settings.local.json\\n' (expected.gitIgnoreBytesUtf8), as the Bash rule of authorization/bash-repeat-approval-120x40.json does. It records permissionDecision {\"decision\": \"accept\", \"source\": \"user_permanent\", \"reasonCode\": \"unknown\"}. The second fetch does not prompt (permissionDecision {\"decision\": \"accept\", \"source\": \"config\", \"reasonType\": \"rule\", \"ruleSource\": \"localSettings\"}) and the page server logs no second request: the page comes from the comparator's cache, and a second claude-haiku-5-5 summary request still goes out. Esc on the WebSearch prompt sends nothing; the next prompt carries the STOP denial of authorization/bash-prompt-deny-120x40.json for toolu_c08_081602, '[Request interrupted by user for tool use]\\n' and 'Second prompt.'. Twelve requests: four titles, two summaries, six to claude-opus-5-5"
+    },
+    {
+      "name": "the domain check left on (e16-preflight)",
+      "userSettings": { "theme": "auto" },
+      "keys": "as the steps",
+      "rows": {
+        "after Enter on the WebFetch prompt": {
+          "8": "● Fetch(https://127.0.0.1:{pagePort}/page.html)",
+          "9": "  ⎿  Error: Unable to verify if domain 127.0.0.1 is safe to fetch. This may be due to network restrictions or enterprise",
+          "10": "     security policies blocking claude.ai.",
+          "12": "● Fetch done.",
+          "14": "✻ {pastVerb} for {seconds}s · done {clock}"
+        }
+      },
+      "expect": "the prompt of the steps appears and Yes is recorded (grantScope once); the domain check then asks the vendor's API host through the proxy, which refuses: one 'CONNECT api.anthropic.com:443 HTTP/1.1' (headers Host: api.anthropic.com:443, Proxy-Connection: close) per run, answered 403. The check follows the approval: placed on the capture's clock (whose start lies between the capture process's launch and the write of its result.json less the capture's duration), the CONNECT came 16.58–17.09 s after the start: 0.03–0.13 s after the Enter key was sent and 11.86–11.95 s after the record of the step that waited for the prompt (4.73–5.14 s), in evidenceId's two runs (observed minimum–maximum, not compared). The time follows Enter, not the prompt: with Enter sent 1 s and 9 s after that record, the CONNECT came 0.03–0.13 s after Enter, 1.05–1.15 s and 9.05–9.09 s after the record (evidence 978bd883-de51-42c3-bddd-9c972dd8e666, w9-e7-pace-fast and w9-e7-pace-slow, two runs each, the steps' conditions with the step 'pace' between the prompt and Enter). The page server logs nothing. The result is {\"type\": \"tool_result\", \"content\": \"Unable to verify if domain 127.0.0.1 is safe to fetch. This may be due to network restrictions or enterprise security policies blocking claude.ai.\", \"is_error\": true, \"tool_use_id\": \"toolu_c08_081601\"}. The WebSearch part is as the steps, except that the two-row error puts every transcript row from the second prompt on one row lower: '❯ Search the web.' on row 16, '● Web Search(\"c08 probe query\")' on row 18 (with the prompt open and after it), '  ⎿  Did no searches' on row 19, '● Search done.' on row 21 and the done row on row 23. The prompt itself keeps the steps' rows 28 to 39. Seven requests (no summary request)"
+    }
+  ],
+  "expected": {
+    "rule": "Interactively, WebFetch and WebSearch prompt in the default mode (print mode denies them). WebFetch's choice 2 saves a WebFetch(domain:host) allow rule in the workspace's local settings, which later calls match; WebSearch's choice 2 names the workspace. With the domain check on, an approved fetch first asks the vendor's API host",
+    "toolResults": {
+      "fetch": { "tool_use_id": "toolu_c08_081601", "type": "tool_result", "content": "ok" },
+      "search": { "tool_use_id": "toolu_c08_081602", "type": "tool_result", "content": "Web search results for query: \"c08 probe query\"\n\nMock search answer.\n\n\nREMINDER: You MUST include the sources above in your response to the user using markdown hyperlinks." }
+    },
+    "providerRequests": "steps: eight — title, WebFetch tool_use, the claude-haiku-5-5 page summary (no tools), 'Fetch done.', title, WebSearch tool_use, the search (claude-opus-5-5, one server tool, the user message 'Perform a web search for the query: c08 probe query'), 'Search done.'. The main requests offer the 15 tool names of authorization/bash-prompt-deny-120x40.json and none carries a safeguards member",
+    "loopbackOnly": "no comparator process held a connection to a non-loopback address in any run (TCP table polled about every 45 ms); the only proxy records are the preflight case's CONNECTs; the page server logged one GET per run in the steps, e16-allowed and e16-rule, none in e16-preflight. The git stub logged nothing",
+    "gitIgnoreBytesUtf8": "**/.claude/settings.local.json\n",
+    "gitIgnorePath": "{home}\\.config\\git\\ignore; {home} is the run directory, the workspace's parent",
+    "files": {
+      "workspace": "no entries, except .claude/ and .claude/settings.local.json in e16-rule",
+      "home": "no entries, except .config/, .config/git/ and .config/git/ignore in e16-rule (gitIgnoreBytesUtf8)",
+      "credentialManager": "no target added or removed"
+    },
+    "processesLeft": "none: 1 s after the comparator exited, no process of its Windows process tree was running (entries whose process ID had been reused by an unrelated process are excluded)"
+  },
+  "identity": {
+    "substitutions": ["{assistantName} in 'Claude wants to fetch content from …', 'Do you want to allow Claude to fetch this content?', 'tell Claude what to do differently' and 'Claude wants to search the web for:' becomes Ryuzi's (ADR 0025, ADR 0003)."],
+    "undecided": {
+      "userAgent": "as authorization/web-tools-print.json",
+      "domainCheck": "as authorization/web-tools-print.json: a hosted step that ADR 0025 says Ryuzi omits; the observable consequence is not decided",
+      "webSearch": "as authorization/web-tools-print.json",
+      "ruleFile": "choice 2 writes the comparator's workspace settings file .claude/settings.local.json; where Ryuzi saves a granted rule is not decided"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in authorization/bash-prompt-amend-120x40.json and authorization/web-tools-print.json; {pagePort} is the page server's loopback port; {home} is the run directory, the workspace's parent.",
+    "Timed rows as in authorization/bash-prompt-amend-120x40.json ({effortNotice}, {agentsSuffix}): the pace is not part of this fixture, so {agentsSuffix} is written on every composer footer. Every composer frame listed in the steps, e16-rule and e16-preflight follows a prompt, so its row 35 is ''; e16-allowed, where nothing prompts, has {effortNotice}.",
+    "Rows not listed are blank or unchanged. Frames are compared after the screen settled. Proxy and page-server records are compared without connection numbers, process IDs and times."
+  ],
+  "timedRows": {
+    "evidenceId": "5f174fd4-f8e6-4af0-9190-0bb467b026bc",
+    "conditions": [
+      "the conditions above, except that HTTPS_PROXY and HTTP_PROXY pointed at 127.0.0.1:19111 (the re-measuring node's assigned port, held by a logger that answers every request with 403 and forwards nothing), the page server used a new self-signed certificate for IP 127.0.0.1, and the runs used another probe root on the same drive",
+      "e16-rule and e16-preflight at the fast pace: the capture settles each step after 250 ms of quiet (at most 800 ms), each key is sent as soon as its step settled, a waitFor step waits for each prompt and reply, and each listed frame is snapshotted 300 ms after its step settled (1 s after the Esc that closes a prompt)"
+    ],
+    "observed": [
+      "e16-rule, two runs (f16-rule): the rows, the twelve requests, the page server's one GET, the permission decisions (user_permanent, then config rule from localSettings), {ws}\\.claude\\settings.local.json and {home}\\.config\\git\\ignore ('**/.claude/settings.local.json\\n') agreed with the case. The frame after choice 2 came 4.20–4.61 s, the second fetch 5.67–6.09 s and 'after Esc' 8.99–9.44 s after the composer's first frame, all with a blank row 35; the suffix was drawn in all of them except run 1's 'after Esc' at 9.44 s",
+      "e16-preflight, two runs (f16-preflight): the rows, the WebSearch rows one lower (16 to 23), one refused CONNECT api.anthropic.com:443 per run, no page request, seven requests and the two grantScope once decisions agreed with the case. The frame after Enter on the WebFetch prompt came 5.91–6.39 s after the composer's first frame with the suffix and a blank row 35; the frame after the search came 11.39–11.91 s after it, with neither",
+      "the verifier's runs (evidence 265b3998-1556-40ef-8b4f-caed01e58494) drew the same: t-e16-rule U2 (6.04 s) and U3 (8.46 s) with the suffix and a blank row 35. evidenceId's e16-allowed runs drew the notice and the suffix at 6.30–6.32 s; its other composer frames listed here came 10.56 s or more after the composer's first frame, without either"
+    ],
+    "timing": "seconds on the harness clock from the first step record that showed the composer, which follows the composer's first frame by up to one settle; observed minimum–maximum values, not compared"
+  },
+  "coverage": "Two runs each of e16-prompts (the steps), e16-allowed, e16-rule and e16-preflight, in separate fresh profiles, agreed on every settled frame, exit status, every request's model, tool names, roles and tool_results, the proxy and page-server records, and every directory entry. Two more runs each of e16-rule and e16-preflight at the fast pace (timedRows) agreed with them apart from the timed rows. Not covered: choice 3 or Tab on the WebFetch prompt, WebSearch's choice 2 and where it is saved, a fetch of a host that a rule does not match, the cache's lifetime, a page that the server does not serve, and the domain check against a server that answers it (hosted, F14)."
+}

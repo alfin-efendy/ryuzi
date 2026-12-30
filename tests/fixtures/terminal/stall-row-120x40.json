@@ -1,0 +1,5164 @@
+{
+  "case": "stall-row-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "b219baf6-1208-4fd8-b434-833d9f7d9449",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root of its own, on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor (checked before each run); the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on",
+    "the environment is built from scratch: SystemRoot, SystemDrive, windir, ComSpec, PATHEXT, OS, PROCESSOR_ARCHITECTURE, NUMBER_OF_PROCESSORS, a minimal PATH (system32, Windows, Wbem, WindowsPowerShell; no git), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05w9AA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_MODEL, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19100, WT_SESSION and NODE_EXTRA_CA_CERTS at a copy of the probe CA in the run's directories and NO_COLOR=1; ProgramFiles is not set",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND at a probe stub that logs its arguments and exits 255 are set in every run; the stub logged nothing",
+    "127.0.0.1:19100 is owned by the probe for the whole session: during the first launches it answers the two reachability checks under a probe CA (NODE_EXTRA_CA_CERTS) and refuses every other CONNECT; during every measured relaunch it refuses every connection, and it logged none",
+    "conpty-capture (main's sources, last changed in 295f295) at 120x40 with 2000 lines of scrollback; a first launch completes onboarding (theme, custom key, security notes, trust) and exits by two Ctrl+C; the relaunch in the same directories is measured. 'Say hello.' is typed 12.5 s after the composer's first frame and Enter follows; snapshots every 500 ms for 320 s, the release, snapshots every 200 ms for 6 s, then after the completion row and 2 s more, then two Ctrl+C.",
+    "times are ms from the composer's first frame of the relaunch on the capture clock; mock times are aligned by a sync tick",
+    "the loopback mock is tools/mock-provider as on main (last changed in 00c547b), built outside the repository; --manual-ticks: the main request's stream is held until the driver releases events; the first variant releases none before 320 s after Enter, the second releases one event (message_start) 2 s after Enter and the rest about 320 s later (tick n=400); the session-title request to claude-haiku-5-5 is not held"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": "the variant's providerArgs, with {script:NAME} for the path of the script NAME below"
+  },
+  "variants": [
+    {
+      "variant": "held-before-message-start",
+      "runs": [
+        "tty-stall-pre-1",
+        "tty-stall-pre-2"
+      ],
+      "providerArgs": [
+        "--reply",
+        "Hello world.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--manual-ticks"
+      ],
+      "steps": [
+        {
+          "labels": [
+            "sync"
+          ],
+          "rows": {},
+          "title": "",
+          "buffer": "main",
+          "observedMs": {
+            "tty-stall-pre-1": [
+              -822,
+              -822
+            ],
+            "tty-stall-pre-2": [
+              -815,
+              -815
+            ]
+          }
+        },
+        {
+          "labels": [
+            "ready"
+          ],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\workspace",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-stall-pre-1": [
+              649,
+              649
+            ],
+            "tty-stall-pre-2": [
+              660,
+              660
+            ]
+          }
+        },
+        {
+          "labels": [
+            "idle-wait",
+            "idle"
+          ],
+          "rows": {
+            "35": "",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-stall-pre-1": [
+              13255,
+              13667
+            ],
+            "tty-stall-pre-2": [
+              13194,
+              13607
+            ]
+          }
+        },
+        {
+          "labels": [
+            "submit-typed",
+            "submit-enter"
+          ],
+          "rows": {
+            "37": "❯ Say hello."
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 12
+          },
+          "observedMs": {
+            "tty-stall-pre-1": [
+              14106,
+              14183
+            ],
+            "tty-stall-pre-2": [
+              14044,
+              14121
+            ]
+          }
+        },
+        {
+          "labels": [
+            "h-gap0",
+            "h-30"
+          ],
+          "rows": {
+            "6": "❯ Say hello.",
+            "34": "{spinner} {verb}…",
+            "37": "❯",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-stall-pre-1": [
+              14692,
+              30178
+            ],
+            "tty-stall-pre-2": [
+              14632,
+              30118
+            ]
+          }
+        },
+        {
+          "labels": [
+            "h-gap31",
+            "h-86"
+          ],
+          "rows": {
+            "34": "{spinner} {verb}… ({elapsed})"
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-stall-pre-1": [
+              30695,
+              59110
+            ],
+            "tty-stall-pre-2": [
+              30633,
+              59065
+            ]
+          }
+        },
+        {
+          "labels": [
+            "h-gap87",
+            "h-580"
+          ],
+          "rows": {
+            "34": "✻ Waiting for API response · will retry in {W} · check your network"
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-stall-pre-1": [
+              59623,
+              313992
+            ],
+            "tty-stall-pre-2": [
+              59576,
+              313914
+            ]
+          }
+        },
+        {
+          "labels": [
+            "h-gap581",
+            "released"
+          ],
+          "rows": {
+            "33": "{spinner} {verb}… ({elapsed})",
+            "34": "  ⎿  {tip}"
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-stall-pre-1": [
+              314509,
+              344376
+            ],
+            "tty-stall-pre-2": [
+              314417,
+              344344
+            ]
+          }
+        },
+        {
+          "labels": [
+            "r-gap0",
+            "settled"
+          ],
+          "rows": {
+            "8": "● Hello world.",
+            "10": "✻ {pastVerb} for {minutes}m {seconds}s · done {clock}",
+            "33": "",
+            "34": "",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-stall-pre-1": [
+              344581,
+              352838
+            ],
+            "tty-stall-pre-2": [
+              344549,
+              352807
+            ]
+          }
+        },
+        {
+          "labels": [
+            "ctrl-c-1"
+          ],
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-stall-pre-1": [
+              353323,
+              353323
+            ],
+            "tty-stall-pre-2": [
+              353291,
+              353291
+            ]
+          }
+        },
+        {
+          "labels": [
+            "ctrl-c-2",
+            "after-console-close"
+          ],
+          "rows": {
+            "1": "Resume this session with:",
+            "2": "claude --resume {sessionId}",
+            "3": "",
+            "6": "",
+            "8": "",
+            "10": "",
+            "36": "",
+            "37": "",
+            "38": "",
+            "39": ""
+          },
+          "title": "",
+          "buffer": "main",
+          "observedMs": {
+            "tty-stall-pre-1": [
+              353801,
+              354725
+            ],
+            "tty-stall-pre-2": [
+              353770,
+              354692
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "requests": [
+          {
+            "model": "claude-haiku-5-5",
+            "response": {
+              "status": 200,
+              "eventsWritten": 7,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello."
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 0,
+              "completed": false
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello."
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 7,
+              "completed": true
+            }
+          }
+        ],
+        "sessionFile": {
+          "recordTypes": [
+            "file-history-snapshot",
+            "user",
+            "attachment:environment",
+            "attachment:model",
+            "attachment:deferred_tools_delta",
+            "attachment:agent_listing_delta",
+            "attachment:skill_listing",
+            "attachment:auto_mode",
+            "attachment:session_context",
+            "attachment:date",
+            "attachment:remote_session_change",
+            "attachment:prompt_snapshot",
+            "api-request-shape",
+            "api-request-blob",
+            "api-request-blob",
+            "api-request",
+            "api-request",
+            "assistant",
+            "attachment:prompt_snapshot",
+            "system:turn_duration"
+          ],
+          "metadataTypes": [
+            "api-request-route",
+            "atis-latch",
+            "cost-state",
+            "last-prompt",
+            "mode",
+            "permission-mode"
+          ],
+          "conversation": [
+            {
+              "parentUuid": null,
+              "promptId": "{uuid1}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Say hello."
+              },
+              "uuid": "{uuid2}",
+              "origin": {
+                "kind": "human"
+              },
+              "turnPromptId": "{uuid1}"
+            },
+            {
+              "parentUuid": "{uuid3}",
+              "message": {
+                "id": "msg_mock_000003",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hello world."
+                  }
+                ],
+                "stop_reason": "end_turn",
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 5,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "stop_details": null
+              },
+              "serverClassifierRequest": "{uuid4}",
+              "apiBlockIndex": 0,
+              "requestId": "req_mock_000003",
+              "requestRef": "{uuid5}",
+              "requestedModel": "claude-opus-5-5",
+              "promptCacheRequested": "5m",
+              "type": "assistant",
+              "uuid": "{uuid6}",
+              "effort": "medium",
+              "perTurnEffort": "medium",
+              "madeBy": "model",
+              "session_id": "{sessionId}"
+            },
+            {
+              "parentUuid": "{uuid7}",
+              "type": "system",
+              "subtype": "turn_duration",
+              "durationMs": "{ms}",
+              "messageCount": 13,
+              "uuid": "{uuid8}",
+              "isMeta": false
+            }
+          ]
+        },
+        "mainScreenAfterExit": [
+          "Resume this session with:",
+          "claude --resume {sessionId}"
+        ],
+        "exitCode": 0,
+        "observedEnterMs": [
+          14183,
+          14121
+        ],
+        "observedRequestMs": [
+          [
+            14365,
+            14365,
+            314414
+          ],
+          [
+            14271,
+            14271,
+            314319
+          ]
+        ],
+        "observedStall": {
+          "tty-stall-pre-1": {
+            "anchor": "submit-enter",
+            "anchorMs": 14183,
+            "firstStallRowMs": 59623,
+            "firstStallRowAfterAnchorMs": 45440,
+            "firstValueSeconds": 255,
+            "lastValueSeconds": 1,
+            "distinctValues": 255,
+            "valueStepsMs": [
+              506,
+              1046
+            ],
+            "lastStallRowMs": 313992,
+            "mainRequestMs": [
+              14365,
+              314414
+            ],
+            "series": [
+              [
+                59623,
+                255
+              ],
+              [
+                60657,
+                254
+              ],
+              [
+                61696,
+                253
+              ],
+              [
+                62732,
+                252
+              ],
+              [
+                63762,
+                251
+              ],
+              [
+                64795,
+                250
+              ],
+              [
+                65833,
+                249
+              ],
+              [
+                66860,
+                248
+              ],
+              [
+                67898,
+                247
+              ],
+              [
+                68935,
+                246
+              ],
+              [
+                69458,
+                245
+              ],
+              [
+                70482,
+                244
+              ],
+              [
+                71519,
+                243
+              ],
+              [
+                72553,
+                242
+              ],
+              [
+                73592,
+                241
+              ],
+              [
+                74631,
+                240
+              ],
+              [
+                75657,
+                239
+              ],
+              [
+                76694,
+                238
+              ],
+              [
+                77727,
+                237
+              ],
+              [
+                78763,
+                236
+              ],
+              [
+                79793,
+                235
+              ],
+              [
+                80833,
+                234
+              ],
+              [
+                81867,
+                233
+              ],
+              [
+                82902,
+                232
+              ],
+              [
+                83419,
+                231
+              ],
+              [
+                84457,
+                230
+              ],
+              [
+                85493,
+                229
+              ],
+              [
+                86525,
+                228
+              ],
+              [
+                87564,
+                227
+              ],
+              [
+                88600,
+                226
+              ],
+              [
+                89627,
+                225
+              ],
+              [
+                90654,
+                224
+              ],
+              [
+                91692,
+                223
+              ],
+              [
+                92724,
+                222
+              ],
+              [
+                93756,
+                221
+              ],
+              [
+                94797,
+                220
+              ],
+              [
+                95833,
+                219
+              ],
+              [
+                96865,
+                218
+              ],
+              [
+                97908,
+                217
+              ],
+              [
+                98426,
+                216
+              ],
+              [
+                99458,
+                215
+              ],
+              [
+                100494,
+                214
+              ],
+              [
+                101520,
+                213
+              ],
+              [
+                102561,
+                212
+              ],
+              [
+                103588,
+                211
+              ],
+              [
+                104626,
+                210
+              ],
+              [
+                105666,
+                209
+              ],
+              [
+                106699,
+                208
+              ],
+              [
+                107734,
+                207
+              ],
+              [
+                108767,
+                206
+              ],
+              [
+                109803,
+                205
+              ],
+              [
+                110841,
+                204
+              ],
+              [
+                111872,
+                203
+              ],
+              [
+                112906,
+                202
+              ],
+              [
+                113429,
+                201
+              ],
+              [
+                114444,
+                200
+              ],
+              [
+                115487,
+                199
+              ],
+              [
+                116525,
+                198
+              ],
+              [
+                117548,
+                197
+              ],
+              [
+                118582,
+                196
+              ],
+              [
+                119621,
+                195
+              ],
+              [
+                120650,
+                194
+              ],
+              [
+                121674,
+                193
+              ],
+              [
+                122710,
+                192
+              ],
+              [
+                123737,
+                191
+              ],
+              [
+                124776,
+                190
+              ],
+              [
+                125810,
+                189
+              ],
+              [
+                126827,
+                188
+              ],
+              [
+                127860,
+                187
+              ],
+              [
+                128886,
+                186
+              ],
+              [
+                129919,
+                185
+              ],
+              [
+                130435,
+                184
+              ],
+              [
+                131475,
+                183
+              ],
+              [
+                132505,
+                182
+              ],
+              [
+                133533,
+                181
+              ],
+              [
+                134570,
+                180
+              ],
+              [
+                135603,
+                179
+              ],
+              [
+                136629,
+                178
+              ],
+              [
+                137666,
+                177
+              ],
+              [
+                138700,
+                176
+              ],
+              [
+                139732,
+                175
+              ],
+              [
+                140766,
+                174
+              ],
+              [
+                141805,
+                173
+              ],
+              [
+                142841,
+                172
+              ],
+              [
+                143874,
+                171
+              ],
+              [
+                144894,
+                170
+              ],
+              [
+                145907,
+                169
+              ],
+              [
+                146423,
+                168
+              ],
+              [
+                147456,
+                167
+              ],
+              [
+                148480,
+                166
+              ],
+              [
+                149515,
+                165
+              ],
+              [
+                150550,
+                164
+              ],
+              [
+                151579,
+                163
+              ],
+              [
+                152607,
+                162
+              ],
+              [
+                153638,
+                161
+              ],
+              [
+                154676,
+                160
+              ],
+              [
+                155711,
+                159
+              ],
+              [
+                156749,
+                158
+              ],
+              [
+                157783,
+                157
+              ],
+              [
+                158811,
+                156
+              ],
+              [
+                159836,
+                155
+              ],
+              [
+                160865,
+                154
+              ],
+              [
+                161881,
+                153
+              ],
+              [
+                162909,
+                152
+              ],
+              [
+                163415,
+                151
+              ],
+              [
+                164441,
+                150
+              ],
+              [
+                165469,
+                149
+              ],
+              [
+                166508,
+                148
+              ],
+              [
+                167525,
+                147
+              ],
+              [
+                168552,
+                146
+              ],
+              [
+                169591,
+                145
+              ],
+              [
+                170631,
+                144
+              ],
+              [
+                171650,
+                143
+              ],
+              [
+                172675,
+                142
+              ],
+              [
+                173721,
+                141
+              ],
+              [
+                174748,
+                140
+              ],
+              [
+                175776,
+                139
+              ],
+              [
+                176800,
+                138
+              ],
+              [
+                177830,
+                137
+              ],
+              [
+                178861,
+                136
+              ],
+              [
+                179900,
+                135
+              ],
+              [
+                180418,
+                134
+              ],
+              [
+                181459,
+                133
+              ],
+              [
+                182473,
+                132
+              ],
+              [
+                183498,
+                131
+              ],
+              [
+                184529,
+                130
+              ],
+              [
+                185566,
+                129
+              ],
+              [
+                186592,
+                128
+              ],
+              [
+                187619,
+                127
+              ],
+              [
+                188661,
+                126
+              ],
+              [
+                189690,
+                125
+              ],
+              [
+                190728,
+                124
+              ],
+              [
+                191766,
+                123
+              ],
+              [
+                192805,
+                122
+              ],
+              [
+                193829,
+                121
+              ],
+              [
+                194858,
+                120
+              ],
+              [
+                195895,
+                119
+              ],
+              [
+                196910,
+                118
+              ],
+              [
+                197416,
+                117
+              ],
+              [
+                198456,
+                116
+              ],
+              [
+                199493,
+                115
+              ],
+              [
+                200527,
+                114
+              ],
+              [
+                201554,
+                113
+              ],
+              [
+                202591,
+                112
+              ],
+              [
+                203629,
+                111
+              ],
+              [
+                204655,
+                110
+              ],
+              [
+                205682,
+                109
+              ],
+              [
+                206707,
+                108
+              ],
+              [
+                207744,
+                107
+              ],
+              [
+                208786,
+                106
+              ],
+              [
+                209810,
+                105
+              ],
+              [
+                210848,
+                104
+              ],
+              [
+                211872,
+                103
+              ],
+              [
+                212903,
+                102
+              ],
+              [
+                213419,
+                101
+              ],
+              [
+                214434,
+                100
+              ],
+              [
+                215472,
+                99
+              ],
+              [
+                216499,
+                98
+              ],
+              [
+                217524,
+                97
+              ],
+              [
+                218561,
+                96
+              ],
+              [
+                219598,
+                95
+              ],
+              [
+                220639,
+                94
+              ],
+              [
+                221666,
+                93
+              ],
+              [
+                222682,
+                92
+              ],
+              [
+                223709,
+                91
+              ],
+              [
+                224736,
+                90
+              ],
+              [
+                225775,
+                89
+              ],
+              [
+                226800,
+                88
+              ],
+              [
+                227829,
+                87
+              ],
+              [
+                228867,
+                86
+              ],
+              [
+                229895,
+                85
+              ],
+              [
+                230416,
+                84
+              ],
+              [
+                231455,
+                83
+              ],
+              [
+                232492,
+                82
+              ],
+              [
+                233522,
+                81
+              ],
+              [
+                234547,
+                80
+              ],
+              [
+                235573,
+                79
+              ],
+              [
+                236614,
+                78
+              ],
+              [
+                237656,
+                77
+              ],
+              [
+                238683,
+                76
+              ],
+              [
+                239720,
+                75
+              ],
+              [
+                240758,
+                74
+              ],
+              [
+                241787,
+                73
+              ],
+              [
+                242823,
+                72
+              ],
+              [
+                243849,
+                71
+              ],
+              [
+                244878,
+                70
+              ],
+              [
+                245906,
+                69
+              ],
+              [
+                246414,
+                68
+              ],
+              [
+                247448,
+                67
+              ],
+              [
+                248487,
+                66
+              ],
+              [
+                249500,
+                65
+              ],
+              [
+                250537,
+                64
+              ],
+              [
+                251552,
+                63
+              ],
+              [
+                252566,
+                62
+              ],
+              [
+                253589,
+                61
+              ],
+              [
+                254603,
+                60
+              ],
+              [
+                255628,
+                59
+              ],
+              [
+                256654,
+                58
+              ],
+              [
+                257690,
+                57
+              ],
+              [
+                258717,
+                56
+              ],
+              [
+                259753,
+                55
+              ],
+              [
+                260792,
+                54
+              ],
+              [
+                261827,
+                53
+              ],
+              [
+                262867,
+                52
+              ],
+              [
+                263904,
+                51
+              ],
+              [
+                264939,
+                50
+              ],
+              [
+                265458,
+                49
+              ],
+              [
+                266495,
+                48
+              ],
+              [
+                267534,
+                47
+              ],
+              [
+                268563,
+                46
+              ],
+              [
+                269602,
+                45
+              ],
+              [
+                270637,
+                44
+              ],
+              [
+                271673,
+                43
+              ],
+              [
+                272716,
+                42
+              ],
+              [
+                273751,
+                41
+              ],
+              [
+                274776,
+                40
+              ],
+              [
+                275816,
+                39
+              ],
+              [
+                276848,
+                38
+              ],
+              [
+                277884,
+                37
+              ],
+              [
+                278906,
+                36
+              ],
+              [
+                279424,
+                35
+              ],
+              [
+                280458,
+                34
+              ],
+              [
+                281483,
+                33
+              ],
+              [
+                282513,
+                32
+              ],
+              [
+                283546,
+                31
+              ],
+              [
+                284571,
+                30
+              ],
+              [
+                285609,
+                29
+              ],
+              [
+                286641,
+                28
+              ],
+              [
+                287675,
+                27
+              ],
+              [
+                288700,
+                26
+              ],
+              [
+                289733,
+                25
+              ],
+              [
+                290770,
+                24
+              ],
+              [
+                291805,
+                23
+              ],
+              [
+                292843,
+                22
+              ],
+              [
+                293869,
+                21
+              ],
+              [
+                294902,
+                20
+              ],
+              [
+                295418,
+                19
+              ],
+              [
+                296449,
+                18
+              ],
+              [
+                297483,
+                17
+              ],
+              [
+                298512,
+                16
+              ],
+              [
+                299537,
+                15
+              ],
+              [
+                300569,
+                14
+              ],
+              [
+                301602,
+                13
+              ],
+              [
+                302636,
+                12
+              ],
+              [
+                303666,
+                11
+              ],
+              [
+                304700,
+                10
+              ],
+              [
+                305739,
+                9
+              ],
+              [
+                306765,
+                8
+              ],
+              [
+                307804,
+                7
+              ],
+              [
+                308826,
+                6
+              ],
+              [
+                309852,
+                5
+              ],
+              [
+                310887,
+                4
+              ],
+              [
+                311915,
+                3
+              ],
+              [
+                312435,
+                2
+              ],
+              [
+                313470,
+                1
+              ]
+            ]
+          },
+          "tty-stall-pre-2": {
+            "anchor": "submit-enter",
+            "anchorMs": 14121,
+            "firstStallRowMs": 59576,
+            "firstStallRowAfterAnchorMs": 45455,
+            "firstValueSeconds": 255,
+            "lastValueSeconds": 1,
+            "distinctValues": 255,
+            "valueStepsMs": [
+              505,
+              1043
+            ],
+            "lastStallRowMs": 313914,
+            "mainRequestMs": [
+              14271,
+              314319
+            ],
+            "series": [
+              [
+                59576,
+                255
+              ],
+              [
+                60611,
+                254
+              ],
+              [
+                61648,
+                253
+              ],
+              [
+                62671,
+                252
+              ],
+              [
+                63701,
+                251
+              ],
+              [
+                64734,
+                250
+              ],
+              [
+                65756,
+                249
+              ],
+              [
+                66784,
+                248
+              ],
+              [
+                67809,
+                247
+              ],
+              [
+                68844,
+                246
+              ],
+              [
+                69366,
+                245
+              ],
+              [
+                70391,
+                244
+              ],
+              [
+                71428,
+                243
+              ],
+              [
+                72462,
+                242
+              ],
+              [
+                73500,
+                241
+              ],
+              [
+                74539,
+                240
+              ],
+              [
+                75564,
+                239
+              ],
+              [
+                76603,
+                238
+              ],
+              [
+                77636,
+                237
+              ],
+              [
+                78673,
+                236
+              ],
+              [
+                79703,
+                235
+              ],
+              [
+                80743,
+                234
+              ],
+              [
+                81775,
+                233
+              ],
+              [
+                82809,
+                232
+              ],
+              [
+                83326,
+                231
+              ],
+              [
+                84366,
+                230
+              ],
+              [
+                85401,
+                229
+              ],
+              [
+                86432,
+                228
+              ],
+              [
+                87456,
+                227
+              ],
+              [
+                88492,
+                226
+              ],
+              [
+                89505,
+                225
+              ],
+              [
+                90547,
+                224
+              ],
+              [
+                91585,
+                223
+              ],
+              [
+                92618,
+                222
+              ],
+              [
+                93649,
+                221
+              ],
+              [
+                94689,
+                220
+              ],
+              [
+                95724,
+                219
+              ],
+              [
+                96758,
+                218
+              ],
+              [
+                97798,
+                217
+              ],
+              [
+                98834,
+                216
+              ],
+              [
+                99352,
+                215
+              ],
+              [
+                100387,
+                214
+              ],
+              [
+                101430,
+                213
+              ],
+              [
+                102468,
+                212
+              ],
+              [
+                103482,
+                211
+              ],
+              [
+                104518,
+                210
+              ],
+              [
+                105558,
+                209
+              ],
+              [
+                106591,
+                208
+              ],
+              [
+                107626,
+                207
+              ],
+              [
+                108661,
+                206
+              ],
+              [
+                109696,
+                205
+              ],
+              [
+                110734,
+                204
+              ],
+              [
+                111766,
+                203
+              ],
+              [
+                112800,
+                202
+              ],
+              [
+                113831,
+                201
+              ],
+              [
+                114337,
+                200
+              ],
+              [
+                115365,
+                199
+              ],
+              [
+                116402,
+                198
+              ],
+              [
+                117427,
+                197
+              ],
+              [
+                118461,
+                196
+              ],
+              [
+                119499,
+                195
+              ],
+              [
+                120526,
+                194
+              ],
+              [
+                121566,
+                193
+              ],
+              [
+                122604,
+                192
+              ],
+              [
+                123644,
+                191
+              ],
+              [
+                124668,
+                190
+              ],
+              [
+                125704,
+                189
+              ],
+              [
+                126726,
+                188
+              ],
+              [
+                127754,
+                187
+              ],
+              [
+                128780,
+                186
+              ],
+              [
+                129813,
+                185
+              ],
+              [
+                130834,
+                184
+              ],
+              [
+                131353,
+                183
+              ],
+              [
+                132384,
+                182
+              ],
+              [
+                133412,
+                181
+              ],
+              [
+                134446,
+                180
+              ],
+              [
+                135478,
+                179
+              ],
+              [
+                136506,
+                178
+              ],
+              [
+                137544,
+                177
+              ],
+              [
+                138578,
+                176
+              ],
+              [
+                139611,
+                175
+              ],
+              [
+                140643,
+                174
+              ],
+              [
+                141666,
+                173
+              ],
+              [
+                142703,
+                172
+              ],
+              [
+                143736,
+                171
+              ],
+              [
+                144757,
+                170
+              ],
+              [
+                145785,
+                169
+              ],
+              [
+                146819,
+                168
+              ],
+              [
+                147338,
+                167
+              ],
+              [
+                148359,
+                166
+              ],
+              [
+                149394,
+                165
+              ],
+              [
+                150428,
+                164
+              ],
+              [
+                151456,
+                163
+              ],
+              [
+                152488,
+                162
+              ],
+              [
+                153516,
+                161
+              ],
+              [
+                154553,
+                160
+              ],
+              [
+                155589,
+                159
+              ],
+              [
+                156611,
+                158
+              ],
+              [
+                157646,
+                157
+              ],
+              [
+                158672,
+                156
+              ],
+              [
+                159699,
+                155
+              ],
+              [
+                160724,
+                154
+              ],
+              [
+                161744,
+                153
+              ],
+              [
+                162770,
+                152
+              ],
+              [
+                163811,
+                151
+              ],
+              [
+                164333,
+                150
+              ],
+              [
+                165359,
+                149
+              ],
+              [
+                166386,
+                148
+              ],
+              [
+                167416,
+                147
+              ],
+              [
+                168444,
+                146
+              ],
+              [
+                169484,
+                145
+              ],
+              [
+                170522,
+                144
+              ],
+              [
+                171541,
+                143
+              ],
+              [
+                172583,
+                142
+              ],
+              [
+                173612,
+                141
+              ],
+              [
+                174639,
+                140
+              ],
+              [
+                175653,
+                139
+              ],
+              [
+                176690,
+                138
+              ],
+              [
+                177723,
+                137
+              ],
+              [
+                178753,
+                136
+              ],
+              [
+                179778,
+                135
+              ],
+              [
+                180816,
+                134
+              ],
+              [
+                181844,
+                133
+              ],
+              [
+                182349,
+                132
+              ],
+              [
+                183388,
+                131
+              ],
+              [
+                184421,
+                130
+              ],
+              [
+                185458,
+                129
+              ],
+              [
+                186487,
+                128
+              ],
+              [
+                187513,
+                127
+              ],
+              [
+                188552,
+                126
+              ],
+              [
+                189568,
+                125
+              ],
+              [
+                190606,
+                124
+              ],
+              [
+                191643,
+                123
+              ],
+              [
+                192683,
+                122
+              ],
+              [
+                193708,
+                121
+              ],
+              [
+                194751,
+                120
+              ],
+              [
+                195788,
+                119
+              ],
+              [
+                196802,
+                118
+              ],
+              [
+                197843,
+                117
+              ],
+              [
+                198363,
+                116
+              ],
+              [
+                199403,
+                115
+              ],
+              [
+                200435,
+                114
+              ],
+              [
+                201461,
+                113
+              ],
+              [
+                202501,
+                112
+              ],
+              [
+                203536,
+                111
+              ],
+              [
+                204562,
+                110
+              ],
+              [
+                205590,
+                109
+              ],
+              [
+                206616,
+                108
+              ],
+              [
+                207653,
+                107
+              ],
+              [
+                208692,
+                106
+              ],
+              [
+                209719,
+                105
+              ],
+              [
+                210757,
+                104
+              ],
+              [
+                211780,
+                103
+              ],
+              [
+                212814,
+                102
+              ],
+              [
+                213327,
+                101
+              ],
+              [
+                214343,
+                100
+              ],
+              [
+                215380,
+                99
+              ],
+              [
+                216406,
+                98
+              ],
+              [
+                217433,
+                97
+              ],
+              [
+                218469,
+                96
+              ],
+              [
+                219491,
+                95
+              ],
+              [
+                220531,
+                94
+              ],
+              [
+                221558,
+                93
+              ],
+              [
+                222589,
+                92
+              ],
+              [
+                223617,
+                91
+              ],
+              [
+                224644,
+                90
+              ],
+              [
+                225667,
+                89
+              ],
+              [
+                226693,
+                88
+              ],
+              [
+                227720,
+                87
+              ],
+              [
+                228744,
+                86
+              ],
+              [
+                229758,
+                85
+              ],
+              [
+                230800,
+                84
+              ],
+              [
+                231834,
+                83
+              ],
+              [
+                232353,
+                82
+              ],
+              [
+                233366,
+                81
+              ],
+              [
+                234395,
+                80
+              ],
+              [
+                235433,
+                79
+              ],
+              [
+                236459,
+                78
+              ],
+              [
+                237487,
+                77
+              ],
+              [
+                238529,
+                76
+              ],
+              [
+                239568,
+                75
+              ],
+              [
+                240606,
+                74
+              ],
+              [
+                241638,
+                73
+              ],
+              [
+                242671,
+                72
+              ],
+              [
+                243709,
+                71
+              ],
+              [
+                244724,
+                70
+              ],
+              [
+                245767,
+                69
+              ],
+              [
+                246795,
+                68
+              ],
+              [
+                247827,
+                67
+              ],
+              [
+                248349,
+                66
+              ],
+              [
+                249363,
+                65
+              ],
+              [
+                250398,
+                64
+              ],
+              [
+                251429,
+                63
+              ],
+              [
+                252459,
+                62
+              ],
+              [
+                253497,
+                61
+              ],
+              [
+                254512,
+                60
+              ],
+              [
+                255553,
+                59
+              ],
+              [
+                256592,
+                58
+              ],
+              [
+                257630,
+                57
+              ],
+              [
+                258672,
+                56
+              ],
+              [
+                259707,
+                55
+              ],
+              [
+                260746,
+                54
+              ],
+              [
+                261767,
+                53
+              ],
+              [
+                262804,
+                52
+              ],
+              [
+                263310,
+                51
+              ],
+              [
+                264342,
+                50
+              ],
+              [
+                265382,
+                49
+              ],
+              [
+                266419,
+                48
+              ],
+              [
+                267457,
+                47
+              ],
+              [
+                268487,
+                46
+              ],
+              [
+                269527,
+                45
+              ],
+              [
+                270561,
+                44
+              ],
+              [
+                271596,
+                43
+              ],
+              [
+                272622,
+                42
+              ],
+              [
+                273660,
+                41
+              ],
+              [
+                274684,
+                40
+              ],
+              [
+                275723,
+                39
+              ],
+              [
+                276755,
+                38
+              ],
+              [
+                277792,
+                37
+              ],
+              [
+                278829,
+                36
+              ],
+              [
+                279347,
+                35
+              ],
+              [
+                280381,
+                34
+              ],
+              [
+                281421,
+                33
+              ],
+              [
+                282452,
+                32
+              ],
+              [
+                283485,
+                31
+              ],
+              [
+                284508,
+                30
+              ],
+              [
+                285531,
+                29
+              ],
+              [
+                286563,
+                28
+              ],
+              [
+                287599,
+                27
+              ],
+              [
+                288639,
+                26
+              ],
+              [
+                289673,
+                25
+              ],
+              [
+                290709,
+                24
+              ],
+              [
+                291744,
+                23
+              ],
+              [
+                292781,
+                22
+              ],
+              [
+                293806,
+                21
+              ],
+              [
+                294842,
+                20
+              ],
+              [
+                295357,
+                19
+              ],
+              [
+                296387,
+                18
+              ],
+              [
+                297421,
+                17
+              ],
+              [
+                298449,
+                16
+              ],
+              [
+                299476,
+                15
+              ],
+              [
+                300508,
+                14
+              ],
+              [
+                301541,
+                13
+              ],
+              [
+                302567,
+                12
+              ],
+              [
+                303590,
+                11
+              ],
+              [
+                304622,
+                10
+              ],
+              [
+                305663,
+                9
+              ],
+              [
+                306690,
+                8
+              ],
+              [
+                307713,
+                7
+              ],
+              [
+                308734,
+                6
+              ],
+              [
+                309776,
+                5
+              ],
+              [
+                310811,
+                4
+              ],
+              [
+                311332,
+                3
+              ],
+              [
+                312359,
+                2
+              ],
+              [
+                313392,
+                1
+              ]
+            ]
+          }
+        },
+        "secondMainRequest": {
+          "bodyKeysChanged": {},
+          "headersChanged": {}
+        }
+      }
+    },
+    {
+      "variant": "held-after-message-start",
+      "runs": [
+        "tty-stall-post-1",
+        "tty-stall-post-2"
+      ],
+      "providerArgs": [
+        "--reply",
+        "Hello world.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--manual-ticks"
+      ],
+      "steps": [
+        {
+          "labels": [
+            "sync"
+          ],
+          "rows": {},
+          "title": "",
+          "buffer": "main",
+          "observedMs": {
+            "tty-stall-post-1": [
+              -819,
+              -819
+            ],
+            "tty-stall-post-2": [
+              -797,
+              -797
+            ]
+          }
+        },
+        {
+          "labels": [
+            "ready"
+          ],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\workspace",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-stall-post-1": [
+              640,
+              640
+            ],
+            "tty-stall-post-2": [
+              642,
+              642
+            ]
+          }
+        },
+        {
+          "labels": [
+            "idle-wait",
+            "idle"
+          ],
+          "rows": {
+            "35": "",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-stall-post-1": [
+              13189,
+              13602
+            ],
+            "tty-stall-post-2": [
+              13192,
+              13605
+            ]
+          }
+        },
+        {
+          "labels": [
+            "submit-typed",
+            "submit-enter"
+          ],
+          "rows": {
+            "37": "❯ Say hello."
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 12
+          },
+          "observedMs": {
+            "tty-stall-post-1": [
+              14040,
+              14117
+            ],
+            "tty-stall-post-2": [
+              14042,
+              14119
+            ]
+          }
+        },
+        {
+          "labels": [
+            "pre-tick",
+            "h-26"
+          ],
+          "rows": {
+            "6": "❯ Say hello.",
+            "34": "{spinner} {verb}…",
+            "37": "❯",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-stall-post-1": [
+              16133,
+              30036
+            ],
+            "tty-stall-post-2": [
+              16136,
+              30039
+            ]
+          }
+        },
+        {
+          "labels": [
+            "h-gap27",
+            "h-86"
+          ],
+          "rows": {
+            "34": "{spinner} {verb}… ({elapsed})"
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-stall-post-1": [
+              30550,
+              61005
+            ],
+            "tty-stall-post-2": [
+              30553,
+              60992
+            ]
+          }
+        },
+        {
+          "labels": [
+            "h-gap87",
+            "h-580"
+          ],
+          "rows": {
+            "34": "✻ Waiting for API response · will retry in {W} · check your network"
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-stall-post-1": [
+              61521,
+              316011
+            ],
+            "tty-stall-post-2": [
+              61508,
+              315845
+            ]
+          }
+        },
+        {
+          "labels": [
+            "h-gap581",
+            "settled"
+          ],
+          "rows": {
+            "8": "● Hello world.",
+            "10": "✻ {pastVerb} for {minutes}m {seconds}s · done {clock}",
+            "34": "",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-stall-post-1": [
+              316515,
+              354915
+            ],
+            "tty-stall-post-2": [
+              316350,
+              354719
+            ]
+          }
+        },
+        {
+          "labels": [
+            "ctrl-c-1"
+          ],
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-stall-post-1": [
+              355397,
+              355397
+            ],
+            "tty-stall-post-2": [
+              355202,
+              355202
+            ]
+          }
+        },
+        {
+          "labels": [
+            "ctrl-c-2",
+            "after-console-close"
+          ],
+          "rows": {
+            "1": "Resume this session with:",
+            "2": "claude --resume {sessionId}",
+            "3": "",
+            "6": "",
+            "8": "",
+            "10": "",
+            "36": "",
+            "37": "",
+            "38": "",
+            "39": ""
+          },
+          "title": "",
+          "buffer": "main",
+          "observedMs": {
+            "tty-stall-post-1": [
+              355882,
+              356811
+            ],
+            "tty-stall-post-2": [
+              355687,
+              356612
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "requests": [
+          {
+            "model": "claude-haiku-5-5",
+            "response": {
+              "status": 200,
+              "eventsWritten": 7,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello."
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 1,
+              "completed": false
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": false,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello."
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          }
+        ],
+        "sessionFile": {
+          "recordTypes": [
+            "file-history-snapshot",
+            "user",
+            "attachment:environment",
+            "attachment:model",
+            "attachment:deferred_tools_delta",
+            "attachment:agent_listing_delta",
+            "attachment:skill_listing",
+            "attachment:auto_mode",
+            "attachment:session_context",
+            "attachment:date",
+            "attachment:remote_session_change",
+            "attachment:prompt_snapshot",
+            "api-request-shape",
+            "api-request-blob",
+            "api-request-blob",
+            "api-request",
+            "api-request",
+            "assistant",
+            "attachment:prompt_snapshot",
+            "system:turn_duration"
+          ],
+          "metadataTypes": [
+            "api-request-route",
+            "atis-latch",
+            "cost-state",
+            "last-prompt",
+            "mode",
+            "permission-mode"
+          ],
+          "conversation": [
+            {
+              "parentUuid": null,
+              "promptId": "{uuid1}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Say hello."
+              },
+              "uuid": "{uuid2}",
+              "origin": {
+                "kind": "human"
+              },
+              "turnPromptId": "{uuid1}"
+            },
+            {
+              "parentUuid": "{uuid3}",
+              "message": {
+                "id": "msg_mock_000003",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Hello world."
+                  }
+                ],
+                "stop_reason": "end_turn",
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 5,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                }
+              },
+              "serverClassifierRequest": "{uuid4}",
+              "apiBlockIndex": 0,
+              "requestId": "req_mock_000003",
+              "requestRef": "{uuid5}",
+              "requestedModel": "claude-opus-5-5",
+              "promptCacheRequested": "5m",
+              "type": "assistant",
+              "uuid": "{uuid6}",
+              "effort": "medium",
+              "perTurnEffort": "medium",
+              "madeBy": "model",
+              "session_id": "{sessionId}"
+            },
+            {
+              "parentUuid": "{uuid7}",
+              "type": "system",
+              "subtype": "turn_duration",
+              "durationMs": "{ms}",
+              "messageCount": 13,
+              "uuid": "{uuid8}",
+              "isMeta": false
+            }
+          ]
+        },
+        "mainScreenAfterExit": [
+          "Resume this session with:",
+          "claude --resume {sessionId}"
+        ],
+        "exitCode": 0,
+        "observedEnterMs": [
+          14117,
+          14119
+        ],
+        "observedRequestMs": [
+          [
+            14297,
+            14297,
+            316165
+          ],
+          [
+            14261,
+            14281,
+            316167
+          ]
+        ],
+        "observedStall": {
+          "tty-stall-post-1": {
+            "anchor": "tick-message-start",
+            "anchorMs": 16144,
+            "firstStallRowMs": 61521,
+            "firstStallRowAfterAnchorMs": 45377,
+            "firstValueSeconds": 255,
+            "lastValueSeconds": 1,
+            "distinctValues": 255,
+            "valueStepsMs": [
+              506,
+              1049
+            ],
+            "lastStallRowMs": 316011,
+            "mainRequestMs": [
+              14297,
+              316165
+            ],
+            "series": [
+              [
+                61521,
+                255
+              ],
+              [
+                62563,
+                254
+              ],
+              [
+                63591,
+                253
+              ],
+              [
+                64622,
+                252
+              ],
+              [
+                65659,
+                251
+              ],
+              [
+                66689,
+                250
+              ],
+              [
+                67206,
+                249
+              ],
+              [
+                68243,
+                248
+              ],
+              [
+                69283,
+                247
+              ],
+              [
+                70312,
+                246
+              ],
+              [
+                71347,
+                245
+              ],
+              [
+                72382,
+                244
+              ],
+              [
+                73419,
+                243
+              ],
+              [
+                74458,
+                242
+              ],
+              [
+                75483,
+                241
+              ],
+              [
+                76506,
+                240
+              ],
+              [
+                77538,
+                239
+              ],
+              [
+                78574,
+                238
+              ],
+              [
+                79607,
+                237
+              ],
+              [
+                80632,
+                236
+              ],
+              [
+                81664,
+                235
+              ],
+              [
+                82178,
+                234
+              ],
+              [
+                83214,
+                233
+              ],
+              [
+                84252,
+                232
+              ],
+              [
+                85289,
+                231
+              ],
+              [
+                86322,
+                230
+              ],
+              [
+                87344,
+                229
+              ],
+              [
+                88379,
+                228
+              ],
+              [
+                89407,
+                227
+              ],
+              [
+                90451,
+                226
+              ],
+              [
+                91489,
+                225
+              ],
+              [
+                92522,
+                224
+              ],
+              [
+                93551,
+                223
+              ],
+              [
+                94579,
+                222
+              ],
+              [
+                95613,
+                221
+              ],
+              [
+                96649,
+                220
+              ],
+              [
+                97670,
+                219
+              ],
+              [
+                98190,
+                218
+              ],
+              [
+                99225,
+                217
+              ],
+              [
+                100262,
+                216
+              ],
+              [
+                101301,
+                215
+              ],
+              [
+                102341,
+                214
+              ],
+              [
+                103355,
+                213
+              ],
+              [
+                104392,
+                212
+              ],
+              [
+                105431,
+                211
+              ],
+              [
+                106467,
+                210
+              ],
+              [
+                107516,
+                209
+              ],
+              [
+                108550,
+                208
+              ],
+              [
+                109584,
+                207
+              ],
+              [
+                110622,
+                206
+              ],
+              [
+                111655,
+                205
+              ],
+              [
+                112170,
+                204
+              ],
+              [
+                113207,
+                203
+              ],
+              [
+                114225,
+                202
+              ],
+              [
+                115268,
+                201
+              ],
+              [
+                116306,
+                200
+              ],
+              [
+                117337,
+                199
+              ],
+              [
+                118364,
+                198
+              ],
+              [
+                119402,
+                197
+              ],
+              [
+                120429,
+                196
+              ],
+              [
+                121470,
+                195
+              ],
+              [
+                122508,
+                194
+              ],
+              [
+                123532,
+                193
+              ],
+              [
+                124572,
+                192
+              ],
+              [
+                125609,
+                191
+              ],
+              [
+                126631,
+                190
+              ],
+              [
+                127658,
+                189
+              ],
+              [
+                128174,
+                188
+              ],
+              [
+                129198,
+                187
+              ],
+              [
+                130233,
+                186
+              ],
+              [
+                131271,
+                185
+              ],
+              [
+                132303,
+                184
+              ],
+              [
+                133333,
+                183
+              ],
+              [
+                134365,
+                182
+              ],
+              [
+                135399,
+                181
+              ],
+              [
+                136427,
+                180
+              ],
+              [
+                137462,
+                179
+              ],
+              [
+                138498,
+                178
+              ],
+              [
+                139531,
+                177
+              ],
+              [
+                140560,
+                176
+              ],
+              [
+                141584,
+                175
+              ],
+              [
+                142622,
+                174
+              ],
+              [
+                143657,
+                173
+              ],
+              [
+                144169,
+                172
+              ],
+              [
+                145210,
+                171
+              ],
+              [
+                146237,
+                170
+              ],
+              [
+                147272,
+                169
+              ],
+              [
+                148307,
+                168
+              ],
+              [
+                149342,
+                167
+              ],
+              [
+                150378,
+                166
+              ],
+              [
+                151404,
+                165
+              ],
+              [
+                152438,
+                164
+              ],
+              [
+                153467,
+                163
+              ],
+              [
+                154503,
+                162
+              ],
+              [
+                155540,
+                161
+              ],
+              [
+                156574,
+                160
+              ],
+              [
+                157611,
+                159
+              ],
+              [
+                158636,
+                158
+              ],
+              [
+                159663,
+                157
+              ],
+              [
+                160180,
+                156
+              ],
+              [
+                161200,
+                155
+              ],
+              [
+                162226,
+                154
+              ],
+              [
+                163241,
+                153
+              ],
+              [
+                164268,
+                152
+              ],
+              [
+                165294,
+                151
+              ],
+              [
+                166320,
+                150
+              ],
+              [
+                167348,
+                149
+              ],
+              [
+                168379,
+                148
+              ],
+              [
+                169404,
+                147
+              ],
+              [
+                170442,
+                146
+              ],
+              [
+                171474,
+                145
+              ],
+              [
+                172502,
+                144
+              ],
+              [
+                173546,
+                143
+              ],
+              [
+                174575,
+                142
+              ],
+              [
+                175602,
+                141
+              ],
+              [
+                176640,
+                140
+              ],
+              [
+                177159,
+                139
+              ],
+              [
+                178181,
+                138
+              ],
+              [
+                179209,
+                137
+              ],
+              [
+                180247,
+                136
+              ],
+              [
+                181285,
+                135
+              ],
+              [
+                182299,
+                134
+              ],
+              [
+                183338,
+                133
+              ],
+              [
+                184370,
+                132
+              ],
+              [
+                185407,
+                131
+              ],
+              [
+                186434,
+                130
+              ],
+              [
+                187462,
+                129
+              ],
+              [
+                188501,
+                128
+              ],
+              [
+                189518,
+                127
+              ],
+              [
+                190557,
+                126
+              ],
+              [
+                191593,
+                125
+              ],
+              [
+                192618,
+                124
+              ],
+              [
+                193644,
+                123
+              ],
+              [
+                194669,
+                122
+              ],
+              [
+                195188,
+                121
+              ],
+              [
+                196213,
+                120
+              ],
+              [
+                197240,
+                119
+              ],
+              [
+                198253,
+                118
+              ],
+              [
+                199292,
+                117
+              ],
+              [
+                200324,
+                116
+              ],
+              [
+                201349,
+                115
+              ],
+              [
+                202389,
+                114
+              ],
+              [
+                203423,
+                113
+              ],
+              [
+                204450,
+                112
+              ],
+              [
+                205485,
+                111
+              ],
+              [
+                206505,
+                110
+              ],
+              [
+                207528,
+                109
+              ],
+              [
+                208549,
+                108
+              ],
+              [
+                209589,
+                107
+              ],
+              [
+                210616,
+                106
+              ],
+              [
+                211654,
+                105
+              ],
+              [
+                212171,
+                104
+              ],
+              [
+                213200,
+                103
+              ],
+              [
+                214215,
+                102
+              ],
+              [
+                215253,
+                101
+              ],
+              [
+                216292,
+                100
+              ],
+              [
+                217306,
+                99
+              ],
+              [
+                218343,
+                98
+              ],
+              [
+                219379,
+                97
+              ],
+              [
+                220418,
+                96
+              ],
+              [
+                221446,
+                95
+              ],
+              [
+                222464,
+                94
+              ],
+              [
+                223504,
+                93
+              ],
+              [
+                224517,
+                92
+              ],
+              [
+                225554,
+                91
+              ],
+              [
+                226595,
+                90
+              ],
+              [
+                227623,
+                89
+              ],
+              [
+                228647,
+                88
+              ],
+              [
+                229168,
+                87
+              ],
+              [
+                230195,
+                86
+              ],
+              [
+                231219,
+                85
+              ],
+              [
+                232258,
+                84
+              ],
+              [
+                233299,
+                83
+              ],
+              [
+                234314,
+                82
+              ],
+              [
+                235351,
+                81
+              ],
+              [
+                236379,
+                80
+              ],
+              [
+                237405,
+                79
+              ],
+              [
+                238448,
+                78
+              ],
+              [
+                239487,
+                77
+              ],
+              [
+                240525,
+                76
+              ],
+              [
+                241557,
+                75
+              ],
+              [
+                242590,
+                74
+              ],
+              [
+                243629,
+                73
+              ],
+              [
+                244656,
+                72
+              ],
+              [
+                245165,
+                71
+              ],
+              [
+                246195,
+                70
+              ],
+              [
+                247231,
+                69
+              ],
+              [
+                248266,
+                68
+              ],
+              [
+                249297,
+                67
+              ],
+              [
+                250332,
+                66
+              ],
+              [
+                251362,
+                65
+              ],
+              [
+                252392,
+                64
+              ],
+              [
+                253430,
+                63
+              ],
+              [
+                254447,
+                62
+              ],
+              [
+                255487,
+                61
+              ],
+              [
+                256527,
+                60
+              ],
+              [
+                257563,
+                59
+              ],
+              [
+                258604,
+                58
+              ],
+              [
+                259641,
+                57
+              ],
+              [
+                260162,
+                56
+              ],
+              [
+                261199,
+                55
+              ],
+              [
+                262235,
+                54
+              ],
+              [
+                263275,
+                53
+              ],
+              [
+                264308,
+                52
+              ],
+              [
+                265345,
+                51
+              ],
+              [
+                266384,
+                50
+              ],
+              [
+                267421,
+                49
+              ],
+              [
+                268451,
+                48
+              ],
+              [
+                269492,
+                47
+              ],
+              [
+                270526,
+                46
+              ],
+              [
+                271561,
+                45
+              ],
+              [
+                272602,
+                44
+              ],
+              [
+                273641,
+                43
+              ],
+              [
+                274147,
+                42
+              ],
+              [
+                275184,
+                41
+              ],
+              [
+                276221,
+                40
+              ],
+              [
+                277254,
+                39
+              ],
+              [
+                278289,
+                38
+              ],
+              [
+                279327,
+                37
+              ],
+              [
+                280361,
+                36
+              ],
+              [
+                281391,
+                35
+              ],
+              [
+                282417,
+                34
+              ],
+              [
+                283449,
+                33
+              ],
+              [
+                284487,
+                32
+              ],
+              [
+                285512,
+                31
+              ],
+              [
+                286543,
+                30
+              ],
+              [
+                287578,
+                29
+              ],
+              [
+                288604,
+                28
+              ],
+              [
+                289638,
+                27
+              ],
+              [
+                290155,
+                26
+              ],
+              [
+                291191,
+                25
+              ],
+              [
+                292229,
+                24
+              ],
+              [
+                293264,
+                23
+              ],
+              [
+                294304,
+                22
+              ],
+              [
+                295338,
+                21
+              ],
+              [
+                296368,
+                20
+              ],
+              [
+                297401,
+                19
+              ],
+              [
+                298445,
+                18
+              ],
+              [
+                299486,
+                17
+              ],
+              [
+                300518,
+                16
+              ],
+              [
+                301551,
+                15
+              ],
+              [
+                302584,
+                14
+              ],
+              [
+                303616,
+                13
+              ],
+              [
+                304648,
+                12
+              ],
+              [
+                305170,
+                11
+              ],
+              [
+                306207,
+                10
+              ],
+              [
+                307232,
+                9
+              ],
+              [
+                308269,
+                8
+              ],
+              [
+                309281,
+                7
+              ],
+              [
+                310320,
+                6
+              ],
+              [
+                311357,
+                5
+              ],
+              [
+                312384,
+                4
+              ],
+              [
+                313418,
+                3
+              ],
+              [
+                314459,
+                2
+              ],
+              [
+                315489,
+                1
+              ]
+            ]
+          },
+          "tty-stall-post-2": {
+            "anchor": "tick-message-start",
+            "anchorMs": 16147,
+            "firstStallRowMs": 61508,
+            "firstStallRowAfterAnchorMs": 45361,
+            "firstValueSeconds": 255,
+            "lastValueSeconds": 1,
+            "distinctValues": 255,
+            "valueStepsMs": [
+              510,
+              1044
+            ],
+            "lastStallRowMs": 315845,
+            "mainRequestMs": [
+              14261,
+              316167
+            ],
+            "series": [
+              [
+                61508,
+                255
+              ],
+              [
+                62549,
+                254
+              ],
+              [
+                63578,
+                253
+              ],
+              [
+                64608,
+                252
+              ],
+              [
+                65647,
+                251
+              ],
+              [
+                66163,
+                250
+              ],
+              [
+                67193,
+                249
+              ],
+              [
+                68231,
+                248
+              ],
+              [
+                69256,
+                247
+              ],
+              [
+                70283,
+                246
+              ],
+              [
+                71318,
+                245
+              ],
+              [
+                72354,
+                244
+              ],
+              [
+                73391,
+                243
+              ],
+              [
+                74431,
+                242
+              ],
+              [
+                75455,
+                241
+              ],
+              [
+                76493,
+                240
+              ],
+              [
+                77526,
+                239
+              ],
+              [
+                78562,
+                238
+              ],
+              [
+                79594,
+                237
+              ],
+              [
+                80634,
+                236
+              ],
+              [
+                81667,
+                235
+              ],
+              [
+                82181,
+                234
+              ],
+              [
+                83217,
+                233
+              ],
+              [
+                84255,
+                232
+              ],
+              [
+                85292,
+                231
+              ],
+              [
+                86325,
+                230
+              ],
+              [
+                87347,
+                229
+              ],
+              [
+                88382,
+                228
+              ],
+              [
+                89425,
+                227
+              ],
+              [
+                90453,
+                226
+              ],
+              [
+                91491,
+                225
+              ],
+              [
+                92525,
+                224
+              ],
+              [
+                93554,
+                223
+              ],
+              [
+                94581,
+                222
+              ],
+              [
+                95616,
+                221
+              ],
+              [
+                96651,
+                220
+              ],
+              [
+                97170,
+                219
+              ],
+              [
+                98208,
+                218
+              ],
+              [
+                99243,
+                217
+              ],
+              [
+                100280,
+                216
+              ],
+              [
+                101319,
+                215
+              ],
+              [
+                102359,
+                214
+              ],
+              [
+                103373,
+                213
+              ],
+              [
+                104410,
+                212
+              ],
+              [
+                105450,
+                211
+              ],
+              [
+                106483,
+                210
+              ],
+              [
+                107519,
+                209
+              ],
+              [
+                108549,
+                208
+              ],
+              [
+                109587,
+                207
+              ],
+              [
+                110625,
+                206
+              ],
+              [
+                111667,
+                205
+              ],
+              [
+                112188,
+                204
+              ],
+              [
+                113225,
+                203
+              ],
+              [
+                114244,
+                202
+              ],
+              [
+                115278,
+                201
+              ],
+              [
+                116308,
+                200
+              ],
+              [
+                117336,
+                199
+              ],
+              [
+                118367,
+                198
+              ],
+              [
+                119405,
+                197
+              ],
+              [
+                120432,
+                196
+              ],
+              [
+                121473,
+                195
+              ],
+              [
+                122510,
+                194
+              ],
+              [
+                123535,
+                193
+              ],
+              [
+                124575,
+                192
+              ],
+              [
+                125612,
+                191
+              ],
+              [
+                126634,
+                190
+              ],
+              [
+                127661,
+                189
+              ],
+              [
+                128177,
+                188
+              ],
+              [
+                129201,
+                187
+              ],
+              [
+                130236,
+                186
+              ],
+              [
+                131274,
+                185
+              ],
+              [
+                132306,
+                184
+              ],
+              [
+                133336,
+                183
+              ],
+              [
+                134368,
+                182
+              ],
+              [
+                135402,
+                181
+              ],
+              [
+                136430,
+                180
+              ],
+              [
+                137465,
+                179
+              ],
+              [
+                138500,
+                178
+              ],
+              [
+                139534,
+                177
+              ],
+              [
+                140563,
+                176
+              ],
+              [
+                141587,
+                175
+              ],
+              [
+                142625,
+                174
+              ],
+              [
+                143659,
+                173
+              ],
+              [
+                144172,
+                172
+              ],
+              [
+                145198,
+                171
+              ],
+              [
+                146225,
+                170
+              ],
+              [
+                147260,
+                169
+              ],
+              [
+                148293,
+                168
+              ],
+              [
+                149330,
+                167
+              ],
+              [
+                150365,
+                166
+              ],
+              [
+                151392,
+                165
+              ],
+              [
+                152429,
+                164
+              ],
+              [
+                153469,
+                163
+              ],
+              [
+                154506,
+                162
+              ],
+              [
+                155542,
+                161
+              ],
+              [
+                156577,
+                160
+              ],
+              [
+                157613,
+                159
+              ],
+              [
+                158639,
+                158
+              ],
+              [
+                159666,
+                157
+              ],
+              [
+                160182,
+                156
+              ],
+              [
+                161203,
+                155
+              ],
+              [
+                162229,
+                154
+              ],
+              [
+                163244,
+                153
+              ],
+              [
+                164270,
+                152
+              ],
+              [
+                165312,
+                151
+              ],
+              [
+                166338,
+                150
+              ],
+              [
+                167366,
+                149
+              ],
+              [
+                168397,
+                148
+              ],
+              [
+                169437,
+                147
+              ],
+              [
+                170475,
+                146
+              ],
+              [
+                171509,
+                145
+              ],
+              [
+                172536,
+                144
+              ],
+              [
+                173564,
+                143
+              ],
+              [
+                174592,
+                142
+              ],
+              [
+                175605,
+                141
+              ],
+              [
+                176643,
+                140
+              ],
+              [
+                177162,
+                139
+              ],
+              [
+                178183,
+                138
+              ],
+              [
+                179212,
+                137
+              ],
+              [
+                180249,
+                136
+              ],
+              [
+                181288,
+                135
+              ],
+              [
+                182302,
+                134
+              ],
+              [
+                183341,
+                133
+              ],
+              [
+                184373,
+                132
+              ],
+              [
+                185410,
+                131
+              ],
+              [
+                186454,
+                130
+              ],
+              [
+                187480,
+                129
+              ],
+              [
+                188519,
+                128
+              ],
+              [
+                189536,
+                127
+              ],
+              [
+                190574,
+                126
+              ],
+              [
+                191611,
+                125
+              ],
+              [
+                192637,
+                124
+              ],
+              [
+                193662,
+                123
+              ],
+              [
+                194180,
+                122
+              ],
+              [
+                195206,
+                121
+              ],
+              [
+                196231,
+                120
+              ],
+              [
+                197259,
+                119
+              ],
+              [
+                198271,
+                118
+              ],
+              [
+                199310,
+                117
+              ],
+              [
+                200342,
+                116
+              ],
+              [
+                201367,
+                115
+              ],
+              [
+                202407,
+                114
+              ],
+              [
+                203441,
+                113
+              ],
+              [
+                204468,
+                112
+              ],
+              [
+                205496,
+                111
+              ],
+              [
+                206523,
+                110
+              ],
+              [
+                207538,
+                109
+              ],
+              [
+                208567,
+                108
+              ],
+              [
+                209606,
+                107
+              ],
+              [
+                210634,
+                106
+              ],
+              [
+                211656,
+                105
+              ],
+              [
+                212174,
+                104
+              ],
+              [
+                213203,
+                103
+              ],
+              [
+                214218,
+                102
+              ],
+              [
+                215256,
+                101
+              ],
+              [
+                216295,
+                100
+              ],
+              [
+                217309,
+                99
+              ],
+              [
+                218346,
+                98
+              ],
+              [
+                219381,
+                97
+              ],
+              [
+                220421,
+                96
+              ],
+              [
+                221449,
+                95
+              ],
+              [
+                222466,
+                94
+              ],
+              [
+                223507,
+                93
+              ],
+              [
+                224520,
+                92
+              ],
+              [
+                225557,
+                91
+              ],
+              [
+                226598,
+                90
+              ],
+              [
+                227626,
+                89
+              ],
+              [
+                228650,
+                88
+              ],
+              [
+                229171,
+                87
+              ],
+              [
+                230198,
+                86
+              ],
+              [
+                231236,
+                85
+              ],
+              [
+                232276,
+                84
+              ],
+              [
+                233302,
+                83
+              ],
+              [
+                234317,
+                82
+              ],
+              [
+                235354,
+                81
+              ],
+              [
+                236382,
+                80
+              ],
+              [
+                237408,
+                79
+              ],
+              [
+                238450,
+                78
+              ],
+              [
+                239490,
+                77
+              ],
+              [
+                240528,
+                76
+              ],
+              [
+                241559,
+                75
+              ],
+              [
+                242592,
+                74
+              ],
+              [
+                243631,
+                73
+              ],
+              [
+                244658,
+                72
+              ],
+              [
+                245168,
+                71
+              ],
+              [
+                246197,
+                70
+              ],
+              [
+                247234,
+                69
+              ],
+              [
+                248269,
+                68
+              ],
+              [
+                249284,
+                67
+              ],
+              [
+                250320,
+                66
+              ],
+              [
+                251350,
+                65
+              ],
+              [
+                252380,
+                64
+              ],
+              [
+                253416,
+                63
+              ],
+              [
+                254435,
+                62
+              ],
+              [
+                255474,
+                61
+              ],
+              [
+                256499,
+                60
+              ],
+              [
+                257536,
+                59
+              ],
+              [
+                258575,
+                58
+              ],
+              [
+                259613,
+                57
+              ],
+              [
+                260651,
+                56
+              ],
+              [
+                261672,
+                55
+              ],
+              [
+                262191,
+                54
+              ],
+              [
+                263216,
+                53
+              ],
+              [
+                264251,
+                52
+              ],
+              [
+                265287,
+                51
+              ],
+              [
+                266324,
+                50
+              ],
+              [
+                267363,
+                49
+              ],
+              [
+                268391,
+                48
+              ],
+              [
+                269418,
+                47
+              ],
+              [
+                270452,
+                46
+              ],
+              [
+                271490,
+                45
+              ],
+              [
+                272527,
+                44
+              ],
+              [
+                273565,
+                43
+              ],
+              [
+                274590,
+                42
+              ],
+              [
+                275629,
+                41
+              ],
+              [
+                276664,
+                40
+              ],
+              [
+                277182,
+                39
+              ],
+              [
+                278215,
+                38
+              ],
+              [
+                279238,
+                37
+              ],
+              [
+                280273,
+                36
+              ],
+              [
+                281310,
+                35
+              ],
+              [
+                282329,
+                34
+              ],
+              [
+                283361,
+                33
+              ],
+              [
+                284398,
+                32
+              ],
+              [
+                285422,
+                31
+              ],
+              [
+                286456,
+                30
+              ],
+              [
+                287489,
+                29
+              ],
+              [
+                288515,
+                28
+              ],
+              [
+                289549,
+                27
+              ],
+              [
+                290584,
+                26
+              ],
+              [
+                291620,
+                25
+              ],
+              [
+                292657,
+                24
+              ],
+              [
+                293176,
+                23
+              ],
+              [
+                294201,
+                22
+              ],
+              [
+                295231,
+                21
+              ],
+              [
+                296265,
+                20
+              ],
+              [
+                297298,
+                19
+              ],
+              [
+                298325,
+                18
+              ],
+              [
+                299350,
+                17
+              ],
+              [
+                300386,
+                16
+              ],
+              [
+                301417,
+                15
+              ],
+              [
+                302450,
+                14
+              ],
+              [
+                303481,
+                13
+              ],
+              [
+                304515,
+                12
+              ],
+              [
+                305542,
+                11
+              ],
+              [
+                306580,
+                10
+              ],
+              [
+                307604,
+                9
+              ],
+              [
+                308640,
+                8
+              ],
+              [
+                309668,
+                7
+              ],
+              [
+                310187,
+                6
+              ],
+              [
+                311221,
+                5
+              ],
+              [
+                312234,
+                4
+              ],
+              [
+                313270,
+                3
+              ],
+              [
+                314293,
+                2
+              ],
+              [
+                315326,
+                1
+              ]
+            ]
+          }
+        },
+        "secondMainRequest": {
+          "bodyKeysChanged": {
+            "max_tokens": [
+              128000,
+              64000
+            ],
+            "stream": [
+              true,
+              false
+            ]
+          },
+          "headersChanged": {
+            "x-stainless-timeout": [
+              "600",
+              "300"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "expected": {
+    "summary": "While the main request's stream is held with no event, the spinner row runs as usual (glyph, verb, then the elapsed time) until 45 s have passed without an event, counted from the request when no event has come and from the last event after message_start. Then row 34 becomes '✻ Waiting for API response · will retry in 4m 15s · check your network': the deadline is 300 s after the request or the last event, and the value counts down once a second (4m 15s, 4m 14s, …). The title keeps its spinner and the footer its ' · esc to interrupt'.",
+    "atZero": "When the 300 s pass the client closes the stream (the mock logs it closed). Held before message_start: it re-sends the same streaming request, identical in body and headers; the stall row goes, the spinner row with the elapsed time ('{spinner} {verb}… (5m 0s)') is drawn one row higher, on row 33, with a tip row ('  ⎿  {tip}') on row 34, and that request is answered when the mock releases it. Held after message_start (one event written): it sends the non-streaming fallback request at once (stream false, max_tokens 64000 instead of 128000, x-stainless-timeout 300 instead of 600), whose JSON reply is drawn as '● Hello world.' with the completion row '✻ {pastVerb} for 5m 2s · done {clock}'; the stream's message_start draws nothing. No retry row, attempt count or error is drawn in either case.",
+    "staticRule": "chunk-apeq4vjx.js and chunk-vxc4zt44.js: a stream idle timeout of 300 s and a stall threshold of 45 s (20 s under a first-party check that does not hold here); the stalled status's deadline is the idle start plus the idle timeout. The byte watchdog (CLAUDE_ENABLE_BYTE_WATCHDOG, CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS, 180 s) was not enabled, and the observed deadline is the 300 s one. chunk-d6s07s7y.js draws the row for the 'stalled' status: 'Waiting for API response' and ' · will retry in {W} · check your network'."
+  },
+  "normalizations": [
+    "Placeholders as in terminal/stream-two-chunks-120x40.json: {spinner}, {titleSpinner}, {verb}, {pastVerb}, {seconds}, {minutes}, {tokens}, {clock} and {sessionId}; '  ⎿  {tip}' is a spinner tip row; 'retrying in {n}s' stands for the retry countdown's value.",
+    "A step lists the rows that changed since the previous step; the first step lists its non-blank rows. Trailing spaces are ignored. labels give the first and last driver step at which the state was seen in the first run. drawnCursor is the one inverse cell (NO_COLOR leaves no other attribute); the terminal's own cursor is hidden and not compared.",
+    "observedMs gives, per run, the first and last capture times at which the step's state was seen; observedEnterMs and observedRequestMs (mock arrival of each request, in order) are per run; observed values are not compared.",
+    "requests lists every request of the relaunch in order; for claude-opus-5-5 the messages are given as in print/no-content-block-follow-up.json ({attributionReminder}, {environmentMessage}) with the mock's response (status, events written, completed); the session-title request to claude-haiku-5-5 and the first main request are sent together (within 50 ms) and the title request is listed first whatever their arrival order.",
+    "Session-file records are normalized as in print/no-content-block-follow-up.json, and mode and permission-mode records are left out of sessionFile.recordTypes and listed in sessionFile.metadataTypes as well: the comparator writes them only in its session-metadata batch, together with last-prompt and atis-latch, and appends that batch again asynchronously once enough bytes have been written since the last one (chunk-apeq4vjx.js), so records written meanwhile can come before it; their number and position vary with timing and are not compared. See terminal/queued-input-during-529-wait-120x40.json for a run in which the batch moved.",
+    "A step with notSeenIn was caught only by the snapshots of the other run; each such state was seen in one snapshot only, shorter than the snapshot interval, so missing it is a sampling gap and not a difference. Steps are in the order of their first capture time, and each lists the rows changed since the step before it.",
+    "'will retry in {W}' stands for the stall row's countdown value; observedStall gives, per run, the anchor (Enter, or the tick that released message_start), when the stall row was first and last seen, its first and last values in seconds, the number of distinct values, the shortest and longest time between value changes, the main requests' arrival times and the series [ms, seconds] of every value change. The snapshots are 500 ms apart, so a value seen for less than that can be missed."
+  ],
+  "coverage": "Each variant ran twice: a first launch for onboarding, then the measured relaunch; both runs agreed on every distinct screen state in order (rows, title, buffer, drawn cursor), apart from states shorter than the snapshot interval that only one run's snapshots caught (notSeenIn), and on the requests and their histories, the session file, the main screen after exit and exit status 0. The countdown's cadence and the times are observations; the deadline value (4m 15s) and the requests are compared. Not covered: a stall shorter than 300 s that ends with an event (the row going back to the spinner), Esc during the stall row, the byte watchdog, 80x24, color and the classic renderer."
+}

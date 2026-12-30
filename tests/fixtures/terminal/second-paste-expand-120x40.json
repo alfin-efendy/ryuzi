@@ -1,0 +1,52 @@
+{
+  "case": "second-paste-expand-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "97906d6f-ee55-4f0f-abbf-e732fd5c80fc",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the probe directories, environment and seeded onboarding of fixtures/terminal/editor-ide-name-hint-120x40.json: trusted workspace, default fullscreen renderer, no arguments, the loopback logger as proxy (it logged no connection), the git egress variables set with a stub that logged nothing. In ph2-same ANTHROPIC_BASE_URL points at a loopback mock provider replying 'ok', which records the request; in ph2-diff and ph2-late it points at the logger, and no request is sent",
+    "three cases, two runs each in fresh profiles (ph2-same, ph2-diff and ph2-late, r01 and r02 of evidenceId), without the serial lock. Pastes are bracketed and use CR line breaks; P is 'pasted one' … 'pasted five' (5 lines, 4 breaks), Q is 'other one' … 'other five' (5 lines), R is 'third one' … 'third four' (4 lines, 3 breaks). Each paste is followed by 0.3 s and a snapshot",
+    "ph2-same: the composer idles 2.5 s after its first frame; 'ab ' typed; P; 0.7 s; P again; 1 s, snapshot; Q; 0.5 s; Q again; 0.5 s; R; 9 s, snapshot; Enter; 2.5 s, snapshot; Ctrl+C twice to exit",
+    "ph2-diff: 'ab ' typed; P; Q; P again; P again; Q again; Ctrl+C, 1.2 s, snapshot; Ctrl+C twice",
+    "ph2-late: 'ab ' typed; P; 9 s, snapshot; P again; ' x' typed; Q; ' y' typed; Q again; Ctrl+C, 1.2 s, snapshot; Ctrl+C twice"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "expected": {
+    "rule": "a paste whose text equals the text of the last placeholder pasted in this launch, while that placeholder is still the highest-numbered placeholder in the draft, expands that placeholder in place into its lines instead of inserting a new one. The cursor goes to the end of the expanded text, wherever it was before. Any other paste above the threshold inserts a new placeholder at the cursor, numbered on from the last number used in the launch; expanded numbers are not reused. Expanding does not depend on the hint still showing",
+    "hint": "'  paste again to expand' takes the footer row when a placeholder is inserted. It ends when that placeholder is expanded, even if older placeholders remain in the draft, and it also ends on its own while the placeholder stays, after an 8000 ms timer: in ph2-same and ph2-late the footer was '  ⏵⏵ auto mode on (shift+tab to cycle)' 9 s after the paste with the placeholder still in the draft. This bounds the rule of fixtures/terminal/paste-placeholder-keys-120x40.json, where the hint ended with the placeholder within that time",
+    "ph2-same": [
+      { "at": "after P", "rows": { "37": "❯ ab [Pasted text #1 +4 lines]", "39": "  paste again to expand" }, "cursor": "row 37, cell 30" },
+      { "at": "after P again (and 1 s later)", "rows": { "33": "❯ ab pasted one", "34": "  pasted two", "35": "  pasted three", "36": "  pasted four", "37": "  pasted five", "39": "  ⏵⏵ auto mode on (shift+tab to cycle)" }, "cursor": "row 37, cell 13" },
+      { "at": "after Q", "rows": { "37": "  pasted five[Pasted text #2 +4 lines]", "39": "  paste again to expand" }, "cursor": "row 37, cell 38" },
+      { "at": "after Q again", "rows": { "29": "❯ ab pasted one", "33": "  pasted fiveother one", "34": "  other two", "37": "  other five", "39": "  ⏵⏵ auto mode on (shift+tab to cycle)" }, "cursor": "row 37, cell 12" },
+      { "at": "after R", "rows": { "37": "  other five[Pasted text #3 +3 lines]", "39": "  paste again to expand" }, "cursor": "row 37, cell 37" },
+      { "at": "9 s after R", "rows": { "37": "  other five[Pasted text #3 +3 lines]", "39": "  ⏵⏵ auto mode on (shift+tab to cycle)" } },
+      { "at": "after Enter", "transcript": ["❯ ab pasted one", "  pasted two", "  pasted three", "  pasted four", "  pasted fiveother one", "  other two", "  other three", "  other four", "  other five", "  third one", "  third two", "  third three", "  third four", "", "● ok"] }
+    ],
+    "ph2-sameRequest": "the last user message the mock received is 'ab pasted one\\npasted two\\npasted three\\npasted four\\npasted fiveother one\\nother two\\nother three\\nother four\\nother five\\n\\n<pasted_content id=\"{id}\">\\nthird one\\nthird two\\nthird three\\nthird four\\n</pasted_content id=\"{id}\">\\n': the expanded pastes are plain text, the remaining placeholder's text is sent as a pasted_content block",
+    "ph2-diff": [
+      { "at": "after P", "rows": { "37": "❯ ab [Pasted text #1 +4 lines]", "39": "  paste again to expand" } },
+      { "at": "after Q", "rows": { "37": "❯ ab [Pasted text #1 +4 lines][Pasted text #2 +4 lines]", "39": "  paste again to expand" } },
+      { "at": "after P again", "rows": { "37": "❯ ab [Pasted text #1 +4 lines][Pasted text #2 +4 lines][Pasted text #3 +4 lines]", "39": "  paste again to expand" }, "note": "P equals #1's text, but the last placeholder pasted is #2, so a new one is made" },
+      { "at": "after P again", "rows": { "33": "❯ ab [Pasted text #1 +4 lines][Pasted text #2 +4 lines]pasted one", "37": "  pasted five", "39": "  ⏵⏵ auto mode on (shift+tab to cycle)" }, "cursor": "row 37, cell 13", "note": "#3 expands; the hint ends although #1 and #2 remain" },
+      { "at": "after Q again", "rows": { "37": "  pasted five[Pasted text #4 +4 lines]", "39": "  paste again to expand" }, "cursor": "row 37, cell 38", "note": "Q equals #2's text, but the last placeholder pasted, #3, is gone: a new placeholder #4" }
+    ],
+    "ph2-late": [
+      { "at": "9 s after P", "rows": { "37": "❯ ab [Pasted text #1 +4 lines]", "39": "  ⏵⏵ auto mode on (shift+tab to cycle)" }, "note": "the hint has ended; the placeholder stays" },
+      { "at": "after P again", "rows": { "33": "❯ ab pasted one", "37": "  pasted five" }, "cursor": "row 37, cell 13", "note": "expanded although the hint had ended" },
+      { "at": "after ' x', Q and ' y'", "rows": { "37": "  pasted five x[Pasted text #2 +4 lines] y", "39": "  paste again to expand" }, "cursor": "row 37, cell 42" },
+      { "at": "after Q again", "rows": { "33": "  pasted five xother one", "37": "  other five y", "39": "  ⏵⏵ auto mode on (shift+tab to cycle)" }, "cursor": "row 37, cell 12", "note": "#2 expands in place, not at the cursor; the cursor moves to the end of the expanded text, before ' y'" }
+    ],
+    "negativePath": "a different text inserts a new placeholder (ph2-diff, ph2-same's Q and R); after the last placeholder pasted has been expanded or removed, pasting an older placeholder's text again inserts a new one (ph2-diff, #4)"
+  },
+  "staticReading": "the paste handler keeps the id of the last placeholder it inserted. When the new text equals that placeholder's stored text and that id is the highest placeholder id in the draft, it replaces the placeholder with the text, puts the cursor at the end of it and drops the stored entry; otherwise it inserts '[Pasted text #{n} +{k} lines]' with n from a counter that only grows during the launch, when the paste has more line breaks than max(0, min(rows − 10, 2)) or more than 800 characters. The hint is shown on insertion with an 8000 ms timer and cleared when the placeholder it names leaves the draft; the stored id is not reset when the timer ends, which is why a late repeat still expands",
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/composer-editing-120x40.json; {padToN} pads with spaces so that the text after it starts at cell N; the prompt ❯ is followed by U+00A0, compared as a space; trailing spaces are ignored; {id} is the four-hex-digit block id the comparator chooses per request. Rows not listed are compared only where the frames above name them; the row above the upper rule (editor hint or effort notice) is not compared."
+  ],
+  "observed": "the hint was drawn 5-11 ms after the pastes timed (each case's first paste and ph2-same's R), and where nothing removed the placeholder it was erased 8008-8012 ms after the paste (ph2-same R and ph2-late P, both runs; _ana/E4.json of evidenceId).",
+  "coverage": "Two runs per case agreed on every snapshot and on the request text, apart from the spinner verb after the reply. Not covered: a repeat paste whose text differs only in line endings, a repeat over 800 characters with no line break, the repeat while another placeholder was inserted later and then removed, the classic renderer."
+}

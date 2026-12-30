@@ -1,0 +1,591 @@
+{
+ "case": "deep-research-120x40",
+ "family": "F12",
+ "status": "characterized",
+ "platform": "Windows",
+ "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+ "recordedBy": "ticket f12-background-and-delegated-work/55, case file driver/f12_55_research.py of the comparator harness, normalized by driver/f12_55_fixture.py",
+ "provider": {
+  "tool": "pymock.py",
+  "targetModel": "claude-opus-5-5",
+  "reply": "ok",
+  "queue": "One FIFO for the target Model, which the main conversation and the agents share: request n got entry n. 'to' names whose request that was: the main conversation's (it offers Workflow), a stage's (by the schema its StructuredOutput takes) or an agent without a schema. The replies of one stage are interchangeable."
+ },
+ "identity": {
+  "undecided": {
+   "product": "Claude Code and claude in names, the header and the warnings (Ryuzi, ADR 0001, ADR 0003).",
+   "paths": ".claude folders and CLAUDE_ variables, read as .ryuzi and RYUZI_ in Ryuzi (ADR 0004, 0005).",
+   "prose": "The prompts, stage instructions, summaries and reminders only the Model reads are the reference's own and are not kept here; Ryuzi's are compared by the facts they carry (ADR 0025, ADR 0079)."
+  }
+ },
+ "normalizations": [
+  "{run} is the case's folder; {ws}, {profile} and {temp} its Workspace, profile and temporary folder.",
+  "{whenToUse}, {hint}, {summary}, {notification}, {launched} and the reminder placeholder stand for prose or records another ticket compares.",
+  "requests are the main conversation's, in order; each lists what it adds to the one before.",
+  "run is read from the run's record: logs and agents are sorted, agents that run together finishing in any order; an agent is its label, phase and state.",
+  "offers are the distinct ways the agents' requests offer the web tools: with ToolSearch, directly, or listed as deferred.",
+  "Screens list the rows that are not blank, by row from 0, without trailing spaces; the header rows 1 to 3 are left out. cursor is [row, column].",
+  "Elapsed seconds, completion verbs, spinner frames, token counts and clock times are observations."
+ ],
+ "host": "the shell in a 120x40 conhost pseudo-console (tools/conpty-capture), the default renderer",
+ "environment": "The harness's: NO_COLOR, WT_SESSION, CLAUDE_CODE_DISABLE_CLAUDE_MDS, a fresh home, profile and Workspace for each case.",
+ "summary": "The bundled deep-research workflow in the shell: its menu rows, submitting it without and with a question, the review of its launch, the run, its completion and the /workflows panel of the run.",
+ "coverage": "Recorded at 120x40 in the default renderer with scripted structured answers. Not recorded: the classic renderer, narrow widths, the raw script view of the review and a run with fetch and verify agents.",
+ "cases": [
+  {
+   "case": "t-deep",
+   "caseFile": "driver/f12_55_research.py",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "userSettings": {
+    "theme": "auto",
+    "disableAutoMode": "disable"
+   },
+   "environment": {
+    "CLAUDE_CODE_WORKFLOW_PREFIX_STAGGER_MS": "0"
+   },
+   "queue": [
+    {
+     "to": "main",
+     "text": "DEEP-EMPTY"
+    },
+    {
+     "to": "main",
+     "tool": "Workflow",
+     "id": "toolu_wf55t",
+     "input": {
+      "name": "deep-research",
+      "args": "why is the sky blue"
+     }
+    },
+    {
+     "to": "main",
+     "text": "DEEP-LAUNCHED"
+    },
+    {
+     "to": "scope",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_190",
+     "input": {
+      "angles": [
+       {
+        "label": "angle-0",
+        "query": "query 55 0",
+        "rationale": "because 0"
+       },
+       {
+        "label": "angle-1",
+        "query": "query 55 1",
+        "rationale": "because 1"
+       },
+       {
+        "label": "angle-2",
+        "query": "query 55 2",
+        "rationale": "because 2"
+       }
+      ]
+     }
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_191",
+     "input": {
+      "results": []
+     },
+     "delayMs": 2500
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_192",
+     "input": {
+      "results": []
+     },
+     "delayMs": 2500
+    },
+    {
+     "to": "search",
+     "tool": "StructuredOutput",
+     "id": "toolu_so55_193",
+     "input": {
+      "results": []
+     },
+     "delayMs": 2500
+    },
+    {
+     "to": "main",
+     "text": "DEEP-NOTIFIED"
+    }
+   ],
+   "steps": [
+    {
+     "label": "type-menu",
+     "text": "/deep"
+    },
+    {
+     "label": "erase-menu-0",
+     "keys": [
+      "Backspace"
+     ]
+    },
+    {
+     "label": "erase-menu-1",
+     "keys": [
+      "Backspace"
+     ]
+    },
+    {
+     "label": "erase-menu-2",
+     "keys": [
+      "Backspace"
+     ]
+    },
+    {
+     "label": "erase-menu-3",
+     "keys": [
+      "Backspace"
+     ]
+    },
+    {
+     "label": "erase-menu-4",
+     "keys": [
+      "Backspace"
+     ]
+    },
+    {
+     "label": "type-name",
+     "text": "/deep-research"
+    },
+    {
+     "label": "erase-name-0",
+     "keys": [
+      "Backspace"
+     ]
+    },
+    {
+     "label": "erase-name-1",
+     "keys": [
+      "Backspace"
+     ]
+    },
+    {
+     "label": "erase-name-2",
+     "keys": [
+      "Backspace"
+     ]
+    },
+    {
+     "label": "erase-name-3",
+     "keys": [
+      "Backspace"
+     ]
+    },
+    {
+     "label": "erase-name-4",
+     "keys": [
+      "Backspace"
+     ]
+    },
+    {
+     "label": "erase-name-5",
+     "keys": [
+      "Backspace"
+     ]
+    },
+    {
+     "label": "erase-name-6",
+     "keys": [
+      "Backspace"
+     ]
+    },
+    {
+     "label": "erase-name-7",
+     "keys": [
+      "Backspace"
+     ]
+    },
+    {
+     "label": "erase-name-8",
+     "keys": [
+      "Backspace"
+     ]
+    },
+    {
+     "label": "erase-name-9",
+     "keys": [
+      "Backspace"
+     ]
+    },
+    {
+     "label": "erase-name-10",
+     "keys": [
+      "Backspace"
+     ]
+    },
+    {
+     "label": "erase-name-11",
+     "keys": [
+      "Backspace"
+     ]
+    },
+    {
+     "label": "erase-name-12",
+     "keys": [
+      "Backspace"
+     ]
+    },
+    {
+     "label": "erase-name-13",
+     "keys": [
+      "Backspace"
+     ]
+    },
+    {
+     "label": "type-empty",
+     "text": "/deep-research"
+    },
+    {
+     "label": "submit-empty",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "type-asked",
+     "text": "/deep-research  why is the sky blue "
+    },
+    {
+     "label": "submit-asked",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-yes",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "type-panel",
+     "text": "/workflows"
+    },
+    {
+     "label": "submit-panel",
+     "keys": [
+      "Enter"
+     ]
+    },
+    {
+     "label": "key-panel-esc",
+     "keys": [
+      "Escape"
+     ]
+    },
+    {
+     "label": "exit-1",
+     "keys": [
+      "Ctrl+C"
+     ]
+    },
+    {
+     "label": "exit-2",
+     "keys": [
+      "Ctrl+C"
+     ]
+    }
+   ],
+   "screens": [
+    {
+     "label": "menu",
+     "rows": {
+      "34": "  ❯ /deep-research              [dynamic workflow] Deep research harness — fan-out web searches, fetch sources,",
+      "35": "                                                   adversarially verify claims, synthesize a cited report.",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ /deep",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    },
+    {
+     "label": "name",
+     "rows": {
+      "34": "  ❯ /deep-research              [dynamic workflow] Deep research harness — fan-out web searches, fetch sources,",
+      "35": "                                                   adversarially verify claims, synthesize a cited report.",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ /deep-research",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    },
+    {
+     "label": "empty-typed",
+     "rows": {
+      "34": "  ❯ /deep-research              [dynamic workflow] Deep research harness — fan-out web searches, fetch sources,",
+      "35": "                                                   adversarially verify claims, synthesize a cited report.",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ /deep-research",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    },
+    {
+     "label": "empty-running",
+     "rows": {
+      "6": "❯ /deep-research",
+      "8": "● DEEP-EMPTY",
+      "10": "✻ Cooked for 0s · done 5:18 PM",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    },
+    {
+     "label": "empty",
+     "rows": {
+      "6": "❯ /deep-research",
+      "8": "● DEEP-EMPTY",
+      "10": "✻ Cooked for 0s · done 5:18 PM",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    },
+    {
+     "label": "asked-typed",
+     "rows": {
+      "6": "❯ /deep-research",
+      "8": "● DEEP-EMPTY",
+      "10": "✻ Cooked for 0s · done 5:18 PM",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "❯ /deep-research  why is the sky blue",
+      "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "39": "  ⏸ manual mode on"
+     },
+     "cursor": [
+      39,
+      119
+     ]
+    },
+    {
+     "label": "asked-running",
+     "rows": {
+      "2": "❯ /deep-research",
+      "4": "● DEEP-EMPTY",
+      "6": "✻ Cooked for 0s · done 5:18 PM",
+      "8": "❯ /deep-research why is the sky blue",
+      "10": "● Workflow(dynamic workflow: deep-research)",
+      "12": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "13": " Run a dynamic workflow?",
+      "15": "  │ Deep research harness — fan-out web searches, fetch sources, adversarially verify claims, synthesize a cited",
+      "16": "  │ report.",
+      "18": "  Phases:",
+      "19": "    1. Scope — Decompose question (from args) into 5 search angles",
+      "20": "       · {the outline's call prompts}",
+      "21": "    2. Search — 5 parallel WebSearch agents, one per angle",
+      "22": "       · {the outline's call prompts}",
+      "23": "    3. Fetch — URL-dedup, fetch top 15 sources, extract falsifiable claims",
+      "24": "       · {the outline's call prompts}",
+      "25": "    4. Verify — 3-vote adversarial verification per claim (need 2/3 refutes to kill)",
+      "26": "    5. Synthesize — Merge semantic dupes, rank by confidence, cite sources",
+      "28": "  args: why is the sky blue",
+      "30": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "31": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "33": "  ❯ 1. Yes, run it",
+      "34": "    2. Yes, and don't ask again for deep-research in {ws}",
+      "35": "    3. View raw script",
+      "36": "    4. No",
+      "38": "  Esc to cancel · Tab to amend",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      10,
+      43
+     ]
+    },
+    {
+     "label": "asked",
+     "rows": {
+      "2": "❯ /deep-research",
+      "4": "● DEEP-EMPTY",
+      "6": "✻ Cooked for 0s · done 5:18 PM",
+      "8": "❯ /deep-research why is the sky blue",
+      "10": "● Workflow(dynamic workflow: deep-research)",
+      "12": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "13": " Run a dynamic workflow?",
+      "15": "  │ Deep research harness — fan-out web searches, fetch sources, adversarially verify claims, synthesize a cited",
+      "16": "  │ report.",
+      "18": "  Phases:",
+      "19": "    1. Scope — Decompose question (from args) into 5 search angles",
+      "20": "       · {the outline's call prompts}",
+      "21": "    2. Search — 5 parallel WebSearch agents, one per angle",
+      "22": "       · {the outline's call prompts}",
+      "23": "    3. Fetch — URL-dedup, fetch top 15 sources, extract falsifiable claims",
+      "24": "       · {the outline's call prompts}",
+      "25": "    4. Verify — 3-vote adversarial verification per claim (need 2/3 refutes to kill)",
+      "26": "    5. Synthesize — Merge semantic dupes, rank by confidence, cite sources",
+      "28": "  args: why is the sky blue",
+      "30": "  Dynamic workflows can use a lot of tokens quickly by running many subagents in parallel — which counts against your",
+      "31": "  usage limit. Stop a running workflow at any time with /workflows, or disable dynamic workflows in /config.",
+      "33": "  ❯ 1. Yes, run it",
+      "34": "    2. Yes, and don't ask again for deep-research in {ws}",
+      "35": "    3. View raw script",
+      "36": "    4. No",
+      "38": "  Esc to cancel · Tab to amend",
+      "39": "  ctrl+g to edit script in $EDITOR"
+     },
+     "cursor": [
+      10,
+      43
+     ]
+    },
+    {
+     "label": "yes",
+     "rows": {
+      "6": "❯ /deep-research",
+      "8": "● DEEP-EMPTY",
+      "10": "✻ Cooked for 0s · done 5:18 PM",
+      "12": "❯ /deep-research why is the sky blue",
+      "14": "● Workflow(dynamic workflow: deep-research)",
+      "15": "  ⎿  Running in background · /workflows to monitor and save · medium size (/config)",
+      "17": "● DEEP-LAUNCHED",
+      "19": "✻ Waiting for 1 dynamic workflow to finish",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "  ⏸ manual mode on · ? for shortcuts",
+      "39": "  ◯ deep-research  ▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱  1/4 · 2s · ↓ 13 tokens"
+     },
+     "cursor": [
+      39,
+      48
+     ]
+    },
+    {
+     "label": "done",
+     "rows": {
+      "6": "❯ /deep-research",
+      "8": "● DEEP-EMPTY",
+      "10": "✻ Cooked for 0s · done 5:18 PM",
+      "12": "❯ /deep-research why is the sky blue",
+      "14": "● Workflow(dynamic workflow: deep-research)",
+      "15": "  ⎿  ✔ Completed in 2s · 4 agents · 52 tokens",
+      "17": "● DEEP-LAUNCHED",
+      "19": "✻ Waiting for 1 dynamic workflow to finish",
+      "21": "● Dynamic workflow \"Deep research harness — fan-out web searches, fetch sources, adversarially verify claims, synthesize",
+      "22": "  a cited report.\" completed · 2s",
+      "24": "● DEEP-NOTIFIED",
+      "26": "✻ Cooked for 7s · done 5:18 PM",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "  ⏸ manual mode on · ? for shortcuts",
+      "39": "  ◯ deep-research  ▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰  4/4 · 2s · ↓ 52 tokens"
+     },
+     "cursor": [
+      37,
+      119
+     ]
+    },
+    {
+     "label": "panel",
+     "rows": {
+      "2": "✻ Cooked for 7s · done 5:18 PM",
+      "3": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+      "4": "  deep-research",
+      "5": "  Deep research harness — fan-out web searches, fetch sources, adversarially verify claims, s…  4/4 agents · 2s · done",
+      "7": "  ╭ Phases ────────┬ Scope · 1 agent ────────────────────────────────────────────────────────────────────────────────╮",
+      "8": "  │ ❯ ✔ Scope  1/1 │  ✔ scope        Opus 5.5 · 13 tokens                                                         0s │",
+      "9": "  │   ✔ Search 3/3 │                                                                                                 │",
+      "10": "  │   3 Fetch      │                                                                                                 │",
+      "11": "  │   4 Verify     │                                                                                                 │",
+      "12": "  │   5 Synthesize │                                                                                                 │",
+      "13": "  │                │                                                                                                 │",
+      "14": "  │                │                                                                                                 │",
+      "15": "  │                │                                                                                                 │",
+      "16": "  │                │                                                                                                 │",
+      "17": "  │                │                                                                                                 │",
+      "18": "  │                │                                                                                                 │",
+      "19": "  │                │                                                                                                 │",
+      "20": "  │                │                                                                                                 │",
+      "21": "  │                │                                                                                                 │",
+      "22": "  │                │                                                                                                 │",
+      "23": "  │                │                                                                                                 │",
+      "24": "  │                │                                                                                                 │",
+      "25": "  │                │                                                                                                 │",
+      "26": "  │                │                                                                                                 │",
+      "27": "  │                │                                                                                                 │",
+      "28": "  │                │                                                                                                 │",
+      "29": "  │                │                                                                                                 │",
+      "30": "  │                │                                                                                                 │",
+      "31": "  │                │                                                                                                 │",
+      "32": "  │                │                                                                                                 │",
+      "33": "  │                │                                                                                                 │",
+      "34": "  │                │                                                                                                 │",
+      "35": "  │                │                                                                                                 │",
+      "36": "  │                │                                                                                                 │",
+      "37": "  ╰────────────────┴─────────────────────────────────────────────────────────────────────────────────────────────────╯",
+      "39": "  ↑/↓ to navigate · s to save · Enter to view · Esc to close"
+     },
+     "cursor": [
+      39,
+      60
+     ]
+    },
+    {
+     "label": "panel-esc",
+     "rows": {
+      "6": "❯ /deep-research",
+      "8": "● DEEP-EMPTY",
+      "10": "✻ Cooked for 0s · done 5:18 PM",
+      "12": "❯ /deep-research why is the sky blue",
+      "14": "● Workflow(dynamic workflow: deep-research)",
+      "15": "  ⎿  ✔ Completed in 2s · 4 agents · 52 tokens",
+      "17": "● DEEP-LAUNCHED",
+      "19": "✻ Waiting for 1 dynamic workflow to finish",
+      "21": "● Dynamic workflow \"Deep research harness — fan-out web searches, fetch sources, adversarially verify claims, synthesize",
+      "22": "  a cited report.\" completed · 2s",
+      "24": "● DEEP-NOTIFIED",
+      "26": "✻ Cooked for 7s · done 5:18 PM",
+      "34": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "35": "❯",
+      "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "37": "  ⏸ manual mode on · ? for shortcuts",
+      "39": "  ◯ deep-research  ▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰  4/4 · 2s · ↓ 52 tokens"
+     },
+     "cursor": [
+      39,
+      63
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,298 @@
+{
+  "case": "auto-notice-window-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "4e89bab0-3c60-4b76-852e-b67690fd6cd7",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["--permission-mode", "default", "--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "conditions": [
+    "Fresh home, onboarded profile, trusted workspace and temporary directory per launch. Offline inside a command sandbox. The initial profile settings.json holds {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"} with no permission rules.",
+    "The environment, loopback mock and dead proxy follow authorization/batch-no-escape-120x40.json conditions[1..3]. Wait for the composer. Exit with Ctrl+C twice.",
+    "After CYCLE_3 and any beforeOnMs, alternate sleeps and snapshots for on, wait beforeOffMs and repeat for off. Run 1 uses default settling and ON/OFF labels. Runs 2 and 3 set quietMs and maxMs to 20 for snapshots and Shift+Tab steps and use NOTICE_ON/NOTICE_OFF."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5"]
+  },
+  "steps": [
+    {
+      "input": null,
+      "label": "COMPOSER",
+      "note": "authorization/mode-cycle-no-auto-120x40.json steps[0].rows[35,39]."
+    },
+    {
+      "input": {
+        "keys": ["Shift+Tab"]
+      },
+      "label": "CYCLE_1",
+      "note": "authorization/mode-cycle-no-auto-120x40.json steps[1].rows[39]."
+    },
+    {
+      "input": {
+        "keys": ["Shift+Tab"]
+      },
+      "label": "CYCLE_2",
+      "note": "authorization/mode-cycle-no-auto-120x40.json steps[2].rows[39]."
+    },
+    {
+      "input": {
+        "keys": ["Shift+Tab"]
+      },
+      "label": "CYCLE_3",
+      "note": "authorization/mode-cycle-no-auto-120x40.json steps[3].rows[39]. See the case for row 35 and the suffix."
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C", "Ctrl+C"]
+      },
+      "exitCode": 0
+    }
+  ],
+  "cases": [
+    {
+      "name": "anw-early",
+      "scenario": "Wait cycleWaitMs before the first press and after each press. After CYCLE_3 wait beforeOnMs.",
+      "expect": "For the early transition, see authorization/mode-cycle-no-auto-120x40.json cases[0].expect. Here CYCLE_3 precedes noticeOn in all three runs. Only run 3 resolves noticeOn before suffixGone.",
+      "timing": [
+        {
+          "run": 1,
+          "cycleWaitMs": 400,
+          "beforeOnMs": 6400,
+          "on": {
+            "count": 18,
+            "sleepMs": 250
+          },
+          "beforeOffMs": 3500,
+          "off": {
+            "count": 20,
+            "sleepMs": 250
+          },
+          "keyMs": [403, 1724, 3038],
+          "cycleMs": [1722, 3036, 4333],
+          "noticeOn": {
+            "labels": ["CYCLE_3", "sleep-pre-on"],
+            "atMs": [4333, 10745],
+            "resolutionMs": 6412
+          },
+          "suffixGone": {
+            "labels": ["CYCLE_3", "sleep-pre-on"],
+            "atMs": [4333, 10745],
+            "resolutionMs": 6412
+          },
+          "noticeOff": {
+            "labels": ["ON-08", "ON-w09"],
+            "atMs": [16135, 16397],
+            "resolutionMs": 262
+          },
+          "onsetAfterKeyMs": [1295, 7707],
+          "clearAfterKeyMs": [13097, 13359],
+          "visibleMs": [5390, 12064]
+        },
+        {
+          "run": 2,
+          "cycleWaitMs": 300,
+          "beforeOnMs": 6700,
+          "on": {
+            "count": 20,
+            "sleepMs": 250
+          },
+          "beforeOffMs": 1500,
+          "off": {
+            "count": 20,
+            "sleepMs": 250
+          },
+          "keyMs": [312, 1519, 2715],
+          "cycleMs": [1517, 2714, 3926],
+          "noticeOn": {
+            "labels": ["CYCLE_3", "sleep-pre-on"],
+            "atMs": [3926, 10636],
+            "resolutionMs": 6710
+          },
+          "suffixGone": {
+            "labels": ["CYCLE_3", "sleep-pre-on"],
+            "atMs": [3926, 10636],
+            "resolutionMs": 6710
+          },
+          "noticeOff": {
+            "labels": ["NOTICE_ON-08", "NOTICE_ON-w09"],
+            "atMs": [16033, 16291],
+            "resolutionMs": 258
+          },
+          "onsetAfterKeyMs": [1211, 7921],
+          "clearAfterKeyMs": [13318, 13576],
+          "visibleMs": [5397, 12365]
+        },
+        {
+          "run": 3,
+          "cycleWaitMs": 300,
+          "beforeOnMs": 4500,
+          "on": {
+            "count": 20,
+            "sleepMs": 250
+          },
+          "beforeOffMs": 500,
+          "off": {
+            "count": 8,
+            "sleepMs": 250
+          },
+          "keyMs": [307, 1518, 2719],
+          "cycleMs": [1517, 2718, 3919],
+          "noticeOn": {
+            "labels": ["sleep-pre-on", "NOTICE_ON-w01"],
+            "atMs": [8421, 8678],
+            "resolutionMs": 257
+          },
+          "suffixGone": {
+            "labels": ["NOTICE_ON-w01", "NOTICE_ON-01"],
+            "atMs": [8678, 9108],
+            "resolutionMs": 430
+          },
+          "noticeOff": {
+            "labels": ["NOTICE_ON-12", "NOTICE_ON-w13"],
+            "atMs": [16515, 16773],
+            "resolutionMs": 258
+          },
+          "onsetAfterKeyMs": [5702, 5959],
+          "clearAfterKeyMs": [13796, 14054],
+          "visibleMs": [7837, 8352]
+        }
+      ]
+    },
+    {
+      "name": "anw-late",
+      "scenario": "After COMPOSER wait 11500 ms for AFTER_EFFORT_CLEAR. Wait cycleWaitMs after each of the first two presses, snapshot CYCLE_3 without another sleep.",
+      "expect": "For the late transition, see authorization/mode-cycle-no-auto-120x40.json cases[1].expect. All three runs bound onset between the third input write and the end of key-st3.",
+      "timing": [
+        {
+          "run": 1,
+          "cycleWaitMs": 400,
+          "on": {
+            "count": 10,
+            "sleepMs": 200
+          },
+          "beforeOffMs": 4500,
+          "off": {
+            "count": 18,
+            "sleepMs": 250
+          },
+          "keyMs": [11921, 13234, 14528],
+          "cycleMs": [13232, 14526, 15415],
+          "afterEffortClearMs": 11920,
+          "noticeOn": {
+            "labels": ["CYCLE_2", "key-st3"],
+            "atMs": [14526, 15003],
+            "resolutionMs": 477
+          },
+          "suffixGone": {
+            "labels": ["COMPOSER", "sleep-clear-effort"],
+            "atMs": [0, 11509],
+            "resolutionMs": 11509
+          },
+          "noticeOff": {
+            "labels": ["ON-10", "sleep-pre-off"],
+            "atMs": [21662, 26167],
+            "resolutionMs": 4505
+          },
+          "clearAfterKeyStepMs": [6659, 11164],
+          "onsetAfterKeyMs": [0, 475],
+          "clearAfterKeyMs": [7134, 11639],
+          "visibleMs": [6659, 11639]
+        },
+        {
+          "run": 2,
+          "cycleWaitMs": 300,
+          "on": {
+            "count": 6,
+            "sleepMs": 200
+          },
+          "beforeOffMs": 5200,
+          "off": {
+            "count": 16,
+            "sleepMs": 250
+          },
+          "keyMs": [11922, 13125, 14312],
+          "cycleMs": [13124, 14311, 15197],
+          "afterEffortClearMs": 11920,
+          "noticeOn": {
+            "labels": ["CYCLE_2", "key-st3"],
+            "atMs": [14311, 14792],
+            "resolutionMs": 481
+          },
+          "suffixGone": {
+            "labels": ["COMPOSER", "sleep-clear-effort"],
+            "atMs": [0, 11506],
+            "resolutionMs": 11506
+          },
+          "noticeOff": {
+            "labels": ["NOTICE_ON-06", "sleep-pre-off"],
+            "atMs": [18948, 24164],
+            "resolutionMs": 5216
+          },
+          "clearAfterKeyStepMs": [4156, 9372],
+          "onsetAfterKeyMs": [0, 480],
+          "clearAfterKeyMs": [4636, 9852],
+          "visibleMs": [4156, 9852]
+        },
+        {
+          "run": 3,
+          "cycleWaitMs": 300,
+          "on": {
+            "count": 4,
+            "sleepMs": 200
+          },
+          "beforeOffMs": 3000,
+          "off": {
+            "count": 12,
+            "sleepMs": 250
+          },
+          "keyMs": [11926, 13120, 14331],
+          "cycleMs": [13119, 14329, 15232],
+          "afterEffortClearMs": 11925,
+          "noticeOn": {
+            "labels": ["CYCLE_2", "key-st3"],
+            "atMs": [14329, 14819],
+            "resolutionMs": 490
+          },
+          "suffixGone": {
+            "labels": ["COMPOSER", "sleep-clear-effort"],
+            "atMs": [0, 11513],
+            "resolutionMs": 11513
+          },
+          "noticeOff": {
+            "labels": ["NOTICE_OFF-w03", "NOTICE_OFF-03"],
+            "atMs": [22342, 22744],
+            "resolutionMs": 402
+          },
+          "clearAfterKeyStepMs": [7523, 7925],
+          "onsetAfterKeyMs": [0, 488],
+          "clearAfterKeyMs": [8011, 8413],
+          "visibleMs": [7523, 8413]
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "rule": "For row 35, see authorization/mode-cycle-no-auto-120x40.json expected.autoModeNotice. The timing intervals here bound the changes on rows 35 and 39.",
+    "requests": 0,
+    "workspaceAfterExit": [],
+    "files": "Profile settings.json unchanged."
+  },
+  "identity": {
+    "substitutions": [],
+    "undecided": {}
+  },
+  "normalizations": [
+    "The workspace {ws} is {home}\\ws and {profile} is {home}\\profile. {home} replaces the run directory in Windows paths. {dummyKey}, {mockPort}, {proxyPort} and {wtSession} replace the credential, loopback ports and WT_SESSION value.",
+    "Rows and columns count from zero.",
+    "All offsets in ms from COMPOSER. keyMs uses the three input writes. cycleMs uses the three snapshots. Transition pairs are the last and first step screens bracketing each change, including sleep steps. resolutionMs is their spacing.",
+    "AfterKey intervals use the third input write. clearAfterKeyStepMs instead counts from the end of key-st3, the first late screen showing the notice. A late onset is bounded below by that write. visibleMs subtracts the latest possible onset from the last visible sample and the earliest possible onset from the first blank sample. Times are observations."
+  ],
+  "coverage": "Three runs per case. All six agree on the cycle, eventual notice, expiration, exit code and absence of requests. Early runs 1 and 2 do not resolve onset versus suffix loss. No exact redraw time or duration established from these samples."
+}

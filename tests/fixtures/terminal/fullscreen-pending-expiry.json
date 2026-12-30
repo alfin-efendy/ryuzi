@@ -1,0 +1,88 @@
+{
+  "case": "fullscreen-pending-expiry",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "325ce115-577a-4221-b1f8-1dc7e26da03f",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the environment of fixtures/terminal/forced-kill-second-strike.json: every directory of a run lies under one probe root on another drive than the account's home, and neither that root nor any ancestor holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; the probe script checked this before each run",
+    "every launch runs at 120x40 under cmd.exe after 45 marker lines (shell-line-1 to shell-line-45)",
+    "launch 1 is a fresh profile's first run: onboarding completed, the workspace trusted, Ctrl+C twice. Before launch 2, the probe script rewrites the profile's .claude.json, which then has no fullscreen* key, to add the seed of the case below. Launch 2 waits for its first frame, about 1.5 s more, then Ctrl+C twice",
+    "each seeded fullscreenBootPending entry is {startedAt, version, host, platform} with startedAt set the stated age before the seed and version '{version}' (the running version). A dead process is launch 1's comparator process, which has exited; a live process is launch 2's loopback mock provider, which runs for the whole launch. The same host and platform are those launch 1 wrote in its own entry; the other host is a made-up name",
+    "two runs per case, each in its own fresh profile"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "cases": [
+    {
+      "name": "dead process, same host, 11 minutes old",
+      "seed": { "fullscreenBootPending": { "{deadPid}": { "startedAt": "{now − 11 min}", "host": "{host}" } } },
+      "expect": {
+        "renderer": "classic, inline on the main screen after the shell lines; no alternate screen and no mouse reporting",
+        "notice": {
+          "stream": "stderr, before the first frame",
+          "rows": [
+            "{productName}'s fullscreen renderer didn't finish starting last time on this machine, so this launch is using the classic",
+            "renderer. It will try fullscreen again next launch; /tui classic keeps the classic renderer."
+          ]
+        },
+        "frame": ["{logo} {productName} v{version}", "{logo} {activeModelLabel} · {billingLabel}", "{logo} {workspace}", "", "", "{ruleFullWidth}", "❯ ", "{ruleFullWidth}", "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents{pad}◐ medium · /effort"],
+        "profileByFirstFrame": { "fullscreenBootPending": "removed", "fullscreenBootStrikes": { "count": 1, "version": "{version}" } },
+        "exit": "Ctrl+C twice exits 0; the frame stays on the main screen with the footer '  Press Ctrl-C again to exit{pad}◐ medium · /effort' and the cursor visible at row 39, column 0. fullscreenBootStrikes {count: 1} remains in .claude.json"
+      },
+      "note": "an entry older than 10 minutes still counts as a strike when its process is gone: the age limit does not remove it first"
+    },
+    {
+      "name": "dead process, same host, 31 days old",
+      "seed": { "fullscreenBootPending": { "{deadPid}": { "startedAt": "{now − 31 days}", "host": "{host}" } } },
+      "expect": "as the 11-minute case: the notice, the classic renderer and one strike"
+    },
+    {
+      "name": "live process, same host, 11 minutes old",
+      "seed": { "fullscreenBootPending": { "{alivePid}": { "startedAt": "{now − 11 min}", "host": "{host}" } } },
+      "expect": {
+        "renderer": "fullscreen: alternate screen and mouse 1000, 1002, 1003 and 1006 from the first frame",
+        "notice": "none",
+        "profileByFirstFrame": { "fullscreenBootPending": { "{pid}": "this launch's own entry only; the seeded entry is removed" }, "fullscreenBootStrikes": "absent" },
+        "exit": "Ctrl+C twice exits 0 with the terminal restored as in fixtures/terminal/exit-paths.json restoredTerminal; no fullscreen* key remains in .claude.json"
+      }
+    },
+    {
+      "name": "mixed: live process 9 minutes old, and two dead entries of another host 31 and 29 days old",
+      "seed": {
+        "fullscreenBootPending": {
+          "{alivePid}": { "startedAt": "{now − 9 min}", "host": "{host}" },
+          "{deadPid}": { "startedAt": "{now − 31 days}", "host": "{otherHost}" },
+          "{deadPid + 4}": { "startedAt": "{now − 29 days}", "host": "{otherHost}" }
+        }
+      },
+      "expect": {
+        "renderer": "fullscreen, as the previous case",
+        "notice": "none",
+        "profileByFirstFrame": { "fullscreenBootPending": "the live 9-minute entry, the 29-day entry of the other host and this launch's own entry; the 31-day entry of the other host is removed", "fullscreenBootStrikes": "absent" },
+        "exit": "exits 0 as the previous case. The exit write removes only this launch's own entry; the live 9-minute entry and the 29-day entry of the other host remain"
+      },
+      "note": "the 29-day entry of the other host was not counted as a strike. Whether its process id was in use on this machine was not checked; by the static reading, entries of another host are never checked for a live process"
+    },
+    {
+      "name": "fullscreen turned off 31 days ago",
+      "seed": { "fullscreenAutoDisabled": { "version": "{version}", "at": "{now − 31 days}", "strikes": 2 } },
+      "expect": {
+        "renderer": "classic, as the strike cases",
+        "notice": "none: the first frame follows the shell lines directly",
+        "profile": { "fullscreenAutoDisabled": "unchanged at the first frame and after exit" },
+        "exit": "as the strike cases"
+      }
+    }
+  ],
+  "summary": "a pending entry of this host whose process is gone is a strike whatever its age (11 minutes and 31 days measured). An entry of this host whose process is alive is removed without a strike when older than 10 minutes (11 measured) and kept when younger (9 measured). An entry of another host is removed when older than 30 days (31 measured) and kept when younger (29 measured). fullscreenAutoDisabled is not aged out: at 31 days the classic renderer is still chosen, silently. fullscreenBootStrikes has no time field, so a strike itself cannot age",
+  "staticReading": "the boot check first drops entries of this host whose process is alive and that are older than 10 minutes, and entries of another host or platform older than 30 days; it then counts the remaining entries of this host whose process is gone, for the running version, as strikes. Strikes and fullscreenAutoDisabled are kept until a launch turns healthy, '/tui fullscreen' is run, or the version changes (fixtures/terminal/forced-kill-second-strike.json)",
+  "observed": "not compared: launch 2 exited 3.67-3.76 s after start. Seeding happened between launch 1's exit and launch 2's start",
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/forced-kill-second-strike.json. {deadPid} and {alivePid} are the process ids described in the conditions, {otherHost} a host name other than this machine's, {now − X} a millisecond epoch time X before the seed.",
+    "Row numbers of the classic frame depend on the shell output above it; the order and content of the rows are compared. Timing and byte sequences are not compared. The session files are transient (ADR 0015) and are not listed."
+  ],
+  "coverage": "Two runs per case, each in a separate fresh profile, agreed on the renderer, the notice, the frame rows, the exit code and the fullscreen* keys of .claude.json at the first frame and after exit. The ages were measured on either side of each limit only (9 and 11 minutes, 29 and 31 days), not at the limits themselves. A dead entry of this host with another platform or version, a live process whose id was reused by another program, and the 30-day rule for another platform on this host were not measured. No launch 2 sent a model request (the mock logs are empty), and only launch 1 reached the proxy, as in fixtures/terminal/first-run-120x40.json. What each run left: the profile's .claude.json (with the keys stated above), settings.json, one backup and an empty sessions/; an empty claude/ in the temporary directory; home and workspace unchanged."
+}

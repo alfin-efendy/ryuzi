@@ -1,0 +1,203 @@
+{
+  "case": "api-key-approval-relaunch-120x40",
+  "family": "F04",
+  "status": "characterized",
+  "evidenceId": "7f4469cd-9096-4a6a-b63e-a61f2a34e6ca",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "fresh profile, home, app data, temporary and workspace directories per run under a probe root outside the account's home directory; the home directory is the workspace's parent; no directory between the probe root and the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git",
+    "nothing is seeded: launch 1 is a first run (no .claude.json, no settings.json, workspace never trusted)",
+    "environment built from scratch: minimal PATH without git, WT_SESSION, NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19140, NO_PROXY=127.0.0.1,localhost",
+    "ANTHROPIC_API_KEY is a fresh random dummy of the form sk-ant-api03-{hex80}-{tag} (105 characters); ANTHROPIC_BASE_URL points at the loopback mock provider, which answers 'Mock reply.'",
+    "the first run's start-up reachability checks need an answer (first-run-120x40.json, negative path). A loopback guard held 127.0.0.1:19140 for the whole batch: it answered CONNECT to api.anthropic.com:443 and platform.claude.com:443 with 200, terminated TLS with a leaf issued by a probe CA that only the comparator trusted (NODE_EXTRA_CA_CERTS, set in both launches), answered GET /api/hello and GET /v1/oauth/hello with 200 'ok', answered every other request 403 and forwarded nothing",
+    "two launches per run, one after the other, with the same directories and mock. Launch 2 keeps the key ('same'), gets a new dummy key of the same form ('changed') or has no ANTHROPIC_API_KEY ('removed')",
+    "the comparator's TCP endpoints were sampled every 25 ms; Windows Credential Manager target names (names only) were compared before and after each launch"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "The first run asks 'Do you want to use this API key?' once per key: the answer is stored as the key's last 20 characters under customApiKeyResponses.approved or .rejected in .claude.json, and the key itself is never written. A key that is in either list is not asked about again; a changed key is asked about again, at start, in every later launch until answered. An approved environment key is sent as x-api-key on every request. A declined first-run key leads to the login-method list, which cannot be left offline except by Ctrl+C, so the onboarding stays incomplete and restarts at the theme step on the next launch. After onboarding, a declined or removed key leaves no credential: a prompt shows 'Not logged in · Please run /login' and no request is made.",
+  "launch1": {
+    "yes": {
+      "steps": [
+        { "input": "start", "rows": "theme picker as in the first step of first-run-120x40.json" },
+        {
+          "input": { "keys": ["Enter"] },
+          "rows": {
+            "18": "{ruleFullWidth}",
+            "19": "  Detected a custom API key in your environment",
+            "21": "  ANTHROPIC_API_KEY: sk-ant-...{keyTail20}",
+            "23": "  Do you want to use this API key?",
+            "25": "    Yes",
+            "26": "  ❯ No (recommended)",
+            "28": "  Enter to confirm · Esc to cancel"
+          },
+          "files": { "profile": ["added settings.json ({\"theme\": \"auto\"}, LF)"] },
+          "note": "the welcome art stays in rows 0-15; 'No (recommended)' is focused"
+        },
+        { "input": { "keys": ["Up"] }, "rows": { "25": "  ❯ Yes", "26": "    No (recommended)" } },
+        {
+          "input": { "keys": ["Enter"] },
+          "rows": "Security notes as in first-run-120x40.json",
+          "files": { "profile": ["modified .claude.json: customApiKeyResponses {\"approved\": [\"{keyTail20}\"], \"rejected\": []}"] }
+        },
+        { "input": { "keys": ["Enter"] }, "rows": "the trust dialog as in first-run-120x40.json" },
+        { "input": { "keys": ["Down", "Enter"] }, "rows": "the composer as in first-run-120x40.json, header '{logo} Opus 5.5 · {billingLabel}'", "files": { "profile": ["modified .claude.json: hasCompletedOnboarding true, lastOnboardingVersion {version}, the workspace trusted"] } },
+        {
+          "input": { "text": "Reply with one line.", "then": ["Enter"] },
+          "rows": { "10": "❯ Reply with one line.", "12": "● Mock reply.", "14": "✻ {verb} for {seconds}s · done {clock}" },
+          "requests": [
+            { "model": "claude-haiku-5-5", "tools": 0, "purpose": "session naming", "xApiKey": "the environment key (same length and value)" },
+            { "model": "claude-opus-5-5", "tools": 15, "purpose": "the turn", "xApiKey": "the environment key", "authorization": null }
+          ]
+        },
+        { "input": { "keys": ["Ctrl+C", "Ctrl+C"] }, "exitCode": 0, "afterExit": "'Resume this session with:' and '{command} --resume {sessionId}'" }
+      ],
+      "proxyRequests": "the two reachability checks only: CONNECT api.anthropic.com:443 and CONNECT platform.claude.com:443, with GET /api/hello and GET /v1/oauth/hello inside, at start"
+    },
+    "no": {
+      "steps": [
+        { "input": "start", "rows": "theme picker as in first-run-120x40.json" },
+        { "input": { "keys": ["Enter"] }, "rows": "the approval dialog as in case 'yes'", "files": { "profile": ["added settings.json ({\"theme\": \"auto\"})"] } },
+        {
+          "input": { "keys": ["Enter"] },
+          "rows": {
+            "0": "Welcome to {productName} v{version}",
+            "17": " {productName} can be used with your Claude subscription or billed based on API usage through your Console account.",
+            "19": " Select login method:",
+            "21": " ❯ 1. Claude account with subscription · Individual, Team, or Enterprise",
+            "22": "   2. Anthropic Console account · API usage billing",
+            "23": "   3. 3rd-party platform · Bedrock, Microsoft Foundry, Google Vertex AI"
+          },
+          "files": { "profile": ["modified .claude.json: customApiKeyResponses {\"approved\": [], \"rejected\": [\"{keyTail20}\"]}"] },
+          "note": "Enter on the focused 'No (recommended)' declines. The login-method list of the onboarding follows at once, with the welcome art above; it shows no 'continue without logging in' hint"
+        },
+        { "input": { "keys": ["Esc"] }, "rows": "unchanged", "note": "Esc does not leave the list" },
+        { "input": { "keys": ["Ctrl+C"] }, "rows": { "25": " Press Ctrl-C again to exit" }, "note": "the hint was gone again 0.8 s later (a second Ctrl+C sent 1.7 s after the first started over in the pilot)" },
+        {
+          "input": { "keys": ["Ctrl+C"] },
+          "exitCode": 1,
+          "afterExit": "the main screen is blank and the cursor is visible at row 0, column 0; nothing is printed",
+          "files": { "profile": ["modified .claude.json", "removed sessions/{pid}.key"] }
+        }
+      ],
+      "requests": [],
+      "claudeJsonAfter": "firstStartTime, firstStartVersion, machineID, userID, opusProMigrationComplete, seenNotifications, hasResetAutoModeOptInForDefaultOffer, migrationVersion and customApiKeyResponses; no hasCompletedOnboarding and no projects entry",
+      "profileAfter": [".claude.json", "backups/", "backups/.claude.json.backup.{epochMs}", "sessions/", "settings.json"],
+      "proxyRequests": "the two reachability checks only, as in case 'yes'"
+    }
+  },
+  "relaunch": [
+    {
+      "name": "yes, same key",
+      "asksAgain": false,
+      "steps": "the composer from the first frame (header '{logo} Opus 5.5 · {billingLabel}', start-up notice '{padTo118}◐ medium · /effort'); one prompt answered 'Mock reply.'; Ctrl+C twice, exit 0",
+      "requests": "claude-haiku-5-5 (session naming) and claude-opus-5-5, both with x-api-key equal to the launch-1 key",
+      "files": "customApiKeyResponses unchanged; the profile gains only the new transcript",
+      "proxyRequests": 0
+    },
+    {
+      "name": "yes, changed key",
+      "asksAgain": true,
+      "steps": [
+        {
+          "input": "start",
+          "rows": {
+            "1": "{ruleFullWidth}",
+            "2": "  Detected a custom API key in your environment",
+            "4": "  ANTHROPIC_API_KEY: sk-ant-...{newKeyTail20}",
+            "6": "  Do you want to use this API key?",
+            "8": "    Yes",
+            "9": "  ❯ No (recommended)",
+            "11": "  Enter to confirm · Esc to cancel"
+          },
+          "note": "the dialog is drawn from row 1 with no welcome art, before the composer"
+        },
+        { "input": { "keys": ["Up", "Enter"] }, "rows": "the composer as in 'yes, same key'", "files": { "profile": ["modified .claude.json: approved [\"{keyTail20}\", \"{newKeyTail20}\"], rejected []"] } },
+        { "input": { "text": "Reply with one line.", "then": ["Enter"] }, "requests": "claude-haiku-5-5 and claude-opus-5-5, both with x-api-key equal to the new key" }
+      ],
+      "exitCode": 0
+    },
+    {
+      "name": "yes, changed key declined",
+      "asksAgain": true,
+      "steps": [
+        { "input": "start", "rows": "the dialog of 'yes, changed key'" },
+        { "input": { "keys": ["Enter"] }, "rows": "the composer", "files": { "profile": ["modified .claude.json: approved [\"{keyTail20}\"], rejected [\"{newKeyTail20}\"]"] } },
+        {
+          "input": { "text": "Reply with one line.", "then": ["Enter"] },
+          "rows": {
+            "6": "❯ Reply with one line.",
+            "7": "  ⎿  Not logged in · Please run /login",
+            "8": "     ANTHROPIC_API_KEY not used here · turn on \"Use custom API key\" in /config",
+            "37": "❯ Once fixed, resend your message"
+          },
+          "requests": [],
+          "note": "no request is made; the old approved key is not used, because only the environment key is a candidate"
+        }
+      ],
+      "exitCode": 0
+    },
+    {
+      "name": "yes, key removed",
+      "asksAgain": false,
+      "steps": [
+        { "input": "start", "rows": "the composer; the header still reads '{logo} Opus 5.5 · {billingLabel}'" },
+        {
+          "input": { "text": "Reply with one line.", "then": ["Enter"] },
+          "rows": { "6": "❯ Reply with one line.", "7": "  ⎿  Not logged in · Please run /login", "37": "❯ Once fixed, resend your message" },
+          "requests": []
+        }
+      ],
+      "exitCode": 0,
+      "files": "customApiKeyResponses unchanged (the old tail stays approved)"
+    },
+    {
+      "name": "no, same key",
+      "asksAgain": false,
+      "steps": "the onboarding restarts: the theme picker (Auto checked), Enter, then the login-method list at once with no approval dialog; Esc changes nothing; Ctrl+C twice, exit 1",
+      "files": "customApiKeyResponses unchanged; settings.json not rewritten",
+      "requests": [],
+      "proxyRequests": "the two reachability checks again"
+    },
+    {
+      "name": "no, changed key",
+      "asksAgain": true,
+      "steps": "the theme picker, Enter, then the approval dialog in the onboarding layout of launch 1 with the new key's tail; Enter (No) gives the login-method list; Ctrl+C twice, exit 1",
+      "files": "customApiKeyResponses {\"approved\": [], \"rejected\": [\"{keyTail20}\", \"{newKeyTail20}\"]}",
+      "requests": []
+    },
+    {
+      "name": "no, key removed",
+      "asksAgain": false,
+      "steps": "the theme picker, Enter, then the login-method list with no dialog; Ctrl+C twice, exit 1",
+      "files": "customApiKeyResponses unchanged",
+      "requests": []
+    }
+  ],
+  "expected": {
+    "keyWritten": "never: only the last 20 characters of each key answered, under customApiKeyResponses.approved or .rejected in .claude.json; settings.json holds only the theme",
+    "credentialStore": "no Windows Credential Manager target added or removed in any launch",
+    "nonLoopbackConnections": 0,
+    "proxyRequests": "only the two reachability checks, in every launch that runs the onboarding (launch 1, and launch 2 of the 'no' cases); none in a launch after completed onboarding",
+    "workspace": "unchanged (empty)"
+  },
+  "negativePath": "Declining: at the first run the onboarding cannot complete without a login; after onboarding the session starts with no credential and a prompt is refused locally with 'Not logged in · Please run /login'. Removing the key gives the same refusal without the 'not used here' line.",
+  "unsafeInput": "Enter, Space or a digit on the login-method list starts a sign-in flow that opens the system browser (pilot, recorded under pilot-no in the evidence). The fixture's driver never sends them there; Ryuzi's checks of this fixture must not either.",
+  "staticOnly": "The dialog is shown when ANTHROPIC_API_KEY is set, the provider is first-party and the key's last 20 characters (after trimming) are in neither list. During onboarding it is a step after the theme; after onboarding it is a start-up dialog. Approving skips the onboarding's login step. In interactive mode an environment key is used only when its tail is approved.",
+  "multiProvider": "ADR 0002 binds credentials to the user and ADR 0010 covers rejected prompts and consent. The comparator's consent is per key tail and per profile, and a declined key blocks the first run behind its own account login. Ryuzi's environment-key consent and its per-Provider login are not prescribed by this record.",
+  "identity": {
+    "substitute": ["{productName}", "{version}", "{command}", "{logo}"],
+    "undecided": {
+      "loginMethods": "the three login methods are the comparator's account types and clouds",
+      "settingsKeys": "customApiKeyResponses is the comparator's profile key (ADR 0004 for Ryuzi's layout)"
+    }
+  },
+  "normalizations": [
+    "{keyTail20} and {newKeyTail20} are the last 20 characters of the launch-1 and launch-2 keys; key values are never recorded, only their length, form and which supplied key a request carried.",
+    "Rows not listed are blank or as in the referenced fixture; trailing spaces are ignored. {ruleFullWidth}, {padTo118}, {logo}, {billingLabel} as in first-run-120x40.json.",
+    "Row 35, the footer suffix ' · ← for agents', the boot write and .claude.json backups follow timedEffects in fixtures/discovery/slash-menu-120x40.json and are left out of file lists."
+  ],
+  "coverage": "Each of the seven cases ran twice in separate fresh directories (case 'no, same key' three times: run 1 was a pilot whose second Ctrl+C came too late, so the harness ended it; runs 2 and 3 are compared). The compared runs agreed on every captured screen, cursor visibility, exit status, file change, settings bytes, listing, approval list and request shape after the timed normalizations. A separate pilot (pilot-no) selected the first login method by mistake; see unsafeInput and the F04 ticket. Apart from that pilot, no launch connected beyond loopback, and no launch added or removed a credential target."
+}

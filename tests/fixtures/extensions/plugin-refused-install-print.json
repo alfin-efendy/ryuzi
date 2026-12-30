@@ -1,0 +1,322 @@
+{
+  "case": "plugin-refused-install-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "d46a3e6d-de23-4544-a664-986597f0635e",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Inside a command sandbox. No keys, -p or --model.",
+    "Each run starts in {ws} with its own home, profile, workspace, AppData and temp directories. Launches within a run share them. HOME and USERPROFILE are {home}, APPDATA and LOCALAPPDATA are {home}\\AppData\\Roaming and {home}\\AppData\\Local, and TEMP and TMP are {home}\\temp. PATH contains system32, Windows, Wbem and WindowsPowerShell in that order. The mock Provider is on loopback and the proxy points to a closed loopback port.",
+    "The initial .claude.json backup has only projects[\"{wsFwd}\"].hasTrustDialogAccepted set to true. No known marketplace, installed record or cache at the initial snapshot.",
+    "Each run seeds the project settings in {ws}\\.claude\\settings.json in the order shown. The add leaves them intact. Only the named entry is installed.",
+    "provider.args lists case-supplied options. The mock command line was not captured. The title fallback ok was unused. No replies were queued and no request was recorded."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [],
+    "reply": "ok",
+    "queue": []
+  },
+  "contributions": {
+    "userSettings": "{\r\n  \"disableAutoMode\": \"disable\"\r\n}",
+    "{home}/refusal-market/.claude-plugin/marketplace.json": "{\n  \"name\": \"refusal-market\",\n  \"owner\": {\n    \"name\": \"Probe\"\n  },\n  \"plugins\": [\n    {\n      \"name\": \"missing\",\n      \"source\": \"./plugins/missing\"\n    },\n    {\n      \"name\": \"file\",\n      \"source\": \"./plugins/file\"\n    },\n    {\n      \"name\": \"outside\",\n      \"source\": \"../outside\"\n    }\n  ]\n}",
+    "{home}/refusal-market/plugins/file": "PLUGIN_FILE_SOURCE\n",
+    "{home}/outside/.claude-plugin/plugin.json": "{\n  \"name\": \"outside\",\n  \"version\": \"1.0.0\"\n}",
+    "{home}/refusal-market/plugins/missing": "absent"
+  },
+  "argv": [
+    "plugin",
+    "marketplace",
+    "add",
+    "{home}\\refusal-market"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "plugin-refused-install-missing",
+      "projectSettings": "{\n  \"theme\": \"dark\",\n  \"extraKnownMarketplaces\": {}\n}",
+      "prep": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "{home}\\refusal-market"
+          ],
+          "stdoutUtf8": "As in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/0/stdoutUtf8 with refusal-market in place of c10-market.",
+          "stdoutBytes": 100,
+          "stdoutLineLengths": [
+            95
+          ],
+          "stderrBytes": 0,
+          "stderrUtf8": "",
+          "exitCode": 0
+        }
+      ],
+      "argv": [
+        "plugin",
+        "install",
+        "missing@refusal-market",
+        "--scope",
+        "project"
+      ],
+      "expect": {
+        "stdoutUtf8": "As in fixtures/extensions/plugin-marketplace-entry-paths-print.json#/expected/outside/stdoutUtf8 for missing@refusal-market.",
+        "stdoutBytes": 46,
+        "stdoutLineLengths": [
+          45
+        ],
+        "stderrUtf8": "As in fixtures/extensions/plugin-marketplace-entry-paths-print.json#/expected/missing/stderrUtf8 with operand missing@refusal-market and source path {home}\\refusal-market\\plugins\\missing (no trailing separator).",
+        "stderrBytes": 194,
+        "stderr": {
+          "line": 1,
+          "length": 192
+        },
+        "exitCode": 1,
+        "files": {
+          "settings": "{ws}\\.claude\\settings.json",
+          "before": {
+            "root": [
+              "theme",
+              "extraKnownMarketplaces"
+            ]
+          },
+          "after": {
+            "root": [
+              "enabledPlugins",
+              "extraKnownMarketplaces",
+              "theme"
+            ]
+          },
+          "profile": "As in fixtures/extensions/plugin-marketplace-entry-paths-print.json#/cases/2/variants/0/expect for the registry and cache (fixtures/extensions/plugin-marketplace-entry-paths-print.json#/expected/missing/profile).",
+          "enabledPlugins": "As in fixtures/extensions/plugin-marketplace-entry-paths-print.json#/expected/projectFailure/projectSettings for this member only."
+        }
+      }
+    },
+    {
+      "name": "plugin-refused-install-file",
+      "projectSettings": "{\n  \"theme\": \"dark\",\n  \"extraKnownMarketplaces\": {}\n}",
+      "prep": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "{home}\\refusal-market"
+          ],
+          "stdoutUtf8": "As in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/0/stdoutUtf8 with refusal-market in place of c10-market.",
+          "stdoutBytes": 100,
+          "stdoutLineLengths": [
+            95
+          ],
+          "stderrBytes": 0,
+          "stderrUtf8": "",
+          "exitCode": 0
+        }
+      ],
+      "argv": [
+        "plugin",
+        "install",
+        "file@refusal-market",
+        "--scope",
+        "project"
+      ],
+      "expect": {
+        "stdoutUtf8": "As in fixtures/extensions/plugin-marketplace-entry-paths-print.json#/expected/outside/stdoutUtf8 for file@refusal-market.",
+        "stdoutBytes": 43,
+        "stdoutLineLengths": [
+          42
+        ],
+        "stderrUtf8": "As in fixtures/extensions/plugin-marketplace-entry-paths-print.json#/expected/file/stderrUtf8 with operand file@refusal-market and source path {home}\\refusal-market\\plugins\\file (no trailing separator).",
+        "stderrBytes": 193,
+        "stderr": {
+          "line": 1,
+          "length": 191
+        },
+        "exitCode": 1,
+        "files": {
+          "settings": "{ws}\\.claude\\settings.json",
+          "before": {
+            "root": [
+              "theme",
+              "extraKnownMarketplaces"
+            ]
+          },
+          "after": {
+            "root": [
+              "enabledPlugins",
+              "extraKnownMarketplaces",
+              "theme"
+            ]
+          },
+          "profile": "As in fixtures/extensions/plugin-marketplace-entry-paths-print.json#/cases/2/variants/1/expect for the registry and cache (fixtures/extensions/plugin-marketplace-entry-paths-print.json#/expected/file/profile).",
+          "enabledPlugins": "As in fixtures/extensions/plugin-marketplace-entry-paths-print.json#/expected/projectFailure/projectSettings for this member only."
+        }
+      }
+    },
+    {
+      "name": "plugin-refused-install-outside",
+      "projectSettings": "{\n  \"theme\": \"dark\",\n  \"extraKnownMarketplaces\": {}\n}",
+      "prep": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "{home}\\refusal-market"
+          ],
+          "stdoutUtf8": "As in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/0/stdoutUtf8 with refusal-market in place of c10-market.",
+          "stdoutBytes": 100,
+          "stdoutLineLengths": [
+            95
+          ],
+          "stderrBytes": 0,
+          "stderrUtf8": "",
+          "exitCode": 0
+        }
+      ],
+      "argv": [
+        "plugin",
+        "install",
+        "outside@refusal-market",
+        "--scope",
+        "project"
+      ],
+      "expect": {
+        "stdoutUtf8": "As in fixtures/extensions/plugin-marketplace-entry-paths-print.json#/expected/outside/stdoutUtf8 for outside@refusal-market.",
+        "stdoutBytes": 46,
+        "stdoutLineLengths": [
+          45
+        ],
+        "stderrUtf8": "As in fixtures/extensions/plugin-install-entry-refusals-print.json#/cases/2/expect/stderrUtf8 with operand outside@refusal-market.",
+        "stderrBytes": 143,
+        "stderr": {
+          "line": 1,
+          "length": 141
+        },
+        "exitCode": 1,
+        "files": {
+          "settings": "{ws}\\.claude\\settings.json",
+          "before": {
+            "root": [
+              "theme",
+              "extraKnownMarketplaces"
+            ]
+          },
+          "after": {
+            "root": [
+              "enabledPlugins",
+              "extraKnownMarketplaces",
+              "theme"
+            ]
+          },
+          "enabledPlugins": {},
+          "installedPlugins": "absent",
+          "cache": "empty"
+        }
+      }
+    },
+    {
+      "name": "plugin-refused-install-missing-badmodel",
+      "projectSettings": "{\n  \"theme\": \"dark\",\n  \"extraKnownMarketplaces\": {},\n  \"model\": 42\n}",
+      "prep": [
+        {
+          "argv": [
+            "plugin",
+            "marketplace",
+            "add",
+            "{home}\\refusal-market"
+          ],
+          "stdoutUtf8": "As in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/0/stdoutUtf8 with refusal-market in place of c10-market.",
+          "stdoutBytes": 100,
+          "stdoutLineLengths": [
+            95
+          ],
+          "stderrBytes": 0,
+          "stderrUtf8": "",
+          "exitCode": 0
+        }
+      ],
+      "argv": [
+        "plugin",
+        "install",
+        "missing@refusal-market",
+        "--scope",
+        "project"
+      ],
+      "expect": {
+        "stdoutUtf8": "As in fixtures/extensions/plugin-marketplace-entry-paths-print.json#/expected/outside/stdoutUtf8 for missing@refusal-market.",
+        "stdoutBytes": 46,
+        "stdoutLineLengths": [
+          45
+        ],
+        "stderrUtf8": "As in fixtures/extensions/plugin-marketplace-entry-paths-print.json#/expected/missing/stderrUtf8 with operand missing@refusal-market and source path {home}\\refusal-market\\plugins\\missing (no trailing separator).",
+        "stderrBytes": 203,
+        "stderr": {
+          "line": 1,
+          "length": 201
+        },
+        "exitCode": 1,
+        "files": {
+          "settings": "{ws}\\.claude\\settings.json",
+          "before": {
+            "root": [
+              "theme",
+              "extraKnownMarketplaces",
+              "model"
+            ]
+          },
+          "after": {
+            "root": [
+              "theme",
+              "extraKnownMarketplaces",
+              "model",
+              "enabledPlugins"
+            ]
+          },
+          "enabledPlugins": {},
+          "installedPlugins": "absent",
+          "cache": "empty"
+        }
+      }
+    }
+  ],
+  "expected": {
+    "files": "The project file keeps theme and extraKnownMarketplaces and, when present, model. The write uses two spaces, LF and a final LF. No settings warning appears on either stream.",
+    "requests": [],
+    "network": "No non-loopback endpoint was recorded.",
+    "processes": "No leftover process was recorded."
+  },
+  "identity": {
+    "substitutions": {
+      "pluginFiles": ".claude-plugin/ and the profile plugins/ layout follow ADR 0046.",
+      "profile": ".claude.json, CLAUDE_CONFIG_DIR and CLAUDE_CODE_* follow ADR 0004.",
+      "projectSettingsPath": ".claude/settings.json and .claude/settings.local.json follow ADR 0005."
+    },
+    "provider": "ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL are captured environment names."
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} is {home}\\ws and {profileDir} is {home}\\profile. {wsFwd} is the workspace with forward slashes. File labels use / and decoded Windows paths use backslashes.",
+    "{dummyKey} replaces the API key. {mockPort} and {proxyPort} replace the loopback ports. {sshStub} replaces the shell and SSH stub paths in GIT_SSH_COMMAND.",
+    "Stream byte counts include the final LF. Lines start at 1. Line lengths and half-open offsets count Unicode characters before path substitution, excluding LF. Array indices start at 0."
+  ],
+  "coverage": "f10/R58. One run each for missing, file, outside and missing-badmodel. All four adds exited 0 and all four installs exited 1. No repeated variant or subsequent load."
+}

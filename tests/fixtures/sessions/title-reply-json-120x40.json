@@ -1,0 +1,143 @@
+{
+  "case": "title-reply-json-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "aaba3111-b519-44a3-ad03-3ff3d01d572e",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself; the last step is print mode with all three standard streams piped",
+  "conditions": [
+    "the conditions of resume-picker-and-continue-120x40.json: fresh seeded profile, trusted empty workspaces ws-a and ws-b",
+    "one loopback mock for both launches: claude-opus-5-5 requests get 'Alpha reply.'; any other request, which here is the session-title request to claude-haiku-5-5, gets the text {\"title\": \"Alpha JSON title\"}",
+    "launch 1: 'Alpha topic.' and Enter, a snapshot 3 s after the reply, then Ctrl+C twice. Launch 2: --resume, then Esc in the picker",
+    "step 3 is print mode in ws-a with its own mock answering 'Print reply.'"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1"
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "A session-title reply that is valid JSON with a title field becomes the session's AI title: it is stored as ai-title records, shown as the terminal title and as the session's name in the resume picker, and matched by --resume <title> in print mode. It is not shown in the transcript or the exit hint.",
+  "launches": [
+    {
+      "n": 1,
+      "label": "create-alpha",
+      "workingDirectory": "ws-a",
+      "argv": [],
+      "steps": [
+        {
+          "input": { "text": "Alpha topic.", "keys": ["Enter"], "waitFor": "Alpha reply." },
+          "rows": { "10": "❯ Alpha topic.", "12": "● Alpha reply.", "14": "✻ {verb} for 0s · done {clock}" },
+          "terminalTitle": "✳ Alpha JSON title",
+          "note": "the terminal title had changed from '✳ {productName}' by the time the reply was drawn, in both runs; no row of the transcript shows the title",
+          "requests": [
+            "claude-haiku-5-5 session-title request, no tools: [user: '<session>\\nAlpha topic.\\n</session>\\n\\nWrite the title in the predominant language of the session …'], answered with {\"title\": \"Alpha JSON title\"}",
+            "claude-opus-5-5 with header S1: [user: reminder, 'Alpha topic.'], [system]"
+          ]
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true },
+          "exitCode": 0,
+          "mainScreenRows": { "1": "Resume this session with:", "2": "claude --resume {S1}" },
+          "sessionFile": {
+            "records": "32 or 33: the number of ai-title records before file-history-snapshot is a race (titleRecords)",
+            "titleRecords": "{\"type\":\"ai-title\",\"aiTitle\":\"Alpha JSON title\",\"sessionId\":\"{S1}\"} records, two or three in all. One is appended when the title reply arrives. The session metadata, written when the session file is first written and again at exit, repeats the title once it is known. So one or two come before file-history-snapshot, depending on whether the title reply lands after or before the file's first metadata write, and one follows last-prompt in every run",
+            "order": {
+              "beforeFileHistorySnapshot": {
+                "invariant": "mode, permission-mode, atis-latch and api-request-route in that order, with one or two ai-title records among them",
+                "observed": [
+                  ["mode", "permission-mode", "atis-latch", "api-request-route", "ai-title"],
+                  ["ai-title", "ai-title", "mode", "permission-mode", "atis-latch", "api-request-route"]
+                ]
+              },
+              "then": ["file-history-snapshot", "user 'Alpha topic.'", "ten attachments", "api-request-shape", "api-request-blob", "api-request-blob", "api-request", "assistant 'Alpha reply.'", "attachment prompt_snapshot", "system turn_duration", "last-prompt 'Alpha topic.'", "ai-title", "mode", "permission-mode", "atis-latch", "api-request-route", "cost-state", "cost-state"]
+            },
+            "observedCounts": "32 records, with one ai-title after api-request-route, in 15 of 16 runs: both runs of evidenceId, the two runs of remeasure round 1 and the nine of round 2, and the independent checks 86615ead-9db2-410a-9777-53315f6180dd (one run) and 8619d331-c16b-433e-9474-4c3595f32aa9 (aititle/run-1). 33 records, with two ai-title records before mode, in 1 run: 8619d331-c16b-433e-9474-4c3595f32aa9 aititle/run-2 (ai-title at indices 0, 1 and 26). In all 16 runs the mock received both requests and finished both answers within 2 ms of the first request, so the race lies inside the comparator",
+            "note": "no custom-title or agent-name record"
+          }
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "label": "resume-picker",
+      "workingDirectory": "ws-a",
+      "argv": ["--resume"],
+      "steps": [
+        {
+          "input": { "waitFor": "Resume session" },
+          "rows": {
+            "1": "{ruleFullWidth}",
+            "2": "  Resume session",
+            "4": "  ⌕ type to search",
+            "5": "    ws-a",
+            "7": "  ❯ Alpha JSON title",
+            "8": "    {age} · HEAD · {size}",
+            "10": "  Space to preview · Enter to resume · ctrl+a to show all projects · ctrl+b to only show current branch · ctrl+r to",
+            "11": "  rename · Esc to close"
+          },
+          "terminalTitle": "claude · resume",
+          "note": "the entry is named by the AI title instead of the last prompt (resume-picker-and-continue-120x40.json)"
+        },
+        {
+          "input": { "keys": ["Esc"], "waitExit": true },
+          "exitCode": 1
+        }
+      ]
+    },
+    {
+      "n": 3,
+      "label": "print-resume-ai-title",
+      "mode": "print, piped",
+      "workingDirectory": "ws-a",
+      "argv": ["--resume", "Alpha JSON title", "-p", "Print after title.", "--output-format", "json"],
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "sessionId": "S1",
+        "result": "'Print reply.', num_turns 1, total_cost_usd 0.0002997000000000001 (S1's running total, the title request's cost included)",
+        "requestMessages": "[user: reminder, 'Alpha topic.'], [system], [assistant: 'Alpha reply.'], [user: 'Print after title.'], [system: removalNotice, one text block]",
+        "removalNotice": "the fifth message, after the prompt: 'The following deferred tools are no longer available in this session. Do not search for them — ToolSearch will return no match:', the lines 'EnterPlanMode' and 'ExitPlanMode', a one-sentence note that this is ambient context, then 'The following agent types are no longer available:', the line '- claude-code-guide' and the same note. Launch 1's [system] message, resent here as the second message, names both tools and that agent type; the print run removes them and says so after the prompt. The notice is prose sent to the Provider, which Ryuzi words itself (ADR 0025)",
+        "requestTools": "the same 15 tools as launch 1's claude-opus-5-5 request, AskUserQuestion included (ADR 0025 records 14 tools, without AskUserQuestion, for print requests)",
+        "sessionFile": "S1.jsonl gains 12 records, so it holds 44 or 45 as launch 1 left 32 or 33: two queue-operation, api-request-route, user 'Print after title.' (parent: launch 1's turn_duration record), attachment deferred_tools_delta, attachment agent_listing_delta, api-request-blob (the removal notice), api-request, assistant 'Print reply.', last-prompt 'Print after title.', api-request-route, cost-state. No ai-title or custom-title record is added",
+        "files": {
+          "added": ["{profile}/plugins/store/cc-plugin-agents-md_builtin-{hash}.json"],
+          "modified": ["{profile}/projects/{projectKey}/{S1}.jsonl"],
+          "transient": "{temp}/claude/fswatch-probe-{hex}/probe is transient (ADR 0015) and left out of this list. It stays after exit only when the process exits before the probe settles: it stayed in all four runs of evidenceId and remeasure round 1, and in 7 of the 9 runs of round 2 (observed, not compared)"
+        },
+        "note": "print resume matches the AI title as print-resume-by-title.json matches a custom title"
+      }
+    }
+  ],
+  "static": "The title request asks for JSON with a title field (chunk-7sw1rd8g.js). The ai-title record type is stored as aiTitle, the last one winning (chunk-37jzrm2a.js, chunk-apeq4vjx.js). When the title reply arrives, the title is appended to the session file as an ai-title record and kept as the session's current AI title; the session metadata written when the file is first written (before any queued record) and again at exit includes an ai-title record whenever that title is known (chunk-apeq4vjx.js: saveAiGeneratedTitle, materializeSessionFile, planReAppendSessionMetadata). Print resume by title matches the custom title or, failing that, the AI title (chunk-jweyq8hm.js). The deferred_tools_delta and agent_listing_delta attachments are rendered as the 'no longer available' notices of launch 3 (chunk-apeq4vjx.js).",
+  "normalizations": [
+    "Substitute {S1}, {profile}, {projectKey}, {temp}, {hash}, {hex}, {mockPort}, the dummy key, {productName}, {clock}, {verb}, {age} and {size}.",
+    "Rows are 0-based. As in clear-and-export-120x40.json, the composer prompt is ❯ followed by a no-break space (U+00A0), the '⎿' result rows put a space and a no-break space after '⎿', and transcript rows use an ordinary space after ❯, ● and ✻. The composer's timed rows follow timedEffects of clear-and-export-120x40.json.",
+    "Session files are compared by role and by their uuid chains; records without a uuid are compared by kind and count, except the ai-title records before file-history-snapshot, which are counted (one or two) and not compared in place. The record totals follow from that count.",
+    ".claude.json backups follow timedEffects.backups in fixtures/discovery/slash-menu-120x40.json and are left out of file lists; transient files follow ADR 0015."
+  ],
+  "remeasure": [{
+    "round": 1,
+    "evidenceId": "cefc49ec-0cde-446c-ab67-84f10ef5b61c",
+    "reason": "an independent check of aaec9bda4906d8e073e5f5ae42d81caa7f0b455e (evidence 86615ead-9db2-410a-9777-53315f6180dd) found launch 3's requestMessages one message short: the request ends with a role-system message saying that the deferred tools EnterPlanMode and ExitPlanMode are no longer available. The runs of evidenceId hold it too; the first comparison left system messages out",
+    "conditions": [
+      "this fixture's scenario run twice more (aititle/run-1 and run-2 of this evidence) with the same steps and conditions, each run in a fresh profile, home, app data and temporary directory under another probe root, with the same checks of the probe root's ancestors, the comparator's pin before and after, the proxy variables at the node's assigned loopback port (a refusing logger listened and logged no connection), the git egress guard (the GIT_SSH_COMMAND stub logged nothing) and Credential Manager target names (none added or removed); the timed pseudo-console runs held the machine-wide serial lock"
+    ],
+    "result": "the two runs agreed with each other and with aititle/run-1 and run-2 of evidenceId on every compared value, with every request message compared, role system included: rows, terminal titles, exit codes, launch 1's records in order (32 in all four runs; round 2 states the count as a race), the picker row, the exit hint, the print result and cost, launch 3's five request messages, removal notice and 15 tool names, the 12 records it appends, and the file changes",
+    "timing": "observed, not compared: launch 1 exited 6576 and 6642 ms after launch, launch 2 2407 and 2438 ms, and the print step took 441 and 518 ms"
+  }, {
+    "round": 2,
+    "evidenceId": "7907b17a-cfb2-435b-a637-feae9ff305fd",
+    "reason": "an independent check of 65cefa80536c64371c6111a8766fde638f0268e9 (evidence 8619d331-c16b-433e-9474-4c3595f32aa9) found launch 1's record count and order to be a race stated as fixed values: its aititle/run-2 left 33 records, with ai-title at indices 0, 1 and 26, and 45 after the print step, which still appended 12. Its aititle/run-1 matched the earlier 32",
+    "conditions": [
+      "this fixture's scenario run nine more times (aititle/run-1 to run-9 of this evidence) with the same steps and conditions, each run in a fresh profile, home, app data and temporary directory under another probe root, with the same checks of the probe root's ancestors, the comparator's pin before and after, the proxy variables at the node's assigned loopback port (a refusing logger listened and logged no connection), the git egress guard (the GIT_SSH_COMMAND stub logged nothing) and Credential Manager target names (none added or removed); the timed pseudo-console runs held the machine-wide serial lock"
+    ],
+    "result": "the nine runs agreed with each other and with both runs of evidenceId and of round 1 on every compared value under this fixture's normalizations, every request message compared, role system included. All nine left 32 records in launch 1, with ai-title at indices 4 and 25, and the print step appended the same 12 records to reach 44. The 33-record layout was not reproduced; it rests on 8619d331-c16b-433e-9474-4c3595f32aa9 aititle/run-2 and on the static reading. The print step left the fswatch-probe directory in 7 of the 9 runs; in the other two it took 1081 and 855 ms, against 429 to 486 ms for the seven",
+    "timing": "observed, not compared: launch 1 exited 6520 to 7932 ms after launch, launch 2 2362 to 2502 ms, and the print step took 429 to 1081 ms (nine runs)"
+  }],
+  "coverage": "Two runs agreed on every compared value. Two more runs (remeasure round 1) agreed with them, request system messages included; they back the five request messages, the removal notice, the tool names, the session records and the file changes of launch 3. Nine more (round 2) agreed with all four; with the two independent checks they back the count of launch 1's records as a race, observed 15 times at 32 and once at 33. A title reply landing after the first user record, which a slower title reply would give, was not measured. A title reply that is JSON without a title field, a title in another language, a /rename after an AI title (which of custom and AI title wins on screen) and the title of a second prompt are not covered."
+}

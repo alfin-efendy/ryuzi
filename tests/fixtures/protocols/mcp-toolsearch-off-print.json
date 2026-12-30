@@ -1,0 +1,545 @@
+{
+  "case": "mcp-toolsearch-off-print",
+  "family": "F11",
+  "status": "characterized",
+  "evidenceId": "1d956e57-86f2-4bc2-8d6e-9f7910c5a222",
+  "platform": "Windows",
+  "host": "none: piped stdout and stderr",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "One run folder per case; one print launch per run. Each run starts with a fresh home ({root}), profile ({profile}), workspace ({ws}), app data and temporary folders. The working directory is {ws}; HOME and USERPROFILE are {root}; CLAUDE_CONFIG_DIR is {profile}; APPDATA and LOCALAPPDATA are {root}\\AppData\\Roaming and {root}\\AppData\\Local; TEMP and TMP are {root}\\temp.",
+    "The profile's .claude.json starts with projects[\"{wsForward}\"].hasTrustDialogAccepted true and no other entry. User settings in {profile}\\settings.json hold {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}; ts-deny-rule adds \"permissions\":{\"deny\":[\"ToolSearch\"]}.",
+    "The environment is built from a minimal Windows PATH and the home, profile, app-data and temporary variables above, with DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, HTTPS_PROXY and HTTP_PROXY pointing at http://127.0.0.1:{proxyPort} with NO_PROXY=127.0.0.1,localhost, ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}, ANTHROPIC_API_KEY={dummyKey}, GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND={sshGuard}. A case's own variable is listed under its environment.",
+    "Each run seeds {root}\\mcp_probe_ts.py (a copy of the probe server) and writes {ws}\\mcp-config.json. Each declared server is named in that file with command {python} and no env member; ts has args [\"-I\", \"{root}\\mcp_probe_ts.py\", \"{root}\\out\\mcp_ts.log\"] and tu has args [\"-I\", \"{root}\\mcp_probe_ts.py\", \"{root}\\out\\mcp_tu.log\"].",
+    "Two queue files, {root}\\out\\queue-1.sse and {root}\\out\\queue-2.sse, hold one six-event reply each in queue order, with output_tokens 5. The first queue holds one tool_use block for mcp__ts__echo; the second holds one text_delta 'Done.'. A request count in provider.scripts counts all requests from 1, including count_tokens.",
+    "The probe logs every JSON-RPC message with its time. Each server's startup methods and the discovery and initialize replies are as in fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json $.cases[1].expect.serverMethods and $.peerTranscript.lines[1,3]; this run's prompts/list and resources/list return empty arrays.",
+    "Each run's out/left holds workspace/ (mcp-config.json only) and profile/ (.claude.json, settings.json, backups/, plugins/, projects/, sessions/); {root}\\mcp_probe_ts.py and the out/mcp_*.log files remain in {root}."
+  ],
+  "settings": { "theme": "auto", "disableAutoMode": "disable" },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"],
+    "argsNote": "Replay arguments for the captured queues. The mock command line was not logged.",
+    "scripts": {
+      "ts-on": [
+        { "messageId": "msg_toolu_ts_on_1", "tool": "mcp__ts__echo", "id": "toolu_ts_on_1", "input": { "text": "ts-on" }, "request": 1 },
+        { "messageId": "msg_ts_on_2", "text": "Done.", "request": 2 }
+      ],
+      "ts-env-false": [
+        { "messageId": "msg_toolu_ts_env_false_1", "tool": "mcp__ts__echo", "id": "toolu_ts_env_false_1", "input": { "text": "ts-env-false" }, "request": 1 },
+        { "messageId": "msg_ts_env_false_2", "text": "Done.", "request": 2 }
+      ],
+      "ts-env-auto": [
+        { "messageId": "msg_toolu_ts_env_auto_1", "tool": "mcp__ts__echo", "id": "toolu_ts_env_auto_1", "input": { "text": "ts-env-auto" }, "request": 2 },
+        { "messageId": "msg_ts_env_auto_2", "text": "Done.", "request": 3 }
+      ],
+      "ts-disallowed": [
+        { "messageId": "msg_toolu_ts_disallowed_1", "tool": "mcp__ts__echo", "id": "toolu_ts_disallowed_1", "input": { "text": "ts-disallowed" }, "request": 1 },
+        { "messageId": "msg_ts_disallowed_2", "text": "Done.", "request": 2 }
+      ],
+      "ts-deny-rule": [
+        { "messageId": "msg_toolu_ts_deny_rule_1", "tool": "mcp__ts__echo", "id": "toolu_ts_deny_rule_1", "input": { "text": "ts-deny-rule" }, "request": 1 },
+        { "messageId": "msg_ts_deny_rule_2", "text": "Done.", "request": 2 }
+      ],
+      "ts-unsupported-model": [
+        { "messageId": "msg_toolu_ts_unsupported_model_1", "tool": "mcp__ts__echo", "id": "toolu_ts_unsupported_model_1", "input": { "text": "ts-unsupported-model" }, "request": 1 },
+        { "messageId": "msg_ts_unsupported_model_2", "text": "Done.", "request": 2 }
+      ],
+      "ts-env-false-two": [
+        { "messageId": "msg_toolu_ts_env_false_two_1", "tool": "mcp__ts__echo", "id": "toolu_ts_env_false_two_1", "input": { "text": "ts-env-false-two" }, "request": 1 },
+        { "messageId": "msg_ts_env_false_two_2", "text": "Done.", "request": 2 }
+      ],
+      "ts-env-false-asked": [
+        { "messageId": "msg_toolu_ts_env_false_asked_1", "tool": "mcp__ts__echo", "id": "toolu_ts_env_false_asked_1", "input": { "text": "ts-env-false-asked" }, "request": 1 },
+        { "messageId": "msg_ts_env_false_asked_2", "text": "Done.", "request": 2 }
+      ]
+    }
+  },
+  "peer": {
+    "tool": "{root}\\mcp_probe_ts.py",
+    "clientDescriptionCharacters": {
+      "server/discover params._meta.io.modelcontextprotocol/clientInfo.description": 31,
+      "initialize params.clientInfo.description": 31
+    },
+    "config": {
+      "mcpServers": {
+        "ts": {
+          "command": "{python}",
+          "args": ["-I", "{root}\\mcp_probe_ts.py", "{root}\\out\\mcp_ts.log"]
+        }
+      }
+    },
+    "configNote": "{ws}\\mcp-config.json. In ts-env-false-two the same file also declares tu with the same command and script and log path {root}\\out\\mcp_tu.log, after ts in that order.",
+    "protocolVersion": "2025-11-25",
+    "capabilities": { "tools": {}, "prompts": {}, "resources": {} },
+    "serverInfo": { "name": "probe", "version": "1.0.0" },
+    "instructions": "PROBE_INSTRUCTIONS_KAPPA",
+    "tools": "tools/list returns echo and fail with the inputSchema shapes of fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json peerTranscript.lines[6].line, decoded result.tools, with {echoDescription} and {failDescription}; descriptionCharacters [19, 19] as in fixtures/protocols/mcp-stdio-list-changed-print.json peer.descriptionCharacters.",
+    "promptsAndResources": "prompts/list returns {\"prompts\":[]} with id 2 and resources/list returns {\"resources\":[]} with id 3.",
+    "serverDiscover": "fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json $.peerTranscript.lines[1].line"
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "HOME": "{root}",
+    "USERPROFILE": "{root}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "APPDATA": "{root}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{root}\\AppData\\Local",
+    "TEMP": "{root}\\temp",
+    "TMP": "{root}\\temp",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshGuard}"
+  },
+  "argv": ["-p", "Call the echo tool.", "--mcp-config", "mcp-config.json", "--allowedTools", "mcp__ts__echo", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"],
+  "stdinUtf8": "",
+  "summary": "What a print run offers the Model, and what it does with a call, when a local stdio tool server is declared and tool search is switched off by ENABLE_TOOL_SEARCH, a ToolSearch disallow, a deny rule or an unsupported Model, and with one or two servers.",
+  "cases": [
+    {
+      "name": "ts-on",
+      "environment": {},
+      "argv": ["-p", "Call the echo tool.", "--mcp-config", "mcp-config.json", "--allowedTools", "mcp__ts__echo", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"],
+      "expect": {
+        "providerRequests": 2,
+        "firstRequest":
+          {
+            "request": 1,
+            "target": "/v1/messages?beta=true",
+            "model": "claude-opus-5-5",
+            "roles": ["user", "system"],
+            "betas": ["claude-code-20250219", "interleaved-thinking-2025-05-14", "context-management-2025-06-27", "per-turn-control-2026-07-01", "mid-conversation-tool-changes-2026-07-01", "thinking-token-count-2026-05-13", "advanced-tool-use-2025-11-20", "effort-2025-11-24", "thinking-display-updates-2026-08-18"],
+            "toolCount": 14,
+            "tools": "fixtures/protocols/mcp-client-lifecycle-print.json expected.toolsOffered",
+            "deferLoading": ["DeferredToolPlaceholder"],
+            "serverToolEntries": "none (mcp__ts__echo and mcp__ts__fail are not entries of tools; they are named in the deferred list)",
+            "definitionReferences": { "ToolSearch": "expected.definitions.ToolSearch", "DeferredToolPlaceholder": "expected.definitions.DeferredToolPlaceholder" },
+            "systemCharacters": [74, 62, 7133],
+            "reminder": "fixtures/protocols/mcp-stdio-list-changed-print.json expected.mainRequests.reminder",
+            "systemRoleMessage": { "place": "messages[1] (system).content[0].text", "characters": 9517, "markers": ["ToolSearch", "InputValidationError", "CronCreate", "CronDelete", "CronList", "EnterWorktree", "ExitWorktree", "ListMcpResourcesTool", "Monitor", "NotebookEdit", "ReadMcpResourceDirTool", "ReadMcpResourceTool", "SendMessage", "TaskStop", "WebFetch", "WebSearch", "mcp__ts__echo", "mcp__ts__fail", "PROBE_INSTRUCTIONS_KAPPA"] },
+            "unlistedToolTexts": [{ "place": "messages[1] (system).content[0].text", "characters": 459, "markers": ["InputValidationError", "CronCreate", "CronDelete", "CronList", "EnterWorktree", "ExitWorktree", "ListMcpResourcesTool", "Monitor", "NotebookEdit", "ReadMcpResourceDirTool", "ReadMcpResourceTool", "SendMessage", "TaskStop", "WebFetch", "WebSearch", "mcp__ts__echo", "mcp__ts__fail"] }]
+          },
+        "secondRequest":
+          {
+            "request": 2,
+            "target": "/v1/messages?beta=true",
+            "model": "claude-opus-5-5",
+            "roles": ["user", "system", "assistant", "user"],
+            "betas": "as in request 1",
+            "toolCount": 14,
+            "tools": "as in request 1",
+            "systemRoleMessage": "same text as request 1 at messages[1].content, as a string",
+            "toolUse": { "type": "tool_use", "id": "toolu_ts_on_1", "name": "mcp__ts__echo", "input": { "text": "ts-on" }, "place": "messages[2].content[0]" },
+            "toolResultPlace": "messages[3].content[0]"
+          },
+        "secondRequestToolResult": { "tool_use_id": "toolu_ts_on_1", "type": "tool_result", "content": [{ "type": "text", "text": "ECHO:ts-on" }] },
+        "secondRequestToolResultForm": "tool_use_id, type, content; no is_error member; cache_control omitted as in fixtures/protocols/mcp-client-faults-print.json normalizations[2]",
+        "init": {
+          "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "Glob", "Grep", "ListAgents", "ListMcpResourcesTool", "Monitor", "NotebookEdit", "Read", "ReadMcpResourceDirTool", "ReadMcpResourceTool", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write", "mcp__ts__echo", "mcp__ts__fail"],
+          "mcp_servers": [{ "name": "ts", "status": "connected", "source": "dynamic" }]
+        },
+        "result": { "subtype": "success", "is_error": false, "result": "Done.", "num_turns": 2, "permission_denials": [] },
+        "peer": { "methods": "fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json $.cases[1].expect.serverMethods, then tools/call", "toolsCall": { "name": "echo", "arguments": { "text": "ts-on" }, "_meta": { "claudecode/toolUseId": "toolu_ts_on_1", "progressToken": 4 } } },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "ts-env-false",
+      "environment": { "ENABLE_TOOL_SEARCH": "false" },
+      "argv": ["-p", "Call the echo tool.", "--mcp-config", "mcp-config.json", "--allowedTools", "mcp__ts__echo", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"],
+      "expect": {
+        "providerRequests": 2,
+        "firstRequest":
+          {
+            "request": 1,
+            "target": "/v1/messages?beta=true",
+            "model": "claude-opus-5-5",
+            "roles": ["user", "system"],
+            "betas": ["claude-code-20250219", "interleaved-thinking-2025-05-14", "context-management-2025-06-27", "per-turn-control-2026-07-01", "mid-conversation-tool-changes-2026-07-01", "thinking-token-count-2026-05-13", "effort-2025-11-24", "thinking-display-updates-2026-08-18"],
+            "toolCount": 28,
+            "tools": ["Agent", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "Glob", "Grep", "ListAgents", "ListMcpResourcesTool", "Monitor", "NotebookEdit", "Read", "ReadMcpResourceDirTool", "ReadMcpResourceTool", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "WebFetch", "WebSearch", "Workflow", "Write", "mcp__ts__echo", "mcp__ts__fail"],
+            "toolPositions": { "mcp__ts__echo": 26, "mcp__ts__fail": 27 },
+            "deferLoading": [],
+            "serverToolEntries": ["mcp__ts__echo", "mcp__ts__fail"],
+            "definitionReferences": { "mcp__ts__echo": "expected.definitions.mcp__ts__echo", "mcp__ts__fail": "expected.definitions.mcp__ts__fail" },
+            "systemCharacters": [74, 62, 7147],
+            "reminder": "fixtures/protocols/mcp-stdio-list-changed-print.json expected.mainRequests.reminder",
+            "systemRoleMessage": { "place": "messages[1] (system).content[0].text", "characters": 9063, "markers": ["PROBE_INSTRUCTIONS_KAPPA"] },
+            "unlistedToolTexts": []
+          },
+        "secondRequest":
+          {
+            "request": 2,
+            "target": "/v1/messages?beta=true",
+            "model": "claude-opus-5-5",
+            "roles": ["user", "system", "assistant", "user"],
+            "betas": "as in request 1",
+            "toolCount": 28,
+            "tools": "as in request 1",
+            "systemRoleMessage": "same text as request 1 at messages[1].content, as a string",
+            "toolUse": { "type": "tool_use", "id": "toolu_ts_env_false_1", "name": "mcp__ts__echo", "input": { "text": "ts-env-false" }, "place": "messages[2].content[0]" },
+            "toolResultPlace": "messages[3].content[0]"
+          },
+        "secondRequestToolResult": { "tool_use_id": "toolu_ts_env_false_1", "type": "tool_result", "content": [{ "type": "text", "text": "ECHO:ts-env-false" }] },
+        "secondRequestToolResultForm": "tool_use_id, type, content; no is_error member; cache_control omitted as in fixtures/protocols/mcp-client-faults-print.json normalizations[2]",
+        "init": {
+          "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "Glob", "Grep", "ListAgents", "ListMcpResourcesTool", "Monitor", "NotebookEdit", "Read", "ReadMcpResourceDirTool", "ReadMcpResourceTool", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "WebFetch", "WebSearch", "Workflow", "Write", "mcp__ts__echo", "mcp__ts__fail"],
+          "mcp_servers": [{ "name": "ts", "status": "connected", "source": "dynamic" }]
+        },
+        "result": { "subtype": "success", "is_error": false, "result": "Done.", "num_turns": 2, "permission_denials": [] },
+        "peer": { "methods": "fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json $.cases[1].expect.serverMethods, then tools/call", "toolsCall": { "name": "echo", "arguments": { "text": "ts-env-false" }, "_meta": { "claudecode/toolUseId": "toolu_ts_env_false_1", "progressToken": 4 } } },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "ts-env-auto",
+      "environment": { "ENABLE_TOOL_SEARCH": "auto" },
+      "argv": ["-p", "Call the echo tool.", "--mcp-config", "mcp-config.json", "--allowedTools", "mcp__ts__echo", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"],
+      "expect": {
+        "providerRequests": 3,
+        "preRequest": {
+          "request": 1,
+          "target": "/v1/messages/count_tokens?beta=true",
+          "model": "claude-opus-5-5",
+          "betas": ["claude-code-20250219", "interleaved-thinking-2025-05-14", "context-management-2025-06-27", "token-counting-2024-11-01"],
+          "userContent": "foo",
+          "toolCount": 16,
+          "tools": ["CronCreate", "CronDelete", "CronList", "EnterWorktree", "ExitWorktree", "ListMcpResourcesTool", "Monitor", "NotebookEdit", "ReadMcpResourceDirTool", "ReadMcpResourceTool", "SendMessage", "TaskStop", "WebFetch", "WebSearch", "mcp__ts__echo", "mcp__ts__fail"]
+        },
+        "secondRequest":
+          {
+            "request": 2,
+            "target": "/v1/messages?beta=true",
+            "model": "claude-opus-5-5",
+            "roles": ["user", "system"],
+            "betas": ["claude-code-20250219", "interleaved-thinking-2025-05-14", "context-management-2025-06-27", "per-turn-control-2026-07-01", "mid-conversation-tool-changes-2026-07-01", "thinking-token-count-2026-05-13", "effort-2025-11-24", "thinking-display-updates-2026-08-18"],
+            "toolCount": 28,
+            "tools": ["Agent", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "Glob", "Grep", "ListAgents", "ListMcpResourcesTool", "Monitor", "NotebookEdit", "Read", "ReadMcpResourceDirTool", "ReadMcpResourceTool", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "WebFetch", "WebSearch", "Workflow", "Write", "mcp__ts__echo", "mcp__ts__fail"],
+            "toolPositions": { "mcp__ts__echo": 26, "mcp__ts__fail": 27 },
+            "deferLoading": [],
+            "serverToolEntries": ["mcp__ts__echo", "mcp__ts__fail"],
+            "definitionReferences": { "mcp__ts__echo": "expected.definitions.mcp__ts__echo", "mcp__ts__fail": "expected.definitions.mcp__ts__fail" },
+            "systemCharacters": [74, 62, 7145],
+            "reminder": "fixtures/protocols/mcp-stdio-list-changed-print.json expected.mainRequests.reminder",
+            "systemRoleMessage": { "place": "messages[1] (system).content[0].text", "characters": 9523, "announcement": { "place": "messages[1] (system).content[0].text", "characters": 459, "tools": "every announced name is also in tools" }, "markers": ["ToolSearch", "InputValidationError", "CronCreate", "CronDelete", "CronList", "EnterWorktree", "ExitWorktree", "ListMcpResourcesTool", "Monitor", "NotebookEdit", "ReadMcpResourceDirTool", "ReadMcpResourceTool", "SendMessage", "TaskStop", "WebFetch", "WebSearch", "mcp__ts__echo", "mcp__ts__fail", "PROBE_INSTRUCTIONS_KAPPA"] },
+            "unlistedToolTexts": []
+          },
+        "thirdRequest":
+          {
+            "request": 3,
+            "target": "/v1/messages?beta=true",
+            "model": "claude-opus-5-5",
+            "roles": ["user", "system", "assistant", "user"],
+            "betas": "as in request 2",
+            "toolCount": 28,
+            "tools": "as in request 2",
+            "systemRoleMessage": "same text as request 2 at messages[1].content, as a string",
+            "toolUse": { "type": "tool_use", "id": "toolu_ts_env_auto_1", "name": "mcp__ts__echo", "input": { "text": "ts-env-auto" }, "place": "messages[2].content[0]" },
+            "toolResultPlace": "messages[3].content[0]"
+          },
+        "thirdRequestToolResult": { "tool_use_id": "toolu_ts_env_auto_1", "type": "tool_result", "content": [{ "type": "text", "text": "ECHO:ts-env-auto" }] },
+        "thirdRequestToolResultForm": "tool_use_id, type, content; no is_error member; cache_control omitted as in fixtures/protocols/mcp-client-faults-print.json normalizations[2]",
+        "init": {
+          "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "Glob", "Grep", "ListAgents", "ListMcpResourcesTool", "Monitor", "NotebookEdit", "Read", "ReadMcpResourceDirTool", "ReadMcpResourceTool", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write", "mcp__ts__echo", "mcp__ts__fail"],
+          "mcp_servers": [{ "name": "ts", "status": "connected", "source": "dynamic" }]
+        },
+        "result": { "subtype": "success", "is_error": false, "result": "Done.", "num_turns": 2, "permission_denials": [] },
+        "peer": { "methods": "fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json $.cases[1].expect.serverMethods, then tools/call", "toolsCall": { "name": "echo", "arguments": { "text": "ts-env-auto" }, "_meta": { "claudecode/toolUseId": "toolu_ts_env_auto_1", "progressToken": 4 } } },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "ts-disallowed",
+      "environment": {},
+      "argv": ["-p", "Call the echo tool.", "--mcp-config", "mcp-config.json", "--allowedTools", "mcp__ts__echo", "--disallowedTools", "ToolSearch", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"],
+      "expect": {
+        "providerRequests": 2,
+        "firstRequest":
+          {
+            "request": 1,
+            "target": "/v1/messages?beta=true",
+            "model": "claude-opus-5-5",
+            "roles": ["user", "system"],
+            "betas": ["claude-code-20250219", "interleaved-thinking-2025-05-14", "context-management-2025-06-27", "per-turn-control-2026-07-01", "mid-conversation-tool-changes-2026-07-01", "thinking-token-count-2026-05-13", "effort-2025-11-24", "thinking-display-updates-2026-08-18"],
+            "toolCount": 29,
+            "tools": ["Agent", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "Glob", "Grep", "ListAgents", "ListMcpResourcesTool", "Monitor", "NotebookEdit", "Read", "ReadMcpResourceDirTool", "ReadMcpResourceTool", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "WebFetch", "WebSearch", "Workflow", "Write", "mcp__ts__echo", "DeferredToolPlaceholder", "mcp__ts__fail"],
+            "toolPositions": { "mcp__ts__echo": 26, "DeferredToolPlaceholder": 27, "mcp__ts__fail": 28 },
+            "deferLoading": ["DeferredToolPlaceholder"],
+            "serverToolEntries": ["mcp__ts__echo", "mcp__ts__fail"],
+            "definitionReferences": { "mcp__ts__echo": "expected.definitions.mcp__ts__echo", "DeferredToolPlaceholder": "expected.definitions.DeferredToolPlaceholder", "mcp__ts__fail": "expected.definitions.mcp__ts__fail" },
+            "systemCharacters": [74, 62, 7149],
+            "reminder": "fixtures/protocols/mcp-stdio-list-changed-print.json expected.mainRequests.reminder",
+            "systemRoleMessage": { "place": "messages[1] (system).content[0].text", "characters": 9064, "markers": ["PROBE_INSTRUCTIONS_KAPPA"] },
+            "unlistedToolTexts": []
+          },
+        "secondRequest":
+          {
+            "request": 2,
+            "target": "/v1/messages?beta=true",
+            "model": "claude-opus-5-5",
+            "roles": ["user", "system", "assistant", "user"],
+            "betas": "as in request 1",
+            "toolCount": 29,
+            "tools": "as in request 1",
+            "systemRoleMessage": "same text as request 1 at messages[1].content, as a string",
+            "toolUse": { "type": "tool_use", "id": "toolu_ts_disallowed_1", "name": "mcp__ts__echo", "input": { "text": "ts-disallowed" }, "place": "messages[2].content[0]" },
+            "toolResultPlace": "messages[3].content[0]"
+          },
+        "secondRequestToolResult": { "tool_use_id": "toolu_ts_disallowed_1", "type": "tool_result", "content": [{ "type": "text", "text": "ECHO:ts-disallowed" }] },
+        "secondRequestToolResultForm": "tool_use_id, type, content; no is_error member; cache_control omitted as in fixtures/protocols/mcp-client-faults-print.json normalizations[2]",
+        "init": {
+          "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "Glob", "Grep", "ListAgents", "ListMcpResourcesTool", "Monitor", "NotebookEdit", "Read", "ReadMcpResourceDirTool", "ReadMcpResourceTool", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "WebFetch", "WebSearch", "Workflow", "Write", "mcp__ts__echo", "mcp__ts__fail"],
+          "mcp_servers": [{ "name": "ts", "status": "connected", "source": "dynamic" }]
+        },
+        "result": { "subtype": "success", "is_error": false, "result": "Done.", "num_turns": 2, "permission_denials": [] },
+        "peer": { "methods": "fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json $.cases[1].expect.serverMethods, then tools/call", "toolsCall": { "name": "echo", "arguments": { "text": "ts-disallowed" }, "_meta": { "claudecode/toolUseId": "toolu_ts_disallowed_1", "progressToken": 4 } } },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "ts-deny-rule",
+      "environment": {},
+      "userSettings": { "permissions": { "deny": ["ToolSearch"] } },
+      "argv": ["-p", "Call the echo tool.", "--mcp-config", "mcp-config.json", "--allowedTools", "mcp__ts__echo", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"],
+      "expect": {
+        "providerRequests": 2,
+        "firstRequest":
+          {
+            "request": 1,
+            "target": "/v1/messages?beta=true",
+            "model": "claude-opus-5-5",
+            "roles": ["user", "system"],
+            "betas": ["claude-code-20250219", "interleaved-thinking-2025-05-14", "context-management-2025-06-27", "per-turn-control-2026-07-01", "mid-conversation-tool-changes-2026-07-01", "thinking-token-count-2026-05-13", "effort-2025-11-24", "thinking-display-updates-2026-08-18"],
+            "toolCount": 29,
+            "tools": ["Agent", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "Glob", "Grep", "ListAgents", "ListMcpResourcesTool", "Monitor", "NotebookEdit", "Read", "ReadMcpResourceDirTool", "ReadMcpResourceTool", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "WebFetch", "WebSearch", "Workflow", "Write", "mcp__ts__echo", "DeferredToolPlaceholder", "mcp__ts__fail"],
+            "toolPositions": { "mcp__ts__echo": 26, "DeferredToolPlaceholder": 27, "mcp__ts__fail": 28 },
+            "deferLoading": ["DeferredToolPlaceholder"],
+            "serverToolEntries": ["mcp__ts__echo", "mcp__ts__fail"],
+            "definitionReferences": { "mcp__ts__echo": "expected.definitions.mcp__ts__echo", "DeferredToolPlaceholder": "expected.definitions.DeferredToolPlaceholder", "mcp__ts__fail": "expected.definitions.mcp__ts__fail" },
+            "systemCharacters": [74, 62, 7147],
+            "reminder": "fixtures/protocols/mcp-stdio-list-changed-print.json expected.mainRequests.reminder",
+            "systemRoleMessage": { "place": "messages[1] (system).content[0].text", "characters": 9063, "markers": ["PROBE_INSTRUCTIONS_KAPPA"] },
+            "unlistedToolTexts": []
+          },
+        "secondRequest":
+          {
+            "request": 2,
+            "target": "/v1/messages?beta=true",
+            "model": "claude-opus-5-5",
+            "roles": ["user", "system", "assistant", "user"],
+            "betas": "as in request 1",
+            "toolCount": 29,
+            "tools": "as in request 1",
+            "systemRoleMessage": "same text as request 1 at messages[1].content, as a string",
+            "toolUse": { "type": "tool_use", "id": "toolu_ts_deny_rule_1", "name": "mcp__ts__echo", "input": { "text": "ts-deny-rule" }, "place": "messages[2].content[0]" },
+            "toolResultPlace": "messages[3].content[0]"
+          },
+        "secondRequestToolResult": { "tool_use_id": "toolu_ts_deny_rule_1", "type": "tool_result", "content": [{ "type": "text", "text": "ECHO:ts-deny-rule" }] },
+        "secondRequestToolResultForm": "tool_use_id, type, content; no is_error member; cache_control omitted as in fixtures/protocols/mcp-client-faults-print.json normalizations[2]",
+        "init": {
+          "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "Glob", "Grep", "ListAgents", "ListMcpResourcesTool", "Monitor", "NotebookEdit", "Read", "ReadMcpResourceDirTool", "ReadMcpResourceTool", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "WebFetch", "WebSearch", "Workflow", "Write", "mcp__ts__echo", "mcp__ts__fail"],
+          "mcp_servers": [{ "name": "ts", "status": "connected", "source": "dynamic" }]
+        },
+        "result": { "subtype": "success", "is_error": false, "result": "Done.", "num_turns": 2, "permission_denials": [] },
+        "peer": { "methods": "fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json $.cases[1].expect.serverMethods, then tools/call", "toolsCall": { "name": "echo", "arguments": { "text": "ts-deny-rule" }, "_meta": { "claudecode/toolUseId": "toolu_ts_deny_rule_1", "progressToken": 4 } } },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "ts-unsupported-model",
+      "environment": {},
+      "argv": ["-p", "Call the echo tool.", "--mcp-config", "mcp-config.json", "--allowedTools", "mcp__ts__echo", "--model", "claude-3-5-sonnet-20241022", "--output-format", "stream-json", "--verbose"],
+      "expect": {
+        "providerRequests": 2,
+        "prose": {
+          "systemPrompt": { "place": "system[0..2]", "characters": [74, 62, 28402], "markers": [] },
+          "reminders": "messages[0] (user).content[0..7] holds eight blocks with lengths [870, 140, 1880, 190, 6325, 86, 64, 582]. Block 0 is the Environment reminder. Blocks 1, 2, 4, 5 and 7 are the model, agent-type, skill, total_tokens and attribution reminders as in fixtures/context/tool-search-switches-print.json cases[1].observed.launches[0].requests[0].newMessages[0].content[1..4,6] with this run's lengths. Block 3 is the 190-character block holding # MCP Server Instructions with marker PROBE_INSTRUCTIONS_KAPPA. Block 6 is this run's 64-character date reminder: Today's date is 2026-12-16."
+        },
+        "firstRequest":
+          {
+            "request": 1,
+            "target": "/v1/messages?beta=true",
+            "model": "claude-3-5-sonnet-20241022",
+            "roles": ["user"],
+            "betas": ["claude-code-20250219"],
+            "toolCount": 32,
+            "tools": ["Agent", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "Glob", "Grep", "ListAgents", "ListMcpResourcesTool", "Monitor", "NotebookEdit", "Read", "ReadMcpResourceDirTool", "ReadMcpResourceTool", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskCreate", "TaskGet", "TaskList", "TaskStop", "TaskUpdate", "WebFetch", "WebSearch", "Workflow", "Write", "mcp__ts__echo", "mcp__ts__fail"],
+            "toolPositions": { "mcp__ts__echo": 30, "mcp__ts__fail": 31 },
+            "deferLoading": [],
+            "serverToolEntries": ["mcp__ts__echo", "mcp__ts__fail"],
+            "definitionReferences": { "mcp__ts__echo": "expected.definitions.mcp__ts__echo", "mcp__ts__fail": "expected.definitions.mcp__ts__fail", "TaskCreate": "expected.definitions.TaskCreate", "TaskGet": "expected.definitions.TaskGet", "TaskList": "expected.definitions.TaskList", "TaskUpdate": "expected.definitions.TaskUpdate" },
+            "unlistedToolTexts": []
+          },
+        "secondRequest":
+          {
+            "request": 2,
+            "target": "/v1/messages?beta=true",
+            "model": "claude-3-5-sonnet-20241022",
+            "roles": ["user", "assistant", "user"],
+            "betas": "as in request 1",
+            "toolCount": 32,
+            "tools": "as in request 1",
+            "toolUse": { "type": "tool_use", "id": "toolu_ts_unsupported_model_1", "name": "mcp__ts__echo", "input": { "text": "ts-unsupported-model" }, "place": "messages[1].content[0]" },
+            "toolResultPlace": "messages[2].content[0]"
+          },
+        "secondRequestToolResult": { "tool_use_id": "toolu_ts_unsupported_model_1", "type": "tool_result", "content": [{ "type": "text", "text": "ECHO:ts-unsupported-model\n" }, { "type": "text", "place": "messages[2].content[0].content[1].text", "characters": 86, "markers": ["total_tokens"] }] },
+        "secondRequestToolResultForm": "tool_use_id, type, content; no is_error member; cache_control omitted as in fixtures/protocols/mcp-client-faults-print.json normalizations[2]. The stdout user record shows only the first text block without trailing LF and without the total_tokens block; the Provider request carries both blocks.",
+        "init": {
+          "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "Glob", "Grep", "ListAgents", "ListMcpResourcesTool", "Monitor", "NotebookEdit", "Read", "ReadMcpResourceDirTool", "ReadMcpResourceTool", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskCreate", "TaskGet", "TaskList", "TaskStop", "TaskUpdate", "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write", "mcp__ts__echo", "mcp__ts__fail"],
+          "mcp_servers": [{ "name": "ts", "status": "connected", "source": "dynamic" }]
+        },
+        "result": { "subtype": "success", "is_error": false, "result": "Done.", "num_turns": 2, "permission_denials": [] },
+        "peer": { "methods": "fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json $.cases[1].expect.serverMethods, then tools/call", "toolsCall": { "name": "echo", "arguments": { "text": "ts-unsupported-model" }, "_meta": { "claudecode/toolUseId": "toolu_ts_unsupported_model_1", "progressToken": 4 } } },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "ts-env-false-two",
+      "environment": { "ENABLE_TOOL_SEARCH": "false" },
+      "argv": ["-p", "Call the echo tool.", "--mcp-config", "mcp-config.json", "--allowedTools", "mcp__ts__echo,mcp__tu__echo", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"],
+      "expect": {
+        "providerRequests": 2,
+        "firstRequest":
+          {
+            "request": 1,
+            "target": "/v1/messages?beta=true",
+            "model": "claude-opus-5-5",
+            "roles": ["user", "system"],
+            "betas": ["claude-code-20250219", "interleaved-thinking-2025-05-14", "context-management-2025-06-27", "per-turn-control-2026-07-01", "mid-conversation-tool-changes-2026-07-01", "thinking-token-count-2026-05-13", "effort-2025-11-24", "thinking-display-updates-2026-08-18"],
+            "toolCount": 30,
+            "tools": ["Agent", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "Glob", "Grep", "ListAgents", "ListMcpResourcesTool", "Monitor", "NotebookEdit", "Read", "ReadMcpResourceDirTool", "ReadMcpResourceTool", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "WebFetch", "WebSearch", "Workflow", "Write", "mcp__ts__echo", "mcp__ts__fail", "mcp__tu__echo", "mcp__tu__fail"],
+            "toolPositions": { "mcp__ts__echo": 26, "mcp__ts__fail": 27, "mcp__tu__echo": 28, "mcp__tu__fail": 29 },
+            "deferLoading": [],
+            "serverToolEntries": ["mcp__ts__echo", "mcp__ts__fail", "mcp__tu__echo", "mcp__tu__fail"],
+            "definitionReferences": { "mcp__ts__echo": "expected.definitions.mcp__ts__echo", "mcp__ts__fail": "expected.definitions.mcp__ts__fail", "mcp__tu__echo": "expected.definitions.mcp__tu__echo", "mcp__tu__fail": "expected.definitions.mcp__tu__fail" },
+            "systemCharacters": [74, 62, 7155],
+            "reminder": "fixtures/protocols/mcp-stdio-list-changed-print.json expected.mainRequests.reminder",
+            "systemRoleMessage": { "place": "messages[1] (system).content[0].text", "characters": 9099, "markers": ["PROBE_INSTRUCTIONS_KAPPA"], "mcpInstructions": ["ts", "tu"] },
+            "unlistedToolTexts": []
+          },
+        "secondRequest":
+          {
+            "request": 2,
+            "target": "/v1/messages?beta=true",
+            "model": "claude-opus-5-5",
+            "roles": ["user", "system", "assistant", "user"],
+            "betas": "as in request 1",
+            "toolCount": 30,
+            "tools": "as in request 1",
+            "systemRoleMessage": "same text as request 1 at messages[1].content, as a string",
+            "toolUse": { "type": "tool_use", "id": "toolu_ts_env_false_two_1", "name": "mcp__ts__echo", "input": { "text": "ts-env-false-two" }, "place": "messages[2].content[0]" },
+            "toolResultPlace": "messages[3].content[0]"
+          },
+        "secondRequestToolResult": { "tool_use_id": "toolu_ts_env_false_two_1", "type": "tool_result", "content": [{ "type": "text", "text": "ECHO:ts-env-false-two" }] },
+        "secondRequestToolResultForm": "tool_use_id, type, content; no is_error member; cache_control omitted as in fixtures/protocols/mcp-client-faults-print.json normalizations[2]",
+        "init": {
+          "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "Glob", "Grep", "ListAgents", "ListMcpResourcesTool", "Monitor", "NotebookEdit", "Read", "ReadMcpResourceDirTool", "ReadMcpResourceTool", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "WebFetch", "WebSearch", "Workflow", "Write", "mcp__ts__echo", "mcp__ts__fail", "mcp__tu__echo", "mcp__tu__fail"],
+          "mcp_servers": [{ "name": "ts", "status": "connected", "source": "dynamic" }, { "name": "tu", "status": "connected", "source": "dynamic" }]
+        },
+        "result": { "subtype": "success", "is_error": false, "result": "Done.", "num_turns": 2, "permission_denials": [] },
+        "peer": { "servers": { "ts": { "methods": "fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json $.cases[1].expect.serverMethods, then tools/call", "toolsCall": { "name": "echo", "arguments": { "text": "ts-env-false-two" }, "_meta": { "claudecode/toolUseId": "toolu_ts_env_false_two_1", "progressToken": 4 } } }, "tu": { "methods": "fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json $.cases[1].expect.serverMethods", "toolsCall": "no tools/call" } } },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "ts-env-false-asked",
+      "environment": { "ENABLE_TOOL_SEARCH": "false" },
+      "argv": ["-p", "Call the echo tool.", "--mcp-config", "mcp-config.json", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose"],
+      "expect": {
+        "providerRequests": 2,
+        "firstRequest":
+          {
+            "request": 1,
+            "target": "/v1/messages?beta=true",
+            "model": "claude-opus-5-5",
+            "roles": ["user", "system"],
+            "betas": ["claude-code-20250219", "interleaved-thinking-2025-05-14", "context-management-2025-06-27", "per-turn-control-2026-07-01", "mid-conversation-tool-changes-2026-07-01", "thinking-token-count-2026-05-13", "effort-2025-11-24", "thinking-display-updates-2026-08-18"],
+            "toolCount": 28,
+            "tools": ["Agent", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "Glob", "Grep", "ListAgents", "ListMcpResourcesTool", "Monitor", "NotebookEdit", "Read", "ReadMcpResourceDirTool", "ReadMcpResourceTool", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "WebFetch", "WebSearch", "Workflow", "Write", "mcp__ts__echo", "mcp__ts__fail"],
+            "toolPositions": { "mcp__ts__echo": 26, "mcp__ts__fail": 27 },
+            "deferLoading": [],
+            "serverToolEntries": ["mcp__ts__echo", "mcp__ts__fail"],
+            "definitionReferences": { "mcp__ts__echo": "expected.definitions.mcp__ts__echo", "mcp__ts__fail": "expected.definitions.mcp__ts__fail" },
+            "systemCharacters": [74, 62, 7159],
+            "reminder": "fixtures/protocols/mcp-stdio-list-changed-print.json expected.mainRequests.reminder",
+            "systemRoleMessage": { "place": "messages[1] (system).content[0].text", "characters": 9069, "markers": ["PROBE_INSTRUCTIONS_KAPPA"] },
+            "unlistedToolTexts": []
+          },
+        "secondRequest":
+          {
+            "request": 2,
+            "target": "/v1/messages?beta=true",
+            "model": "claude-opus-5-5",
+            "roles": ["user", "system", "assistant", "user"],
+            "betas": "as in request 1",
+            "toolCount": 28,
+            "tools": "as in request 1",
+            "systemRoleMessage": "same text as request 1 at messages[1].content, as a string",
+            "toolUse": { "type": "tool_use", "id": "toolu_ts_env_false_asked_1", "name": "mcp__ts__echo", "input": { "text": "ts-env-false-asked" }, "place": "messages[2].content[0]" },
+            "toolResultPlace": "messages[3].content[0]"
+          },
+        "secondRequestToolResult": { "type": "tool_result", "content": "fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json $.cases[1].expect.secondRequestToolResult.content with mcp__ts__echo in place of mcp__probe__echo", "is_error": true, "tool_use_id": "toolu_ts_env_false_asked_1" },
+        "secondRequestToolResultForm": "content is a string; cache_control omitted as in fixtures/protocols/mcp-client-faults-print.json normalizations[2]",
+        "init": {
+          "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "Glob", "Grep", "ListAgents", "ListMcpResourcesTool", "Monitor", "NotebookEdit", "Read", "ReadMcpResourceDirTool", "ReadMcpResourceTool", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "WebFetch", "WebSearch", "Workflow", "Write", "mcp__ts__echo", "mcp__ts__fail"],
+          "mcp_servers": [{ "name": "ts", "status": "connected", "source": "dynamic" }]
+        },
+        "result": { "subtype": "success", "is_error": false, "result": "Done.", "num_turns": 2, "permission_denials": [{ "tool_name": "mcp__ts__echo", "tool_use_id": "toolu_ts_env_false_asked_1", "tool_input": { "text": "ts-env-false-asked" } }] },
+        "peer": { "methods": "fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json $.cases[1].expect.serverMethods", "toolsCall": "no tools/call arrived" },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "definitions": {
+      "ToolSearch": "fixtures/context/tool-search-select-print.json cases[0].observed.definitions.ToolSearch",
+      "DeferredToolPlaceholder": "fixtures/context/tool-search-select-print.json cases[0].observed.definitions.DeferredToolPlaceholder",
+      "mcp__ts__echo": { "name": "mcp__ts__echo", "descriptionCharacters": 19, "input_schema": { "type": "object", "properties": { "text": { "type": "string" } }, "required": ["text"] } },
+      "mcp__ts__fail": { "name": "mcp__ts__fail", "descriptionCharacters": 19, "input_schema": { "type": "object", "properties": {} } },
+      "mcp__tu__echo": { "name": "mcp__tu__echo", "descriptionCharacters": 19, "input_schema": { "type": "object", "properties": { "text": { "type": "string" } }, "required": ["text"] } },
+      "mcp__tu__fail": { "name": "mcp__tu__fail", "descriptionCharacters": 19, "input_schema": { "type": "object", "properties": {} } },
+      "TaskCreate": "fixtures/context/tool-search-switches-print.json cases[1].observed.definitions.TaskCreate",
+      "TaskGet": "fixtures/context/tool-search-switches-print.json cases[1].observed.definitions.TaskGet",
+      "TaskList": "fixtures/context/tool-search-switches-print.json cases[1].observed.definitions.TaskList",
+      "TaskUpdate": "fixtures/context/tool-search-switches-print.json cases[1].observed.definitions.TaskUpdate"
+    }
+  },
+  "identity": {
+    "settled": {
+      "clientInfo": "fixtures/protocols/mcp-http-client-lifecycle-print.json identity.settled.clientInfo",
+      "serverDiscover": "fixtures/protocols/mcp-http-client-lifecycle-print.json identity.settled.serverDiscover",
+      "metaKey": "fixtures/protocols/mcp-http-client-lifecycle-print.json identity.settled.metaKey (claudecode/toolUseId)",
+      "permissionText": "fixtures/protocols/mcp-stdio-tools-prompts-and-resources-print.json identity.settled.permissionText",
+      "profile": "fixtures/protocols/mcp-stdio-list-changed-print.json identity.undecided.profile"
+    },
+    "undecided": {
+      "toolSearchSwitch": "Which inputs switch ToolSearch off is comparator behavior recorded here, not a Ryuzi contract.",
+      "permissionRefusal": "The refusal wording and its use of the assistant name are the comparator's (ADR 0025).",
+      "deferredPlaceholder": "DeferredToolPlaceholder and its defer_loading field are the comparator's tool-search wire form; whether Ryuzi sends them is open."
+    }
+  },
+  "normalizations": [
+    "{root} is the run directory, {ws} its ws child and {profile} its profile child. Paths use backslashes except {wsForward}, the workspace with forward slashes.",
+    "{python} is the Python executable. {sshGuard} is the command for the git SSH stub. {dummyKey} replaces the API key, {mockPort} the mock port and {proxyPort} the unused proxy port.",
+    "Message and block indexes start at 0. systemCharacters lists the lengths of system[i].text in order; characters on a message block gives its Unicode code point length. Character counts are before path substitutions; the case's own run path is part of the count. Tool results omit cache_control as in fixtures/protocols/mcp-client-faults-print.json normalizations[2].",
+    "{echoDescription} and {failDescription} stand for tools/list result.tools[0] and [1] descriptions; descriptionCharacters records their lengths.",
+    "The deferred-tool announcement and other system-prompt prose are recorded by place, length and marker words only; tool descriptions are recorded by length only. The model, tool names, input keys and JSON types, refusal text and short tool results are kept as captured."
+  ],
+  "coverage": "One run folder per case (run-1), eight runs total; no case was repeated. All eight exited 0 with empty stderr and empty result.json leftoverProcesses and nonLoopback arrays, and all eight returned subtype success, is_error false, result 'Done.', num_turns 2. Each connected server agreed on the six handshake methods and its prompts/list and resources/list empty results; the allowed calls returned their ECHO text and reached tools/call with id 4 and progressToken 4, while ts-env-false-asked reached no tools/call and tu received none. Not covered: interactive mode, other ENABLE_TOOL_SEARCH values, a ToolSearch call against this server, more than two declared servers, tools/call of mcp__ts__fail or mcp__tu__echo, repeated runs, or title reply behavior."
+}

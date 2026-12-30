@@ -1,0 +1,172 @@
+{
+  "case": "mcp-client-lifecycle-print",
+  "family": "F11",
+  "status": "characterized",
+  "evidenceId": "a2299409-1af5-41ab-bfe9-f291291b1668",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor; the run directory {root} is the home directory and the workspace's parent, and also holds the profile, app data and temporary directories and the mcp/ folder of the peer's configuration and logs",
+    "the environment is built from scratch: a minimal PATH (system32, Windows, Wbem, WindowsPowerShell), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c11w7probeA in ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19170, NO_COLOR=1 and CLAUDE_CODE_DISABLE_CLAUDE_MDS=1; ANTHROPIC_MODEL is not set",
+    "127.0.0.1:19170 is held by a logger that refuses every request with 403; no comparator or peer process connected to it in any run of the batch",
+    "the workspace is trusted: the profile's .claude.json is seeded with only the workspace's projects entry {\"hasTrustDialogAccepted\": true}; there is no settings file",
+    "stdin is a pipe closed at once (end of file)",
+    "the peer is tools/mcp-peer, built from this repository, named as one stdio server 'peer' in {root}\\mcp\\config.json, passed with --mcp-config; it logs every line it receives and sends to {root}\\mcp\\peer.jsonl",
+    "the mock (tools/mock-provider --queue-events queue-1.sse, no other option) answers the first request with a six-event tool_use turn: message_start (id msg_toolu_c11_000001), content_block_start of a tool_use block (id toolu_c11_000001, name mcp__peer__echo), one input_json_delta with {\"text\": \"hello 1\"}, content_block_stop, message_delta (stop_reason tool_use, output_tokens 5) and message_stop. Every later request gets the mock's default streamed reply 'Mock reply.'"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--queue-events", "queue-1.sse"]
+  },
+  "peer": {
+    "tool": "tools/mcp-peer",
+    "config": {
+      "mcpServers": {
+        "peer": {
+          "command": "{mcpPeer}",
+          "args": ["--log", "{root}\\mcp\\peer.jsonl", "--name", "peer-server"]
+        }
+      }
+    },
+    "configNote": "written with 2-space indent and a final LF; a case's peerArgs are appended to args",
+    "serverInfo": { "name": "peer-server", "version": "0.1.0" },
+    "capabilities": { "tools": { "listChanged": false } },
+    "tools": ["echo: {\"text\": string}, required; answers one text block 'echo: <text>'"],
+    "protocolVersion": "echoes the client's requested version unless the case sets --protocol-version"
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["-p", "Use the peer.", "--mcp-config", "{root}\\mcp\\config.json", "--output-format", "stream-json", "--verbose", "--allowedTools", "mcp__peer__echo"],
+  "stdinUtf8": "",
+  "peerTranscript": {
+    "note": "the lines the peer received ('in') and sent ('out'), in order, in the allowed case. Each line is one JSON text and one LF; no line ended with CR LF. Key order is as sent",
+    "lines": [
+      { "dir": "in", "line": "{\"jsonrpc\":\"2.0\",\"id\":\"server-discover-probe-1\",\"method\":\"server/discover\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"claude-code\",\"title\":\"Claude Code\",\"version\":\"2.1.337\",\"description\":\"{productDescription}\",\"websiteUrl\":\"{productUrl}\"},\"io.modelcontextprotocol/clientCapabilities\":{\"roots\":{\"listChanged\":true},\"elicitation\":{\"form\":{},\"url\":{}}}}}}" },
+      { "dir": "out", "line": "{\"jsonrpc\":\"2.0\",\"id\":\"server-discover-probe-1\",\"error\":{\"code\":-32601,\"message\":\"Method not found: server/discover\"}}" },
+      { "dir": "in", "line": "{\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"roots\":{\"listChanged\":true},\"elicitation\":{\"form\":{},\"url\":{}}},\"clientInfo\":{\"name\":\"claude-code\",\"title\":\"Claude Code\",\"version\":\"2.1.337\",\"description\":\"{productDescription}\",\"websiteUrl\":\"{productUrl}\"}},\"jsonrpc\":\"2.0\",\"id\":0}" },
+      { "dir": "out", "line": "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"tools\":{\"listChanged\":false}},\"serverInfo\":{\"name\":\"peer-server\",\"version\":\"0.1.0\"}}}" },
+      { "dir": "in", "line": "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}" },
+      { "dir": "in", "line": "{\"method\":\"tools/list\",\"jsonrpc\":\"2.0\",\"id\":1}" },
+      { "dir": "out", "line": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":[{\"name\":\"echo\",\"description\":\"Echo the given text.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"Text to echo\"}},\"required\":[\"text\"]}}]}}" },
+      { "dir": "in", "line": "{\"method\":\"tools/call\",\"params\":{\"name\":\"echo\",\"arguments\":{\"text\":\"hello 1\"},\"_meta\":{\"claudecode/toolUseId\":\"toolu_c11_000001\",\"progressToken\":2}},\"jsonrpc\":\"2.0\",\"id\":2}" },
+      { "dir": "out", "line": "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"echo: hello 1\"}]}}" },
+      { "dir": "eof", "note": "at shutdown the comparator closes the peer's stdin (its log: Closing MCP server stdin), later than the final assistant record's timestamp in every run of the batch whose server connected; the peer then exits 0" }
+    ],
+    "rules": [
+      "server/discover is sent first, with a string id; a -32601 answer does not stop the connection (the comparator's debug log calls the negotiated era 'legacy')",
+      "request ids for the session start at 0 (initialize), then 1 (tools/list), then 2 for the first tools/call; progressToken equals the tools/call id",
+      "notifications/initialized follows the initialize result and precedes tools/list",
+      "tools/list is sent once, at start-up, before the first provider request; no prompts/list or resources/list is sent to a server that declares only tools",
+      "tools/call names the server's own tool name (echo), passes the model's input unchanged as arguments, and adds _meta {\"claudecode/toolUseId\": <tool_use id>, \"progressToken\": <id>}",
+      "the server is started once at launch, with the workspace as its working directory, and is stopped by closing its stdin"
+    ]
+  },
+  "serverEnvironment": {
+    "note": "the names (never values) of the environment the peer was started with, in the allowed case. They are the comparator's whole environment, with SystemDrive and SystemRoot spelled SYSTEMDRIVE and SYSTEMROOT, plus the added names below. ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL are among the inherited names",
+    "added": ["AI_AGENT", "CLAUDE_CODE_CHILD_NOTES_DIR", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS", "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_SESSION_ID", "CLAUDE_PROJECT_DIR", "CLAUDECODE", "COREPACK_ENABLE_AUTO_PIN", "NoDefaultCurrentDirectoryInExePath", "SHELL"],
+    "workingDirectory": "{ws}"
+  },
+  "cases": [
+    {
+      "name": "allowed: --allowedTools mcp__peer__echo",
+      "argv": ["-p", "Use the peer.", "--mcp-config", "{root}\\mcp\\config.json", "--output-format", "stream-json", "--verbose", "--allowedTools", "mcp__peer__echo"],
+      "expect": {
+        "records": ["system/init", "assistant", "user", "assistant", "result/success"],
+        "init": {
+          "mcp_servers": [{ "name": "peer", "status": "connected", "source": "dynamic" }],
+          "toolsTail": "mcp__peer__echo is the last entry of tools, after the 24 built-in names"
+        },
+        "assistantToolUseMeta": [{ "id": "toolu_c11_000001", "display_name": "Echo", "server_display_name": "peer-server", "tool_name": "echo" }],
+        "userRecord": {
+          "message": { "role": "user", "content": [{ "tool_use_id": "toolu_c11_000001", "type": "tool_result", "content": [{ "type": "text", "text": "echo: hello 1" }] }] },
+          "tool_use_result": [{ "type": "text", "text": "echo: hello 1" }],
+          "tool_result_meta": [{ "id": "toolu_c11_000001", "permission_decision": { "decision": "accept", "source": "config", "reason_type": "rule" } }]
+        },
+        "secondRequestToolResult": { "tool_use_id": "toolu_c11_000001", "type": "tool_result", "content": [{ "type": "text", "text": "echo: hello 1" }] },
+        "result": { "subtype": "success", "is_error": false, "result": "Mock reply.", "num_turns": 2, "permission_denials": [], "terminal_reason": "completed" },
+        "peer": "the peerTranscript above",
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "no rule: default mode",
+      "argv": ["-p", "Use the peer.", "--mcp-config", "{root}\\mcp\\config.json", "--output-format", "stream-json", "--verbose"],
+      "expect": {
+        "records": ["system/init", "assistant", "system/permission_denied", "user", "assistant", "result/success"],
+        "permissionDeniedRecord": { "type": "system", "subtype": "permission_denied", "tool_name": "mcp__peer__echo", "tool_use_id": "toolu_c11_000001", "message": "Claude requested permissions to use mcp__peer__echo, but you haven't granted it yet." },
+        "secondRequestToolResult": { "type": "tool_result", "content": "Claude requested permissions to use mcp__peer__echo, but you haven't granted it yet.", "is_error": true, "tool_use_id": "toolu_c11_000001" },
+        "userRecordMeta": { "tool_use_result": "Error: Claude requested permissions to use mcp__peer__echo, but you haven't granted it yet.", "tool_result_meta": [{ "id": "toolu_c11_000001", "non_execution_kind": "user-rejected", "permission_decision": { "decision": "reject", "source": "config" } }] },
+        "result": { "subtype": "success", "is_error": false, "result": "Mock reply.", "permission_denials": [{ "tool_name": "mcp__peer__echo", "tool_use_id": "toolu_c11_000001", "tool_input": { "text": "hello 1" } }] },
+        "peer": "server/discover, initialize, notifications/initialized and tools/list as above; no tools/call; then end of file",
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "older protocol version: the peer answers 2024-11-05",
+      "peerArgs": ["--protocol-version", "2024-11-05"],
+      "argv": ["-p", "Use the peer.", "--mcp-config", "{root}\\mcp\\config.json", "--output-format", "stream-json", "--verbose", "--allowedTools", "mcp__peer__echo"],
+      "expect": {
+        "sameAs": "the allowed case: the server is connected, notifications/initialized, tools/list and the tools/call follow, and the result is 'echo: hello 1'",
+        "initializeAnswer": "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{\"tools\":{\"listChanged\":false}},\"serverInfo\":{\"name\":\"peer-server\",\"version\":\"0.1.0\"}}}",
+        "comparatorDebugLog": "Connection established with capabilities: {..., \"protocolEra\":\"legacy\",\"negotiatedProtocolVersion\":\"2024-11-05\"}",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "unsupported protocol version: the peer answers 1999-01-01",
+      "peerArgs": ["--protocol-version", "1999-01-01"],
+      "argv": ["-p", "Use the peer.", "--mcp-config", "{root}\\mcp\\config.json", "--output-format", "stream-json", "--verbose", "--allowedTools", "mcp__peer__echo"],
+      "expect": {
+        "init": { "mcp_servers": [{ "name": "peer", "status": "failed", "source": "dynamic" }], "toolsTail": "no mcp__ tool is listed" },
+        "peer": "server/discover and initialize are answered; the comparator then closes the peer's stdin at once. No notifications/initialized, tools/list or tools/call",
+        "assistantToolUseMeta": [{ "id": "toolu_c11_000001", "display_name": "Echo" }],
+        "secondRequestToolResult": { "type": "tool_result", "content": "<tool_use_error>Error: No such tool available: mcp__peer__echo</tool_use_error>", "is_error": true, "tool_use_id": "toolu_c11_000001" },
+        "userRecordMeta": { "tool_use_result": "Error: No such tool available: mcp__peer__echo", "tool_result_meta": "absent" },
+        "result": { "subtype": "success", "is_error": false, "result": "Mock reply.", "permission_denials": [] },
+        "comparatorDebugLog": ["Starting connection with timeout of 30000ms", "Connection failed after {n}ms, {n}ms of it awake: Server's protocol version is not supported: [redacted]", "error: Connection failed: Server's protocol version is not supported: [redacted]"],
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "rule": "In print mode a --mcp-config stdio server is started at launch and initialized before the first provider request. Its tools are offered as deferred tools named mcp__<server>__<tool>. A call runs only under an allow rule; without one print mode denies it without contacting the server. A server whose initialize answer names an unsupported protocol version is marked failed and its tools do not exist for the session; the run still succeeds.",
+    "providerRequests": 2,
+    "requestModel": "claude-opus-5-5 in both requests (the built-in default)",
+    "toolsOffered": ["Agent", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder", "Write"],
+    "toolsOfferedNote": "the same 14 tool definitions as without a server: the MCP tool is not a member of tools. Its name is the last line of the deferred-tool name list in the first request's system-role message (messages[1]); its description and input schema are not sent. Only names are recorded",
+    "entriesAfterExit": {
+      "workspace": [],
+      "profile": [".claude.json", "backups/", "backups/.claude.json.backup.{timestamp}", "plugins/", "plugins/store/", "plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json", "projects/", "projects/{projectKey}/", "projects/{projectKey}/{sessionId}.jsonl", "projects/{projectKey}/memory/", "sessions/"],
+      "local app data": ["claude-cli-nodejs/", "claude-cli-nodejs/Cache/", "claude-cli-nodejs/Cache/{projectKey}/", "claude-cli-nodejs/Cache/{projectKey}/mcp-logs-peer/", "claude-cli-nodejs/Cache/{projectKey}/mcp-logs-peer/{logTimestamp}.jsonl"],
+      "temporary directory": ["claude/", "claude/{hex16}/", "claude/{hex16}/{sessionId}/", "claude/{hex16}/{sessionId}/started/"],
+      "transient": "claude/fswatch-probe-{hex12}/probe appeared in some runs and not in others (ADR 0015)"
+    },
+    "mcpLog": "one JSON Lines file per server and launch under local app data, named by the UTC start time. Each record is {\"debug\" or \"error\": <text>, \"timestamp\", \"sessionId\", \"cwd\"}. The allowed case logs: Starting connection with timeout of 30000ms; Successfully connected (transport: stdio) in {n}ms; Connection established with capabilities: {\"hasTools\":true,\"hasPrompts\":false,\"hasResources\":false,\"hasResourceSubscribe\":false,\"serverVersion\":{...},\"protocolEra\":\"legacy\",\"negotiatedProtocolVersion\":\"2025-11-25\"}; Calling MCP tool: echo; Tool 'echo' completed successfully in {n}ms; Closing MCP server stdin; UNKNOWN connection closed after 0s (cleanly); Cleared connection cache for reconnection",
+    "credentialManager": "no target added or removed",
+    "network": "no connection beyond loopback; none to the proxy logger",
+    "staticReading": "the server/discover probe and the supported-version check are in chunk-841v65wt.js (the bundled MCP client); connection management, the debug lines and the reconnection cache are in chunk-bh762e2f.js. claudecode/toolUseId is added to tools/call by the comparator"
+  },
+  "identity": {
+    "undecided": {
+      "clientInfo": "clientInfo (name claude-code, title Claude Code, version, description, websiteUrl) names the comparator; the description and website are recorded as {productDescription} and {productUrl}",
+      "metaKey": "the _meta key claudecode/toolUseId names the comparator",
+      "permissionText": "the denial text names the comparator's assistant ({assistantName} requested permissions ...)",
+      "serverDiscover": "server/discover with protocolVersion 2026-07-28 is a draft-era probe sent before initialize; whether Ryuzi sends it is not decided"
+    }
+  },
+  "normalizations": [
+    "{root} is the run directory and {ws} the workspace ({root}\\ws), with backslashes; {mcpPeer} is the peer binary's absolute path; {dummyKey} and {mockPort} as in print/json-result.json; {projectKey} is the workspace path with every non-alphanumeric character replaced by '-'.",
+    "{productDescription} and {productUrl} stand for the clientInfo description and websiteUrl strings, which are recorded verbatim in the evidence.",
+    "Usage, cost, timing, uuid and session_id fields of the records are not compared.",
+    "The messaging socket path in system/init (\\\\.\\pipe\\LOCAL\\cc-msg-{hex32}) is compared by form.",
+    "Times in the peer log and the comparator's MCP log are not compared."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout records (volatile fields removed), stderr, exit status, every request's model, tool names, roles and tool_results, every peer log line (times removed) and every directory entry except the transient file-watch probe. Not covered: an untrusted workspace with --mcp-config, servers that declare prompts or resources (F03 covers the interactive case), list_changed notifications, server-initiated requests (roots/list, elicitation, sampling), progress notifications, HTTP and SSE transports, OAuth, and the JSON and text output formats."
+}

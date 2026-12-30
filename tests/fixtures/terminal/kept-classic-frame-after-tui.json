@@ -1,0 +1,102 @@
+{
+  "case": "kept-classic-frame-after-tui",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "8dcd4cb0-a2b3-4c4d-af68-d4b5bef45773",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the probe directories, environment and seeded onboarding of fixtures/terminal/lone-esc-hold-120x40.json, with the classic renderer selected by settings.json (\"tui\": \"default\"): trusted workspace, no arguments, no connection opened (the loopback logger used as proxy and base URL logged none). 120x40",
+    "two placements of the classic frame: kept-top runs the program directly, so the frame is drawn below the header near the top and does not reach the screen's last row; kept-bottom runs it under 'cmd.exe /d /s /c' after 45 shell lines, so the frame sits at the bottom of a scrolled screen (rows 35-38, row 39 blank, as in fixtures/terminal/forced-kill-second-strike.json)",
+    "steps: the composer idles 2.5 s after its first frame; '/tui fullscreen' is typed, 0.8 s later Enter; 3 s later a snapshot of the fullscreen renderer, 1.5 s of quiet, then Ctrl+C twice, 0.3 s apart, and snapshots after the exit. Two runs per placement in fresh profiles (kept-top/r01 and r02, kept-bottom/r01 and r02 of evidenceId)"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "expected": {
+    "switch": "Enter runs /tui fullscreen from the classic composer. The classic renderer draws its last frame on the main screen: the command's echo, the spinner row and the busy composer. It then resets the input modes as at an exit (mouse modes, CSI >4m, the kitty flags, 2031, bracketed paste and 1016), moves to the row below the frame, sets the modes again and enters the alternate screen with the fullscreen renderer. settings.json gets \"tui\": \"fullscreen\"",
+    "fullscreen": {
+      "buffer": "alternate",
+      "rows": {
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} {workspace}",
+        "5": "  ✔ Using flicker-free rendering · if you want to go back, use /tui classic",
+        "6": "    · Click to move your cursor in the text input",
+        "7": "    · Click to expand collapsed tool results",
+        "8": "    · By default, text auto-copies when you select it (/config to change)",
+        "9": "    · Hold Shift while selecting to use your terminal's native copy instead",
+        "12": "∷ Auto mode lets {assistantName} handle permission prompts automatically — {assistantName} checks each tool call for risky actions",
+        "13": "  and prompt injection before executing. Actions {assistantName} identifies as safe are executed, while actions {assistantName}",
+        "14": "  identifies as risky are blocked and {assistantName} may try a different approach. Ideal for long-running tasks.",
+        "15": "  Sessions are slightly more expensive. {assistantName} can make mistakes that allow harmful commands to run, it's",
+        "16": "  recommended to only use in isolated environments. Shift+Tab to change mode.",
+        "35": "{padTo100}◐ medium · /effort",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+      },
+      "note": "the same in both placements; the snapshot 3 s after Enter"
+    },
+    "keptFrame": {
+      "rule": "after the fullscreen launch exits (Ctrl+C twice, exit 0) the main screen comes back with the classic frame as it was drawn at the switch, followed by one blank row and the resume hint. From the frame's top: the echo '❯ /tui fullscreen' (with an ordinary space after ❯, U+0020, where the composer's prompt has U+00A0), a blank row, the spinner row '{spinnerGlyph} {spinnerVerb}…', a blank row, a full-width rule, the emptied prompt '❯ ' with the drawn cursor (an inverse cell at column 2), a full-width rule and the busy footer. Then one blank row, 'Resume this session with:', 'claude --resume {sessionId}', and the cursor, visible, at column 0 of the next row",
+      "top": {
+        "buffer": "main",
+        "rows": {
+          "0": "{logo} {productName} v{version}",
+          "1": "{logo} {activeModelLabel} · {billingLabel}",
+          "2": "{logo} {workspace}",
+          "4": "▎ Auto mode is now {productName}'s default permission mode.",
+          "7": "▎ {permissionModesDocsUrl}",
+          "8": "",
+          "9": "❯ /tui fullscreen",
+          "10": "",
+          "11": "{spinnerGlyph} {spinnerVerb}…",
+          "12": "",
+          "13": "{ruleFullWidth}",
+          "14": "❯ ",
+          "15": "{ruleFullWidth}",
+          "16": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← for agents{padTo100}◐ medium · /effort",
+          "17": "",
+          "18": "Resume this session with:",
+          "19": "claude --resume {sessionId}"
+        },
+        "drawnCursor": { "row": 14, "column": 2 },
+        "cursor": { "row": 20, "column": 0, "visible": true },
+        "note": "the frame does not reach the screen's last row: the echo takes the row of the classic frame's upper rule (row 9) and the frame grows downward; rows 20-39 stay blank and nothing scrolls (no scrollback)"
+      },
+      "bottom": {
+        "buffer": "main",
+        "rows": {
+          "0": "shell-line-27",
+          "18": "shell-line-45",
+          "19": "{logo} {productName} v{version}",
+          "21": "{logo} {workspace}",
+          "26": "▎ {permissionModesDocsUrl}",
+          "28": "❯ /tui fullscreen",
+          "30": "{spinnerGlyph} {spinnerVerb}…",
+          "32": "{ruleFullWidth}",
+          "33": "❯ ",
+          "34": "{ruleFullWidth}",
+          "35": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← for agents{padTo100}◐ medium · /effort",
+          "36": "",
+          "37": "Resume this session with:",
+          "38": "claude --resume {sessionId}"
+        },
+        "drawnCursor": { "row": 33, "column": 2 },
+        "cursor": { "row": 39, "column": 0, "visible": true },
+        "note": "the same frame at the bottom of the screen: the shell lines and the header have scrolled up seven rows since the classic composer (frame rows 35-38), the cursor is on the last row, and the harness counted 26 lines of scrollback (19 before the switch). The shell lines are present once"
+      }
+    },
+    "terminalModesAfterExit": "as after a fullscreen exit in fixtures/terminal/exit-paths.json: the alternate screen and mouse modes reset, bracketed paste, 2031 and the kitty flags reset, modifyOtherKeys reset with CSI >4m, the title cleared and the cursor shown; focus reporting stays set until the console closes",
+    "files": "settings.json {\"tui\": \"fullscreen\", \"theme\": \"auto\"}; history.jsonl with '/tui fullscreen'; a session transcript under projects/{workspaceKey}/; .claude.json, one backup and an empty sessions/ after the exit"
+  },
+  "negativePath": "/tui classic in the fullscreen renderer leaves the alternate screen and draws inline (fixtures/terminal/exit-paths.json); /tui fullscreen in the fullscreen renderer does not switch (fixtures/terminal/tui-noops-120x40.json)",
+  "observed": "with evidenceId, not compared: the first output after Enter came 40-51 ms after it and the alternate screen was entered 505-668 ms after it",
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/first-run-120x40.json; {padToN} pads with spaces so that the text after it starts at cell N (counted from 0); {spinnerGlyph} and {spinnerVerb} are the spinner's animation glyph and verb at the switch (they differed between runs: 'Boogieing', 'Envisioning', 'Contemplating', 'Tempering'); {sessionId} is the session's id; {workspaceKey} is the workspace path in the comparator's directory-name form. The composer prompt is ❯ followed by U+00A0, compared as a space; the echo's space is U+0020 and is compared as written. Trailing spaces are ignored. The rows of the auto-mode notice not listed are those of fixtures/terminal/composer-editing-classic-120x40.json.",
+    "Rows are those of the snapshots 0.4-0.5 s and 0.9-1.0 s after the exit, which are the same; the shell lines in 'bottom' are the program's own output under cmd, not the comparator's."
+  ],
+  "coverage": "Two runs per placement in fresh profiles agreed on every snapshot (visible rows with the run label normalized, buffer, drawn cursor, process state and exit code) except the after-exit rows holding the spinner verb and the session id, which the placeholders cover. Not covered: Windows Terminal itself, a switch with a transcript above the frame, a switch at other sizes, /tui fullscreen while a request runs. This extends the kept frame of fixtures/terminal/exit-paths.json (its echo, spinner and footer rows) to every row and to a frame that does not reach the screen's last row."
+}

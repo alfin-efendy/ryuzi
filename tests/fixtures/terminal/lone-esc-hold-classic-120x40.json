@@ -1,0 +1,86 @@
+{
+  "case": "lone-esc-hold-classic-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "f13118f7-2ef7-40cc-8f81-1386cb24a47e",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "renderer": "classic: the seeded settings.json is {\"theme\":\"auto\",\"tui\":\"default\"}, as /tui classic leaves it",
+  "conditions": [
+    "the probe directories, environment, seeded onboarding, key writes, pacing and timing of fixtures/terminal/lone-esc-hold-120x40.json, with the classic renderer selected in settings.json",
+    "ten launches per context, each in a fresh profile (esc-draft-cl, esc-ctrlc-cl, esc-trust-cl, esc-trustctrlc-cl and esc-settings-cl, runs r01 to r10 of evidenceId), and two launches of the Ctrl+C, Esc, Ctrl+C negative path (esc-ctrlc2-cl, r01 and r02)"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "frame": {
+    "buffer": "main",
+    "rows": {
+      "0": "{logo} {productName} v{version}",
+      "1": "{logo} {activeModelLabel} · {billingLabel}",
+      "2": "{logo} {workspace}",
+      "4": "▎ Auto mode is now {productName}'s default permission mode.",
+      "5": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+      "6": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+      "7": "▎ {permissionModesDocsUrl}",
+      "9": "{ruleFullWidth}",
+      "10": "❯ ",
+      "11": "{ruleFullWidth}",
+      "12": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents{padTo118}◐ medium · /effort"
+    },
+    "note": "the composer frame of these launches 2.5 s after its first frame, before any key; the footer row holds the effort notice at its right end, as in fixtures/terminal/composer-editing-classic-120x40.json"
+  },
+  "expected": {
+    "composerWithDraft": {
+      "preconditions": "'draft text' typed 2.5 s after the composer's first frame; the first Esc 0.6 s later",
+      "firstEsc": {
+        "rows": { "10": "❯ draft text", "12": "  ⏵⏵ auto mode on (shift+tab to cycle){padTo118}esc again to clear" },
+        "drawnCursor": { "row": 10, "column": 12 },
+        "rule": "the hint takes the place of the effort notice at the right end of the footer row; the left text, the draft and the drawn cursor are unchanged",
+        "observed": "the hint arrives 54-55 ms after the write in 10 of 10 launches; typed text is drawn 10-19 ms after its write"
+      },
+      "secondEsc": {
+        "rows": { "10": "❯ ", "12": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents{padTo118}◐ medium · /effort" },
+        "drawnCursor": { "row": 10, "column": 2 },
+        "files": { "profile": ["added history.jsonl: the cleared draft"] },
+        "observed": "written 511-525 ms after the first Esc; the cleared frame arrives 60-69 ms after the write in 10 of 10 launches"
+      }
+    },
+    "ctrlCWindow": {
+      "preconditions": "empty composer; Ctrl+C 2.5 s after the composer's first frame, then Esc 260-271 ms after it",
+      "ctrlC": { "rows": { "12": "  Press Ctrl-C again to exit{padTo118}◐ medium · /effort" }, "observed": "drawn 5-8 ms after the write" },
+      "esc": {
+        "rows": "unchanged",
+        "rule": "Esc draws nothing and does not end the hint; the next output is the hint's expiry, the footer's left text redrawn 807-811 ms after the Ctrl+C (538-549 ms after Esc), as in fixtures/terminal/exit-paths.json timedEffects.classicRenderer",
+        "observed": "no output chunk between the Esc and the expiry in 10 of 10 launches"
+      },
+      "negativePath": "Ctrl+C, Esc 263 and 273 ms later, Ctrl+C 526 and 538 ms after the first: the second Ctrl+C exits 0, 42 and 41 ms after its write, and the frame stays on the main screen with the hint, as in fixtures/terminal/exit-paths.json; nothing is drawn between the Esc and the second Ctrl+C"
+    },
+    "trustDialog": {
+      "rule": "every snapshot of the trust-dialog and settings-dialog launches is identical in the two renderers (run r01 of each context compared row by row, buffer included): the dialogs are drawn on the main screen in both, and Esc ends them the same way as in fixtures/terminal/lone-esc-hold-120x40.json",
+      "esc": {
+        "exitCode": 0,
+        "rows": {
+          "18": "{productName} didn't start because this folder isn't trusted.",
+          "19": "Run {command} again and choose Yes, or run it in another folder."
+        },
+        "observed": "Esc 307-314 ms after Up: first output (mouse-mode resets) 51-53 ms, the two lines 70-75 ms, exit 85-91 ms after the write, in 10 of 10 launches; Down and Up are drawn 2-9 ms after their writes"
+      },
+      "inCtrlCWindow": "Ctrl+C draws ' Press Ctrl-C again to exit' in row 16 5-11 ms after its write; Esc 260-266 ms later exits 0 with the same two lines: first output 55-59 ms, the lines 71-75 ms, exit 86-104 ms after the write, in 10 of 10 launches"
+    },
+    "settingsDialog": {
+      "esc": {
+        "exitCode": 1,
+        "rows": "unchanged: the dialog stays and nothing is printed below it",
+        "observed": "Esc 309-312 ms after Up: first output (mouse-mode resets) 51-54 ms, the cursor move and title reset 71-74 ms, exit 72-89 ms after the write, in 10 of 10 launches; Down and Up are drawn 3-5 ms after their writes"
+      }
+    },
+    "hold": "the classic renderer shows the same hold as the fullscreen renderer: in every context where a lone Esc draws something, its first output came 51-69 ms after its write (observed minimum-maximum over the contexts above, evidenceId, not compared), while the other keys are drawn within 2-19 ms"
+  },
+  "staticReading": "both renderers read keys through the same input reader, whose incomplete-escape hold is 50 ms",
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/first-run-120x40.json; {padTo118} pads with spaces so that the row is 118 cells wide. The composer prompt is ❯ followed by U+00A0, compared as a space; trailing spaces are ignored.",
+    "Timings are stated as observed minimum-maximum over the launches named, with evidenceId, and are not compared; the 50 ms hold is. Byte sequences and repaint order are not compared. At exit the classic renderer writes the mouse-mode resets although it never set those modes (fixtures/terminal/exit-paths.json)."
+  ],
+  "coverage": "Ten launches per context in separate fresh profiles agreed on every snapshot (visible rows with the run label normalized, drawn cursor, buffer, process state and exit code). Not covered: Windows Terminal itself, 80x24, a lone Esc in other dialogs or pickers. What each run left is as in fixtures/terminal/lone-esc-hold-120x40.json."
+}

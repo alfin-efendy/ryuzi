@@ -1,0 +1,114 @@
+{
+  "case": "console-mode-ctrld-and-kill-80x24",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "fdaa395f-2af3-44f8-a838-582c20b9ab9d",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the probe directories, environment and seeded onboarding of fixtures/terminal/lone-esc-hold-120x40.json: trusted workspace, no arguments, no connection opened (the loopback logger used as proxy and base URL logged none). The renderer is the default fullscreen one ('fs', settings.json {\"theme\":\"auto\"}) or the classic one ('cl', settings.json with \"tui\":\"default\"). 80x24",
+    "the pseudo console runs a probe-owned console-mode wrapper (outside the repository; its source is in the evidence). It opens CONIN$ and CONOUT$, prints and records both modes, starts the comparator on its own console handles, waits for it to exit and queries again. While the comparator runs, a sampler thread queries both modes about every millisecond (process timer resolution 1 ms) and records each change; it also records the child's exit as its wait returns. The largest gap between two samples was 1.92-6.66 ms per run. The wrapper changes no mode itself",
+    "forced kill: the wrapper creates the comparator suspended, assigns it to a job object of its own (nested in the harness's job), resumes it and terminates that job with exit code 1 3500.2-3501.5 ms after the resume (3509.6-3511.5 ms after its first query). The composer's first frame came 437-538 ms after the harness started the wrapper, so the kill came with the composer idle and no key pressed, about 3 s after that frame, inside the 10 s boot check. The wrapper stays alive, keeps sampling 250 ms and queries the modes after the child is gone",
+    "Ctrl+D twice: the first 2518-2533 ms after the composer's first frame, the second 306-321 ms later, into an empty draft",
+    "three runs per case, each in a fresh profile: fullscreen Ctrl+D (cm-fs-ctrld/r01 to r03 of evidenceId), classic Ctrl+D (cm-cl-ctrld/r01 to r03), fullscreen kill (cm-fs-kill/r01 to r03) and classic kill (cm-cl-kill/r01 to r03); two controls of the kill mode (cm-killctl/r01 and r02), in which the wrapper runs itself in a mode that sets the CONIN$ mode to 0x0000 and sleeps, and its job is terminated 3500.3 ms after the resume. The runs held the serial probe lock"
+  ],
+  "size": { "columns": 80, "rows": 24 },
+  "argv": [],
+  "stdinUtf8": null,
+  "wrappers": [
+    {
+      "name": "fullscreen, Ctrl+D twice",
+      "observed": { "inputBefore": "0x01F7", "inputDuring": "0x0208", "inputOnExit": ["0x0208", "0x0007", "0x01F7"], "inputAfter": "0x01F7", "outputBefore": "0x0007", "outputDuring": "0x0007", "outputAfter": "0x0007", "exitCode": 0 },
+      "samples": "0x0208 first sampled 34.5-37.7 ms after the query before launch; 0x0007 first sampled 40.3-45.2 ms before the wrapper saw the child exit and held 20.0-21.5 ms; 0x01F7 back 20.1-23.7 ms before that exit; 3 of 3 runs"
+    },
+    {
+      "name": "classic, Ctrl+D twice",
+      "observed": { "inputBefore": "0x01F7", "inputDuring": "0x0208", "inputOnExit": ["0x0208", "0x0007", "0x01F7"], "inputAfter": "0x01F7", "outputBefore": "0x0007", "outputDuring": "0x0007", "outputAfter": "0x0007", "exitCode": 0 },
+      "samples": "0x0208 first sampled 38.3-47.1 ms; 0x0007 first sampled 33.8-37.9 ms before the child exit and held 16.9-18.7 ms; 0x01F7 back 16.9-20.5 ms before that exit; 3 of 3 runs"
+    },
+    {
+      "name": "fullscreen, forced kill",
+      "observed": { "inputBefore": "0x01F7", "inputDuring": "0x0208", "inputOnExit": ["0x0208"], "inputAfter": "0x0208", "outputBefore": "0x0007", "outputDuring": "0x0007", "outputAfter": "0x0007", "exitCode": 1 },
+      "samples": "0x0208 first sampled 37.0-42.1 ms; no change at or after the kill; the wrapper's wait returned 18.1-21.0 ms after the terminate call; 3 of 3 runs"
+    },
+    {
+      "name": "classic, forced kill",
+      "observed": { "inputBefore": "0x01F7", "inputDuring": "0x0208", "inputOnExit": ["0x0208"], "inputAfter": "0x0208", "outputBefore": "0x0007", "outputDuring": "0x0007", "outputAfter": "0x0007", "exitCode": 1 },
+      "samples": "0x0208 first sampled 36.0-39.2 ms; no change at or after the kill; the wait returned 17.4-20.4 ms after the terminate call; 3 of 3 runs"
+    },
+    {
+      "name": "control of the kill mode",
+      "observed": { "inputBefore": "0x01F7", "inputAfter": "0x0000", "outputBefore": "0x0007", "outputAfter": "0x0007", "exitCode": 1 },
+      "note": "a killed child's input mode stays behind and the wrapper reads it after the kill, so a mode the comparator leaves would be seen (2 of 2 runs; the wait returned 1.5 ms after the terminate call)"
+    }
+  ],
+  "expected": {
+    "ctrlD": {
+      "rule": "Ctrl+D twice ends the launch with the same console-mode sequence as Ctrl+C twice and /exit in fixtures/terminal/console-mode-interactive-80x24.json, in both renderers: raw (0x0208) while it runs, then 0x0007, then the original 0x01F7, both changes before the process ends; 0x01F7 after the exit. The output mode stays 0x0007",
+      "screenAfterExit": {
+        "fullscreen": {
+          "buffer": "main",
+          "rows": { "0": "[conmode ctrld-before] in=0x01F7 out=0x0007", "1": "[conmode ctrld-after] in=0x01F7 out=0x0007", "2": "[conmode ctrld] child exit Some(0)" },
+          "note": "the composer drew only on the alternate screen and left nothing on the main screen"
+        },
+        "classic": {
+          "buffer": "main",
+          "rows": {
+            "0": "[conmode ctrld-before] in=0x01F7 out=0x0007",
+            "1": "{logo} {productName} v{version}",
+            "11": "{ruleFullWidth}",
+            "12": "❯ ",
+            "13": "{ruleFullWidth}",
+            "14": "  Press Ctrl-D again to exit{padTo60}◐ medium · /effort",
+            "15": "[conmode ctrld-after] in=0x01F7 out=0x0007",
+            "16": "[conmode ctrld] child exit Some(0)"
+          },
+          "note": "rows 1-9 are the classic header and the auto-mode notice wrapped at 80 columns; the classic frame stays on the main screen with the Ctrl+D hint in its footer, and the wrapper's lines follow it"
+        }
+      },
+      "terminalModesAfterExit": "both renderers: the alternate screen (fullscreen) and mouse reporting reset, bracketed paste, 2031 and the kitty flags reset, modifyOtherKeys reset with CSI >4m, the cursor visible and the title cleared; focus reporting stays set until the console closes"
+    },
+    "forcedKill": {
+      "rule": "a forced kill leaves the input mode raw: 0x0208 after the child is gone, with no change at or after the kill, in both renderers. The output mode stays 0x0007. The process that owns the console next (here the wrapper; normally the shell) gets the raw mode unless it restores the mode itself, as cmd does after each program (fixtures/terminal/help-console-mode-80x24.json)",
+      "terminalModesLeft": {
+        "fullscreen": "the alternate screen, mouse 1000/1002/1003/1006, bracketed paste, 2031, kitty flags 5, modifyOtherKeys 2, the hidden cursor and focus reporting stay set, as after the kill of fixtures/terminal/exit-paths.json; the title stays '{titleGlyph} {productName}'",
+        "classic": "bracketed paste, 2031, kitty flags 5, modifyOtherKeys 2, the hidden cursor and focus reporting stay set; the classic renderer never set the alternate screen or mouse reporting; the title stays '{titleGlyph} {productName}'"
+      },
+      "screenAfterKill": {
+        "fullscreen": {
+          "buffer": "alternate",
+          "rows": {
+            "1": "{logo} {productName} v{version}",
+            "19": "{padTo60}◐ medium · /effort",
+            "20": "{ruleFullWidth}",
+            "21": "❯ [conmode kill-after] in=0x0208 out=0x0007",
+            "22": "[conmode kill] child exit Some(1) killed=true{ruleFrom45}",
+            "23": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+          },
+          "note": "the composer frame stays on the alternate screen; the wrapper's next lines are written from the prompt's input position (row 21, column 2) over it"
+        },
+        "classic": {
+          "buffer": "main",
+          "rows": {
+            "0": "[conmode kill-before] in=0x01F7 out=0x0007",
+            "11": "{ruleFullWidth}",
+            "12": "❯ [conmode kill-after] in=0x0208 out=0x0007",
+            "13": "[conmode kill] child exit Some(1) killed=true{ruleFrom45}",
+            "14": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents{padTo60}◐ medium · /effort"
+          },
+          "note": "rows 1-9 are the classic header and notice as in the Ctrl+D screen; the wrapper's next lines are written from the prompt's input position (row 12, column 2)"
+        }
+      },
+      "files": {
+        "fullscreen": "left after the kill: sessions/{pid}.json and sessions/{pid}.{hash}.key, and fullscreenBootPending {\"{pid}\": {startedAt, version, host, platform}} in .claude.json (3 of 3 runs; the kill came inside the 10 s boot check), so the next launch falls back to the classic renderer with one strike (fixtures/terminal/exit-paths.json). Observed under ADR 0015, not compared",
+        "classic": "left after the kill: sessions/{pid}.json and sessions/{pid}.{hash}.key; no fullscreen key in .claude.json (3 of 3 runs), as the classic renderer arms no boot check. Observed under ADR 0015, not compared"
+      }
+    }
+  },
+  "staticReading": "the exit paths share the unmount that turns raw mode off (the 0x0007 step) before the original mode is restored; a forced termination runs neither, so the console keeps the raw mode the comparator set at start-up",
+  "normalizations": [
+    "Mode values and their comparison as in fixtures/terminal/console-mode-interactive-80x24.json: before and after compared as equality, the during value as 'raw: no line input, no echo, no processed input', the exit as the order raw, 0x0007, then the value before launch, all before the process ends. Sample times are milliseconds after the wrapper's query before launch and are observed minimum-maximum values with evidenceId, not compared.",
+    "{ruleFrom45} is the rest of the full-width rule from cell 45 (the wrapper's line overwrote its start); {titleGlyph} is the title's animation glyph; {padToN} pads with spaces so that the text after it starts at cell N (counted from 0); {pid} and {hash} are the killed process's session-file names. Other placeholders as in fixtures/terminal/first-run-120x40.json; trailing spaces are ignored. The wrapper's own lines are the probe's, not the comparator's."
+  ],
+  "coverage": "Three runs per case and two controls, each in a fresh profile, agreed on the mode values and sequences and on every snapshot (visible rows with the run label normalized, buffer, inverse cells, process state and exit code), except the logo cells of one fullscreen kill run's snapshot just after the first frame (cm-fs-kill/r02; the start-up animation), which no rule compares; the terminal modes after the wrapper agreed too. Not covered: Windows Terminal itself, a kill while a request runs or a dialog is open, a kill under cmd. What each run left: Ctrl+D the profile's .claude.json, settings.json, one backup and an empty sessions/; the kills also the session files and, in the fullscreen renderer, the pending entry named above; the controls only the seeded files. The harness ended nothing: every wrapper exited on its own. Supersedes the wave 6 draft of this case, whose evidence (af8cd1ba-…) was never collected."
+}

@@ -1,0 +1,216 @@
+{
+  "case": "exit-paths",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "325ce115-577a-4221-b1f8-1dc7e26da03f",
+  "earlierEvidence": {
+    "b64397ec-7c46-406c-96f9-8dd958dabb5e": "the first measurement of the eight launches. Its workspaces lay outside the account's home directory, but only .claude, CLAUDE.md and CLAUDE.local.md were ruled out in their ancestors. The wave 4 runs (evidenceId, exit/e1 and e2) agree with every step it backed",
+    "b88abccf-09ef-48b7-985c-d7b8b7a289e4": "the earlier timedEffects runs of the fullscreen renderer; the wave 4 runs (exitT/x1 and x2) agree with them within the tolerance"
+  },
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the environment of fixtures/terminal/first-run-120x40.json. Every directory of a run (profile, home, app data, temporary directory and workspace) lies under one probe root on another drive than the account's home, and neither that root nor any ancestor holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; the probe script checked this before each run. The workspace path is 26 characters long",
+    "every launch runs under cmd.exe after 45 marker lines (shell-line-1 to shell-line-45), and cmd returns the program's exit status",
+    "launch 1 is a first run that completes onboarding and trusts the workspace; launches 2-8 reuse that profile and workspace in order",
+    "until launch 5, the renderer setting is the default (fullscreen, in the alternate screen)",
+    "only the built-in commands are available, as in fixtures/terminal/relaunch-trusted-workspace.json"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "restoredTerminal": {
+    "description": "Clean exit from the fullscreen renderer. The exit codes below refer to it",
+    "modesReset": ["mouse 1000, 1002, 1003 and 1006", "alternate screen (1049)", "2031", "bracketed paste (2004)", "kitty keyboard flags popped", "modifyOtherKeys reset (CSI >4m)", "title cleared"],
+    "cursorVisible": true,
+    "notReset": ["focus reporting (1004): the app sets it and never resets it; the console host resets it when it closes"],
+    "mainScreen": "the main screen as it was before the launch: the shell lines, each exactly once, with the cursor visible in column 0 of the row after them",
+    "files": ["modified .claude.json"],
+    "transient": "the launch's session files are removed at exit; see transientFiles (not compared, ADR 0015)"
+  },
+  "launches": [
+    {
+      "name": "Ctrl+C once, hint timeout, then Ctrl+D twice on an empty draft",
+      "steps": [
+        { "keys": ["Ctrl+C"], "expect": { "footer": "  Press Ctrl-C again to exit", "running": true }, "observed": "pressed 615 and 619 ms after the composer's first frame" },
+        { "wait": "4 seconds", "expect": { "footer": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents", "note": "the hint expires about 0.8 s after the press (820 and 810 ms here), and a later Ctrl+C starts over. The footer it leaves follows timedEffects: the wait ends about 5.7 s after the first frame, before the agents suffix expires" } },
+        { "keys": ["Ctrl+D"], "expect": { "footer": "  Press Ctrl-D again to exit", "running": true }, "observed": "this Ctrl+D came 5.10 s after the Ctrl+C, so the mode rewrite of timedEffects.modeRewrite preceded it, 0-1 ms after the key write" },
+        { "keys": ["Ctrl+D"], "expect": { "exitCode": 0, "terminal": "restoredTerminal", "stdoutAfterExit": "nothing" } }
+      ]
+    },
+    {
+      "name": "Ctrl+D and Ctrl+C with a non-empty draft",
+      "steps": [
+        { "text": "draft text", "expect": { "draftRows": ["❯ draft text"], "drawnCursor": { "column": 12 } } },
+        { "keys": ["Home"], "expect": { "drawnCursor": { "column": 2 } } },
+        { "keys": ["Ctrl+D"], "expect": { "draftRows": ["❯ raft text"], "running": true, "note": "with text in the draft, Ctrl+D deletes the character under the cursor and does not arm exit" } },
+        { "keys": ["Ctrl+C"], "expect": { "draftRows": ["❯ "], "footer": "  Press Ctrl-C again to exit", "note": "clears the draft and arms exit in one press" } },
+        { "keys": ["Ctrl+C"], "expect": { "exitCode": 0, "terminal": "restoredTerminal", "stdoutAfterExit": "nothing" } }
+      ]
+    },
+    {
+      "name": "/exit",
+      "steps": [
+        { "text": "/exit", "expect": { "draftRows": ["❯ /exit"], "menuRows": { "34": "  ❯ /exit                       Exit the CLI", "35": "    /context                    Show what fills the context" }, "note": "the same menu as in relaunch-trusted-workspace.json; the description column (32) follows the longest available command name" } },
+        { "keys": ["Enter"], "expect": { "exitCode": 0, "terminal": "restoredTerminal", "stdoutAfterExit": "nothing", "files": ["history.jsonl gains an entry whose display is \"/exit\""] } }
+      ]
+    },
+    {
+      "name": "/tui classic from the fullscreen renderer",
+      "steps": [
+        { "text": "/tui", "expect": { "menuRows": { "34": "  ❯ /tui                        Set the terminal UI renderer (classic | fullscreen)" }, "note": "'/tui' is selected and its description starts at column 32, the same column as in the /exit menu. Row 35 holds the next match, a skill bundled with the comparator; it is not compared, because Ryuzi does not copy bundled skills" } },
+        { "text": " classic", "expect": { "draftRows": ["❯ /tui classic"] } },
+        {
+          "keys": ["Enter"],
+          "expect": {
+            "buffer": "main",
+            "modes": "the alternate screen and mouse modes are reset; bracketed paste, focus, 2031, the kitty flags and modifyOtherKeys stay set",
+            "mainScreenFromShellOutput": [
+              "{logo} {productName} v{version}",
+              "{logo} {activeModelLabel} · {billingLabel}",
+              "{logo} {workspace}",
+              "",
+              "  Switched back to the classic renderer",
+              "",
+              "",
+              "∷ Auto mode lets {assistantName} handle permission prompts automatically — {assistantName} checks each tool call for risky actions",
+              "  and prompt injection before executing. Actions {assistantName} identifies as safe are executed, while actions {assistantName}",
+              "  identifies as risky are blocked and {assistantName} may try a different approach. Ideal for long-running tasks.",
+              "  Sessions are slightly more expensive. {assistantName} can make mistakes that allow harmful commands to run, it's",
+              "  recommended to only use in isolated environments. Shift+Tab to change mode.",
+              "",
+              "{ruleFullWidth}",
+              "❯ ",
+              "{ruleFullWidth}",
+              "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents{pad}◐ medium · /effort"
+            ],
+            "note": "the classic frame is drawn inline after the shell lines, which scroll into scrollback. In classic layout the effort indicator shares the footer row and ends at cell 118",
+            "files": ["settings.json gains \"tui\": \"default\"", "a session transcript projects/{workspaceKey}/{sessionId}.jsonl is created", "history.jsonl gains \"/tui classic\""],
+            "transient": "the switch replaces the session files with a pair named after a different process id; see transientFiles"
+          }
+        },
+        { "keys": ["Ctrl+C", "Ctrl+C"], "expect": { "exitCode": 0, "afterExit": "the classic frame stays on the main screen, including its drawn inverse cursor cell, with the footer '  Press Ctrl-C again to exit{pad}◐ medium · /effort', followed by '', 'Resume this session with:' and '{command} --resume {sessionId}'; cursor visible in column 0 of the next row" } }
+      ]
+    },
+    {
+      "name": "relaunch in classic, then /tui fullscreen",
+      "steps": [
+        { "start": true, "expect": { "buffer": "main", "firstFrame": "the header, two blank rows, rule, the composer prompt '❯' and a no-break space, rule, and the footer with the effort indicator on the same row, drawn inline after the shell lines; no alternate screen and no mouse modes", "cursorVisible": false } },
+        {
+          "text": "/tui fullscreen",
+          "keys": ["Enter"],
+          "expect": {
+            "buffer": "alternate",
+            "rows": {
+              "1": "{logo} {productName} v{version}",
+              "5": "  ✔ Using flicker-free rendering · if you want to go back, use /tui classic",
+              "6": "    · Click to move your cursor in the text input",
+              "7": "    · Click to expand collapsed tool results",
+              "8": "    · By default, text auto-copies when you select it (/config to change)",
+              "9": "    · Hold Shift while selecting to use your terminal's native copy instead",
+              "37": "❯ ",
+              "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+            },
+            "modesSet": ["alternate screen (1049)", "mouse 1000, 1002, 1003 and 1006"],
+            "files": ["settings.json \"tui\" becomes \"fullscreen\"", "history.jsonl gains \"/tui fullscreen\""],
+            "transient": "the session files are again replaced by a pair named after a different process id; see transientFiles"
+          }
+        },
+        { "keys": ["Ctrl+C", "Ctrl+C"], "expect": { "exitCode": 0, "afterExit": "the alternate screen is left. The main screen still shows the classic frame as it was when the switch happened: '❯ /tui fullscreen', a spinner row '{spinnerGlyph} {spinnerVerb}…', and the footer '  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← for agents{pad}◐ medium · /effort'. No resume hint is printed" } }
+      ]
+    },
+    {
+      "name": "forced termination mid-session",
+      "steps": [
+        { "text": "abc", "then": "the job is terminated with exit code 1 at once, without waiting for output. A kill timed against the output of a streamed reply is in fixtures/terminal/forced-kill-mid-frame.json", "expect": {
+          "exitCode": 1,
+          "terminal": "nothing is restored: the alternate screen, mouse modes, bracketed paste, kitty keyboard flags, modifyOtherKeys and the hidden cursor all stay set. The main screen under the alternate screen keeps the 45 shell lines. The wrapping cmd.exe is killed with the program, so no shell prompt follows",
+          "files": "no compared file changes"
+        },
+        "leftoversObserved": "ADR 0015 leaves to an earlier ticket whether these are compared: .claude.json keeps fullscreenBootPending[{pid}] = {startedAt, version, host, platform} for the killed process, and its sessions/{pid}.json and sessions/{pid}.{hash}.key remain",
+        "observed": "the text was written 2.62 and 2.63 s after the composer's first frame; the termination was issued 3 and 4 ms after that write and the process had exited 24 ms later, before the text was drawn" }
+      ]
+    },
+    {
+      "name": "relaunch after forced termination",
+      "steps": [
+        { "start": true, "expect": {
+          "buffer": "main",
+          "rowsBeforeHeader": [
+            "{productName}'s fullscreen renderer didn't finish starting last time on this machine, so this launch is using the classic",
+            "renderer. It will try fullscreen again next launch; /tui classic keeps the classic renderer."
+          ],
+          "note": "then the classic frame follows. fullscreenBootPending is cleared and fullscreenBootStrikes counts one strike. fixtures/terminal/forced-kill-mid-frame.json also shows that a kill after the boot check turned healthy (about 10 s after the first frame) gives no fallback, and fixtures/terminal/fullscreen-pending-expiry.json which pending entries count as a strike",
+          "files": [".claude.json: fullscreenBootPending removed, fullscreenBootStrikes {count: 1, version}"],
+          "transient": "the killed process's session files are removed by the first snapshot, and this process's pair is added; see transientFiles"
+        } },
+        { "keys": ["Ctrl+C", "Ctrl+C"], "expect": { "exitCode": 0, "afterExit": "the classic frame stays with the footer '  Press Ctrl-C again to exit{pad}◐ medium · /effort'; no resume hint" } }
+      ]
+    }
+  ],
+  "tuiToggle": {
+    "reachableOffline": true,
+    "descriptor": "/tui [classic|fullscreen]: 'Set the terminal UI renderer (classic | fullscreen)'",
+    "fullscreen": "alternate screen with mouse reporting; the main screen is left untouched and is shown again at exit",
+    "classic": "drawn inline on the main screen; output stays in the shell scrollback after exit"
+  },
+  "normalizations": [
+    "Placeholders as in first-run-120x40.json. The composer prompt is ❯ followed by a no-break space (U+00A0), written \\u00a0 in the expected rows; the menu pointer ('  ❯ /exit') and the echo of a submitted command ('❯ /tui fullscreen' left on the main screen) use an ordinary space. {spinnerVerb} is random; {spinnerGlyph} is whichever frame of the spinner animation was drawn last, so it varies between runs; {pad} is the run of spaces that makes the row 118 cells wide.",
+    "Byte sequences are not compared. Timing is compared only for timedEffects, within its tolerance. 'observed', 'leftoversObserved' and transientFiles are recorded, not compared (ADR 0015)."
+  ],
+  "timedEffects": {
+    "evidenceId": "325ce115-577a-4221-b1f8-1dc7e26da03f",
+    "conditions": [
+      "two runs (exitT/x1 and x2 of evidenceId) under the conditions of this fixture; cmd.exe prints the 45 shell lines first",
+      "launch 1 completes onboarding and trusts the workspace. Launch 2, the fullscreen measurement, starts at once into the fullscreen composer: Ctrl+C about 1.0 s after the composer's first frame, then no input; Ctrl+C again about 13 s after the first frame, then no input for 4.5 s; then Ctrl+D twice, about 0.28 s apart. A snapshot every 100 ms after each Ctrl+C",
+      "launch 3 submits /tui classic and exits with Ctrl+C twice. Launch 4, the classic measurement, starts in the classic renderer and repeats launch 2's input",
+      "times are milliseconds on the harness clock between the key write, or the first frame, and the arrival of the output chunk that draws or erases the text"
+    ],
+    "ctrlCHint": {
+      "row": 39,
+      "text": "  Press Ctrl-C again to exit",
+      "onset": "within the 0.1 s onset tolerance: drawn 6 ms after the first press in both runs, 14 and 13 ms after the late press, which first rewrote the modes (modeRewrite). Earlier runs b88abccf: 6 and 6, 11 and 12",
+      "expiry": "the footer is redrawn 810 and 809 ms after the first press, and 808 and 809 ms after the late press (b88abccf: 811 and 810, 811 and 809). A second Ctrl+C within that time exits; the other launches of this fixture press it within about 0.6 s",
+      "footerAfter": "the footer the composer would show at that moment: '  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents' after the first press (about 1.8 s after the first frame); '  ⏵⏵ auto mode on (shift+tab to cycle)' after the late press, once the suffix has expired"
+    },
+    "idleExpiry": "the effort notice in row 35 is erased 9975 and 9954 ms after the first frame, and the agents suffix 10006 and 9984 ms after it, as in fixtures/terminal/relaunch-trusted-workspace.json timedEffects",
+    "ctrlDHint": "'  Press Ctrl-D again to exit' is drawn after the first Ctrl+D on the empty draft, within the 0.1 s onset tolerance (4 and 4 ms in these runs); a second Ctrl+D 287 and 275 ms later exits 0 with the terminal restored as in restoredTerminal",
+    "classicRenderer": {
+      "row": "the classic footer row: the last composer row, 38 in these runs",
+      "ctrlCHint": "the hint replaces the left part of the footer and the effort indicator keeps its place: '  Press Ctrl-C again to exit{pad}◐ medium · /effort' while the effort notice shows, '  Press Ctrl-C again to exit' after it expired",
+      "onset": "within the 0.1 s onset tolerance: 18 and 6 ms after the first press (1026 and 1019 ms after the first frame), 13 and 12 ms after the late press (13203 and 13000 ms after it)",
+      "expiry": "the footer's left part is redrawn 821 and 810 ms after the first press, and 809 and 807 ms after the late press, within the same 0.7-0.9 s tolerance as in the fullscreen renderer",
+      "footerAfter": "'  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents{pad}◐ medium · /effort' after the first press; '  ⏵⏵ auto mode on (shift+tab to cycle)' after the late press",
+      "idleExpiry": "the effort indicator is erased 9973 and 9976 ms after the first frame and the agents suffix 10010 and 10000 ms after it",
+      "modeRewrite": "the late Ctrl+C (12177 and 11981 ms after the previous key) was preceded by CSI ?2004h, CSI <u, CSI >5u and CSI >4;2m in one chunk, 0 ms after the key write: the fullscreen rewrite without the mouse modes, which the classic renderer never sets",
+      "ctrlDHint": "'  Press Ctrl-D again to exit' 4 and 3 ms after the first Ctrl+D; the second, 277 and 288 ms later, exits 0. The frame stays on the main screen with that footer and no resume hint, and the cursor is visible in column 0 of the next row",
+      "exitSequence": "at exit the classic renderer writes the mouse resets (CSI ?1006l, ?1003l, ?1002l, ?1000l) although it never set those modes, then CSI >4m, CSI <u, CSI ?2031l, CSI ?2004l and CSI ?1016l; the byte sequence is not compared"
+    },
+    "modeRewrite": {
+      "rule": "a key that reaches the app more than 5.0 s after its previous input is preceded by a rewrite of bracketed paste, the kitty keyboard flags, modifyOtherKeys and the mouse modes: CSI ?2004h, CSI <u, CSI >5u, CSI >4;2m, CSI ?1000h, CSI ?1002h, CSI ?1003h and CSI ?1006h in one chunk, 0-1 ms after the key write. A key after a shorter gap is not",
+      "observed": "in both runs, the late Ctrl+C, 11995 and 11988 ms after the previous key, was preceded by the rewrite (0 and 1 ms after the key write); the first press, 1 s after the first frame, and the first Ctrl+D, 4959 and 4954 ms after the late Ctrl+C, were not. In launch 1 of the step runs, a Ctrl+D 5.10 s after the previous key was preceded by it",
+      "threshold": {
+        "evidenceId": "7140f01f-598f-4e45-a8c7-f9ff58b04a4a",
+        "conditions": "two runs, each a fresh profile prepared by an onboarding launch 1. Launch 2 types one letter about 0.4 s after the composer's first frame, then one letter after each of four idle gaps, then Ctrl+C twice",
+        "observed": "in both runs, gaps of 4.62 and 4.81 s gave no rewrite, and gaps of 5.21 and 5.42 s gave the rewrite before the letter was drawn"
+      },
+      "staticReading": "the input reader calls its resume handler when stdin becomes readable more than 5000 ms after the previous read"
+    },
+    "tolerance": "hint onsets within 0.1 s of the key; the Ctrl+C hint lasts 0.7 to 0.9 s",
+    "staticReading": "the double-press window for exit is 800 ms"
+  },
+  "transientFiles": {
+    "rule": "ADR 0015: observed, not compared. These files are left out of the file lists above; only the files left after exit are compared",
+    "evidenceId": "325ce115-577a-4221-b1f8-1dc7e26da03f",
+    "reference": "milliseconds from the arrival of the chunk holding the composer's first frame (the classic frame in launches 6 and 8). A file change seen in a snapshot happened between the previous snapshot and that one, written (from, to]. The step runs (exit/e1 and e2) take their first snapshot once the output has settled, about 0.6 s after the first frame",
+    "observed": {
+      "sessions/{pid}.{hash}.key and sessions/{pid}.json": "launches 2-8: both present in the first snapshot, taken 588-621 ms after the first frame; launch 1 as in fixtures/terminal/first-run-120x40.json transientFiles. Both are removed in the exit step of every launch that exits cleanly",
+      "/tui classic and /tui fullscreen": "the switch removes the pair and adds one named after a different process id, within (3217, 4318] and (3185, 4429] after the first frame for /tui classic, (3668, 4831] and (3660, 4751] for /tui fullscreen; Enter came 3.22-3.25 and 3.66-3.67 s after the first frame",
+      "forced termination": "the killed process's pair remains (launch 7). Launch 8 removes it by its first snapshot, within (-382, 607] and (-427, 598]",
+      "timed launches": "in exitT launch 2 (fullscreen) the pair is present 1 ms after the first frame and sessions/{pid}.json is rewritten within (1, 1015] and (0, 1021]. In launch 4 (classic) the key file is present then; sessions/{pid}.json was present too in x1 and was added within (1, 1014] in x2",
+      ".claude.json boot write": "the fullscreen launch 2 removes its fullscreenBootPending entry in one write within (5989, 12503] and (5990, 12505] (the snapshots pause between 6 and 12.5 s). The classic launch 4 makes no such write",
+      "temp claude/fswatch-probe-{hex12}/probe": "not caught by these snapshots; see fixtures/terminal/relaunch-trusted-workspace.json transientFiles. The empty claude/ directory remains"
+    }
+  },
+  "coverage": "Two runs in separate fresh profiles (exit/e1 and e2 of evidenceId) agreed on every step of the eight launches after the normalizations, and with the earlier evidence b64397ec. The two runs of timedEffects (exitT/x1 and x2) agreed on every 100 ms snapshot, apart from the composer-frame snapshot of the classic launch, taken before the agents suffix was drawn in one run, and on every timing within its tolerance. No launch after launch 1 opened a proxy connection, and neither /tui switch sent any request to the model mock. The forced termination here came about 2.6 seconds after the composer opened, before the typed text was drawn; kills timed against the output of a reply are in fixtures/terminal/forced-kill-mid-frame.json. What each run left: the profile's .claude.json, settings.json, one backup, history.jsonl, a session transcript and an empty sessions/; an empty claude/ in the temporary directory; home and workspace unchanged."
+}

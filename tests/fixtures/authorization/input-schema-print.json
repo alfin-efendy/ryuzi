@@ -1,0 +1,240 @@
+{
+  "case": "input-schema-print",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "cd7cc116-a6c0-40cf-b002-ac31a2ef2b66",
+  "platform": "Windows",
+  "host": "none: print mode with captured stdout and stderr in a Windows console job",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Inside a command sandbox. Each launch has a fresh home, profile, AppData and temporary directory. The workspace entry in the profile’s .claude.json has hasTrustDialogAccepted true. User settings.json contains {\"disableAutoMode\":\"disable\"}.",
+    "Minimal Windows PATH without Git, a loopback mock and dead loopback HTTP_PROXY and HTTPS_PROXY. NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1.",
+    "Seed edit.txt with OLD_LINE\\n and read.txt with READ_LINE\\n. The workspace .claude/settings.local.json contains {\"permissions\":{\"allow\":[],\"ask\":[],\"deny\":[]}}. Each streamed input is one input_json_delta with the keys in queue order.",
+    "The mock serves the six-event scripts listed for each case in order, one per main request.",
+    "input-schema queue-1.sse (msg_toolu_is_1) answers request 1 with Bash toolu_is_1 with input {\"description\":\"SCHEMA_BASH\",\"command\":\"mkdir schema-dir\"}",
+    "input-schema queue-2.sse (msg_toolu_is_2) answers request 2 with Edit toolu_is_2 with input {\"new_string\":\"NEW_LINE\",\"old_string\":\"OLD_LINE\",\"file_path\":\"{ws}\\\\edit.txt\"}",
+    "input-schema queue-3.sse (msg_toolu_is_3) answers request 3 with Write toolu_is_3 with input {\"content\":\"WRITE_LINE\\n\",\"file_path\":\"{ws}\\\\new.txt\",\"probe_extra\":\"EXTRA_INPUT\"}",
+    "input-schema queue-4.sse (msg_toolu_is_4) answers request 4 with Read toolu_is_4 with input {\"file_path\":\"{ws}\\\\read.txt\"}",
+    "input-schema queue-5.sse (msg_is_5) answers request 5 with \"PROBE_DONE\""
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse",
+      "--queue-events",
+      "queue-4.sse",
+      "--queue-events",
+      "queue-5.sse"
+    ]
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "argv": [
+    "-p",
+    "PROBE_AUTH",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--permission-mode",
+    "default",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "input-schema",
+      "argv": [
+        "-p",
+        "PROBE_AUTH",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "providerRequests": 5,
+        "streamJson": [
+          {
+            "stdout[1].message.content[0]": {
+              "type": "tool_use",
+              "id": "toolu_is_1",
+              "name": "Bash",
+              "input": {
+                "command": "mkdir schema-dir",
+                "description": "SCHEMA_BASH"
+              }
+            },
+            "request 2 messages[2].content[0].input": {
+              "command": "mkdir schema-dir",
+              "description": "SCHEMA_BASH"
+            }
+          },
+          {
+            "stdout[4].message.content[0]": {
+              "type": "tool_use",
+              "id": "toolu_is_2",
+              "name": "Edit",
+              "input": {
+                "replace_all": false,
+                "file_path": "{ws}\\edit.txt",
+                "old_string": "OLD_LINE",
+                "new_string": "NEW_LINE"
+              }
+            },
+            "request 3 messages[4].content[0].input": "Same keys, values and order as stdout[4].message.content[0].input."
+          },
+          {
+            "stdout[7].message.content[0]": {
+              "type": "tool_use",
+              "id": "toolu_is_3",
+              "name": "Write",
+              "input": {
+                "content": "WRITE_LINE\n",
+                "file_path": "{ws}\\new.txt",
+                "probe_extra": "EXTRA_INPUT"
+              }
+            },
+            "request 4 messages[6].content[0].input": {
+              "content": "WRITE_LINE\n",
+              "file_path": "{ws}\\new.txt",
+              "probe_extra": "EXTRA_INPUT"
+            }
+          },
+          {
+            "stdout[9].message.content[0]": {
+              "type": "tool_use",
+              "id": "toolu_is_4",
+              "name": "Read",
+              "input": {
+                "file_path": "{ws}\\read.txt"
+              }
+            },
+            "request 5 messages[8].content[0].input": {
+              "file_path": "{ws}\\read.txt"
+            }
+          }
+        ],
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "fixtures/authorization/bash-default-deny-print.json expected.secondRequestToolResult.content with the opening before “ needs approval” replaced by “mkdir in '{ws}\\schema-dir'”.",
+            "is_error": true,
+            "tool_use_id": "toolu_is_1"
+          },
+          {
+            "type": "tool_result",
+            "content": "fixtures/authorization/write-default-and-accept-edits-print.json cases[0].expect.secondRequestToolResult.content with the target replaced by {ws}\\edit.txt.",
+            "is_error": true,
+            "tool_use_id": "toolu_is_2"
+          },
+          {
+            "type": "tool_result",
+            "content": "<tool_use_error>InputValidationError: Write failed due to the following issue:\nAn unexpected parameter `probe_extra` was provided</tool_use_error>",
+            "is_error": true,
+            "tool_use_id": "toolu_is_3"
+          },
+          {
+            "tool_use_id": "toolu_is_4",
+            "type": "tool_result",
+            "content": "1\tREAD_LINE\n2\t"
+          }
+        ],
+        "textLengths": {
+          "requests 1 to 5": {
+            "system": [
+              74,
+              62,
+              7119
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content thereafter": 9263
+          },
+          "request 2 messages[3].content[0].content": 319,
+          "request 3 messages[5].content[0].content": 148,
+          "request 4 messages[7].content[0].content": 146,
+          "request 5 messages[9].content[0].content": 14
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 5,
+          "result": "PROBE_DONE",
+          "permission_denials": [
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "toolu_is_1",
+              "tool_input": {
+                "command": "mkdir schema-dir",
+                "description": "SCHEMA_BASH"
+              }
+            },
+            {
+              "tool_name": "Edit",
+              "tool_use_id": "toolu_is_2",
+              "tool_input": "Use the key order and default from fixtures/authorization/edit-write-remaining-print.json $.cases[0].expect.stdoutJson.permission_denials[1].tool_input with file_path, old_string and new_string from queue-2.sse."
+            }
+          ]
+        },
+        "filesAfterExit": {
+          "edit.txt": "OLD_LINE\n",
+          "read.txt": "READ_LINE\n"
+        },
+        "absentAfterExit": [
+          "schema-dir/",
+          "new.txt"
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "rule": "The streamed Bash keys change order. The Edit input omits replace_all in queue-2.sse. The added key comes first in stdout[4] and last in the denial in stdout[12]. Write preserves the extra input through validation failure. Only Bash and Edit appear in permission_denials.",
+    "request": "Each tool reply to request N is replayed in request N+1. toolResults lists the corresponding tool_result blocks in order. The assistant tool_use and user tool_result are each at content[0], in message pairs 2/3, 4/5, 6/7, 8/9 as far as each queue runs. The assistant records and request inputs preserve the displayed member order. Request 3 messages[4].content[0].input first shows the Edit default described for the assistant in fixtures/authorization/write-over-and-edit-failures-print.json $.expected.echoedInput. EXTRA_INPUT occurs only in stdout[7].message.content[0].input.probe_extra and requests 4 and 5 at messages[6].content[0].input.probe_extra. Read omits is_error. Neither the invalid Write nor the successful Read has a permission_denials entry.",
+    "toolsOffered": "Each main request matches fixtures/authorization/bash-default-deny-print.json expected.toolsOffered. No request carries safeguards.",
+    "inputTypes": {
+      "Bash": "fixtures/authorization/subagent-bash-permissions-print.json expected.inputTypes.Bash",
+      "Edit": "fixtures/terminal/composer-shell-exit-code-120x40.json expected.toolsOffered.inputTypes.Edit",
+      "Write": "fixtures/authorization/subagent-write-modes-120x40.json expected.inputTypes.Write",
+      "Read": "fixtures/terminal/composer-shell-exit-code-120x40.json expected.toolsOffered.inputTypes.Read",
+      "probe_extra": "string (extra Write input, absent from the schema)"
+    },
+    "descriptionLengths": "All requests use fixtures/authorization/subagent-bash-permissions-print.json expected.descriptionLengths for the tools offered, at the paths in expected.descriptionLengthsNote."
+  },
+  "identity": {
+    "undecided": {
+      "productName": "The inside-directory refusal names Claude Code as in fixtures/authorization/bash-default-deny-print.json expected.secondRequestToolResult.content.",
+      "assistantName": "The referenced file permission refusals name Claude.",
+      "settingsPath": "The project settings path uses .claude.",
+      "provider": "The comparator name, model identifiers and provider environment names belong to the measured launch."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE. {ws} and {profile} are its ws and profile directories. Windows paths use backslashes. {dummyKey} is the disposable credential, {mockPort} the mock port and {sshStub} the Git shell command for the SSH stub.",
+    "Provider arguments describe replay. Requests are numbered from one. Array indices start at zero. Ignore cache_control, volatile identifiers, usage, costs and timing. Lengths count captured Unicode characters before path substitution. The system array counts system[i].text.",
+    "Relative file names are under {ws}. File contents are UTF-8 with LF shown as \\n. A trailing slash denotes a directory. Only the named targets are compared.",
+    "stdout indices count stream-json records from zero. The assistant tool inputs and permission_denials preserve key order."
+  ],
+  "coverage": "One run of input-schema inside a command sandbox. Split input deltas, several calls in one reply and interactive normalization are not covered."
+}

@@ -1,0 +1,183 @@
+{
+  "case": "system-prompt-file-inputs-print",
+  "family": "F07",
+  "status": "characterized",
+  "evidenceId": "f47a69fe-3949-4474-a85f-0f31c43474f3",
+  "platform": "Windows",
+  "host": "none: print mode with piped standard streams",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Each launch ran inside a command sandbox with a fresh home, profile and temporary directory. The working directory was {ws}. The profile backup records hasTrustDialogAccepted true for this workspace.",
+    "The settings below are from {profile}\\settings.json. CLAUDE_CODE_DISABLE_CLAUDE_MDS was unset. PATH contained only the Windows system directories, Wbem and Windows PowerShell.",
+    "The loopback mock had a queue of six-event streams and a fixed 'ok' reply for titles. No title request occurred.",
+    "Each option names a path relative to {ws} except for the empty argument. Only the locked variant held an exclusive handle."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{sh}' '{sshStub}'"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse"],
+    "scriptedReplies": {
+      "system-file-invalid-dir": [
+        { "messageId": "msg_sfi_dir", "text": "SYSTEM_DONE" }
+      ],
+      "system-file-invalid-locked": [
+        { "messageId": "msg_sfi_lock", "text": "SYSTEM_DONE" }
+      ],
+      "system-file-invalid-empty": [
+        { "messageId": "msg_sfi_empty", "text": "SYSTEM_DONE" }
+      ],
+      "system-file-text-crlf": [
+        { "messageId": "msg_sft_crlf", "text": "SYSTEM_DONE" }
+      ],
+      "system-file-text-bom": [
+        { "messageId": "msg_sft_bom", "text": "SYSTEM_DONE" }
+      ]
+    }
+  },
+  "settings": { "disableAutoMode": "disable" },
+  "layout": {
+    "{ws}\\sys\\": "empty directory",
+    "{ws}\\locked.txt": "LOCKED_SYSTEM\n"
+  },
+  "systemField": {
+    "requestPath": "/v1/messages?beta=true",
+    "shape": "Request 1 follows fixtures/context/system-prompt-options-print.json at $.systemField.shape and $.systemField[\"system[1]\"] (without an append option).",
+    "system[0]": "74 characters",
+    "{bundledPrompt}": "No file marker occurs in this block.",
+    "requestLayout": "The message layout follows fixtures/context/instruction-files-print.json at requestLayout and fixtures/context/message-cache-marker-print.json at definitions.",
+    "toolsOffered": "The same definitions and description lengths as fixtures/context/child-instructions-after-tools-print.json at definitions, in each request."
+  },
+  "cases": [
+    {
+      "name": "system-file-invalid-dir",
+      "argv": ["-p", "SYSTEM_INPUT", "--output-format", "json", "--model", "claude-opus-5-5", "--system-prompt-file", "sys"],
+      "files": "layout",
+      "providerRequests": 0,
+      "stdoutUtf8": "",
+      "stdoutBytes": 0,
+      "stderrUtf8": "Error reading system prompt file: EISDIR: illegal operation on a directory, read\n",
+      "stderrBytes": 81,
+      "exitCode": 1,
+      "note": "queue-1.sse was unused."
+    },
+    {
+      "name": "system-file-invalid-locked",
+      "argv": ["-p", "SYSTEM_INPUT", "--output-format", "json", "--model", "claude-opus-5-5", "--system-prompt-file", "locked.txt"],
+      "files": "layout",
+      "conditions": ["An existing locked.txt was open for reading and writing with no sharing throughout the launch. Before launch a separate read failed."],
+      "lockVerification": { "separate_read_failed": true, "error": "PermissionError: winerror=None" },
+      "providerRequests": 0,
+      "stdoutUtf8": "",
+      "stdoutBytes": 0,
+      "stderrUtf8": "Error reading system prompt file: EBUSY: resource busy or locked, open '{ws}\\locked.txt'\n",
+      "stderrBytes": 164,
+      "exitCode": 1,
+      "note": "queue-1.sse was unused."
+    },
+    {
+      "name": "system-file-invalid-empty",
+      "argv": ["-p", "SYSTEM_INPUT", "--output-format", "json", "--model", "claude-opus-5-5", "--system-prompt-file", ""],
+      "files": "layout",
+      "providerRequests": 1,
+      "request1": {
+        "system[2]": "{bundledPrompt}",
+        "system[2].length": 7145,
+        "messages[0]": [
+          "{attributionReminder}",
+          { "type": "text", "text": "SYSTEM_INPUT" }
+        ],
+        "messages[1].content[0].length": 9276,
+        "omitted": "LOCKED_SYSTEM is absent from the request."
+      },
+      "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "result": "SYSTEM_DONE" },
+      "resultLength": 11,
+      "stderrUtf8": "",
+      "stderrBytes": 0,
+      "exitCode": 0
+    },
+    {
+      "name": "system-file-text-crlf",
+      "argv": ["-p", "SYSTEM_INPUT", "--output-format", "json", "--model", "claude-opus-5-5", "--system-prompt-file", "sys/prompt.txt"],
+      "files": { "{ws}\\CLAUDE.md": "SYSTEM_CONTEXT_RULE\n", "{ws}\\sys\\prompt.txt": "SYSTEM_FIRST\r\nSYSTEM_SECOND\r\n" },
+      "providerRequests": 1,
+      "request1": {
+        "system[2]": "SYSTEM_FIRST\r\nSYSTEM_SECOND\r\n",
+        "system[2].length": 29,
+        "messages[0]": [
+          { "type": "text", "kind": "{instructionsReminder}", "path": "{ws}\\CLAUDE.md", "label": "project", "content": "SYSTEM_CONTEXT_RULE", "length": 400 },
+          "{attributionReminder}",
+          { "type": "text", "text": "SYSTEM_INPUT" }
+        ],
+        "messages[1].content[0].length": 9272,
+        "note": "SYSTEM_FIRST and SYSTEM_SECOND occur once each in system[2] only. SYSTEM_CONTEXT_RULE occurs only in messages[0] block 0."
+      },
+      "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "result": "SYSTEM_DONE" },
+      "resultLength": 11,
+      "stderrUtf8": "",
+      "stderrBytes": 0,
+      "exitCode": 0
+    },
+    {
+      "name": "system-file-text-bom",
+      "argv": ["-p", "SYSTEM_INPUT", "--output-format", "json", "--model", "claude-opus-5-5", "--system-prompt-file", "sys/prompt.txt"],
+      "files": { "{ws}\\CLAUDE.md": "SYSTEM_CONTEXT_RULE\n", "{ws}\\sys\\prompt.txt": "\ufeffSYSTEM_FIRST\r\nSYSTEM_SECOND\r\n" },
+      "providerRequests": 1,
+      "request1": {
+        "system[2]": "\ufeffSYSTEM_FIRST\r\nSYSTEM_SECOND\r\n",
+        "system[2].length": 30,
+        "messages[0]": [
+          { "type": "text", "kind": "{instructionsReminder}", "path": "{ws}\\CLAUDE.md", "label": "project", "content": "SYSTEM_CONTEXT_RULE", "length": 399 },
+          "{attributionReminder}",
+          { "type": "text", "text": "SYSTEM_INPUT" }
+        ],
+        "messages[1].content[0].length": 9271,
+        "note": "SYSTEM_FIRST and SYSTEM_SECOND occur once each in system[2] only. SYSTEM_CONTEXT_RULE occurs only in messages[0] block 0."
+      },
+      "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "result": "SYSTEM_DONE" },
+      "resultLength": 11,
+      "stderrUtf8": "",
+      "stderrBytes": 0,
+      "exitCode": 0
+    }
+  ],
+  "expected": { "everySuccessfulCase": { "messageRoles": "fixtures/context/system-prompt-options-print.json at expected.everySuccessfulCase.messageRoles", "workspaceAfterExit": "unchanged" } },
+  "negativePath": "A directory and a locked file both stopped the launch before any request or JSON output. The empty argument reached the Provider.",
+  "ryuziDifference": {
+    "adr": "docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md, docs/adr/0026-read-agents-md-where-the-comparator-reads-claude-md.md and docs/adr/0044-shape-the-system-field-as-the-comparator-does.md",
+    "decided": [
+      "CLAUDE.md appears in the source paths. See fixtures/context/instruction-files-print.json at ryuziDifference and fixtures/context/ancestor-local-user-print.json at ryuziDifference.decided for this name and CLAUDE_CODE_DISABLE_CLAUDE_MDS.",
+      "Claude Code in comparator identifies the measured product. The billing and identity blocks, bundled prompt, attribution reminder, environment and tool descriptions contain product or vendor text. ADR 0025 and ADR 0044 cover that wording."
+    ]
+  },
+  "normalizations": [
+    "{home} is the per-run HOME and USERPROFILE. {profile} is {home}\\profile. {ws} is {home}\\ws, written with backslashes in requests and diagnostics.",
+    "{dummyKey} replaces the credential, {mockPort} the loopback listener port and {proxyPort} the unused loopback proxy port. {sh} and {sshStub} replace the shell and SSH stub paths.",
+    "{bundledPrompt} stands for the 7145-character main prompt in request 1 at system[2] for the empty argument.",
+    "{attributionReminder} stands for the 580-character attribution reminder in request 1 at messages[0].content[0] for the empty argument and messages[0].content[1] for both file texts.",
+    "{instructionsReminder} stands for the project instruction block in request 1 at messages[0].content[0] for both file texts. Each case gives its marker and length.",
+    "provider.args gives replay arguments for the recorded queues and title fallback. provider.scriptedReplies is keyed by case name. Its entries correspond to queue-1.sse onward in order. messageId is the scripted message ID.",
+    "Message and block indices start at zero. Request numbers start at one. Lengths count Unicode characters before path substitution. Only the indicated stdout JSON fields are compared.",
+    "stderrBytes counts bytes before substitution. The original {ws} in the locked diagnostic occupied 79 UTF-8 bytes. The prompt file bytes are the UTF-8 encoding of the shown string, including any leading U+FEFF."
+  ],
+  "coverage": "F07. One run each of system-file-invalid-dir, system-file-invalid-locked, system-file-invalid-empty, system-file-text-crlf and system-file-text-bom. The two failures made no requests. Both file texts kept their CRLF pairs. The empty argument and both text variants returned the same result. No variant was repeated, so repeatability is unknown. The launch records show no timeouts, leftover processes or non-loopback endpoints. The saved profiles establish trust only. Completed onboarding is unconfirmed. Interactive mode and title replies were not exercised. No separate baseline established byte equality of the empty argument's main prompt. Other F07 items on mentions and file limits are outside this measurement."
+}

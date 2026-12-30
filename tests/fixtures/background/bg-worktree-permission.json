@@ -1,0 +1,222 @@
+{
+  "case": "bg-worktree-permission",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "c5f2f3de-4143-4429-bc9c-e60cf48d480d",
+  "platform": "Windows",
+  "host": "piped commands as in bg-launch-piped.json; `attach` in conpty-capture at 120x40 on the inbox Windows pseudo console (conhost) with WT_SESSION set",
+  "conditions": [
+    "the probe root, scrubbed environment and seeded profile of bg-launch-piped.json, in a fresh root per run, with Git for Windows' cmd folder added to PATH",
+    "git egress guard for every command, the comparator's and the driver's: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND a stub under the probe root that logs its arguments and exits 255. The stub never ran (no log written) and the proxy logger received no request from the comparator",
+    "the workspace is a git repository made by the driver: `git init -b main`, local user.name and user.email, README.md committed; no remote",
+    "mock without held streams: --target-model claude-opus-5-5 --reply 'C12 probe greeting' and three queued scripts consumed by the successive claude-opus-5-5 requests: a Bash tool_use {command 'mkdir marker', description 'Create a marker directory'}, a text reply 'Marker created.', and the same tool_use again",
+    "session 1: `--bg -w c12wt --permission-mode default \"Create the marker directory.\"`, then agents, logs, attach (approve with Enter, Ctrl+Z), `rm` while it runs. Session 2: `--bg -w c12wt2 ...` with the same prompt, `stop` while it waits on the prompt, an untracked notes.txt written into its worktree, `rm`, the file deleted, `rm` again"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "WT_SESSION": "{dummyGuid}"
+  },
+  "argv": ["--bg", "-w", "c12wt", "--permission-mode", "default", "Create the marker directory."],
+  "stdinUtf8": "",
+  "summary": "`--bg -w <name>` runs the session in a new git worktree {ws}\\.claude\\worktrees\\<name> on branch worktree-<name>, locked by git for that session. A tool call that needs approval leaves the session waiting: `agents --json` shows status 'waiting' with waitingFor 'permission prompt', `logs` replays the approval dialog, and `attach` shows the same dialog and answers it. `rm` deletes the worktree and its branch with the session, even while it runs. `stop` keeps the worktree and says so; `rm` then refuses (exit 1) while the worktree holds uncommitted changes.",
+  "expected": {
+    "launch": {
+      "exitCode": 0,
+      "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+      "stderrUtf8": "Starting background service…\n",
+      "stderrNote": "empty for session 2 when the service still runs; the service exits 5 s after the last session settled (stop-and-kill.json). Session 2 printed nothing on stderr in both original runs and in three re-measurement runs (eb299348-f9d1-4bbb-a806-89131061385e), where it started 3.33 to 3.36 s after the `rm` of session 1 returned. In the fourth the driver started it 6.25 s after that `rm`, the service had logged its idle exit 5.00 s after the settle, and session 2 printed 'Starting background service…'",
+      "sessionProcess": "claude.exe --session-id {S} -w c12wt --permission-mode default \"Create the marker directory.\" in the pty host's 200x50 pseudo terminal; the worker's cwd is {ws} and the session creates the worktree itself (roster isolation 'none', respawnFlags ['-w', 'c12wt', '--permission-mode', 'default', the prompt])",
+      "worktree": [
+        "{wt} = {ws}\\.claude\\worktrees\\c12wt holds .git (a file) and README.md",
+        "`git worktree list --porcelain`: 'worktree {wtSlash}', 'HEAD {sha}', 'branch refs/heads/worktree-c12wt', 'locked claude session c12wt (pid {sessionPid})'",
+        "`git branch --list`: '* main', '+ worktree-c12wt'",
+        "`git status --porcelain --untracked-files=all` in {ws}: '?? .claude/worktrees/c12wt/' (no ignore entry is written)"
+      ],
+      "job": "jobs/{short}: cwd {ws}, worktreePath {wt}, worktreeBranch 'worktree-c12wt'"
+    },
+    "waitingOnPermission": {
+      "requests": [
+        "claude-haiku-5-5 title request with the session text",
+        "claude-opus-5-5 Turn ('Create the marker directory.'): answered by the queued Bash tool_use",
+        "claude-haiku-5-5 '2-4 word lowercase label for this job.' with Agent: \"[calling Bash]\"; the session is named 'c12 probe greeting'"
+      ],
+      "state": "sessions/{sessionPid}.json status 'waiting'; job state 'working', detail 'Creating a marker directory', tempo 'blocked'; no further request until the prompt is answered",
+      "agentsJson": [
+        { "pid": "{sessionPid}", "id": "{short}", "cwd": "{wt}", "kind": "background", "startedAt": "{sessionStartMs}", "sessionId": "{S}", "name": "c12 probe greeting", "status": "waiting", "waitingFor": "permission prompt", "state": "blocked" }
+      ],
+      "logs": {
+        "argv": ["logs", "{short}"],
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "renderedAt": "200x50, the session's own size; cursor row 43 column 1",
+        "rows": {
+          "1": " ▐▛███▛█   Claude Code v2.1.337",
+          "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          "3": " ▝▝   ▝▝   ~\\ws\\.claude\\worktrees\\c12wt",
+          "6": "❯ Create the marker directory.",
+          "8": "{blinkGlyph} Running 1 shell command…",
+          "9": "  ⎿  $ mkdir marker",
+          "34": "{rule200}",
+          "35": " Bash command",
+          "36": " Create a marker directory",
+          "38": "{dashedRule200}",
+          "39": " mkdir marker",
+          "40": "{dashedRule200}",
+          "42": " Do you want to proceed?",
+          "43": " ❯ 1. Yes",
+          "44": "   2. Yes, and always allow access to {wt} from this project",
+          "45": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+          "46": "   4. No",
+          "48": " Esc to cancel · Tab to amend",
+          "49": "{rule179} c12 probe greeting ─"
+        },
+        "row44Widths": "one row at the measured lengths of {wt}: 124 columns at 68, 127 at 71, 128 at 72 and 130 at 74 characters (evidence c5f2f3de-4143-4429-bc9c-e60cf48d480d, eb299348-f9d1-4bbb-a806-89131061385e and a832baa7-58f6-49e6-ac42-1e5b36a50241); a {wt} long enough to pass 199 columns was not measured"
+      }
+    },
+    "attach": {
+      "argv": ["attach", "{short}"],
+      "size": { "columns": 120, "rows": 40 },
+      "steps": [
+        {
+          "input": { "waitFor": "Create the marker directory.", "then": "2 s" },
+          "buffer": "alternate",
+          "cursor": "hidden, row 39 column 119 (pending wrap)",
+          "mouse": [1000, 1002, 1003, 1006],
+          "title": "{consoleDefaultTitle}: the session sets no title while the dialog is open",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws\\.claude\\worktrees\\c12wt",
+            "6": "❯ Create the marker directory.",
+            "8": "{blinkGlyph} Running 1 shell command…",
+            "9": "  ⎿  $ mkdir marker",
+            "23": "{rule120}",
+            "24": " Bash command",
+            "25": " Create a marker directory",
+            "27": "{dashedRule120}",
+            "28": " mkdir marker",
+            "29": "{dashedRule120}",
+            "31": " Do you want to proceed?",
+            "32": " ❯ 1. Yes",
+            "33": "{choice2First}",
+            "34": "{choice2Rest}",
+            "35": "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+            "36": "   4. No",
+            "38": " Esc to cancel · Tab to amend",
+            "39": "{rule99} c12 probe greeting ─"
+          },
+          "choice2Wrap": {
+            "rule": "choice 2's label 'Yes, and always allow access to {wt} from this project' is word-wrapped at spaces: {choice2First} is '   2. ' followed by as many of its words as keep the row within 119 columns, and {choice2Rest} is 6 spaces followed by the remaining words. Where the wrap falls depends on the length of {wt}",
+            "measured": [
+              { "wtLength": 68, "evidenceId": "c5f2f3de-4143-4429-bc9c-e60cf48d480d", "row33": "   2. Yes, and always allow access to {wt} from this", "row33Width": 116, "row34": "      project" },
+              { "wtLength": 71, "evidenceId": "eb299348-f9d1-4bbb-a806-89131061385e", "row33": "   2. Yes, and always allow access to {wt} from this", "row33Width": 119, "row34": "      project" },
+              { "wtLength": 72, "evidenceId": "eb299348-f9d1-4bbb-a806-89131061385e", "row33": "   2. Yes, and always allow access to {wt} from", "row33Width": 115, "row34": "      this project" },
+              { "wtLength": 74, "evidenceId": "a832baa7-58f6-49e6-ac42-1e5b36a50241", "row33": "   2. Yes, and always allow access to {wt} from", "row33Width": 117, "row34": "      this project" },
+              { "wtLength": 76, "evidenceId": "e711ea12-2be2-45f5-a239-4a7aacb1567d", "row33": "   2. Yes, and always allow access to {wt} from", "row33Width": 119, "row34": "      this project", "note": "measured by the verifier" }
+            ],
+            "notMeasured": "lengths of {wt} up to 63, where the whole label would fit on row 33 and the dialog might take one row less; 73, 75 and from 77; a {wt} with spaces"
+          }
+        },
+        {
+          "input": { "keys": ["Enter"], "waitFor": "Marker created.", "then": "2 s" },
+          "title": "✳ c12 probe greeting",
+          "rows": {
+            "8": "  Ran 1 shell command",
+            "10": "● Marker created.",
+            "12": "✻ {verb} for {n}s · done {clock}",
+            "36": "{rule99} c12 probe greeting ─",
+            "37": "❯\u00a0",
+            "38": "{rule120}"
+          },
+          "timedRows": { "39": "the hint window of attach-120x40.json's footer rule, with this mode's row: idle with an empty composer, '  ⏸ manual mode on · ← for agents' within the hint window opened by the attach and '  ⏸ manual mode on · ? for shortcuts' after it. This step's snapshot was taken within the window: 6.74 to 7.23 s after the attach (c5f2f3de-4143-4429-bc9c-e60cf48d480d run 1, eb299348-f9d1-4bbb-a806-89131061385e wtlen71 run 1) and 6.43 and 7.23 s after it (a832baa7-58f6-49e6-ac42-1e5b36a50241 worktree3). Snapshots every 0.5 s after it showed the hint up to 9.66 and 9.87 s after the attach and '? for shortcuts' from 10.20 and 10.40 s to the last ones at 13.89 and 14.58 s (a832baa7-58f6-49e6-ac42-1e5b36a50241, times after the client's first frame); the verifier saw '? for shortcuts' 10.35 and 10.36 s after the attach (e711ea12-2be2-45f5-a239-4a7aacb1567d worktree)" },
+          "requests": "claude-opus-5-5 with the tool_result '(Bash completed with no output)' for toolu_c12_bash01, answered 'Marker created.'; then the two state-classification requests",
+          "effect": "marker/ is created inside {wt}, not in {ws}; `git status` in {wt} stays empty (an empty directory)"
+        },
+        {
+          "input": { "keys": ["Ctrl+Z"] },
+          "exitCode": 0,
+          "afterExit": "main buffer, cursor visible at row 0 column 0, nothing written; the session keeps running"
+        }
+      ]
+    },
+    "afterApproval": {
+      "agentsJson": [
+        { "pid": "{sessionPid}", "id": "{short}", "cwd": "{wt}", "kind": "background", "startedAt": "{sessionStartMs}", "sessionId": "{S}", "name": "c12 probe greeting", "status": "idle", "state": "working" }
+      ],
+      "job": "detail 'Marker created.', tempo 'idle'",
+      "logs": "rendered at 120x40 (the size the attach left): the rows of the attach screen after approval; its row 39 is '  ⏸ manual mode on · ← for agents' within the window that the client's leaving opened (attach-120x40.json footer) and '  ⏸ manual mode on · ? for shortcuts' after it. The replays of eb299348-f9d1-4bbb-a806-89131061385e ran 4.28 to 4.61 s after the client's exit and had the hint. In a832baa7-58f6-49e6-ac42-1e5b36a50241 (replays about every 0.47 s) the hint was last seen in replays that ran 9.64 to 10.00 and 9.36 to 9.66 s after the client's exit, and '? for shortcuts' from replays that ran 10.11 to 10.47 and 9.82 to 10.15 s after it, up to 15.32 and 15.40 s (the client's exit is known on the harness clock only, so each span is the widest the timing allows); the verifier saw '? for shortcuts' from 9.94-10.09 and 9.99-10.13 s (e711ea12-2be2-45f5-a239-4a7aacb1567d). A replay that ran 9.3 to 10.9 s after the client's exit is not compared on row 39 (attach-120x40.json footer.notCompared)"
+    },
+    "rmRunning": {
+      "argv": ["rm", "{short}"],
+      "exitCode": 0,
+      "stdoutUtf8": "removed {short}\n  worktree: “{wt}”\n",
+      "stderrUtf8": "",
+      "effect": "the session's processes end; {wt} is deleted with the marker directory; `git worktree list` shows only {ws}; branch worktree-c12wt is deleted ('* main' only); the empty {ws}\\.claude\\worktrees\\ is left; jobs/{short} is deleted and agents --json --all prints []"
+    },
+    "stopWaiting": {
+      "argv": ["stop", "{short}"],
+      "when": "session 2 waits on the same permission prompt",
+      "exitCode": 0,
+      "stdoutUtf8": "stopped {short}\n  worktree kept at {wt2}\n  run 'claude rm {short}' to remove the worktree and session\n",
+      "stderrUtf8": "",
+      "effect": "{wt2} and branch worktree-c12wt2 stay; git keeps the lock 'claude session c12wt2 (pid {deadPid})' of the ended process; the job is 'stopped'",
+      "agentsJsonAll": [
+        { "id": "{short}", "cwd": "{ws}", "kind": "background", "startedAt": "{jobCreatedMs}", "sessionId": "{S2}", "name": "c12 probe greeting", "state": "stopped" }
+      ],
+      "note": "a stopped worktree session is listed with the workspace as cwd, not the worktree"
+    },
+    "rmDirty": {
+      "argv": ["rm", "{short}"],
+      "when": "the stopped session's worktree holds an untracked notes.txt (`git status` in {wt2}: '?? notes.txt')",
+      "exitCode": 1,
+      "stdoutUtf8": "kept {short} — its worktree is still at “{wt2}”\n  The worktree has uncommitted changes. Deleting it would lose them.\n  commit or stash them and run 'claude rm {short}' again, or remove the session from 'claude agents' (ctrl+x twice) to discard them\n",
+      "stderrUtf8": "",
+      "effect": "nothing is deleted: the job stays 'stopped', the worktree, its file and the branch stay"
+    },
+    "rmClean": {
+      "argv": ["rm", "{short}"],
+      "when": "notes.txt was deleted",
+      "exitCode": 0,
+      "stdoutUtf8": "removed {short}\n  worktree: “{wt2}”\n",
+      "stderrUtf8": "",
+      "effect": "{wt2} and branch worktree-c12wt2 are deleted; agents --json --all prints []"
+    },
+    "elapsedMs": "rm of a worktree session 564.8 to 1260.4 (6 commands), attach 9402.1 to 10089.4 (2 launches), not compared"
+  },
+  "negativePaths": [
+    { "argv": ["rm", "{short}"], "condition": "the worktree has uncommitted changes", "exitCode": 1, "result": "expected.rmDirty" },
+    { "argv": ["stop", "{short}"], "condition": "the session has a worktree", "exitCode": 0, "result": "expected.stopWaiting: the worktree is kept and the stdout says how to remove it" }
+  ],
+  "static": "The `--bg` worktree launch, the stop message ('worktree kept at') and the rm handler with its kept reasons are in chunk-06334fgv.js: 'changes' (measured), 'unverifiable' (may suggest --force-remove-worktree), 'unpushed' and 'unpushed_shared' (--discard-unpushed), plus a connector-downloads note.",
+  "normalizations": [
+    "{short}, {S}, {S2}, {sessionPid}, {deadPid}, {sessionStartMs}, {jobCreatedMs}, {sha}, {ws}, {wt}, {wt2} (backslash paths; {wtSlash} with forward slashes), {profile} and {mockPort} are substituted.",
+    "{rule200}, {rule179}, {rule120} and {rule99} are runs of '─'; {dashedRule200} and {dashedRule120} runs of '╌' as wide as the screen. {blinkGlyph} is ' ' or '●' (the replay catches the blinking dot in either phase). {verb}, {n} and {clock} are the done line's verb, seconds and clock.",
+    "{consoleDefaultTitle} is the pseudo console's initial title (the client executable's path).",
+    "{choice2First} and {choice2Rest} follow expected.attach.steps[0].choice2Wrap: rows 33 and 34 of the 120-column dialog depend on the length of {wt}.",
+    "The attached screen's composer row is '❯' followed by a no-break space (U+00A0, written as the JSON escape \\u00a0 in this file); transcript rows and row 9's '  ⎿  $ mkdir marker' use ordinary spaces."
+  ],
+  "remeasure": [
+    {
+      "evidenceId": "eb299348-f9d1-4bbb-a806-89131061385e",
+      "cases": ["this fixture's scenario with {wt} 71 characters long (wtlen71) and 72 characters long (wtlen-72)"],
+      "conditions": ["the conditions of this fixture, in fresh probe roots, two runs at each length, after an independent verification of commit 3dc956215c45cf94858f0e96236f39533e089f8c found that the wrap point of choice 2 depends on the length of {wt}"],
+      "observed": "at 71 characters rows 33 and 34 have the layout of the original runs (68 characters), row 33 is 119 columns wide; at 72 characters 'this' moves to row 34. Apart from rows 33 and 34, every screen row of the attach agrees across the four runs and with the original run-1 after the substitutions, the blinking dot and the done line; the git commands and output agree (16 commands, 0 differences); every command's exit status, stdout and stderr agrees, except the second launch's stderr in one run (launch.stderrNote). Row 8 of the attach's first step showed the blinking dot in either phase (' ' in one run at 71 characters, '●' in the other runs)",
+      "correction": "the earlier version gave rows 33 and 34 for one length of {wt} without saying so, and row 8 of the attach's first step with '●' only"
+    },
+    {
+      "evidenceId": "a832baa7-58f6-49e6-ac42-1e5b36a50241",
+      "cases": ["session 1 of this fixture's scenario with {wt} 74 characters long: launch, agents and logs at the dialog, attach, Enter, snapshots every 0.5 s to about 14 s after the attach, Ctrl+Z, logs replays (120x40) about every 0.47 s for 13.5 s after the harness returned, agents, rm; two runs"],
+      "conditions": ["the conditions of this fixture, in fresh probe roots on the runner's assigned port 19171, after an independent verification of commit 08d8e3720f0ebf734c0ad40ef1a79268c0bbac30 (e711ea12-2be2-45f5-a239-4a7aacb1567d) found row 39 after the hint window given as '  ⏸ manual mode on' where the screen shows '  ⏸ manual mode on · ? for shortcuts'"],
+      "observed": "both runs show '  ⏸ manual mode on · ← for agents' within the hint window and '  ⏸ manual mode on · ? for shortcuts' after it, on the attached screen and in the logs replays after the detach, as the verifier saw. The composer row 37 is '❯' and U+00A0. Apart from row 39, the blinking dot of row 8 and the run directory in rows 33 and 44, the two runs' attach snapshots agree; the launch, agents --json ('waiting', then 'idle'), the 200x50 logs dialog, the attach dialog, rm and git output agree with this fixture after the substitutions; at 74 characters row 33 is 117 columns ending in 'from' and the 200x50 row 44 is 130 columns",
+      "correction": "the earlier version gave row 39 after the hint window as '  ⏸ manual mode on', not measured, and wrote the composer row 37 with an ordinary space; row 39 now has both measured forms with their times, and row 37 the no-break space"
+    }
+  ],
+  "coverage": "Two runs agreed on every exit status, stdout, stderr, agents listing, git output and screen row after the substitutions; four re-measurement runs at two lengths of {wt} (eb299348-f9d1-4bbb-a806-89131061385e) agreed with them apart from the wrap of choice 2, the blinking dot and one launch's stderr; two runs of session 1 at a third length (a832baa7-58f6-49e6-ac42-1e5b36a50241) agreed apart from the timed row 39 (see remeasure). Session 2 (stop, rmDirty, rmClean) was not part of the third re-measurement. Not covered: choices 2 to 4 and Esc in the dialog, answering from the interactive agents list, a worktree with commits not on any remote (--discard-unpushed), --force-remove-worktree, `-w` without a name, a repository with a remote, and `--bg -w` outside a git repository."
+}

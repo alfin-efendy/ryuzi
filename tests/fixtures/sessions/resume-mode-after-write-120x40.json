@@ -1,0 +1,525 @@
+{
+  "case": "resume-mode-after-write-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "abf96116-3738-4d39-9cf4-4f6a955c218e",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set for both launches",
+  "comparator": "Claude Code 2.1.337 (22c67de30d21ccd5)",
+  "conditions": [
+    "Each run takes place inside a command sandbox with a fresh home, profile, app data and temporary directory. Both launches use the same onboarded profile and trusted {ws} (~\\ws), with no workspace files seeded. {profile}\\settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}. In r6-q-dontask it holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\",\"permissions\":{\"defaultMode\":\"dontAsk\"}} for both launches.",
+    "Empty inheritEnv, Windows system paths only, HOME and USERPROFILE set to {home}, NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1. HTTP_PROXY and HTTPS_PROXY point to a dead loopback proxy, NO_PROXY=127.0.0.1,localhost. Git has GIT_ALLOW_PROTOCOL=file and GIT_TERMINAL_PROMPT=0. GIT_SSH_COMMAND names a stub.",
+    "One loopback mock per run. Each scriptedReplies list gives the queue files in argument order. Each file supplies one six-event reply, 12 input and 5 output tokens. Title requests get ok without consuming a queued reply. The last reply was unused in every run.",
+    "Each interactive launch waits for one of “for shortcuts”, “/effort” or “shift+tab to cycle”, then 1500 ms for the start snapshot. Launch 2 sends no prompt and makes no request. Both launches exit 0.",
+    "Take a snapshot 1500 ms after a mode key, dialog wait or Down, 2500 ms after the choice’s Enter and 1500 ms after the wait for the final reply.",
+    "Each case has two launches labeled with its name. Launch 1 follows the shared steps. Substitute the first launch’s input at perm-dialog. The file list is from the workspace left after both launches. After the Turn there is no further prompt. Read {profile}/projects/{projectKey}/{S1}.jsonl after launch 1, before reopening. {projectKey} is the workspace key of fixtures/sessions/print-create.json expected.sessionFile.projectKey. For permission-mode records, the keys in order are type, permissionMode, sessionId. The values listed are permissionMode in file order, all with sessionId {S1}."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse", "--queue-events", "queue-3.sse"],
+    "scriptedReplies": {
+      "r6-q-continue": [
+        {
+          "messageId": "msg_toolu_n34_wr_c1",
+          "toolUse": {
+            "id": "toolu_n34_wr_c1",
+            "name": "Write",
+            "input": { "file_path": "{ws}\\note.txt", "content": "hello c1\n" }
+          }
+        },
+        { "messageId": "msg_n34_c1_2", "text": "WRITE_DONE_c1" },
+        { "messageId": "msg_n34_c1_extra", "text": "EXTRA_FALLBACK" }
+      ],
+      "r6-q-fork": [
+        {
+          "messageId": "msg_toolu_n34_wr_c2",
+          "toolUse": {
+            "id": "toolu_n34_wr_c2",
+            "name": "Write",
+            "input": { "file_path": "{ws}\\note.txt", "content": "hello c2\n" }
+          }
+        },
+        { "messageId": "msg_n34_c2_2", "text": "WRITE_DONE_c2" },
+        { "messageId": "msg_n34_c2_extra", "text": "EXTRA_FALLBACK" }
+      ],
+      "r6-q-cfork": [
+        {
+          "messageId": "msg_toolu_n34_wr_c3",
+          "toolUse": {
+            "id": "toolu_n34_wr_c3",
+            "name": "Write",
+            "input": { "file_path": "{ws}\\note.txt", "content": "hello c3\n" }
+          }
+        },
+        { "messageId": "msg_n34_c3_2", "text": "WRITE_DONE_c3" },
+        { "messageId": "msg_n34_c3_extra", "text": "EXTRA_FALLBACK" }
+      ],
+      "r6-q-picker": [
+        {
+          "messageId": "msg_toolu_n34_wr_c4",
+          "toolUse": {
+            "id": "toolu_n34_wr_c4",
+            "name": "Write",
+            "input": { "file_path": "{ws}\\note.txt", "content": "hello c4\n" }
+          }
+        },
+        { "messageId": "msg_n34_c4_2", "text": "WRITE_DONE_c4" },
+        { "messageId": "msg_n34_c4_extra", "text": "EXTRA_FALLBACK" }
+      ],
+      "r6-q-dontask": [
+        {
+          "messageId": "msg_toolu_n34_wr_c5",
+          "toolUse": {
+            "id": "toolu_n34_wr_c5",
+            "name": "Write",
+            "input": { "file_path": "{ws}\\note.txt", "content": "hello c5\n" }
+          }
+        },
+        { "messageId": "msg_n34_c5_2", "text": "WRITE_DONE_c5" },
+        { "messageId": "msg_n34_c5_extra", "text": "EXTRA_FALLBACK" }
+      ],
+      "r6-q-flag-plan": [
+        {
+          "messageId": "msg_toolu_n34_wr_c6",
+          "toolUse": {
+            "id": "toolu_n34_wr_c6",
+            "name": "Write",
+            "input": { "file_path": "{ws}\\note.txt", "content": "hello c6\n" }
+          }
+        },
+        { "messageId": "msg_n34_c6_2", "text": "WRITE_DONE_c6" },
+        { "messageId": "msg_n34_c6_extra", "text": "EXTRA_FALLBACK" }
+      ],
+      "r6-q-then-key": [
+        {
+          "messageId": "msg_toolu_n34_wr_c7",
+          "toolUse": {
+            "id": "toolu_n34_wr_c7",
+            "name": "Write",
+            "input": { "file_path": "{ws}\\note.txt", "content": "hello c7\n" }
+          }
+        },
+        { "messageId": "msg_n34_c7_2", "text": "WRITE_DONE_c7" },
+        { "messageId": "msg_n34_c7_extra", "text": "EXTRA_FALLBACK" }
+      ]
+    }
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5", "--continue"],
+  "stdinUtf8": null,
+  "summary": "Write choice 2 switches to acceptEdits. Both forks, --continue and --resume with dontAsk in settings reopen in acceptEdits. The /resume picker stays in default. The plan option on --resume opens in plan. Cycling back to default before exit leaves the resumed Session in default.",
+  "cases": {
+    "r6-q-continue": {
+      "tag": "c1",
+      "characters": {
+        "1 messages[0].content[0].text": 214,
+        "2 and 3 system[2].text": 7378,
+        "2 messages[1].content[0].text and 3 messages[1].content": 10363,
+        "3 messages[3].content[0].content": 170
+      }
+    },
+    "r6-q-fork": {
+      "tag": "c2",
+      "characters": {
+        "1 messages[0].content[0].text": 214,
+        "2 and 3 system[2].text": 7370,
+        "2 messages[1].content[0].text and 3 messages[1].content": 10359,
+        "3 messages[3].content[0].content": 166
+      }
+    },
+    "r6-q-cfork": {
+      "tag": "c3",
+      "characters": {
+        "1 messages[0].content[0].text": 214,
+        "2 and 3 system[2].text": 7372,
+        "2 messages[1].content[0].text and 3 messages[1].content": 10360,
+        "3 messages[3].content[0].content": 167
+      }
+    },
+    "r6-q-picker": {
+      "tag": "c4",
+      "characters": {
+        "1 messages[0].content[0].text": 219,
+        "2 and 3 system[2].text": 7374,
+        "2 messages[1].content[0].text and 3 messages[1].content": 10361,
+        "3 messages[3].content[0].content": 168
+      }
+    },
+    "r6-q-dontask": {
+      "tag": "c5",
+      "characters": {
+        "1 messages[0].content[0].text": 214,
+        "2 and 3 system[2].text": 7376,
+        "2 messages[1].content[0].text and 3 messages[1].content": 10362,
+        "3 messages[3].content[0].content": 169
+      }
+    },
+    "r6-q-flag-plan": {
+      "tag": "c6",
+      "characters": {
+        "1 messages[0].content[0].text": 214,
+        "2 and 3 system[2].text": 7380,
+        "2 messages[1].content[0].text and 3 messages[1].content": 10364,
+        "3 messages[3].content[0].content": 171
+      }
+    },
+    "r6-q-then-key": {
+      "tag": "c7",
+      "characters": {
+        "1 messages[0].content[0].text": 214,
+        "2 and 3 system[2].text": 7378,
+        "2 messages[1].content[0].text and 3 messages[1].content": 10363,
+        "3 messages[3].content[0].content": 170
+      }
+    }
+  },
+  "steps": [
+    {
+      "input": { "waitFor": "composer" },
+      "label": "start",
+      "rows": "as fixtures/authorization/mode-cycle-no-auto-120x40.json steps[0].rows"
+    },
+    {
+      "input": {
+        "text": "Write a note.",
+        "keys": ["Enter"],
+        "waitFor": ["allow all edits", "Do you want", "WRITE_DONE_{tag}"],
+        "timeoutMs": 20000,
+        "required": false
+      },
+      "label": "perm-dialog",
+      "rows": { "31": "  1 hello {tag}" },
+      "note": "Prompt on row 6. Row 8 comes from row 14 of fixtures/authorization/plan-dialog-no-auto-outcomes-120x40.json $.cases[4].rows[\"Write prompt\"]. Rows 26–39 match that prompt except for row 31. Choice 1 has focus."
+    },
+    {
+      "input": { "keys": ["Down"] },
+      "label": "choice-down",
+      "rows": "as fixtures/authorization/notebook-edit-more-120x40.json cases[4].steps[1].rows 35–37 and 39. Choice 2 switches to acceptEdits for this Session."
+    },
+    {
+      "input": { "keys": ["Enter"] },
+      "label": "choice-enter",
+      "rows": {
+        "9": "  ⎿  Wrote 1 line to note.txt",
+        "10": "      1 hello {tag}",
+        "12": "● WRITE_DONE_{tag}",
+        "39": "as fixtures/authorization/mode-cycle-no-auto-120x40.json steps[1].rows.39 with {agentsSuffix} absent"
+      },
+      "mode": "acceptEdits"
+    },
+    {
+      "input": { "waitFor": "WRITE_DONE_{tag}", "timeoutMs": 20000, "required": false },
+      "label": "after-turn",
+      "rows": "rows 6, 8–10, 12 and 39 unchanged from choice-enter"
+    },
+    { "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true }, "exitCode": 0 }
+  ],
+  "launches": [
+    {
+      "n": 1,
+      "label": "r6-q-continue-write",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5"],
+      "input": { "text": "Write a note.", "keys": ["Enter"] },
+      "expected": {
+        "permissionModeRecords": ["default", "default", "acceptEdits"],
+        "files": { "workspaceAfterExit": ["note.txt"], "noteTxtBytesUtf8": "hello c1\n" }
+      }
+    },
+    {
+      "n": 2,
+      "label": "r6-q-continue-reopen",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5", "--continue"],
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "label": "start",
+          "rows": {
+            "6": "❯ Write a note.",
+            "12": "● WRITE_DONE_c1",
+            "39": "as fixtures/authorization/mode-cycle-no-auto-120x40.json steps[1].rows.39 with {agentsSuffix} present"
+          },
+          "mode": "acceptEdits"
+        },
+        { "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true }, "exitCode": 0 }
+      ],
+      "requests": 0
+    },
+    {
+      "n": 1,
+      "label": "r6-q-fork-write",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5"],
+      "input": { "text": "Write a note.", "keys": ["Enter"] },
+      "expected": {
+        "permissionModeRecords": ["default", "default", "acceptEdits"],
+        "files": { "workspaceAfterExit": ["note.txt"], "noteTxtBytesUtf8": "hello c2\n" }
+      }
+    },
+    {
+      "n": 2,
+      "label": "r6-q-fork-reopen",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5", "--resume", "{S1}", "--fork-session"],
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "label": "start",
+          "rows": {
+            "6": "❯ Write a note.",
+            "12": "● WRITE_DONE_c2",
+            "39": "as fixtures/authorization/mode-cycle-no-auto-120x40.json steps[1].rows.39 with {agentsSuffix} present"
+          },
+          "mode": "acceptEdits"
+        },
+        { "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true }, "exitCode": 0 }
+      ],
+      "requests": 0
+    },
+    {
+      "n": 1,
+      "label": "r6-q-cfork-write",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5"],
+      "input": { "text": "Write a note.", "keys": ["Enter"] },
+      "expected": {
+        "permissionModeRecords": ["default", "default", "acceptEdits"],
+        "files": { "workspaceAfterExit": ["note.txt"], "noteTxtBytesUtf8": "hello c3\n" }
+      }
+    },
+    {
+      "n": 2,
+      "label": "r6-q-cfork-reopen",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5", "--continue", "--fork-session"],
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "label": "start",
+          "rows": {
+            "6": "❯ Write a note.",
+            "12": "● WRITE_DONE_c3",
+            "39": "as fixtures/authorization/mode-cycle-no-auto-120x40.json steps[1].rows.39 with {agentsSuffix} present"
+          },
+          "mode": "acceptEdits"
+        },
+        { "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true }, "exitCode": 0 }
+      ],
+      "requests": 0
+    },
+    {
+      "n": 1,
+      "label": "r6-q-picker-write",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5"],
+      "input": { "text": "Write note picker.", "keys": ["Enter"] },
+      "expected": {
+        "permissionModeRecords": ["default", "default", "acceptEdits"],
+        "files": { "workspaceAfterExit": ["note.txt"], "noteTxtBytesUtf8": "hello c4\n" }
+      }
+    },
+    {
+      "n": 2,
+      "label": "r6-q-picker-reopen",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5"],
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "label": "start",
+          "rows": { "39": "as fixtures/authorization/mode-cycle-no-auto-120x40.json steps[0].rows.39" },
+          "mode": "default"
+        },
+        {
+          "input": { "text": "/resume", "keys": ["Enter"], "waitFor": "Write note picker", "timeoutMs": 15000, "required": false },
+          "label": "res-picker",
+          "rows": { "33": "    ws", "35": "  ❯ Write note picker.", "36": "    {age} · HEAD · {size}" },
+          "note": "One entry. As fixtures/sessions/resume-picker-and-continue-120x40.json launches[5].steps[0].rows with rows 26, 27 and 29 shifted down three rows and rows 38–39 unchanged."
+        },
+        {
+          "input": { "keys": ["Enter"] },
+          "label": "pick-enter",
+          "rows": {
+            "6": "❯ Write note picker.",
+            "8": "as perm-dialog row 8",
+            "9": "  ⎿  Wrote 1 line to note.txt",
+            "10": "      1 hello c4",
+            "12": "● WRITE_DONE_c4",
+            "39": "as fixtures/authorization/mode-cycle-no-auto-120x40.json steps[0].rows.39"
+          },
+          "mode": "default",
+          "note": "The transcript is loaded. Row 39 is unchanged from start. The picker snapshot followed its wait by 1500 ms. The selection snapshot followed Enter by 3000 ms."
+        },
+        { "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true }, "exitCode": 0 }
+      ],
+      "requests": 0
+    },
+    {
+      "n": 1,
+      "label": "r6-q-dontask-write",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5", "--permission-mode", "default"],
+      "input": { "text": "Write a note.", "keys": ["Enter"] },
+      "expected": {
+        "permissionModeRecords": ["default", "default", "acceptEdits"],
+        "files": { "workspaceAfterExit": ["note.txt"], "noteTxtBytesUtf8": "hello c5\n" }
+      }
+    },
+    {
+      "n": 2,
+      "label": "r6-q-dontask-reopen",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5", "--resume", "{S1}"],
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "label": "start",
+          "rows": {
+            "6": "❯ Write a note.",
+            "12": "● WRITE_DONE_c5",
+            "39": "as fixtures/authorization/mode-cycle-no-auto-120x40.json steps[1].rows.39 with {agentsSuffix} present"
+          },
+          "mode": "acceptEdits"
+        },
+        { "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true }, "exitCode": 0 }
+      ],
+      "requests": 0
+    },
+    {
+      "n": 1,
+      "label": "r6-q-flag-plan-write",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5"],
+      "input": { "text": "Write a note.", "keys": ["Enter"] },
+      "expected": {
+        "permissionModeRecords": ["default", "default", "acceptEdits"],
+        "files": { "workspaceAfterExit": ["note.txt"], "noteTxtBytesUtf8": "hello c6\n" }
+      }
+    },
+    {
+      "n": 2,
+      "label": "r6-q-flag-plan-reopen",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5", "--resume", "{S1}", "--permission-mode", "plan"],
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "label": "start",
+          "rows": {
+            "6": "❯ Write a note.",
+            "12": "● WRITE_DONE_c6",
+            "39": "as fixtures/authorization/mode-cycle-no-auto-120x40.json steps[2].rows.39 with {agentsSuffix} present"
+          },
+          "mode": "plan"
+        },
+        { "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true }, "exitCode": 0 }
+      ],
+      "requests": 0
+    },
+    {
+      "n": 1,
+      "label": "r6-q-then-key-write",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5"],
+      "input": { "text": "Write a note.", "keys": ["Enter"] },
+      "steps": [
+        {
+          "input": { "keys": ["Shift+Tab"] },
+          "label": "mode-to-plan",
+          "rows": { "39": "as fixtures/authorization/mode-cycle-no-auto-120x40.json steps[2].rows.39 with {agentsSuffix} absent" },
+          "mode": "plan"
+        },
+        {
+          "input": { "keys": ["Shift+Tab"] },
+          "label": "mode-to-default",
+          "rows": {
+            "35": "as fixtures/authorization/mode-cycle-no-auto-120x40.json cases[2].rows after the third press, row 35",
+            "39": "as fixtures/authorization/mode-cycle-no-auto-120x40.json steps[3].rows.39 with {agentsSuffix} absent"
+          },
+          "mode": "default"
+        }
+      ],
+      "note": "Insert these two steps between after-turn and the two Ctrl+C presses.",
+      "expected": {
+        "permissionModeRecords": ["default", "default", "acceptEdits", "default"],
+        "files": { "workspaceAfterExit": ["note.txt"], "noteTxtBytesUtf8": "hello c7\n" }
+      }
+    },
+    {
+      "n": 2,
+      "label": "r6-q-then-key-reopen",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5", "--resume", "{S1}"],
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "label": "start",
+          "rows": {
+            "6": "❯ Write a note.",
+            "12": "● WRITE_DONE_c7",
+            "39": "as fixtures/authorization/mode-cycle-no-auto-120x40.json steps[0].rows.39"
+          },
+          "mode": "default"
+        },
+        { "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true }, "exitCode": 0 }
+      ],
+      "requests": 0
+    }
+  ],
+  "expected": {
+    "requests": [
+      "1 as fixtures/sessions/resume-picker-and-continue-120x40.json launches[0].expected.requests[0] (title request only). The title block contains the case’s prompt.",
+      "2 and 3 carry the prompt in messages[0].content[1], after the reminder. The system message follows. The reply to request 2 calls Write with file_path and content, both strings.",
+      "3 replays the reply to request 2 in messages[2].content[0]. The user tool_result at messages[3].content[0] has the queued tool_use_id and cache_control.type ephemeral. Its content starts with “File created successfully at: {ws}\\note.txt”, the confirmation only from fixtures/authorization/write-default-and-accept-edits-print.json $.cases[1].expect.secondRequestToolResult.content. The remaining 66 characters are a space and 65 characters of parenthesized guidance. The reply is WRITE_DONE_{tag}. EXTRA_FALLBACK is unused."
+    ],
+    "characters": {
+      "1 system[*].text": [70, 57, 3059],
+      "2 and 3 system[0].text and system[1].text": [70, 57],
+      "2 and 3 messages[0].content[0].text": 580
+    },
+    "tools": {
+      "toolsOffered": "as fixtures/authorization/bash-prompt-deny-120x40.json expected.fourthRequest.toolsOffered",
+      "descriptionCharacters": [3047, 2083, 2669, 360, 140, 477, 1433, 790, 574, 3396, 1417, 952, 3496, 83, 240],
+      "inputDescriptionCharacters": [
+        [42, 33, 50, 358, 341, 221],
+        [41, 247, 104, 228, 130, 131, 207, 122, 50, 108, 74, 50, 77, 122],
+        [22, 70, 926, 50, 90],
+        [39, 19, 63, 53],
+        [39, 268],
+        [61, 80, 76, 246, 102, 101, 18, 112, 106, 31, 187, 125, 303, 140, 118],
+        [41, 41, 96],
+        [37, 92, 83, 113, 281],
+        [30, 60, 48, 37, 23, 96, 42, 110, 166, 57, 78],
+        [98, 136, 355, 154, 307],
+        [71, 32],
+        [99, 48],
+        [207, 105, 68, 62, 280, 329, 568],
+        [],
+        [71, 32]
+      ],
+      "order": "One entry per offered tool in request order. The first list counts tools[i].description. Each inner list counts the string description fields in tools[i].input_schema in JSON document order, including nested properties."
+    },
+    "note": "The tool list and description lengths apply to requests 2 and 3. The six non-picker reopens and the picker selection show the same prompt and final reply as launch 1."
+  },
+  "identity": {
+    "undecided": {
+      "productName": "Claude Code in comparator and in header row 1 is the captured product name.",
+      "toolResult": "The Write result is the comparator string referenced in expected.requests[2]."
+    }
+  },
+  "normalizations": [
+    "{home} is the per-run home, {ws} its ws directory and {profile} its profile directory. {dummyKey} replaces the dummy API key and {mockPort} the loopback mock port. {S1} is the Session ID in the first launch’s journal filename. {projectKey} is the per-run workspace key described in conditions.",
+    "Rows and JSON indices are zero-based. Requests are numbered from 1 in capture order, including titles. Text lengths count Unicode characters before substitutions. Only selected rows are given. Row 39 refers to the captured point in time, with the timed {agentsSuffix} as in fixtures/authorization/mode-cycle-no-auto-120x40.json normalizations[1].",
+    "{tag} is the case’s tag. The second space after ⎿ is a no-break space. For the picker, {age} and {size} are the relative age and displayed file size as in fixtures/sessions/resume-picker-and-continue-120x40.json normalizations[1]. The composer prompt in the referenced start frame has a no-break space after ❯.",
+    "On row 35, {padTo100} and {padTo88} are spaces up to zero-based columns 100 and 88 respectively, where the effort notice and the auto-mode notice begin. {ruleFullWidth} is 120 copies of ─. {dashedRuleFullWidth} is 120 copies of ╌ and {overlineFullWidth} is 120 copies of ▔."
+  ],
+  "coverage": "One run per case (run-1), two launches each. No repeat for comparison. No shell action was requested. Not covered here are --continue with a dontAsk starting mode after the switch, or a comparison run saved solely by the mode key."
+}

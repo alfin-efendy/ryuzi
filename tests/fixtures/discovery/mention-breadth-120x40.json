@@ -1,0 +1,668 @@
+{
+ "case": "mention-breadth-120x40",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "ec4ec5b9-f6e4-4c15-8cdd-c337d6bf7e98",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "the environment of fixtures/discovery/slash-menu-120x40.json: fresh profile, home, app data, temporary and workspace directories for each run, all under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH without git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; a dummy API key; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok'); a loopback responder on the mandated proxy address that answers only the two startup reachability checks and refuses everything else",
+  "every measured launch is a relaunch in a profile and workspace prepared by a first launch that completed onboarding (theme Auto, key approved) and trusted the workspace",
+  "API key profile without a claude.ai account; default model and effort; default fullscreen renderer",
+  "keys are win32-input-mode records; typed text is sent in one write",
+  "key form, read from this evidence's driver and the mock log: ANTHROPIC_API_KEY held a dummy key beginning 'sk-ant-api03-', sent as x-api-key with no Authorization header; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL were unset",
+  "the workspace is not a git repository and holds the files of fixtures/discovery/mention-submit-120x40.json (README.md, notes.txt with the six lines 'note line 1' to 'note line 6', secret.log, .gitignore, src/lib.rs, src/app/main.rs, src/app/util.rs, docs/guide.md) and 'my notes.txt' with the two lines 'spaced line one' and 'spaced line two'. The run directory, one level above the workspace, holds outside.txt with the two lines 'outside line one' and 'outside line two'. Every file ends with a newline",
+  "each mention is submitted in its own relaunch (launches 2 to 5) in the same profile and workspace, so each has a fresh session",
+  "the mock answers every request with a streamed 'ok'"
+ ],
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [],
+ "stdinUtf8": null,
+ "summary": "what a submitted @ mention sends for a directory, a line range, a path with spaces and a file outside the workspace, and how each is inserted and shown",
+ "mention": {
+  "directory": "a submitted @dir\\ is listed before the turn and sent as if the model had run a Bash command: a user message with string content names the Bash call with input {\"command\": \"ls '<absolute path>'\", \"description\": \"Lists files in <absolute path>\"}, then, in the next user message, the result as a reminder block holding the directory's own entries, one name per line in sorted order, with no '\\' or '/' after a subdirectory and no recursion. The transcript shows '⎿  Listed directory src\\'",
+  "lineRange": "@path#L2-4 is read with Read input {\"file_path\": <absolute path>, \"offset\": 2, \"limit\": 3}; the result holds lines 2 to 4, each numbered with its own line number and a tab. The transcript shows the line count of the range",
+  "pathWithSpaces": "the suggestion inserts @\"my notes.txt\" (quoted) and one space; the Read input names the absolute path with its space, unquoted",
+  "outsideWorkspace": "@..\\outside.txt, typed, is resolved against the workspace and read without a prompt; the Read input names the absolute path of the file in the run directory. Whether a denied path or a network path is refused was not exercised",
+  "fileResult": "for a whole file the Read result numbers every line and adds an empty numbered line after a final newline, as in fixtures/discovery/mention-submit-120x40.json; the transcript counts only the file's lines",
+  "promptText": "the prompt is sent exactly as typed, mention included, as the last block of the user message; the session-naming request carries it in <session>"
+ },
+ "helperModel": "the first request of each submission is the session-naming helper request (no tools); it goes to claude-haiku-5-5 under the key form in conditions, as stated in helperModel of fixtures/discovery/mention-submit-120x40.json. The turn uses the default main model, claude-opus-5-5",
+ "launches": [
+  {
+   "name": "directory: launch 2",
+   "steps": [
+    {
+     "input": {
+      "text": "look at @src"
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "31": "    + src\\",
+      "32": "    + src\\app\\",
+      "33": "    + src\\lib.rs",
+      "34": "    + {tiedFile 1}",
+      "35": "    + {tiedFile 2}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ look at @src",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 37,
+      "column": 14
+     },
+     "note": "src\\app\\util.rs and src\\app\\main.rs match equally well, and rows 34 and 35 hold them in either order ({tiedFile 1} and {tiedFile 2} in normalizations)"
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "31": "  ❯ + src\\",
+      "32": "    + src\\app\\",
+      "33": "    + src\\lib.rs",
+      "34": "    + {tiedFile 1}",
+      "35": "    + {tiedFile 2}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ look at @src",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ look at @src\\",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 37,
+      "column": 16
+     },
+     "note": "Enter on a directory inserts its path, ending with '\\', and one space, and closes the list"
+    },
+    {
+     "input": {
+      "text": "please"
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ look at @src\\ please",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 3000
+     },
+     "rows": {
+      "rowRange": [
+       4,
+       39
+      ],
+      "6": "❯ look at @src\\ please",
+      "7": "  ⎿  Listed directory src\\",
+      "9": "● ok",
+      "11": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "the transcript shows '⎿  Listed directory src\\' for the attachment, then the reply"
+    },
+    {
+     "input": {
+      "keys": [
+       "Ctrl+C",
+       "Ctrl+C"
+      ]
+     },
+     "exitCode": 0,
+     "mainScreenAfterExit": {
+      "1": "Resume this session with:",
+      "2": "{command} --resume {sessionId}"
+     }
+    }
+   ],
+   "files": {
+    "profile": [
+     "added history.jsonl",
+     "added projects",
+     "added projects/{projectKey}",
+     "added projects/{projectKey}/memory",
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}"
+   ],
+   "mockRequests": [
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-haiku-5-5",
+     "stream": true,
+     "tools": 0,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "<session>\nlook at @src\\ please\n</session>{titleInstruction}"
+       ]
+      }
+     ]
+    },
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-opus-5-5",
+     "stream": true,
+     "tools": 15,
+     "messages": [
+      {
+       "role": "user",
+       "content": "{bashCallReminder: {\"command\":\"ls '{runDirJson}\\\\ws\\\\src'\",\"description\":\"Lists files in {runDirJson}\\\\ws\\\\src\"}}"
+      },
+      {
+       "role": "user",
+       "content": [
+        "{bashResultReminder: \"app\\nlib.rs\\n\"}",
+        "{attributionReminder}",
+        "look at @src\\ please"
+       ]
+      },
+      {
+       "role": "system",
+       "content": [
+        "{environmentBlock: 'Is a git repository: false'}"
+       ]
+      }
+     ]
+    }
+   ],
+   "proxyEvents": []
+  },
+  {
+   "name": "line range: launch 3",
+   "steps": [
+    {
+     "input": {
+      "text": "look at @notes.txt#L2-4 please"
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ look at @notes.txt#L2-4 please",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 37,
+      "column": 32
+     },
+     "note": "typed in one write; the list closed at the space"
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 3000
+     },
+     "rows": {
+      "rowRange": [
+       4,
+       39
+      ],
+      "6": "❯ look at @notes.txt#L2-4 please",
+      "7": "  ⎿  Read notes.txt (3 lines)",
+      "9": "● ok",
+      "11": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "the transcript counts the lines read, 3"
+    },
+    {
+     "input": {
+      "keys": [
+       "Ctrl+C",
+       "Ctrl+C"
+      ]
+     },
+     "exitCode": 0,
+     "mainScreenAfterExit": {
+      "1": "Resume this session with:",
+      "2": "{command} --resume {sessionId}"
+     }
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}"
+   ],
+   "mockRequests": [
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-haiku-5-5",
+     "stream": true,
+     "tools": 0,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "<session>\nlook at @notes.txt#L2-4 please\n</session>{titleInstruction}"
+       ]
+      }
+     ]
+    },
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-opus-5-5",
+     "stream": true,
+     "tools": 15,
+     "messages": [
+      {
+       "role": "user",
+       "content": "{readCallReminder: {\"file_path\":\"{runDirJson}\\\\ws\\\\notes.txt\",\"offset\":2,\"limit\":3}}"
+      },
+      {
+       "role": "user",
+       "content": [
+        "{readResultReminder: \"2\\tnote line 2\\n3\\tnote line 3\\n4\\tnote line 4\\n\"}",
+        "{attributionReminder}",
+        "look at @notes.txt#L2-4 please"
+       ]
+      },
+      {
+       "role": "system",
+       "content": [
+        "{environmentBlock: 'Is a git repository: false'}"
+       ]
+      }
+     ]
+    }
+   ],
+   "proxyEvents": []
+  },
+  {
+   "name": "path with spaces: launch 4",
+   "steps": [
+    {
+     "input": {
+      "text": "look at @my"
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "35": "    + my notes.txt",
+      "36": "{ruleFullWidth}",
+      "37": "❯ look at @my",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 37,
+      "column": 13
+     },
+     "note": "the suggestion shows the name with its space, unquoted"
+    },
+    {
+     "input": {
+      "keys": [
+       "Down"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       31,
+       39
+      ],
+      "35": "  ❯ + my notes.txt",
+      "36": "{ruleFullWidth}",
+      "37": "❯ look at @my",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ]
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ look at @\"my notes.txt\"",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 37,
+      "column": 26
+     },
+     "note": "Enter inserts the path in double quotes, because it holds a space, and one space"
+    },
+    {
+     "input": {
+      "text": "please"
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ look at @\"my notes.txt\" please",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 3000
+     },
+     "rows": {
+      "rowRange": [
+       4,
+       39
+      ],
+      "6": "❯ look at @\"my notes.txt\" please",
+      "7": "  ⎿  Read my notes.txt (2 lines)",
+      "9": "● ok",
+      "11": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Ctrl+C",
+       "Ctrl+C"
+      ]
+     },
+     "exitCode": 0,
+     "mainScreenAfterExit": {
+      "1": "Resume this session with:",
+      "2": "{command} --resume {sessionId}"
+     }
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}"
+   ],
+   "mockRequests": [
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-haiku-5-5",
+     "stream": true,
+     "tools": 0,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "<session>\nlook at @\"my notes.txt\" please\n</session>{titleInstruction}"
+       ]
+      }
+     ]
+    },
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-opus-5-5",
+     "stream": true,
+     "tools": 15,
+     "messages": [
+      {
+       "role": "user",
+       "content": "{readCallReminder: {\"file_path\":\"{runDirJson}\\\\ws\\\\my notes.txt\"}}"
+      },
+      {
+       "role": "user",
+       "content": [
+        "{readResultReminder: \"1\\tspaced line one\\n2\\tspaced line two\\n3\\t\\n\"}",
+        "{attributionReminder}",
+        "look at @\"my notes.txt\" please"
+       ]
+      },
+      {
+       "role": "system",
+       "content": [
+        "{environmentBlock: 'Is a git repository: false'}"
+       ]
+      }
+     ]
+    }
+   ],
+   "proxyEvents": []
+  },
+  {
+   "name": "file outside the workspace: launch 5",
+   "steps": [
+    {
+     "input": {
+      "text": "look at @..\\outside.txt please"
+     },
+     "rows": {
+      "rowRange": [
+       36,
+       39
+      ],
+      "36": "{ruleFullWidth}",
+      "37": "❯ look at @..\\outside.txt please",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {
+      "row": 37,
+      "column": 32
+     }
+    },
+    {
+     "input": {
+      "keys": [
+       "Enter"
+      ],
+      "waitMs": 3000
+     },
+     "rows": {
+      "rowRange": [
+       4,
+       39
+      ],
+      "6": "❯ look at @..\\outside.txt please",
+      "7": "  ⎿  Read ..\\outside.txt (2 lines)",
+      "9": "● ok",
+      "11": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "note": "no permission prompt: the file one level above the workspace is read and attached like a workspace file, and the transcript shows the path as typed"
+    },
+    {
+     "input": {
+      "keys": [
+       "Ctrl+C",
+       "Ctrl+C"
+      ]
+     },
+     "exitCode": 0,
+     "mainScreenAfterExit": {
+      "1": "Resume this session with:",
+      "2": "{command} --resume {sessionId}"
+     }
+    }
+   ],
+   "files": {
+    "profile": [
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}"
+   ],
+   "mockRequests": [
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-haiku-5-5",
+     "stream": true,
+     "tools": 0,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        "<session>\nlook at @..\\outside.txt please\n</session>{titleInstruction}"
+       ]
+      }
+     ]
+    },
+    {
+     "request": "POST /v1/messages",
+     "model": "claude-opus-5-5",
+     "stream": true,
+     "tools": 15,
+     "messages": [
+      {
+       "role": "user",
+       "content": "{readCallReminder: {\"file_path\":\"{runDirJson}\\\\outside.txt\"}}"
+      },
+      {
+       "role": "user",
+       "content": [
+        "{readResultReminder: \"1\\toutside line one\\n2\\toutside line two\\n3\\t\\n\"}",
+        "{attributionReminder}",
+        "look at @..\\outside.txt please"
+       ]
+      },
+      {
+       "role": "system",
+       "content": [
+        "{environmentBlock: 'Is a git repository: false'}"
+       ]
+      }
+     ]
+    }
+   ],
+   "proxyEvents": []
+  }
+ ],
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/mention-submit-120x40.json: {ruleFullWidth}, {workspace}, {runDir}, {runDirJson} (the run directory with each backslash doubled, as in JSON text), {sessionId}, {projectKey}, {command}, and {verb}, {seconds} and {clock} in the completion line, which vary and are not compared.",
+  "In mockRequests, {titleInstruction}, {attributionReminder}, {environmentBlock}, {readCallReminder} and {readResultReminder} stand for comparator text that is not copied, as in fixtures/discovery/mention-submit-120x40.json. {bashCallReminder} and {bashResultReminder} are the same reminders for the Bash tool. The fields given inside the braces are the measured values. System prompts, tool definitions and metadata are not recorded.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a space as in fixtures/terminal/first-run-120x40.json. drawnCursor is the inverse cell.",
+  "Step inputs: text is typed in one write at the cursor into the draft that the previous step left, which is empty at the start of a launch. keys are sent in order. waitMs n: the screen is read about n ms after the output that followed the input settled.",
+  "Row 35, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json. Row 35 is listed only when a list row holds it; footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch or step added, modified or removed. They are timed effects, observed but not compared (ADR 0015), and stay out of files. sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid} and {hash} and gives their timeline: in the fullscreen renderer the key file is written before the first screen (the composer in a relaunch, the theme picker in a first launch), sessions/{pid}.json is created without a status before the composer's first frame, in first launches too, and rewritten with status idle shortly after that frame and again when the status, the name or the session ID changes, and both are removed at exit. The times sessionFiles gives are the smallest and largest values observed, not bounds. timedTemp lists the file-watch probe in the temporary directory: claude/fswatch-probe-{hex12}/ and its file probe, where {hex12} is 12 hexadecimal digits. Every watched process of evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc added it shortly after the composer's first frame, changed the file once or twice and removed both within the first second, before the first input, so no step lists it (sessionFiles.fswatchProbe in fixtures/discovery/slash-menu-120x40.json gives the times observed). It is observed but not compared (ADR 0015).",
+  "{tiedFile 1} and {tiedFile 2} stand for src\\app\\util.rs and src\\app\\main.rs, which the query matches equally well, in the order the list draws them; either order is accepted. Outside git the comparator indexes the workspace with an unsorted ripgrep file listing (static reading), and the tie keeps the order of that listing, which varies between processes. In evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc, 30 relaunches outside git drew the pair (the runs of this fixture among them): util.rs came first in 29 and main.rs in 1, and the comparator's embedded ripgrep, called 300 times on this workspace, listed main.rs first 6 times. The verifier of wave 4 saw main.rs first in 1 of 6 relaunches. Within a process the order stayed the same in every list drawn, and Down selected the rows in the order drawn.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1)."
+ ],
+ "coverage": "Two runs in fresh directories under a probe root outside the account's home directory (run-breadth-1 of this evidence, first input 1.4 s after the composer was first seen, and run-breadth-2, first input 12.4 s after, once the timed effects had expired) agreed on every captured screen row, inverse cell, buffer, exit status, file change, mock request and proxy event of the measured launches, after the normalizations. Unverified: a git repository, a directory with many entries or nested directories, a range past the end of the file, #L5 and #2-4 forms, a binary or large file, a quoted path typed by hand, a path outside the workspace that permissions deny, an ignored file submitted outside git, and what the model does with the attachments. The order of the tied rows was re-measured in evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc (run-breadth-1 and run-breadth-2 repeated this fixture's launches, which agreed with this fixture after the tie normalization, and 24 relaunches of '@src' and '@app' at 80x24 and 120x40); see the tie normalization."
+}

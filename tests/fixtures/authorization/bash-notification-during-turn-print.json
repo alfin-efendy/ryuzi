@@ -1,0 +1,987 @@
+{
+  "case": "bash-notification-during-turn-print",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "efd8254a-b215-4818-b81d-731f6279ed83",
+  "platform": "Windows",
+  "host": "none: print mode with captured stdout and stderr in a Windows console job",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Run 1 was inside a command sandbox. Run 2 used the same offline harness outside it. Each launch has a fresh home, profile, AppData, temporary directory and trusted workspace.",
+    "{profile}\\.claude.json starts with only projects. The workspace entry sets hasTrustDialogAccepted true. {profile}\\settings.json contains {\"disableAutoMode\":\"disable\"}.",
+    "PATH contains Windows system directories, Wbem and Windows PowerShell. The mock and dead HTTP_PROXY and HTTPS_PROXY are on loopback. NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1.",
+    "Only fast1-hold2 delays a reply. Its second script starts with @delay 4500.",
+    "Each queue starts with the Bash calls in the order listed in its case, one reply per call. The text replies follow in order.",
+    "For notification-during-turn-json, requests 1 to 3 get msg_toolu_ndt_j_1, msg_toolu_ndt_j_2, msg_toolu_ndt_j_3 in order. Request 4 gets msg_ndt_j_done (\"INLINE_DONE\"). The queued reply msg_ndt_j_late (\"LATE_NOTICE_DONE\") was unused.",
+    "For notification-during-turn-stream, requests 1 to 3 get msg_toolu_ndt_s_1, msg_toolu_ndt_s_2, msg_toolu_ndt_s_3 in order. Request 4 gets msg_ndt_s_done (\"INLINE_DONE\"). The queued reply msg_ndt_s_late (\"LATE_NOTICE_DONE\") was unused.",
+    "For notification-during-turn-fast1-hold2, requests 1 to 3 get msg_toolu_ndt_fh_1, msg_toolu_ndt_fh_2, msg_toolu_ndt_fh_3 in order. Request 4 gets msg_ndt_fh_done (\"INLINE_DONE\"). The queued reply msg_ndt_fh_late (\"LATE_NOTICE_DONE\") was unused.",
+    "For notification-during-turn-slowbg-fastfg, requests 1 to 3 get msg_toolu_ndt_sf_1, msg_toolu_ndt_sf_2, msg_toolu_ndt_sf_3 in order. Request 4 gets msg_ndt_sf_done (\"INLINE_DONE\"). Request 5 gets msg_ndt_sf_late (\"LATE_NOTICE_DONE\"). Request 6 gets the fallback \"ok\"."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse",
+      "--queue-events",
+      "queue-4.sse",
+      "--queue-events",
+      "queue-5.sse"
+    ]
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "argv": [
+    "-p",
+    "PROCESS_PROBE",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json",
+    "--allowedTools",
+    "Bash"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "notification-during-turn-json",
+      "argv": [
+        "-p",
+        "PROCESS_PROBE",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json",
+        "--allowedTools",
+        "Bash"
+      ],
+      "calls": [
+        {
+          "id": "toolu_ndt_j_1",
+          "input": {
+            "command": "sleep 3; echo BG_ONE",
+            "description": "BG_ONE",
+            "run_in_background": true
+          }
+        },
+        {
+          "id": "toolu_ndt_j_2",
+          "input": {
+            "command": "sleep 3; echo BG_TWO",
+            "description": "BG_TWO",
+            "run_in_background": true
+          }
+        },
+        {
+          "id": "toolu_ndt_j_3",
+          "input": {
+            "command": "sleep 5; echo FG_END",
+            "description": "FG_END"
+          }
+        }
+      ],
+      "expect": {
+        "providerRequests": 4,
+        "requestElapsedMs": [
+          0,
+          472,
+          507,
+          5639
+        ],
+        "textLengths": {
+          "allMainRequests": {
+            "system": [
+              74,
+              62,
+              7153
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in request 1, messages[1].content thereafter": 9280
+          }
+        },
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_ndt_j_1",
+            "type": "tool_result",
+            "content": "Functional opening through the output path and period as in fixtures/authorization/bash-failures-print.json $.cases[3].expect.secondRequestToolResult.content with {taskId1}.",
+            "is_error": false
+          },
+          {
+            "tool_use_id": "toolu_ndt_j_2",
+            "type": "tool_result",
+            "content": "Functional opening through the output path and period as in fixtures/authorization/bash-failures-print.json $.cases[3].expect.secondRequestToolResult.content with {taskId2}.",
+            "is_error": false
+          },
+          {
+            "tool_use_id": "toolu_ndt_j_3",
+            "type": "tool_result",
+            "content": "FG_END",
+            "is_error": false
+          }
+        ],
+        "toolResultPositions": [
+          {
+            "request": 2,
+            "message": 3,
+            "characters": 340,
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "guidanceOffset": 248,
+            "guidanceCharacters": 92,
+            "taskId": "{taskId1}",
+            "outputFile": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId1}.output"
+          },
+          {
+            "request": 3,
+            "message": 5,
+            "characters": 340,
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "guidanceOffset": 248,
+            "guidanceCharacters": 92,
+            "taskId": "{taskId2}",
+            "outputFile": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId2}.output"
+          },
+          {
+            "request": 4,
+            "message": 7,
+            "characters": 6
+          }
+        ],
+        "notificationBlocks": [
+          {
+            "request": 4,
+            "message": 8,
+            "role": "system",
+            "block": 0,
+            "type": "text",
+            "characters": 1798,
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "systemReminder": false,
+            "notifications": [
+              {
+                "systemNotificationOffset": 0,
+                "taskNotificationOffset": 494,
+                "task-id": "{taskId1}",
+                "tool-use-id": "toolu_ndt_j_1",
+                "output-file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId1}.output",
+                "status": "completed",
+                "summary": "Background command \"BG_ONE\" completed (exit code 0)",
+                "markerOffsets": {
+                  "BG_ONE": 836
+                }
+              },
+              {
+                "systemNotificationOffset": 900,
+                "taskNotificationOffset": 1394,
+                "task-id": "{taskId2}",
+                "tool-use-id": "toolu_ndt_j_2",
+                "output-file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId2}.output",
+                "status": "completed",
+                "summary": "Background command \"BG_TWO\" completed (exit code 0)",
+                "markerOffsets": {
+                  "BG_TWO": 1736
+                }
+              }
+            ]
+          }
+        ],
+        "outputFiles": {
+          "{taskId1}": {
+            "content": "BG_ONE\n\n[exited with code 0]\n",
+            "markerOffsets": {
+              "BG_ONE": 0
+            }
+          },
+          "{taskId2}": {
+            "content": "BG_TWO\n\n[exited with code 0]\n",
+            "markerOffsets": {
+              "BG_TWO": 0
+            }
+          }
+        },
+        "stdoutRecordOrder": [
+          "result/success"
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 4,
+          "result": "INLINE_DONE",
+          "result_index": 0,
+          "permission_denials": []
+        },
+        "originAbsent": true,
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "elapsedSeconds": 6.25,
+        "processesLeft": [],
+        "workspaceAfterExit": []
+      }
+    },
+    {
+      "name": "notification-during-turn-stream",
+      "argv": [
+        "-p",
+        "PROCESS_PROBE",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--allowedTools",
+        "Bash"
+      ],
+      "calls": [
+        {
+          "id": "toolu_ndt_s_1",
+          "input": {
+            "command": "sleep 3; echo BG_ONE",
+            "description": "BG_ONE",
+            "run_in_background": true
+          }
+        },
+        {
+          "id": "toolu_ndt_s_2",
+          "input": {
+            "command": "sleep 3; echo BG_TWO",
+            "description": "BG_TWO",
+            "run_in_background": true
+          }
+        },
+        {
+          "id": "toolu_ndt_s_3",
+          "input": {
+            "command": "sleep 5; echo FG_END",
+            "description": "FG_END"
+          }
+        }
+      ],
+      "expect": {
+        "providerRequests": 4,
+        "requestElapsedMs": [
+          0,
+          594,
+          657,
+          5800
+        ],
+        "textLengths": {
+          "allMainRequests": {
+            "system": [
+              74,
+              62,
+              7157
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in request 1, messages[1].content thereafter": 9282
+          }
+        },
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_ndt_s_1",
+            "type": "tool_result",
+            "content": "Functional opening through the output path and period as in fixtures/authorization/bash-failures-print.json $.cases[3].expect.secondRequestToolResult.content with {taskId1}.",
+            "is_error": false
+          },
+          {
+            "tool_use_id": "toolu_ndt_s_2",
+            "type": "tool_result",
+            "content": "Functional opening through the output path and period as in fixtures/authorization/bash-failures-print.json $.cases[3].expect.secondRequestToolResult.content with {taskId2}.",
+            "is_error": false
+          },
+          {
+            "tool_use_id": "toolu_ndt_s_3",
+            "type": "tool_result",
+            "content": "FG_END",
+            "is_error": false
+          }
+        ],
+        "toolResultPositions": [
+          {
+            "request": 2,
+            "message": 3,
+            "characters": 342,
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "guidanceOffset": 250,
+            "guidanceCharacters": 92,
+            "taskId": "{taskId1}",
+            "outputFile": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId1}.output"
+          },
+          {
+            "request": 3,
+            "message": 5,
+            "characters": 342,
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "guidanceOffset": 250,
+            "guidanceCharacters": 92,
+            "taskId": "{taskId2}",
+            "outputFile": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId2}.output"
+          },
+          {
+            "request": 4,
+            "message": 7,
+            "characters": 6
+          }
+        ],
+        "notificationBlocks": [
+          {
+            "request": 4,
+            "message": 8,
+            "role": "system",
+            "block": 0,
+            "type": "text",
+            "characters": 1802,
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "systemReminder": false,
+            "notifications": [
+              {
+                "systemNotificationOffset": 0,
+                "taskNotificationOffset": 494,
+                "task-id": "{taskId1}",
+                "tool-use-id": "toolu_ndt_s_1",
+                "output-file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId1}.output",
+                "status": "completed",
+                "summary": "Background command \"BG_ONE\" completed (exit code 0)",
+                "markerOffsets": {
+                  "BG_ONE": 838
+                }
+              },
+              {
+                "systemNotificationOffset": 902,
+                "taskNotificationOffset": 1396,
+                "task-id": "{taskId2}",
+                "tool-use-id": "toolu_ndt_s_2",
+                "output-file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId2}.output",
+                "status": "completed",
+                "summary": "Background command \"BG_TWO\" completed (exit code 0)",
+                "markerOffsets": {
+                  "BG_TWO": 1740
+                }
+              }
+            ]
+          }
+        ],
+        "outputFiles": {
+          "{taskId1}": {
+            "content": "BG_ONE\n\n[exited with code 0]\n",
+            "markerOffsets": {
+              "BG_ONE": 0
+            }
+          },
+          "{taskId2}": {
+            "content": "BG_TWO\n\n[exited with code 0]\n",
+            "markerOffsets": {
+              "BG_TWO": 0
+            }
+          }
+        },
+        "stdoutRecordOrder": [
+          "system/init",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "user",
+          "assistant",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "system/task_started",
+          "system/task_updated",
+          "system/task_notification",
+          "system/background_tasks_changed",
+          "system/task_notification",
+          "user",
+          "assistant",
+          "result/success"
+        ],
+        "stdoutUsers": [
+          {
+            "index": 4,
+            "tool_use_id": "toolu_ndt_s_1",
+            "tool_use_result": {
+              "stdout": "",
+              "stderr": "",
+              "interrupted": false,
+              "isImage": false,
+              "noOutputExpected": false,
+              "backgroundTaskId": "{taskId1}",
+              "backgroundOutputPath": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId1}.output"
+            },
+            "stdoutCharacters": 0,
+            "stderrCharacters": 0
+          },
+          {
+            "index": 8,
+            "tool_use_id": "toolu_ndt_s_2",
+            "tool_use_result": {
+              "stdout": "",
+              "stderr": "",
+              "interrupted": false,
+              "isImage": false,
+              "noOutputExpected": false,
+              "backgroundTaskId": "{taskId2}",
+              "backgroundOutputPath": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId2}.output"
+            },
+            "stdoutCharacters": 0,
+            "stderrCharacters": 0
+          },
+          {
+            "index": 18,
+            "tool_use_id": "toolu_ndt_s_3",
+            "tool_use_result": {
+              "stdout": "FG_END",
+              "stderr": "",
+              "interrupted": false,
+              "isImage": false,
+              "noOutputExpected": false
+            },
+            "stdoutCharacters": 6,
+            "stderrCharacters": 0
+          }
+        ],
+        "stdoutNote": "Record indices start at zero. Each user message.content[0] matches the tool_result with the listed ID, without cache_control. backgroundTasksChanged lists tasks[].description in each change record. taskEvents correlates starts, updates and notifications by task_id using the start record’s tool_use_id. The foreground task also has a notification record.",
+        "backgroundTasksChanged": [
+          [
+            "BG_ONE"
+          ],
+          [
+            "BG_ONE",
+            "BG_TWO"
+          ],
+          [
+            "BG_TWO"
+          ],
+          []
+        ],
+        "taskEvents": [
+          {
+            "index": 3,
+            "tool_use_id": "toolu_ndt_s_1",
+            "description": "BG_ONE",
+            "is_backgrounded": true,
+            "task_type": "local_bash"
+          },
+          {
+            "index": 7,
+            "tool_use_id": "toolu_ndt_s_2",
+            "description": "BG_TWO",
+            "is_backgrounded": true,
+            "task_type": "local_bash"
+          },
+          {
+            "index": 10,
+            "tool_use_id": "toolu_ndt_s_1",
+            "patchKeys": [
+              "status",
+              "end_time"
+            ],
+            "status": "completed"
+          },
+          {
+            "index": 11,
+            "tool_use_id": "toolu_ndt_s_1",
+            "status": "completed",
+            "output_file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId1}.output",
+            "summary": "Background command \"BG_ONE\" completed (exit code 0)"
+          },
+          {
+            "index": 13,
+            "tool_use_id": "toolu_ndt_s_3",
+            "description": "FG_END",
+            "is_backgrounded": false,
+            "task_type": "local_bash"
+          },
+          {
+            "index": 14,
+            "tool_use_id": "toolu_ndt_s_2",
+            "patchKeys": [
+              "status",
+              "end_time"
+            ],
+            "status": "completed"
+          },
+          {
+            "index": 15,
+            "tool_use_id": "toolu_ndt_s_2",
+            "status": "completed",
+            "output_file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId2}.output",
+            "summary": "Background command \"BG_TWO\" completed (exit code 0)"
+          },
+          {
+            "index": 17,
+            "tool_use_id": "toolu_ndt_s_3",
+            "status": "completed",
+            "output_file": "",
+            "summary": "FG_END"
+          }
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 4,
+          "result": "INLINE_DONE",
+          "result_index": 0,
+          "permission_denials": []
+        },
+        "originAbsent": true,
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "elapsedSeconds": 6.4,
+        "processesLeft": [],
+        "workspaceAfterExit": []
+      }
+    },
+    {
+      "name": "notification-during-turn-fast1-hold2",
+      "argv": [
+        "-p",
+        "PROCESS_PROBE",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json",
+        "--allowedTools",
+        "Bash"
+      ],
+      "calls": [
+        {
+          "id": "toolu_ndt_fh_1",
+          "input": {
+            "command": "echo BG_ONE",
+            "description": "BG_ONE",
+            "run_in_background": true
+          }
+        },
+        {
+          "id": "toolu_ndt_fh_2",
+          "input": {
+            "command": "sleep 3; echo BG_TWO",
+            "description": "BG_TWO",
+            "run_in_background": true
+          }
+        },
+        {
+          "id": "toolu_ndt_fh_3",
+          "input": {
+            "command": "sleep 5; echo FG_END",
+            "description": "FG_END"
+          }
+        }
+      ],
+      "expect": {
+        "providerRequests": 4,
+        "requestElapsedMs": [
+          0,
+          484,
+          5025,
+          10147
+        ],
+        "textLengths": {
+          "allMainRequests": {
+            "system": [
+              74,
+              62,
+              7167
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in request 1, messages[1].content thereafter": 9287
+          }
+        },
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_ndt_fh_1",
+            "type": "tool_result",
+            "content": "Functional opening through the output path and period as in fixtures/authorization/bash-failures-print.json $.cases[3].expect.secondRequestToolResult.content with {taskId1}.",
+            "is_error": false
+          },
+          {
+            "tool_use_id": "toolu_ndt_fh_2",
+            "type": "tool_result",
+            "content": "Functional opening through the output path and period as in fixtures/authorization/bash-failures-print.json $.cases[3].expect.secondRequestToolResult.content with {taskId2}.",
+            "is_error": false
+          },
+          {
+            "tool_use_id": "toolu_ndt_fh_3",
+            "type": "tool_result",
+            "content": "FG_END",
+            "is_error": false
+          }
+        ],
+        "toolResultPositions": [
+          {
+            "request": 2,
+            "message": 3,
+            "characters": 347,
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "guidanceOffset": 255,
+            "guidanceCharacters": 92,
+            "taskId": "{taskId1}",
+            "outputFile": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId1}.output"
+          },
+          {
+            "request": 3,
+            "message": 5,
+            "characters": 347,
+            "guidanceOffset": 255,
+            "guidanceCharacters": 92,
+            "taskId": "{taskId2}",
+            "outputFile": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId2}.output"
+          },
+          {
+            "request": 4,
+            "message": 8,
+            "characters": 6
+          }
+        ],
+        "notificationBlocks": [
+          {
+            "request": 3,
+            "message": 6,
+            "role": "system",
+            "block": 0,
+            "type": "text",
+            "characters": 906,
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "systemReminder": false,
+            "notifications": [
+              {
+                "systemNotificationOffset": 0,
+                "taskNotificationOffset": 494,
+                "task-id": "{taskId1}",
+                "tool-use-id": "toolu_ndt_fh_1",
+                "output-file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId1}.output",
+                "status": "completed",
+                "summary": "Background command \"BG_ONE\" completed (exit code 0)",
+                "markerOffsets": {
+                  "BG_ONE": 844
+                }
+              }
+            ],
+            "nextRequest": "The same message is string content without cache_control."
+          },
+          {
+            "request": 4,
+            "message": 9,
+            "role": "system",
+            "block": 0,
+            "type": "text",
+            "characters": 906,
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "systemReminder": false,
+            "notifications": [
+              {
+                "systemNotificationOffset": 0,
+                "taskNotificationOffset": 494,
+                "task-id": "{taskId2}",
+                "tool-use-id": "toolu_ndt_fh_2",
+                "output-file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId2}.output",
+                "status": "completed",
+                "summary": "Background command \"BG_TWO\" completed (exit code 0)",
+                "markerOffsets": {
+                  "BG_TWO": 844
+                }
+              }
+            ]
+          }
+        ],
+        "outputFiles": {
+          "{taskId1}": {
+            "content": "BG_ONE\n\n[exited with code 0]\n",
+            "markerOffsets": {
+              "BG_ONE": 0
+            }
+          },
+          "{taskId2}": {
+            "content": "BG_TWO\n\n[exited with code 0]\n",
+            "markerOffsets": {
+              "BG_TWO": 0
+            }
+          }
+        },
+        "stdoutRecordOrder": [
+          "result/success"
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 4,
+          "result": "INLINE_DONE",
+          "result_index": 0,
+          "permission_denials": []
+        },
+        "originAbsent": true,
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "elapsedSeconds": 10.74,
+        "processesLeft": [],
+        "workspaceAfterExit": [],
+        "note": "Request 3 announces BG_ONE after the second launch. Request 4 announces BG_TWO after FG_END. No separate notification turn followed."
+      }
+    },
+    {
+      "name": "notification-during-turn-slowbg-fastfg",
+      "argv": [
+        "-p",
+        "PROCESS_PROBE",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json",
+        "--allowedTools",
+        "Bash"
+      ],
+      "calls": [
+        {
+          "id": "toolu_ndt_sf_1",
+          "input": {
+            "command": "sleep 8; echo BG_ONE",
+            "description": "BG_ONE",
+            "run_in_background": true
+          }
+        },
+        {
+          "id": "toolu_ndt_sf_2",
+          "input": {
+            "command": "sleep 8; echo BG_TWO",
+            "description": "BG_TWO",
+            "run_in_background": true
+          }
+        },
+        {
+          "id": "toolu_ndt_sf_3",
+          "input": {
+            "command": "sleep 1; echo FG_END",
+            "description": "FG_END"
+          }
+        }
+      ],
+      "expect": {
+        "providerRequests": 6,
+        "requestElapsedMs": [
+          0,
+          441,
+          477,
+          1615,
+          8530,
+          8576
+        ],
+        "textLengths": {
+          "allMainRequests": {
+            "system": [
+              74,
+              62,
+              7171
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in request 1, messages[1].content thereafter": 9289
+          }
+        },
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_ndt_sf_1",
+            "type": "tool_result",
+            "content": "Functional opening through the output path and period as in fixtures/authorization/bash-failures-print.json $.cases[3].expect.secondRequestToolResult.content with {taskId1}.",
+            "is_error": false
+          },
+          {
+            "tool_use_id": "toolu_ndt_sf_2",
+            "type": "tool_result",
+            "content": "Functional opening through the output path and period as in fixtures/authorization/bash-failures-print.json $.cases[3].expect.secondRequestToolResult.content with {taskId2}.",
+            "is_error": false
+          },
+          {
+            "tool_use_id": "toolu_ndt_sf_3",
+            "type": "tool_result",
+            "content": "FG_END",
+            "is_error": false
+          }
+        ],
+        "toolResultPositions": [
+          {
+            "request": 2,
+            "message": 3,
+            "characters": 349,
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "guidanceOffset": 257,
+            "guidanceCharacters": 92,
+            "taskId": "{taskId1}",
+            "outputFile": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId1}.output"
+          },
+          {
+            "request": 3,
+            "message": 5,
+            "characters": 349,
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "guidanceOffset": 257,
+            "guidanceCharacters": 92,
+            "taskId": "{taskId2}",
+            "outputFile": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId2}.output"
+          },
+          {
+            "request": 4,
+            "message": 7,
+            "characters": 6,
+            "cache_control": {
+              "type": "ephemeral"
+            }
+          }
+        ],
+        "replay": "Request 5 replays INLINE_DONE at messages[8].content[0]. Request 6 replays LATE_NOTICE_DONE at messages[10].content[0].",
+        "notificationBlocks": [
+          {
+            "request": 5,
+            "message": 9,
+            "role": "user",
+            "block": 0,
+            "type": "text",
+            "characters": 945,
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "systemReminder": true,
+            "notifications": [
+              {
+                "systemNotificationOffset": 18,
+                "taskNotificationOffset": 512,
+                "task-id": "{taskId1}",
+                "tool-use-id": "toolu_ndt_sf_1",
+                "output-file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId1}.output",
+                "status": "completed",
+                "summary": "Background command \"BG_ONE\" completed (exit code 0)",
+                "markerOffsets": {
+                  "BG_ONE": 864
+                }
+              }
+            ],
+            "nextRequest": "The same message is string content without cache_control."
+          },
+          {
+            "request": 6,
+            "message": 11,
+            "role": "user",
+            "block": 0,
+            "type": "text",
+            "characters": 945,
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "systemReminder": true,
+            "notifications": [
+              {
+                "systemNotificationOffset": 18,
+                "taskNotificationOffset": 512,
+                "task-id": "{taskId2}",
+                "tool-use-id": "toolu_ndt_sf_2",
+                "output-file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId2}.output",
+                "status": "completed",
+                "summary": "Background command \"BG_TWO\" completed (exit code 0)",
+                "markerOffsets": {
+                  "BG_TWO": 864
+                }
+              }
+            ]
+          }
+        ],
+        "outputFiles": {
+          "{taskId1}": {
+            "content": "BG_ONE\n\n[exited with code 0]\n",
+            "markerOffsets": {
+              "BG_ONE": 0
+            }
+          },
+          "{taskId2}": {
+            "content": "BG_TWO\n\n[exited with code 0]\n",
+            "markerOffsets": {
+              "BG_TWO": 0
+            }
+          }
+        },
+        "stdoutRecordOrder": [
+          "result/success"
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 1,
+          "result": "ok",
+          "result_index": 2,
+          "permission_denials": [],
+          "origin": {
+            "kind": "task-notification",
+            "producer": "session-task"
+          }
+        },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "elapsedSeconds": 9.17,
+        "processesLeft": [],
+        "workspaceAfterExit": [],
+        "note": "No inline notice. Requests 5 and 6 receive LATE_NOTICE_DONE and the fallback ok respectively. Only the last result is printed."
+      }
+    }
+  ],
+  "expected": {
+    "rule": "JSON and stream-json combined two completions in one system block after FG_END. Holding the second reply split the notices across requests 3 and 4. With slower background commands each completion started its own turn.",
+    "timings": "elapsedSeconds is the captured launch duration through process exit.",
+    "request": "Main request 1 has the prompt at messages[0].content[1]. For each toolResultPositions entry the user tool_result is block 0. The preceding assistant message replays the previous reply at block 0. Positions and toolResults correspond in order. An omitted cache_control means no marker on that result.",
+    "toolsOffered": "fixtures/authorization/bash-default-deny-print.json $.expected.toolsOffered",
+    "inputTypes": "fixtures/sessions/print-create-record-layouts.json $.expected.requestTools.inputs and otherInputs.",
+    "descriptionLengths": "fixtures/authorization/subagent-bash-permissions-print.json $.expected.descriptionLengths for tools[i].description and the descriptions under tools[i].input_schema.properties in all main requests.",
+    "notificationLayout": "Each listed message has one text block. Offsets locate the system notification marker and <task-notification> in that block. Child tags follow the order in fixtures/authorization/bash-failures-print.json $.cases[3].expect.thirdRequest. Each outputFiles entry gives the file at the matching output-file path after exit."
+  },
+  "identity": {
+    "undecided": {
+      "provider": "Claude Code, the model identifiers, .claude.json and the provider environment names identify the measured launch.",
+      "outputPath": "The claude component of the task output path is captured literally."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE. {ws} and {profile} are its ws and profile directories. {dummyKey} is the disposable credential, {mockPort} the loopback mock port and {sshStub} the Git shell command for the local SSH stub.",
+    "Provider arguments describe replay. Each queue starts at queue-1.sse. Request numbers start at 1 and count only main requests. Message, block and character offsets start at 0. A marker offset of -1 means absent. Lengths count Unicode characters before substitutions. The system arrays give system[i].text lengths.",
+    "requestElapsedMs measures arrivals from the first main request. Elapsed times and text lengths are observations only. Compare only listed fields.",
+    "{temp} is the temporary directory under {home}. {hex16} and {sessionId} stand for the directory identifiers. {taskId1} and {taskId2} identify the first and second background calls respectively. Paths use backslashes. Guidance offsets start after the functional opening and separating space. The result stays at the same position in later requests without the cache marker."
+  ],
+  "coverage": "Two runs per variant. Run 1 inside a command sandbox and run 2 outside it agreed on arguments, first prompt, queued replies and exit code. Only run 2 supplies shell outcomes. The two outside formats at the same delays agreed on notice order and result. Each timing control ran once outside. The polling instant and repeatability of the order are not established."
+}

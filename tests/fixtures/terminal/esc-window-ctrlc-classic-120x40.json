@@ -1,0 +1,152 @@
+{
+  "case": "esc-window-ctrlc-classic-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "a98f4f9f-f275-4fb2-a455-7c2d3f6fcda4",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (SHA-256 prefix 22c67de30d21ccd5)",
+  "renderer": "classic, selected in the seeded settings.json",
+  "conditions": [
+    "classic-escape-window inside a command sandbox. Each run has its own home, profile, app data, temporary directory and trusted workspace {ws}. Fresh processes within a run share those directories and the loopback mock. No workspace files seeded.",
+    "The seed in {profile}/.claude.json sets hasCompletedOnboarding to true, lastOnboardingVersion \"2.1.337\", the dummy key tail in customApiKeyResponses.approved, an empty rejected list and projects[{ws}].hasTrustDialogAccepted true. User settings in {profile}/settings.json are {\"theme\": \"auto\", \"disableAutoMode\": \"disable\", \"tui\": \"default\"}.",
+    "No inherited variables. HOME and USERPROFILE are {home}. TEMP and TMP share a per-run directory. PATH contains only Windows system directories, including Wbem and Windows PowerShell. HTTP_PROXY and HTTPS_PROXY point at an unused loopback port. GIT_SSH_COMMAND names a stub. The captures report no failed steps, leftover processes or non-loopback connections.",
+    "Wait for the composer, then a 1500 ms idle step and the start snapshot. Keys and typed text use win32-input-mode except for raw writes. Each launch ends with two Ctrl+C writes and a wait for exit.",
+    "Two launches per run. Type ESC_FIRST in one write and press Escape. Launch 1 sleeps 150 ms for first-esc and another 70 ms before Ctrl+C. It then sleeps 130 ms for after-ctrl-c and 600 ms for window-expired.",
+    "Launch 2 sleeps 220 ms before Ctrl+C, 130 ms before typing ESC_NEW and 110 ms before the second Escape. The sleeps for new-esc and new-esc-expiry are 140 and 750 ms. Settling after writes lengthened the gaps in both launches.",
+    "No replies queued. No request reached the mock."
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5"]
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0"
+  },
+  "expected": {
+    "escThenCtrlC": {
+      "input": { "text": "ESC_FIRST", "keys": ["Escape", "Ctrl+C"] },
+      "observed": [
+        { "typeFirstMs": 4148, "firstEscMs": 4578, "ctrlCMs": 5298, "ctrlCAfterFirstEscMs": 720 },
+        { "typeFirstMs": 4378, "firstEscMs": 4864, "ctrlCMs": 5574, "ctrlCAfterFirstEscMs": 710 }
+      ],
+      "rows": [
+        {
+          "label": "first-esc",
+          "atMs": [5220, 5487],
+          "rows": { "6": "❯\u00a0ESC_FIRST" },
+          "footerRow": 8,
+          "footerLeft": "  ⏸ manual mode on",
+          "footerRight": "As in fixtures/terminal/lone-esc-hold-classic-120x40.json $.expected.composerWithDraft.firstEsc at [100,118).",
+          "drawnCursor": { "row": 6, "column": 11 }
+        },
+        {
+          "label": "after-ctrl-c",
+          "atMs": [5984, 6278],
+          "rows": { "6": "❯\u00a0", "8": "  Press Ctrl-C again to exit{padTo100}◐ medium · /effort" },
+          "drawnCursor": { "row": 6, "column": 2 }
+        },
+        {
+          "label": "window-expired",
+          "atMs": [6596, 6894],
+          "rows": { "6": "❯\u00a0", "8": "  ⏸ manual mode on · ? for shortcuts · ← for agents{padTo100}◐ medium · /effort" },
+          "drawnCursor": { "row": 6, "column": 2 }
+        }
+      ],
+      "note": "At after-ctrl-c only the exit hint remains on row 8 at [2,28). At window-expired neither hint remains.",
+      "timedEffects": "In run 1 the output draws the Escape hint at 4631 ms, clears the draft and draws the exit hint on the left at 5309 ms, then replaces the Escape hint on the right with the effort notice at 5434 ms. Run 2 does the same at 4925, 5581 and 5728 ms. Both hints therefore coexist briefly before after-ctrl-c."
+    },
+    "newDraft": {
+      "input": [
+        { "text": "ESC_FIRST", "keys": ["Escape", "Ctrl+C"] },
+        { "text": "ESC_NEW", "keys": ["Escape"] }
+      ],
+      "observed": [
+        {
+          "run": 1,
+          "typeFirstMs": 4146,
+          "firstEscMs": 4572,
+          "ctrlCMs": 5285,
+          "ctrlCAfterFirstEscMs": 713,
+          "typeNewMs": 5970,
+          "secondEscMs": 6634,
+          "secondEscAfterFirstEscMs": 2062,
+          "steps": [
+            {
+              "label": "new-esc",
+              "atMs": 7277,
+              "rows": { "6": "❯\u00a0ESC_NEW", "8": "  ⏸ manual mode on{padTo100}esc again to clear" },
+              "drawnCursor": { "row": 6, "column": 9 }
+            },
+            {
+              "label": "new-esc-expiry",
+              "atMs": 8037,
+              "rows": { "6": "❯\u00a0ESC_NEW", "8": "  ⏸ manual mode on{padTo100}◐ medium · /effort" },
+              "drawnCursor": { "row": 6, "column": 9 }
+            }
+          ]
+        },
+        {
+          "run": 2,
+          "typeFirstMs": 12945,
+          "firstEscMs": 13357,
+          "ctrlCMs": 14081,
+          "ctrlCAfterFirstEscMs": 724,
+          "typeNewMs": 14711,
+          "secondEscMs": 15304,
+          "secondEscAfterFirstEscMs": 1947,
+          "steps": [
+            {
+              "label": "new-esc",
+              "atMs": 15966,
+              "rows": { "6": "❯\u00a0ESC_FIRSTESC_NEW", "8": "  ⏸ manual mode on{padTo100}◐ medium · /effort" },
+              "drawnCursor": { "row": 6, "column": 18 }
+            },
+            {
+              "label": "new-esc-expiry",
+              "atMs": 16732,
+              "rows": { "6": "❯\u00a0ESC_FIRSTESC_NEW", "8": "  ⏸ manual mode on{padTo100}esc again to clear" },
+              "drawnCursor": { "row": 6, "column": 18 }
+            }
+          ]
+        }
+      ],
+      "note": "Run 1 shows ESC_NEW alone. The right hint at [100,118) gives way to the effort notice. Run 2 shows an empty draft at key-ctrl-c. ESC_FIRST first appears in output at 14637 ms, after the Ctrl+C write. ESC_NEW follows at 15900 ms and the Escape hint at 16302 ms. The combined draft stays through new-esc-expiry."
+    },
+    "providerRequests": 0,
+    "exit": { "input": { "keys": ["Ctrl+C", "Ctrl+C"] }, "exitCode": 0 },
+    "files": {
+      "workspace": "no entries",
+      "profile": "settings.json as seeded, .claude.json updated, one backup of the seeded .claude.json and an empty sessions/ directory. Neither history.jsonl nor projects/ was present."
+    }
+  },
+  "identity": {
+    "undecided": {
+      "comparator": "Claude Code in the version label and .claude.json in the profile are comparator names. The model identifiers and environment variable names describe the captured configuration."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {profile} its profile directory and {ws} its ws directory (forward slashes in the trust key). {dummyKey} replaces the dummy API key and {mockPort} the loopback mock port.",
+    "The main screen uses fixtures/terminal/composer-editing-classic-120x40.json layout.frame and layout.cursor. At start the left and right texts of fixtures/authorization/mode-cycle-no-auto-120x40.json steps[0].rows[39] and [35] share row 8. {padTo100} pads with spaces to column 100. The space after ❯ in a draft is U+00A0.",
+    "Rows and columns count from zero. The terminal cursor is hidden. drawnCursor locates the single inverse cell, including a blank just beyond the last character. Times are observations in milliseconds on each launch clock, with no timing tolerance inferred. Input steps include about 400 ms of quiet settling.",
+    "Arrays of times and observations are in order of runs 1 and 2. Intervals [start,end) exclude the end column. Output times refer to the captured redraw chunks. Snapshot labels do not imply expiry."
+  ],
+  "coverage": "Two runs of classic-escape-window with two launches each. Launch 1 agreed on all three drafts, inverse cells and footers. Launch 2 disagreed on the draft, cursor and which snapshot showed the Escape hint. Neither run measured a second Escape on a new draft within the first window as in fixtures/terminal/esc-window-ctrlc-120x40.json expected.newDraftInWindow. Settling shifted the requested offsets from the first Escape (150, 220, 350, 460, 600, 950 and 1350 ms). No timing rule for that sequence, other screen sizes or Windows Terminal is established."
+}

@@ -1,0 +1,70 @@
+{
+  "case": "console-mode-interactive-80x24",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "f13118f7-2ef7-40cc-8f81-1386cb24a47e",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the probe directories, environment and seeded onboarding of fixtures/terminal/lone-esc-hold-120x40.json: trusted workspace, default fullscreen renderer, no arguments; no connection was opened",
+    "the pseudo console runs the probe's console-mode wrapper, not cmd. The wrapper is a probe-owned program outside the repository. It opens CONIN$ and CONOUT$, calls GetConsoleMode on each and prints and records both values; then it starts the comparator on its own console handles, waits for it to exit, and queries again. While the comparator runs, a sampler thread queries both modes every 50 ms and records each change, without printing. The wrapper changes no mode itself",
+    "two exits, two runs each in fresh profiles: Ctrl+C twice, 0.32 s apart, 2.5 s after the composer's first frame (conmode-ctrlc/r01 and r02 of evidenceId); and '/exit' typed 2.5 s after the first frame, then Enter 0.71-0.72 s later, which runs the command from the menu (conmode-exit/r01 and r02)",
+    "control, two runs: the same wrapper runs itself in a mode that sets the CONIN$ mode to 0x0000 and exits without restoring it (conmode-control/r01 and r02)",
+    "re-measurement (evidence 7a6ba2c2-0b23-4393-9335-eeee9a894069): the same conditions, seed, steps and printed lines, with a wrapper whose sampler holds its own CONIN$ and CONOUT$ handles and queries both modes about every millisecond (process timer resolution raised to 1 ms; the largest gap between two samples was 2.09-2.74 ms per comparator run). It also records the child's exit as its wait returns. Five runs per exit, alternating: Ctrl+C twice 0.30-0.32 s apart (conmode-ctrlc/r01 to r05) and '/exit' with Enter 0.71 s later (conmode-exit/r01 to r05); and two controls (conmode-control/r01 and r02)"
+  ],
+  "size": { "columns": 80, "rows": 24 },
+  "argv": [],
+  "stdinUtf8": null,
+  "wrappers": [
+    {
+      "name": "direct, Ctrl+C twice",
+      "observed": { "inputBefore": "0x01F7", "inputDuring": "0x0208", "inputOnExit": ["0x0208", "0x0007", "0x01F7"], "inputAfter": "0x01F7", "outputBefore": "0x0007", "outputDuring": "0x0007", "outputAfter": "0x0007", "exitCode": 0 },
+      "samples": {
+        "50 ms (evidenceId, r01 and r02)": "the input mode was still 0x01F7 at the first sample (10-15 ms after the query before launch) and 0x0208 at the next (60-65 ms), until the exit. In r01 one sample 3342 ms after that query read 0x0007, 51 ms before the query after exit read 0x01F7; in r02 the samples went from 0x0208 to 0x01F7, the 0x0007 step falling between two samples",
+        "1 ms (7a6ba2c2, r01 to r05)": "0x0208 first sampled 33.6-36.7 ms after the query before launch. At the exit, 0x0007 first sampled 34.4-36.8 ms before the wrapper saw the child exit and held 18.5-20.2 ms; 0x01F7 back 15.8-17.9 ms before that exit. The same sequence in 5 of 5 runs"
+      }
+    },
+    {
+      "name": "direct, /exit",
+      "observed": { "inputBefore": "0x01F7", "inputDuring": "0x0208", "inputOnExit": ["0x0208", "0x0007", "0x01F7"], "inputAfter": "0x01F7", "outputBefore": "0x0007", "outputDuring": "0x0007", "outputAfter": "0x0007", "exitCode": 0 },
+      "samples": {
+        "50 ms (evidenceId, r01 and r02)": "0x01F7 at 9-10 ms, 0x0208 at 59-61 ms until the exit, then 0x01F7 at 3689 and 3741 ms, 51 ms before the query after exit. Neither run sampled the 0x0007 step",
+        "1 ms (7a6ba2c2, r01 to r05)": "0x0208 first sampled 33.6-45.1 ms after the query before launch. At the exit, 0x0007 first sampled 43.9-53.8 ms before the wrapper saw the child exit and held 27.2-34.6 ms; 0x01F7 back 15.8-22.5 ms before that exit. The same sequence in 5 of 5 runs",
+        "independent verifier": "evidence b983c273-69b5-4184-b734-8f209bbc8241, sampling every 50 ms, read 0x0007 in both of its /exit runs, 34 and 23 ms before the child exited (runs cme-1 and cme-2)"
+      }
+    },
+    {
+      "name": "control",
+      "observed": { "inputBefore": "0x01F7", "inputAfter": "0x0000", "outputBefore": "0x0007", "outputAfter": "0x0007", "exitCode": 0 },
+      "note": "a child that changes the input mode and exits leaves the new mode behind, so the wrapper does see a mode its child does not restore. Both wrappers, in both evidence sets"
+    }
+  ],
+  "expected": {
+    "inputModeDuringRun": "0x0208 from the start-up until the exit begins: window input and virtual-terminal input, without processed input, line input or echo (raw mode)",
+    "inputModeOnExit": {
+      "sequence": ["0x0208", "0x0007", "0x01F7"],
+      "rule": "by Ctrl+C twice and by /exit, the input mode leaves raw mode for 0x0007 (processed input, line input and echo, nothing else) and then returns to the original 0x01F7. Both changes come before the process ends",
+      "observed": "10 of 10 runs of evidence 7a6ba2c2: 0x0007 held 18.5-20.2 ms after Ctrl+C twice and 27.2-34.6 ms after /exit, and 0x01F7 was back 15.8-22.5 ms before the wrapper saw the child exit. A 50 ms sampler sees the 0x0007 step only in some runs: one Ctrl+C run of the four runs of evidenceId, and both /exit runs but neither Ctrl+C run of evidence b983c273, one of which read 0x01F7 23 ms before the exit"
+    },
+    "inputModeAfterExit": "restored: 0x01F7 before and after, by Ctrl+C twice and by /exit (processed input, line input, echo, mouse input, insert, quick edit, extended flags and auto position; no window input and no virtual-terminal input)",
+    "outputMode": "unchanged: 0x0007 before, during and after (processed output, wrap at end of line, virtual-terminal processing), in every sample of both evidence sets",
+    "screenAfterExit": {
+      "buffer": "main",
+      "rows": {
+        "0": "[conmode {exit}-before] in=0x01F7 out=0x0007",
+        "1": "[conmode {exit}-after] in=0x01F7 out=0x0007",
+        "2": "[conmode {exit}] child exit Some(0)"
+      },
+      "note": "the comparator drew only on the alternate screen and left nothing on the main screen: the wrapper's next line lands on the row after its first, as in the empty main screen of fixtures/terminal/first-run-120x40.json"
+    },
+    "terminalModesAfterExit": "as in fixtures/terminal/exit-paths.json: the alternate screen, mouse reporting, bracketed paste and the kitty flags reset, modifyOtherKeys reset with CSI >4m, the cursor visible; focus reporting stays set until the console closes",
+    "files": "/exit adds history.jsonl; otherwise the profile's .claude.json, settings.json, one backup and an empty sessions/, an empty claude/ in the temporary directory, home and workspace unchanged"
+  },
+  "staticReading": "the renderer counts its raw-mode users and calls setRawMode(true) while any input handler is attached and setRawMode(false) when the last one goes; early keystroke capture also enables raw mode at start-up for a bare launch on a terminal. Before handing the console to a child process (a relaunch or an external program) on Windows, the comparator toggles raw mode on and off once. The 0x0007 step fits the renderer turning raw mode off as it unmounts, before the original mode is restored as the process ends; the runtime calls that set 0x0007 and restore 0x01F7 were not read",
+  "normalizations": [
+    "The mode values are the inbox conhost's defaults under this harness. The before and after values are compared as equality; the during value is compared as 'raw: no line input, no echo, no processed input'; the exit is compared as the order raw, then processed input, line input and echo only (0x0007), then the value before launch, all before the process ends. {exit} is 'ctrlc' or 'exit', the wrapper's label.",
+    "Sample times are milliseconds after the wrapper's query before launch (50 ms sampling in evidenceId, about 1 ms in 7a6ba2c2), and how long the 0x0007 step lasts; they are observed minimum-maximum values, not compared. The composer frames before the exit (80x24, with the auto-mode notice) are not part of this fixture."
+  ],
+  "correction": "the wave 5 version said the input mode stayed 0x0208 until the exit, that the /exit samples went from 0x0208 to 0x01F7 directly, and named 0x0007 only for one Ctrl+C run. Its 50 ms sampler had missed the 0x0007 step in three of its four runs. An independent verifier (evidence b983c273-69b5-4184-b734-8f209bbc8241), also sampling every 50 ms, read 0x0007 in both of its /exit runs, and the 1 ms re-measurement (evidence 7a6ba2c2-0b23-4393-9335-eeee9a894069) found the step in every run by either exit. inputModeOnExit now states it; the before, during and after values are unchanged",
+  "coverage": "Two runs of each exit and of the control in evidenceId, and five of each exit and two controls in evidence 7a6ba2c2, each in a separate fresh profile, agreed on the before, during and after modes and on every snapshot (visible rows with the run label normalized, buffer, process state and exit code). The only differences were the logo cells of the composer's first snapshot (start-up animation): in one /exit run of evidenceId, and in two Ctrl+C runs and one /exit run of 7a6ba2c2. The ten runs of 7a6ba2c2 also agreed on the exit sequence. Not covered: Windows Terminal itself, the classic renderer, exits by Ctrl+D or by a forced kill (fixtures/terminal/forced-kill-mid-frame.json records the terminal modes a kill leaves, not the console modes), and launches under cmd, which restores the input mode itself (fixtures/terminal/help-console-mode-80x24.json)."
+}

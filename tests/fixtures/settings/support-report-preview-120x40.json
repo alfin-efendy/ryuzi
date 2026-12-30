@@ -1,0 +1,604 @@
+{
+  "case": "support-report-preview-120x40",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "fce6fc79-71d1-431e-82ae-355dda90099b",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "summary": "After --resume, /feedback displays a disabled notice. The argument is saved in history and the Session. Neither run opened a preview.",
+  "conditions": [
+    "Offline inside a command sandbox. AppData and the temporary directory are under each home. PATH contains Windows system directories, Wbem and Windows PowerShell. The mock Provider and dead proxy use loopback. No non-loopback endpoint or leftover process was recorded.",
+    "Fullscreen with no inherited environment. Fresh home per run, shared by two launches in {ws}. The profile starts with .claude.json holding hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key suffix approved and projects[{wsFwd}].hasTrustDialogAccepted true. Both settings files are present before launch 1.",
+    "In each launch wait for Settings Error. In launch 1 wait another 1500 ms in run 1 or 1000 ms in run 2 before selecting. In launch 2 take bad-settings after 1500 ms. Only run 1 takes select-continue 2000 ms after Enter.",
+    "Wait for the composer. Pause 400 ms between typing and Enter. Take seed-done 1500 ms after matching PRIVATE_DIAGNOSTIC_REPLY, after-continue 1500 ms after the composer match and report-preview 1500 ms after the feedback wait matches. After Escape wait 2000 ms in run 1 or 1500 ms in run 2 for cancel-esc, then another 1500 ms for report-cancelled. End each launch with Ctrl+C twice."
+  ],
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "WT_SESSION": "{wtSession}"
+  },
+  "argv": [
+    "--permission-mode",
+    "default",
+    "--model",
+    "claude-opus-5-5",
+    "--resume",
+    "{sessionId}"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse"
+    ],
+    "reply": "ok",
+    "queue": [
+      {
+        "file": "queue-1.sse",
+        "id": "msg_p47_sr1",
+        "text": "PRIVATE_DIAGNOSTIC_REPLY",
+        "request": 2
+      }
+    ],
+    "events": "Six events per queued reply as in fixtures/sessions/print-title-and-persistence.json#/provider/events. Each run has a fresh queue. Request 2 consumes it. All other requests get ok."
+  },
+  "filesUnderTest": {
+    "{profile}\\settings.json": {
+      "theme": "auto",
+      "disableAutoMode": "disable",
+      "env": {
+        "PROBE_SECRET": "{secret}"
+      }
+    },
+    "{ws}\\.claude\\settings.json": {
+      "permissions": {
+        "allow": "INVALID_SETTING"
+      }
+    }
+  },
+  "screens": {
+    "badSettings": {
+      "case": "support-report-preview",
+      "step": "bad-settings",
+      "cursor": "hidden",
+      "inverse": [],
+      "rows": {
+        "4": "  {ws}\\.claude\\settings.json",
+        "5": "  └ permissions.allow: Expected array, but received string",
+        "7": "  Permission rules must be in an array. Format: [\"Tool(specifier)\"]. Examples: [\"Bash(npm run build)\",",
+        "8": "  \"Edit(docs/**)\", \"Read(~/.zshrc)\"]. Use * for wildcards.",
+        "9": "  Learn more: https://code.claude.com/docs/en/iam#configuring-permissions",
+        "13": "  ❯ 1. Fix with Claude"
+      },
+      "note": "Main buffer in both runs. Rows 1 and 2 follow fixtures/terminal/settings-schema-error-dialog.json#/dialog/rows. Its rows 7, 10, 11 and 13 appear here at 11, 14, 15 and 17. The seed-wait-start screen also selects option 1."
+    },
+    "selected": {
+      "case": "support-report-preview",
+      "step": "err-down-2",
+      "cursor": "hidden",
+      "inverse": [],
+      "rows": {
+        "15": "  ❯ 3. Continue without these settings"
+      },
+      "note": "Run 2 only. Option 3 is selected before Enter."
+    },
+    "seed": {
+      "case": "support-report-preview",
+      "step": "seed-done",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          2,
+          3
+        ]
+      ],
+      "rows": {
+        "6": "❯ PRIVATE_DIAGNOSTIC_CHAT",
+        "8": "● PRIVATE_DIAGNOSTIC_REPLY"
+      },
+      "note": "Run 2. Alternate buffer. Rows 1–3 and 35 as in fixtures/settings/permission-default-mode-and-bypass-120x40.json#/screens/userAuto/rows. Rows 36–39 as in fixtures/settings/vim-and-output-style-120x40.json#/screens/first/rows."
+    },
+    "afterContinue": {
+      "case": "support-report-preview",
+      "step": "after-continue",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          2,
+          3
+        ]
+      ],
+      "rows": {},
+      "note": "Run 2 restores the seed screen, with the chat at row 6 and reply at row 8, both at column 2."
+    },
+    "reportPreview": {
+      "case": "support-report-preview",
+      "step": "report-preview",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          2,
+          3
+        ]
+      ],
+      "rows": {
+        "12": "❯ /feedback REPORT_PREVIEW_MARKER",
+        "13": "  ⎿ \u00a0/feedback has been disabled via the CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC environment variable"
+      },
+      "note": "Run 2. REPORT_PREVIEW_MARKER starts at column 12. Row 13 has 102 characters. Other rows match afterContinue."
+    },
+    "reportCancelled": {
+      "case": "support-report-preview",
+      "step": "report-cancelled",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          2,
+          3
+        ]
+      ],
+      "rows": {
+        "35": ""
+      },
+      "note": "Both runs retain their report-preview transcript rows and diagnostic. Rows 36–39 now match fixtures/settings/status-config-and-cost-120x40.json#/screens/closed/rows. At cancel-esc the shorter footer was already visible in run 1. Run 2 still had the report-preview footer then."
+    },
+    "firstRunSeed": {
+      "case": "support-report-preview",
+      "step": "seed-done",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          2,
+          3
+        ]
+      ],
+      "rows": {
+        "16": "  - Settings ({ws}\\.claude\\settings.json ›",
+        "17": "  permissions.allow): Expected array, but received string",
+        "18": "    Suggested fix: Permission rules must be in an array. Format: [\"Tool(specifier)\"]. Examples: [\"Bash(npm run build)\",",
+        "19": "  \"Edit(docs/**)\", \"Read(~/.zshrc)\"]. Use * for wildcards.",
+        "21": "● PRIVATE_DIAGNOSTIC_REPLY",
+        "25": "❯ PRIVATE_DIAGNOSTIC_CHAT",
+        "27": "● ok"
+      },
+      "note": "Run 1 selects the initial fix option. Rows 6–14 begin the generated prompt measured in request 2, messages[0].content[1]. Rows 1–3 and 35–39 match seed."
+    },
+    "firstRunResume": {
+      "case": "support-report-preview",
+      "step": "after-continue",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          2,
+          3
+        ]
+      ],
+      "rows": {
+        "7": "● PRIVATE_DIAGNOSTIC_REPLY",
+        "11": "❯ PRIVATE_DIAGNOSTIC_CHAT",
+        "13": "● ok",
+        "32": "● ok"
+      },
+      "note": "Run 1 sends the fix prompt again. Its diagnostic rows 27–30 match firstRunSeed rows 16–19. The marker columns are 2. Rows 35–39 match seed."
+    },
+    "firstRunPreview": {
+      "case": "support-report-preview",
+      "step": "report-preview",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          2,
+          3
+        ]
+      ],
+      "rows": {
+        "4": "● PRIVATE_DIAGNOSTIC_REPLY",
+        "8": "❯ PRIVATE_DIAGNOSTIC_CHAT",
+        "10": "● ok",
+        "29": "● ok"
+      },
+      "note": "Run 1. The chat and reply markers remain at column 2. Rows 33 and 34 equal reportPreview rows 12 and 13. REPORT_PREVIEW_MARKER starts at column 12. Rows 35–39 match seed."
+    },
+    "exit": {
+      "case": "support-report-preview",
+      "step": "after-exit",
+      "cursor": "visible",
+      "rows": {
+        "2": "claude --permission-mode default --model claude-opus-5-5 --resume {sessionId}"
+      },
+      "note": "Main buffer after both launches in each run. Row 1 as in fixtures/sessions/resume-picker-and-continue-120x40.json#/launches/0/expected/mainScreenAfterExit/1."
+    }
+  },
+  "stdinUtf8": null,
+  "cases": [
+    {
+      "name": "support-report-preview",
+      "run": 1,
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5",
+        "--session-id",
+        "{sessionId}"
+      ],
+      "steps": "Enter on option 1, type PRIVATE_DIAGNOSTIC_CHAT, Enter, seed-done, Ctrl+C twice. Relaunch with the top-level argv. At bad-settings press Enter on option 1, select-continue, after-continue, type /feedback REPORT_PREVIEW_MARKER, Enter, report-preview, Escape, cancel-esc, report-cancelled, Ctrl+C twice.",
+      "requests": [
+        {
+          "request": 1,
+          "model": "claude-haiku-5-5",
+          "stream": true,
+          "systemTextChars": [
+            70,
+            57,
+            3059
+          ],
+          "messages": "Title request as in fixtures/sessions/resume-picker-and-continue-120x40.json#/launches/0/expected/requests/0. messages[0].content[0] has 1180 characters and contains permissions.allow. Default reply ok."
+        },
+        {
+          "request": 2,
+          "model": "claude-opus-5-5",
+          "stream": true,
+          "systemTextChars": [
+            70,
+            57,
+            7396
+          ],
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "textChars": 580
+                },
+                {
+                  "type": "text",
+                  "textChars": 979,
+                  "markers": [
+                    "permissions.allow"
+                  ]
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "content": [
+                {
+                  "type": "text",
+                  "textChars": 10372,
+                  "cache_control": {
+                    "type": "ephemeral"
+                  }
+                }
+              ],
+              "output_config": {
+                "effort": "medium"
+              }
+            }
+          ],
+          "tools": "Order, input keys, JSON types and description lengths as in fixtures/sessions/trusted-refusals-120x40.json#/requestText."
+        },
+        {
+          "request": 3,
+          "model": "claude-haiku-5-5",
+          "stream": true,
+          "systemTextChars": [
+            70,
+            57,
+            3059
+          ],
+          "messages": "Title request as in fixtures/sessions/resume-picker-and-continue-120x40.json#/launches/0/expected/requests/0. messages[0].content[0] has 224 characters and contains PRIVATE_DIAGNOSTIC_CHAT. Default reply ok."
+        },
+        {
+          "request": 4,
+          "model": "claude-opus-5-5",
+          "stream": true,
+          "systemTextChars": [
+            70,
+            57,
+            7396
+          ],
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "textChars": 580
+                },
+                {
+                  "type": "text",
+                  "textChars": 979,
+                  "markers": [
+                    "permissions.allow"
+                  ]
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "contentChars": 10372,
+              "form": "string",
+              "output_config": {
+                "effort": "medium"
+              }
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "PRIVATE_DIAGNOSTIC_REPLY"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "PRIVATE_DIAGNOSTIC_CHAT",
+                  "cache_control": {
+                    "type": "ephemeral"
+                  }
+                }
+              ]
+            }
+          ],
+          "tools": "Order, input keys, JSON types and description lengths as in fixtures/sessions/trusted-refusals-120x40.json#/requestText."
+        },
+        {
+          "request": 5,
+          "model": "claude-opus-5-5",
+          "stream": true,
+          "systemTextChars": [
+            70,
+            57,
+            7396
+          ],
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "textChars": 580
+                },
+                {
+                  "type": "text",
+                  "textChars": 979,
+                  "markers": [
+                    "permissions.allow"
+                  ]
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "contentChars": 10372,
+              "form": "string",
+              "output_config": {
+                "effort": "medium"
+              }
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "PRIVATE_DIAGNOSTIC_REPLY"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": "PRIVATE_DIAGNOSTIC_CHAT"
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "ok"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "textChars": 979,
+                  "markers": [
+                    "permissions.allow"
+                  ],
+                  "cache_control": {
+                    "type": "ephemeral"
+                  }
+                }
+              ]
+            }
+          ],
+          "tools": "Order, input keys, JSON types and description lengths as in fixtures/sessions/trusted-refusals-120x40.json#/requestText."
+        }
+      ],
+      "files": {
+        "history": [
+          "{fixPrompt}",
+          "PRIVATE_DIAGNOSTIC_CHAT",
+          "{fixPrompt}",
+          "/feedback REPORT_PREVIEW_MARKER"
+        ],
+        "transcript": "{profile}\\projects\\{projectKey}\\{sessionId}.jsonl",
+        "recordCount": 52,
+        "transcriptMarkerCounts": {
+          "PRIVATE_DIAGNOSTIC_CHAT": 2,
+          "PRIVATE_DIAGNOSTIC_REPLY": 1,
+          "REPORT_PREVIEW_MARKER": 1
+        },
+        "feedbackRecords": [
+          45,
+          46,
+          47
+        ]
+      },
+      "result": "Launch 1 sent requests 1–4. The queued reply to the fix prompt in request 2 is replayed in requests 4 and 5. The reply to request 4 is replayed in request 5. The only resume request was 5, for the second fix prompt."
+    },
+    {
+      "name": "support-report-preview",
+      "run": 2,
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5",
+        "--session-id",
+        "{sessionId}"
+      ],
+      "steps": "Down, Down, Enter on option 3, type PRIVATE_DIAGNOSTIC_CHAT, Enter, seed-done, Ctrl+C twice. Relaunch with the top-level argv. At bad-settings press Down, Down, Enter, after-continue, type /feedback REPORT_PREVIEW_MARKER, Enter, report-preview, Escape, cancel-esc, report-cancelled, Ctrl+C twice.",
+      "requests": [
+        {
+          "request": 1,
+          "model": "claude-haiku-5-5",
+          "stream": true,
+          "systemTextChars": [
+            70,
+            57,
+            3059
+          ],
+          "messages": "Title request as in fixtures/sessions/resume-picker-and-continue-120x40.json#/launches/0/expected/requests/0. messages[0].content[0] has 224 characters and contains PRIVATE_DIAGNOSTIC_CHAT. Default reply ok."
+        },
+        {
+          "request": 2,
+          "model": "claude-opus-5-5",
+          "stream": true,
+          "systemTextChars": [
+            70,
+            57,
+            7396
+          ],
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "textChars": 580
+                },
+                {
+                  "type": "text",
+                  "text": "PRIVATE_DIAGNOSTIC_CHAT"
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "content": [
+                {
+                  "type": "text",
+                  "textChars": 10372,
+                  "cache_control": {
+                    "type": "ephemeral"
+                  }
+                }
+              ],
+              "output_config": {
+                "effort": "medium"
+              }
+            }
+          ],
+          "tools": "Order, input keys, JSON types and description lengths as in fixtures/sessions/trusted-refusals-120x40.json#/requestText."
+        }
+      ],
+      "files": {
+        "history": [
+          "PRIVATE_DIAGNOSTIC_CHAT",
+          "/feedback REPORT_PREVIEW_MARKER"
+        ],
+        "transcript": "{profile}\\projects\\{projectKey}\\{sessionId}.jsonl",
+        "recordCount": 38,
+        "transcriptMarkerCounts": {
+          "PRIVATE_DIAGNOSTIC_CHAT": 4,
+          "PRIVATE_DIAGNOSTIC_REPLY": 1,
+          "REPORT_PREVIEW_MARKER": 1
+        },
+        "feedbackRecords": [
+          31,
+          32,
+          33
+        ]
+      },
+      "result": "Launch 1 sent requests 1 and 2. The queued reply answered the chat prompt. Launch 2 sent zero requests."
+    }
+  ],
+  "expected": {
+    "exitCode": 0,
+    "stepFailures": [],
+    "appliesTo": "Both launches of both runs. No Provider request followed /feedback. No request contained REPORT_PREVIEW_MARKER, the synthetic secret, PROBE_SECRET or INVALID_SETTING. System blocks, reminders and descriptions held no case markers.",
+    "screens": "At bad-settings, after-continue, report-preview and report-cancelled the secret, PROBE_SECRET and INVALID_SETTING were absent. Row 39 at report-preview includes the agents hint. No preview fields, consent or destination appeared.",
+    "localReportFiles": [],
+    "files": "Final files under the profile are .claude.json, one backup, settings.json, history.jsonl and the listed transcript. The workspace holds .claude/settings.json and the temporary directory has no files. The secret and PROBE_SECRET occur once each only in profile settings. INVALID_SETTING occurs once only in project settings. The chat and report markers each occur once in history and otherwise only in the transcript. The reply marker occurs only in the transcript.",
+    "historyKeys": "As in fixtures/settings/status-config-and-cost-120x40.json#/expected/historyKeys. History lists display values in order.",
+    "transcript": {
+      "recordKeys": "The three user records in feedbackRecords follow fixtures/sessions/command-only-exits-120x40.json#/expected/recordKeys/user in order.",
+      "caveat": "In run 1 record 45 and run 2 record 31, message.content matches fixtures/sessions/command-only-exits-120x40.json#/launches/0/steps/2/sessionFile/records/4/message/content.",
+      "command": "<command-name>/feedback</command-name>\n            <command-message>feedback</command-message>\n            <command-args>REPORT_PREVIEW_MARKER</command-args>",
+      "stdout": "<local-command-stdout>/feedback has been disabled via the CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC environment variable</local-command-stdout>",
+      "fixPrompt": "Run 1 history entries 0 and 2 and transcript user records 6 and 40 contain the 979-character settings prompt with permissions.allow."
+    }
+  },
+  "identity": {
+    "undecided": {
+      "product": "Claude Code in comparator, the header, generated settings prompt and local caveat. Claude in option 1. The help link names code.claude.com.",
+      "paths": ".claude/settings.json and .claude.json.",
+      "notice": "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC in the diagnostic and local-command-stdout.",
+      "command": "claude in the exit hint.",
+      "models": "claude-opus-5-5 in arguments, requests and exit hint, Opus 5.5 in the header and claude-haiku-5-5 in title requests."
+    }
+  },
+  "normalizations": [
+    "{home} is the run root, {profile} its profile child and {ws} its ws child with backslashes. {wsFwd} uses forward slashes. {projectKey} follows fixtures/sessions/print-create.json#/expected/sessionFile/projectKey. {sessionId} replaces the Session ID. The same fixed ID is used for --session-id and --resume in each run.",
+    "{dummyKey} replaces the dummy credential, {mockPort} and {proxyPort} the loopback ports and {sshStub} the Git SSH stub command. {wtSession} replaces WT_SESSION.",
+    "The synthetic value in env.PROBE_SECRET is masked as {secret}.",
+    "{fixPrompt} replaces the generated settings text identified in expected.transcript.fixPrompt.",
+    "{ruleFullWidth} and {boxRule} each stand for 120 copies of '─'.",
+    "Requests start at 1 per mock. Message, block and record indices start at 0. Text lengths count Unicode characters and byte counts use UTF-8 before substitutions.",
+    "Rows and columns are zero-based. Trailing ASCII spaces are removed and U+00A0 is preserved. Inverse spans use [row, first column, exclusive end]. Only listed rows are compared. Screens use run 2 except the firstRun entries and shared steps. Each case gives launch 1 argv and the top-level argv gives launch 2.",
+    "provider.args gives replay options. The mock command line was not captured."
+  ],
+  "coverage": "f14/R28. Two runs of support-report-preview with different selections, one per selection. Both agree on the Settings Error panel, disabled notice, absence of a preview, absence of a feedback request, report marker locations in files and exit codes. Only run 2 chose Continue. Neither run establishes preview contents, report format, redaction in a report, cancellation of an open dialog, upload or behavior with nonessential traffic enabled."
+}

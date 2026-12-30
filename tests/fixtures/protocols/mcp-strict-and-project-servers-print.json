@@ -1,0 +1,135 @@
+{
+  "case": "mcp-strict-and-project-servers-print",
+  "family": "F11",
+  "status": "characterized",
+  "evidenceId": "a2299409-1af5-41ab-bfe9-f291291b1668",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "conditions": [
+    "the conditions of protocols/mcp-client-lifecycle-print.json, except as stated here",
+    "the workspace holds .mcp.json naming one stdio server 'proj': tools/mcp-peer with --log {root}\\mcp\\proj.jsonl --name proj-server. Where a case passes --mcp-config, {root}\\mcp\\config.json names a second peer 'peer' (log peer.jsonl, name peer-server). Both offer the echo tool",
+    "trusted: the profile's .claude.json is seeded with only the workspace's projects entry {\"hasTrustDialogAccepted\": true}. Untrusted: the profile starts empty (no .claude.json), so the workspace has never been trusted",
+    "where a case names settings, the workspace's .claude/settings.local.json holds exactly that object (2-space indent, final LF)",
+    "the mock (tools/mock-provider, no option) answers every request with the default reply 'Mock reply.'; no tool is called"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": []
+  },
+  "projectMcpJson": {
+    "mcpServers": {
+      "proj": {
+        "command": "{mcpPeer}",
+        "args": ["--log", "{root}\\mcp\\proj.jsonl", "--name", "proj-server"]
+      }
+    }
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["-p", "Use the peer.", "--mcp-config", "{root}\\mcp\\config.json", "--strict-mcp-config", "--output-format", "stream-json", "--verbose"],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "--strict-mcp-config with --mcp-config, trusted",
+      "argv": ["-p", "Use the peer.", "--mcp-config", "{root}\\mcp\\config.json", "--strict-mcp-config", "--output-format", "stream-json", "--verbose"],
+      "expect": {
+        "mcp_servers": [{ "name": "peer", "status": "connected", "source": "dynamic" }],
+        "mcpTools": ["mcp__peer__echo"],
+        "started": ["peer"],
+        "notStarted": ["proj: its log file is never created"],
+        "localAppData": ["mcp-logs-peer/"]
+      }
+    },
+    {
+      "name": "--mcp-config without strict, trusted",
+      "argv": ["-p", "Use the peer.", "--mcp-config", "{root}\\mcp\\config.json", "--output-format", "stream-json", "--verbose"],
+      "expect": {
+        "mcp_servers": [{ "name": "proj", "status": "connected", "source": "project" }, { "name": "peer", "status": "connected", "source": "dynamic" }],
+        "mcpTools": ["mcp__peer__echo", "mcp__proj__echo"],
+        "started": ["proj", "peer"],
+        "localAppData": ["mcp-logs-peer/", "mcp-logs-proj/"]
+      }
+    },
+    {
+      "name": "--strict-mcp-config alone, trusted",
+      "argv": ["-p", "Use the peer.", "--strict-mcp-config", "--output-format", "stream-json", "--verbose"],
+      "expect": {
+        "mcp_servers": [],
+        "mcpTools": [],
+        "started": [],
+        "localAppData": []
+      }
+    },
+    {
+      "name": "workspace .mcp.json only, trusted",
+      "argv": ["-p", "Use the peer.", "--output-format", "stream-json", "--verbose"],
+      "expect": {
+        "mcp_servers": [{ "name": "proj", "status": "connected", "source": "project" }],
+        "mcpTools": ["mcp__proj__echo"],
+        "started": ["proj"],
+        "localAppData": ["mcp-logs-proj/"]
+      }
+    },
+    {
+      "name": "workspace .mcp.json only, untrusted",
+      "argv": ["-p", "Use the peer.", "--output-format", "stream-json", "--verbose"],
+      "expect": {
+        "mcp_servers": [{ "name": "proj", "status": "connected", "source": "project" }],
+        "mcpTools": ["mcp__proj__echo"],
+        "started": ["proj"],
+        "profileAfter": ".claude.json is written without a projects member: print mode neither asks nor records trust",
+        "localAppData": ["mcp-logs-proj/"]
+      }
+    },
+    {
+      "name": "enabledMcpjsonServers [\"proj\"], trusted and untrusted",
+      "settings": { "enabledMcpjsonServers": ["proj"] },
+      "argv": ["-p", "Use the peer.", "--output-format", "stream-json", "--verbose"],
+      "expect": {
+        "mcp_servers": [{ "name": "proj", "status": "connected", "source": "project" }],
+        "mcpTools": ["mcp__proj__echo"],
+        "started": ["proj"],
+        "note": "the same as without the setting, in both trust states"
+      }
+    },
+    {
+      "name": "disabledMcpjsonServers [\"proj\"], trusted and untrusted",
+      "settings": { "disabledMcpjsonServers": ["proj"] },
+      "argv": ["-p", "Use the peer.", "--output-format", "stream-json", "--verbose"],
+      "expect": {
+        "mcp_servers": [],
+        "mcpTools": [],
+        "started": [],
+        "note": "the server is not started and is not listed, in both trust states; no MCP log is written",
+        "localAppData": []
+      }
+    }
+  ],
+  "expected": {
+    "rule": "In print mode the workspace's .mcp.json servers start whether or not the workspace is trusted, unless the workspace's local settings disable them by name. --strict-mcp-config keeps only the servers given with --mcp-config, and with no --mcp-config it starts none. Project servers are listed before --mcp-config servers in system/init.",
+    "serverLifecycle": "every started server gets server/discover, initialize, notifications/initialized and tools/list at launch, then end of file at shutdown; no tools/call",
+    "records": ["system/init", "assistant", "result/success"],
+    "providerRequests": 1,
+    "result": { "subtype": "success", "is_error": false, "result": "Mock reply." },
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "workspaceAfterExit": "unchanged: .mcp.json, and .claude/settings.local.json where the case wrote it; nothing is added",
+    "credentialManager": "no target added or removed",
+    "network": "no connection beyond loopback; none to the proxy logger",
+    "staticReading": "enabledMcpjsonServers and disabledMcpjsonServers are read in the settings modules (for example chunk-apeq4vjx.js); strictMcpConfig in chunk-7efwbsvy.js among others"
+  },
+  "identity": {
+    "undecided": {
+      "fileNames": ".mcp.json and .claude/settings.local.json are the comparator's file names; Ryuzi's project settings live under .ryuzi (ADR 0005), and its MCP configuration file name is not decided"
+    }
+  },
+  "normalizations": [
+    "{root}, {mcpPeer}, {dummyKey} and {mockPort} as in protocols/mcp-client-lifecycle-print.json.",
+    "localAppData lists the mcp-logs-<server>/ folders under claude-cli-nodejs/Cache/{projectKey}/; each holds one {logTimestamp}.jsonl."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout records (volatile fields removed), stderr, exit status, the one provider request, every peer log line (times removed) and every directory entry except the transient file-watch probe. Not covered: interactive mode, where a new project server asks for approval first (F03 discovery/mcp-prompts-and-resources-120x40.json), enableAllProjectMcpServers, user-scope and local-scope servers from the profile, a name in both --mcp-config and .mcp.json, settings.json (shared) against settings.local.json, managed policy, and a disabled name given with --mcp-config."
+}

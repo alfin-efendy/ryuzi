@@ -1,0 +1,603 @@
+{
+  "case": "plugin-marketplace-install-versions-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "0096eaf2-7b23-4fbe-b5fd-a35f567e247a",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Each variant starts in a fresh trusted Workspace {ws} under its own home with separate profile, AppData and temp folders. Launches of a variant share those folders. No keys were sent.",
+    "The profile seed has only projects[\"{wsFwd}\"].hasTrustDialogAccepted true in .claude.json and {\"disableAutoMode\":\"disable\"} in settings.json. No project settings, installed record or cache is seeded.",
+    "PATH contains system32, Windows, Wbem and WindowsPowerShell in that order. The HTTP proxies point to a dead loopback port. ANTHROPIC_BASE_URL points to the loopback mock Provider.",
+    "These piped commands ran inside the sandbox with the directory marketplace already known. No Model replies were queued. Provider args set the specified title fallback for replay. No request used it. Only vg-git-fallback prepended Git to PATH and initialized a repository.",
+    "Each version-change-notice variant runs argv twice, appending argvAdd both times when present. Between launches the harness saved installed_plugins.json and replaced the source manifest with the same name and the indicated second version. Other variants run argv once."
+  ],
+  "comparatorEnvironment": "As in fixtures/extensions/plugin-marketplace-entry-paths-print.json#/comparatorEnvironment with the vg-git-fallback additions in that variant.",
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok"
+    ],
+    "scriptedReplies": []
+  },
+  "contributions": {
+    "seed": "As in fixtures/extensions/plugin-marketplace-entry-paths-print.json#/contributions with the changes given for each variant.",
+    "note": "source and entryVersion apply to marketplace.json plugins[0]. manifestVersion applies to plugin.json. A null version here means the member was omitted. The empty string and the two spaces are literal values."
+  },
+  "argv": [
+    "plugin",
+    "install",
+    "c10-plugin@c10-market"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "version-change-notice",
+      "variants": [
+        {
+          "name": "vc-user-1-to-2",
+          "source": "./plugins/c10-plugin",
+          "entryVersion": null,
+          "manifestVersion": "1.0.0",
+          "beforeLaunch2": {
+            "manifestVersion": "2.0.0"
+          },
+          "expect": {
+            "launch1": "userInstall",
+            "installedBeforeL2": {
+              "scope": "user",
+              "installPath": "{profileDir}\\plugins\\cache\\c10-market\\c10-plugin\\1.0.0",
+              "version": "1.0.0"
+            },
+            "launch2": {
+              "stdout": {
+                "stream": "stdout",
+                "line": 1,
+                "len": 329,
+                "rawLen": 388,
+                "first60": "Installing plugin \"c10-plugin@c10-market\"...√ Plugin \"c10-pl",
+                "sourcePath": {
+                  "offset": 137,
+                  "len": 34,
+                  "value": "{ws}\\market\\plugins\\c10-plugin"
+                },
+                "scope": {
+                  "offset": 98,
+                  "len": 13,
+                  "value": "(scope: user)"
+                },
+                "guidance": {
+                  "offset": 171,
+                  "len": 73,
+                  "marker": "/reload-plugins"
+                },
+                "updateSuffix": {
+                  "offset": 244,
+                  "len": 85,
+                  "command": "claude plugin update",
+                  "tokens": [
+                    "c10-plugin@c10-market"
+                  ],
+                  "scopeFlag": null,
+                  "fromVersion": "1.0.0",
+                  "toVersion": "2.0.0"
+                },
+                "notice": {
+                  "offset": 77,
+                  "len": 60,
+                  "value": "is already installed (scope: user) — it loads in place from "
+                }
+              },
+              "stderrUtf8": "",
+              "exitCode": 0
+            },
+            "installedPlugins": "Byte-for-byte identical to the file saved before launch 2.",
+            "cacheLeaf": "1.0.0"
+          }
+        },
+        {
+          "name": "vc-project-1-to-2",
+          "source": "./plugins/c10-plugin",
+          "entryVersion": null,
+          "manifestVersion": "1.0.0",
+          "argvAdd": [
+            "--scope",
+            "project"
+          ],
+          "beforeLaunch2": {
+            "manifestVersion": "2.0.0"
+          },
+          "expect": {
+            "launch1": "projectInstall",
+            "installedBeforeL2": {
+              "scope": "project",
+              "installPath": "{profileDir}\\plugins\\cache\\c10-market\\c10-plugin\\1.0.0",
+              "version": "1.0.0",
+              "projectPath": "{ws}"
+            },
+            "launch2": {
+              "stdout": {
+                "stream": "stdout",
+                "line": 1,
+                "len": 348,
+                "rawLen": 410,
+                "first60": "Installing plugin \"c10-plugin@c10-market\"...√ Plugin \"c10-pl",
+                "sourcePath": {
+                  "offset": 140,
+                  "len": 34,
+                  "value": "{ws}\\market\\plugins\\c10-plugin"
+                },
+                "scope": {
+                  "offset": 98,
+                  "len": 16,
+                  "value": "(scope: project)"
+                },
+                "guidance": {
+                  "offset": 174,
+                  "len": 73,
+                  "marker": "/reload-plugins"
+                },
+                "updateSuffix": {
+                  "offset": 247,
+                  "len": 101,
+                  "command": "claude plugin update",
+                  "tokens": [
+                    "c10-plugin@c10-market",
+                    "--scope",
+                    "project"
+                  ],
+                  "scopeFlag": "--scope project",
+                  "fromVersion": "1.0.0",
+                  "toVersion": "2.0.0"
+                },
+                "notice": {
+                  "offset": 77,
+                  "len": 63,
+                  "value": "is already installed (scope: project) — it loads in place from "
+                }
+              },
+              "stderrUtf8": "",
+              "exitCode": 0
+            },
+            "installedPlugins": "Byte-for-byte identical to the file saved before launch 2.",
+            "cacheLeaf": "1.0.0"
+          }
+        },
+        {
+          "name": "vc-user-1-to-omit",
+          "source": "./plugins/c10-plugin",
+          "entryVersion": null,
+          "manifestVersion": "1.0.0",
+          "beforeLaunch2": {
+            "manifestVersion": null
+          },
+          "expect": {
+            "launch1": "userInstall",
+            "installedBeforeL2": {
+              "scope": "user",
+              "installPath": "{profileDir}\\plugins\\cache\\c10-market\\c10-plugin\\1.0.0",
+              "version": "1.0.0"
+            },
+            "launch2": {
+              "stdout": {
+                "stream": "stdout",
+                "line": 1,
+                "len": 244,
+                "rawLen": 306,
+                "first60": "Installing plugin \"c10-plugin@c10-market\"...√ Plugin \"c10-pl",
+                "sourcePath": {
+                  "offset": 137,
+                  "len": 34,
+                  "value": "{ws}\\market\\plugins\\c10-plugin"
+                },
+                "scope": {
+                  "offset": 98,
+                  "len": 13,
+                  "value": "(scope: user)"
+                },
+                "guidance": {
+                  "offset": 171,
+                  "len": 73,
+                  "marker": "/reload-plugins"
+                },
+                "updateSuffix": null,
+                "notice": {
+                  "offset": 77,
+                  "len": 60,
+                  "value": "is already installed (scope: user) — it loads in place from "
+                }
+              },
+              "stderrUtf8": "",
+              "exitCode": 0
+            },
+            "installedPlugins": "Byte-for-byte identical to the file saved before launch 2.",
+            "cacheLeaf": "1.0.0"
+          }
+        },
+        {
+          "name": "vc-user-omit-to-2",
+          "source": "./plugins/c10-plugin",
+          "entryVersion": null,
+          "manifestVersion": null,
+          "beforeLaunch2": {
+            "manifestVersion": "2.0.0"
+          },
+          "expect": {
+            "launch1": "userInstall",
+            "installedBeforeL2": {
+              "scope": "user",
+              "installPath": "{profileDir}\\plugins\\cache\\c10-market\\c10-plugin\\unknown",
+              "version": "unknown"
+            },
+            "launch2": {
+              "stdout": {
+                "stream": "stdout",
+                "line": 1,
+                "len": 331,
+                "rawLen": 393,
+                "first60": "Installing plugin \"c10-plugin@c10-market\"...√ Plugin \"c10-pl",
+                "sourcePath": {
+                  "offset": 137,
+                  "len": 34,
+                  "value": "{ws}\\market\\plugins\\c10-plugin"
+                },
+                "scope": {
+                  "offset": 98,
+                  "len": 13,
+                  "value": "(scope: user)"
+                },
+                "guidance": {
+                  "offset": 171,
+                  "len": 73,
+                  "marker": "/reload-plugins"
+                },
+                "updateSuffix": {
+                  "offset": 244,
+                  "len": 87,
+                  "command": "claude plugin update",
+                  "tokens": [
+                    "c10-plugin@c10-market"
+                  ],
+                  "scopeFlag": null,
+                  "fromVersion": "unknown",
+                  "toVersion": "2.0.0"
+                },
+                "notice": {
+                  "offset": 77,
+                  "len": 60,
+                  "value": "is already installed (scope: user) — it loads in place from "
+                }
+              },
+              "stderrUtf8": "",
+              "exitCode": 0
+            },
+            "installedPlugins": "Byte-for-byte identical to the file saved before launch 2.",
+            "cacheLeaf": "unknown"
+          }
+        },
+        {
+          "name": "vc-user-1-to-2-trail",
+          "source": "./plugins/c10-plugin/",
+          "entryVersion": null,
+          "manifestVersion": "1.0.0",
+          "beforeLaunch2": {
+            "manifestVersion": "2.0.0"
+          },
+          "expect": {
+            "launch1": "userInstall",
+            "installedBeforeL2": {
+              "scope": "user",
+              "installPath": "{profileDir}\\plugins\\cache\\c10-market\\c10-plugin\\1.0.0",
+              "version": "1.0.0"
+            },
+            "launch2": {
+              "stdout": {
+                "stream": "stdout",
+                "line": 1,
+                "len": 330,
+                "rawLen": 395,
+                "first60": "Installing plugin \"c10-plugin@c10-market\"...√ Plugin \"c10-pl",
+                "sourcePath": {
+                  "offset": 137,
+                  "len": 35,
+                  "value": "{ws}\\market\\plugins\\c10-plugin\\"
+                },
+                "scope": {
+                  "offset": 98,
+                  "len": 13,
+                  "value": "(scope: user)"
+                },
+                "guidance": {
+                  "offset": 172,
+                  "len": 73,
+                  "marker": "/reload-plugins"
+                },
+                "updateSuffix": {
+                  "offset": 245,
+                  "len": 85,
+                  "command": "claude plugin update",
+                  "tokens": [
+                    "c10-plugin@c10-market"
+                  ],
+                  "scopeFlag": null,
+                  "fromVersion": "1.0.0",
+                  "toVersion": "2.0.0"
+                },
+                "notice": {
+                  "offset": 77,
+                  "len": 60,
+                  "value": "is already installed (scope: user) — it loads in place from "
+                }
+              },
+              "stderrUtf8": "",
+              "exitCode": 0
+            },
+            "installedPlugins": "Byte-for-byte identical to the file saved before launch 2.",
+            "cacheLeaf": "1.0.0"
+          }
+        }
+      ]
+    },
+    {
+      "name": "version-input-precedence",
+      "variants": [
+        {
+          "name": "vp-manifest-and-entry",
+          "source": "./plugins/c10-plugin",
+          "entryVersion": "3.0.0",
+          "manifestVersion": "1.0.0",
+          "expect": {
+            "install": "userInstall",
+            "installedPlugins": {
+              "scope": "user",
+              "installPath": "{profileDir}\\plugins\\cache\\c10-market\\c10-plugin\\1.0.0",
+              "version": "1.0.0"
+            },
+            "cacheLeaf": "1.0.0"
+          }
+        },
+        {
+          "name": "vp-entry-only",
+          "source": "./plugins/c10-plugin",
+          "entryVersion": "3.0.0",
+          "manifestVersion": null,
+          "expect": {
+            "install": "userInstall",
+            "installedPlugins": {
+              "scope": "user",
+              "installPath": "{profileDir}\\plugins\\cache\\c10-market\\c10-plugin\\3.0.0",
+              "version": "3.0.0"
+            },
+            "cacheLeaf": "3.0.0"
+          }
+        },
+        {
+          "name": "vp-neither",
+          "source": "./plugins/c10-plugin",
+          "entryVersion": null,
+          "manifestVersion": null,
+          "expect": {
+            "install": "userInstall",
+            "installedPlugins": {
+              "scope": "user",
+              "installPath": "{profileDir}\\plugins\\cache\\c10-market\\c10-plugin\\unknown",
+              "version": "unknown"
+            },
+            "cacheLeaf": "unknown"
+          }
+        }
+      ]
+    },
+    {
+      "name": "version-git-fallback",
+      "variants": [
+        {
+          "name": "vg-git-fallback",
+          "source": "./plugins/c10-plugin",
+          "entryVersion": null,
+          "manifestVersion": null,
+          "environment": {
+            "PATH": "Prepend the Git for Windows cmd directory to the common PATH.",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": "{home}\\empty.gitconfig"
+          },
+          "prep": {
+            "cwd": "{ws}\\market\\plugins\\c10-plugin",
+            "files": {
+              "{home}\\empty.gitconfig": ""
+            },
+            "git": "Direct git.exe with GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, the configuration above and fixed author and committer identity and date. No remote was configured.",
+            "steps": [
+              {
+                "argv": [
+                  "init",
+                  "-b",
+                  "main"
+                ],
+                "exitCode": 0
+              },
+              {
+                "argv": [
+                  "add",
+                  ".claude-plugin/plugin.json"
+                ],
+                "exitCode": 0
+              },
+              {
+                "argv": [
+                  "commit",
+                  "-m",
+                  "initial plugin"
+                ],
+                "exitCode": 0
+              },
+              {
+                "argv": [
+                  "rev-parse",
+                  "HEAD"
+                ],
+                "exitCode": 0
+              }
+            ],
+            "head": "1469a67c90e8dcb5d23b1ae89916c967b1e5784d"
+          },
+          "expect": {
+            "install": "userInstall",
+            "installedPlugins": {
+              "scope": "user",
+              "installPath": "{profileDir}\\plugins\\cache\\c10-market\\c10-plugin\\1469a67c90e8",
+              "version": "1469a67c90e8",
+              "gitCommitSha": "1469a67c90e8dcb5d23b1ae89916c967b1e5784d"
+            },
+            "cacheLeaf": "1469a67c90e8",
+            "comparison": "gitCommitSha is the full 40-character HEAD. The record version and cache leaf both equal its first 12 characters. The no-Git control vp-neither records unknown."
+          }
+        }
+      ]
+    },
+    {
+      "name": "manifest-empty-version",
+      "variants": [
+        {
+          "name": "ev-spaces-entry",
+          "source": "./plugins/c10-plugin",
+          "entryVersion": "0.0.4",
+          "manifestVersion": "\u0020\u0020",
+          "expect": {
+            "install": "userInstall",
+            "installedPlugins": {
+              "scope": "user",
+              "installPath": "{profileDir}\\plugins\\cache\\c10-market\\c10-plugin\\--",
+              "version": "\u0020\u0020"
+            },
+            "cacheLeaf": "--",
+            "codePointLen": 2,
+            "codePoints": [
+              45,
+              45
+            ]
+          }
+        },
+        {
+          "name": "ev-spaces-none",
+          "source": "./plugins/c10-plugin",
+          "entryVersion": null,
+          "manifestVersion": "\u0020\u0020",
+          "expect": {
+            "install": "userInstall",
+            "installedPlugins": {
+              "scope": "user",
+              "installPath": "{profileDir}\\plugins\\cache\\c10-market\\c10-plugin\\--",
+              "version": "\u0020\u0020"
+            },
+            "cacheLeaf": "--",
+            "codePointLen": 2,
+            "codePoints": [
+              45,
+              45
+            ]
+          }
+        },
+        {
+          "name": "ev-empty-entry",
+          "source": "./plugins/c10-plugin",
+          "entryVersion": "0.0.4",
+          "manifestVersion": "",
+          "expect": {
+            "install": "userInstall",
+            "installedPlugins": {
+              "scope": "user",
+              "installPath": "{profileDir}\\plugins\\cache\\c10-market\\c10-plugin\\0.0.4",
+              "version": "0.0.4"
+            },
+            "cacheLeaf": "0.0.4",
+            "codePointLen": 5,
+            "codePoints": [
+              48,
+              46,
+              48,
+              46,
+              52
+            ]
+          }
+        },
+        {
+          "name": "ev-empty-none",
+          "source": "./plugins/c10-plugin",
+          "entryVersion": null,
+          "manifestVersion": "",
+          "expect": {
+            "install": "userInstall",
+            "installedPlugins": {
+              "scope": "user",
+              "installPath": "{profileDir}\\plugins\\cache\\c10-market\\c10-plugin\\unknown",
+              "version": "unknown"
+            },
+            "cacheLeaf": "unknown",
+            "codePointLen": 7,
+            "codePoints": [
+              117,
+              110,
+              107,
+              110,
+              111,
+              119,
+              110
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "userInstall": {
+      "stdoutUtf8": "As in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/prep/1/stdoutUtf8",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "stdoutLine": {
+        "stream": "stdout",
+        "line": 1,
+        "len": 112
+      },
+      "userSettings": "As in fixtures/extensions/plugin-marketplace-entry-paths-print.json#/expected/installed/userSettings",
+      "projectSettings": "absent"
+    },
+    "projectInstall": {
+      "stdoutUtf8": "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: c10-plugin@c10-market (scope: project)\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "userSettings": "Unchanged, without enabledPlugins.",
+      "projectSettings": "As in fixtures/extensions/plugin-marketplace-install-remove-120x40.json#/launches/0/steps/2/files/workspace",
+      "stdoutLine": {
+        "stream": "stdout",
+        "line": 1,
+        "len": 115
+      }
+    },
+    "profile": "For plugins/installed_plugins.json use fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/cases/7/afterPrep/profile/1 at user scope and fixtures/extensions/plugin-marketplace-install-remove-120x40.json#/launches/0/steps/2/files/profile at project scope, with the fields shown here. User records lack projectPath. The file has two-space indentation and no final LF.",
+    "cache": "The cache leaf under plugins/cache/c10-market/c10-plugin/ contains the initial .claude-plugin/plugin.json. In the Git run only .claude-plugin/ was copied. In the five two-launch runs the cached manifest still has the initial contents after launch 2.",
+    "versionInputPrecedence": "None of the three first-install lines names a version.",
+    "providerRequests": 0,
+    "network": "No non-loopback endpoint was recorded.",
+    "processes": "No timeout or leftover process was reported."
+  },
+  "identity": {
+    "substitutions": {
+      "projectSettingsPath": "As in fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json#/identity/substitutions/projectSettingsPath (ADR 0005).",
+      "pluginFiles": "The captured .claude-plugin/ paths and plugins/ layout follow ADR 0046.",
+      "profile": "The .claude.json file, CLAUDE_CONFIG_DIR, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, CLAUDE_CODE_DISABLE_CLAUDE_MDS, ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL are comparator names (ADR 0004)."
+    },
+    "undecided": {
+      "updateCommand": "The executable name in the measured launch 2 suffix is claude in claude plugin update."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory. {ws} is {home}\\ws and {profileDir} is {home}\\profile, both with backslashes. {wsFwd} uses forward slashes. {isoTime} replaces ISO timestamps in plugin files.",
+    "{mockPort} and {proxyPort} replace the mock and dead proxy ports. {dummyKey} replaces the API key. {gitDirFwd} and {guardFwd} replace the Git installation and the harness guard directory with forward slashes.",
+    "CLI line numbers start at 1. Lengths exclude LF. rawLen counts captured characters and len and zero-based offsets use the measurement’s five-character run placeholder, written {run} here. Expand {ws} to {run}\\ws for those counts. Keep separators, including a final backslash.",
+    "A null updateSuffix means the line ended without one. A null scopeFlag means the command had no --scope option. The Git commit is a fixed local input, so its hash is retained."
+  ],
+  "coverage": "F10. One run each of five version transitions, three plain-directory inputs, one Git fallback and four empty or space inputs. No independent repeats. Each transition compares two launches within the same run. The suffix was observed on four of those second launches. Running the suggested update command and testing other Git states are outside this measurement."
+}

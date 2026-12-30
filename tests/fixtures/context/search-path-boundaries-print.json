@@ -1,0 +1,241 @@
+{
+  "case": "search-path-boundaries-print",
+  "family": "F07",
+  "status": "characterized",
+  "evidenceId": "f425ae3e-ad14-468c-bc54-0aee5d11ce19",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "Each print run used a fresh home, profile, app data and temporary directory inside a command sandbox. The working directory is {ws}. APPDATA and LOCALAPPDATA are {home}\\AppData\\Roaming and {home}\\AppData\\Local. The backup of {profile}\\.claude.json holds only the projects entry for {wsForwardSlashes}, with hasTrustDialogAccepted true. It contains no onboarding flag.",
+    "User settings are in {profile}\\settings.json. No local settings or keystrokes. PATH contains only Windows system directories. Both proxies point to a dead loopback port. GIT_SSH_COMMAND names a stub.",
+    "The loopback mock serves the case's scripts in queue order, one six-event stream per request. Each call has one input_json_delta and stops at tool_use. The last script has one text_delta and stops at end_turn. All scripts were used. No title request occurred. The args reproduce the queues and the specified title fallback. The original mock command line was not saved."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-{n}.sse"]
+  },
+  "argv": ["-p", "{prompt}", "--output-format", "json", "--model", "claude-opus-5-5"],
+  "stdinUtf8": "",
+  "requestLayout": "As in fixtures/context/grep-context-and-aliases-print.json requestLayout, including the prose lengths for all requests. Use this case's systemLength and environmentLength.",
+  "cases": [
+    {
+      "name": "search-root-slash",
+      "prompt": "Measure leading slash.",
+      "settings": { "disableAutoMode": "disable" },
+      "files": { "{ws}\\slash.txt": "SLASH_ROOT\n", "{ws}\\sub\\slash.txt": "SLASH_CHILD\n" },
+      "scripts": [
+        { "tool": "Glob", "id": "toolu_srs_1", "input": { "path": "{ws}", "pattern": "/slash.txt" } },
+        { "tool": "Glob", "id": "toolu_srs_2", "input": { "path": "{ws}", "pattern": "slash.txt" } },
+        { "text": "SLASH_DONE", "messageId": "msg_srs_3" }
+      ],
+      "providerRequests": 3,
+      "systemLength": 7129,
+      "environmentLength": 9268,
+      "toolResults": [
+        {
+          "request": 2,
+          "message": 3,
+          "block": 0,
+          "tool_use_id": "toolu_srs_1",
+          "is_error": true,
+          "length": 76,
+          "contentRef": "fixtures/context/glob-tool-results-print.json cases[3].toolResult.content",
+          "replace": { "{home}\\outside": "\\" }
+        },
+        {
+          "request": 3,
+          "message": 5,
+          "block": 0,
+          "tool_use_id": "toolu_srs_2",
+          "length": 23,
+          "content": "slash.txt\nsub\\slash.txt"
+        }
+      ],
+      "stdout.permission_denials": [
+        { "tool_name": "Glob", "tool_use_id": "toolu_srs_1", "tool_input": { "pattern": "/slash.txt", "path": "{ws}" } }
+      ],
+      "note": "For key order see fixtures/context/tool-input-key-order-print.json cases[5][\"request2.toolUseInput\"], cases[5].permission_denials and rules. The refusal names a single backslash. The denial keeps the workspace path. Without the leading slash both files appear."
+    },
+    {
+      "name": "search-rewrite-link",
+      "prompt": "Measure repeated linked path.",
+      "settings": { "disableAutoMode": "disable" },
+      "files": { "{ws}\\real\\sub\\top.txt": "LINK_TOP\n", "{ws}\\real\\sub\\sub\\inner.txt": "LINK_INNER\n" },
+      "symlink": { "{ws}\\alias": "real" },
+      "scripts": [
+        { "tool": "Glob", "id": "toolu_srl_1", "input": { "path": "{ws}\\alias\\sub", "pattern": "alias/sub/*.txt" } },
+        { "tool": "Glob", "id": "toolu_srl_2", "input": { "path": "{ws}\\real\\sub", "pattern": "real/sub/*.txt" } },
+        { "text": "LINK_DONE", "messageId": "msg_srl_3" }
+      ],
+      "providerRequests": 3,
+      "systemLength": 7133,
+      "environmentLength": 9270,
+      "toolResults": [
+        {
+          "request": 2,
+          "message": 3,
+          "block": 0,
+          "tool_use_id": "toolu_srl_1",
+          "length": 17,
+          "content": "alias\\sub\\top.txt"
+        },
+        {
+          "request": 3,
+          "message": 5,
+          "block": 0,
+          "tool_use_id": "toolu_srl_2",
+          "length": 16,
+          "content": "real\\sub\\top.txt"
+        }
+      ],
+      "stdout.permission_denials": [],
+      "note": "The two results preserve the respective alias and real directory names. Neither includes the deeper inner.txt."
+    },
+    {
+      "name": "search-relative-deny",
+      "prompt": "Measure relative deny.",
+      "settings": { "disableAutoMode": "disable", "permissions": { "deny": ["Read(./restricted/**)"] } },
+      "files": { "{ws}\\restricted\\a.txt": "DENY_SEARCH\n", "{ws}\\open\\a.txt": "ALLOW_SEARCH\n" },
+      "scripts": [
+        { "tool": "Glob", "id": "toolu_srd_1", "input": { "pattern": "*.txt", "path": "restricted" } },
+        { "tool": "Grep", "id": "toolu_srd_2", "input": { "pattern": "DENY_SEARCH", "path": "restricted", "output_mode": "content" } },
+        { "tool": "Grep", "id": "toolu_srd_3", "input": { "pattern": "ALLOW_SEARCH", "path": "open", "output_mode": "content" } },
+        { "text": "DENY_DONE", "messageId": "msg_srd_4" }
+      ],
+      "providerRequests": 4,
+      "systemLength": 7135,
+      "environmentLength": 9271,
+      "toolResults": [
+        {
+          "request": 2,
+          "message": 3,
+          "block": 0,
+          "tool_use_id": "toolu_srd_1",
+          "is_error": true,
+          "length": 120,
+          "contentRef": "fixtures/context/searches-under-read-deny-print.json cases[6].toolResult.content",
+          "replace": { "{ws}\\secret": "{ws}\\restricted" }
+        },
+        {
+          "request": 3,
+          "message": 5,
+          "block": 0,
+          "tool_use_id": "toolu_srd_2",
+          "is_error": true,
+          "length": 120,
+          "contentRef": "fixtures/context/searches-under-read-deny-print.json cases[7].toolResult.content",
+          "replace": { "{ws}\\secret": "{ws}\\restricted" }
+        },
+        {
+          "request": 4,
+          "message": 7,
+          "block": 0,
+          "tool_use_id": "toolu_srd_3",
+          "length": 25,
+          "content": "open\\a.txt:1:ALLOW_SEARCH"
+        }
+      ],
+      "stdout.permission_denials": [
+        { "tool_name": "Glob", "tool_use_id": "toolu_srd_1", "tool_input": { "pattern": "*.txt", "path": "restricted" } },
+        { "tool_name": "Grep", "tool_use_id": "toolu_srd_2", "tool_input": { "pattern": "DENY_SEARCH", "path": "restricted", "output_mode": "content" } }
+      ],
+      "note": "Both denials retain the relative input in stdout. Both error texts name the absolute folder. The last call returns the match under open."
+    },
+    {
+      "name": "search-rewrite-metachar",
+      "prompt": "Measure literal folder names.",
+      "settings": { "disableAutoMode": "disable" },
+      "files": {
+        "{ws}\\a[1]\\sub\\hit.txt": "BRACKET_HIT",
+        "{ws}\\a1\\sub\\decoy.txt": "BRACKET_DECOY",
+        "{ws}\\b{2,3}\\sub\\hit.txt": "BRACE_HIT",
+        "{ws}\\b2\\sub\\decoy.txt": "BRACE_DECOY"
+      },
+      "scripts": [
+        { "tool": "Glob", "id": "toolu_srm_1", "input": { "pattern": "sub/*.txt", "path": "{ws}\\a[1]\\sub" } },
+        { "tool": "Glob", "id": "toolu_srm_2", "input": { "pattern": "sub/*.txt", "path": "{ws}\\b{2,3}\\sub" } },
+        { "tool": "Glob", "id": "toolu_srm_3", "input": { "pattern": "*.txt", "path": "{ws}\\a[1]\\sub" } },
+        { "tool": "Glob", "id": "toolu_srm_4", "input": { "pattern": "*.txt", "path": "{ws}\\b{2,3}\\sub" } },
+        { "text": "META_DONE", "messageId": "msg_srm_5" }
+      ],
+      "providerRequests": 5,
+      "systemLength": 7141,
+      "environmentLength": 9274,
+      "toolResults": [
+        {
+          "request": 2,
+          "message": 3,
+          "block": 0,
+          "tool_use_id": "toolu_srm_1",
+          "length": 14,
+          "contentRef": "fixtures/context/glob-tool-results-print.json cases[1].toolResult.content"
+        },
+        {
+          "request": 3,
+          "message": 5,
+          "block": 0,
+          "tool_use_id": "toolu_srm_2",
+          "length": 14,
+          "contentRef": "fixtures/context/glob-tool-results-print.json cases[1].toolResult.content"
+        },
+        {
+          "request": 4,
+          "message": 7,
+          "block": 0,
+          "tool_use_id": "toolu_srm_3",
+          "length": 16,
+          "content": "a[1]\\sub\\hit.txt"
+        },
+        {
+          "request": 5,
+          "message": 9,
+          "block": 0,
+          "tool_use_id": "toolu_srm_4",
+          "length": 18,
+          "content": "b{2,3}\\sub\\hit.txt"
+        }
+      ],
+      "stdout.permission_denials": [],
+      "note": "Neither sub/*.txt call lists a path. The *.txt calls list the literal directory names with brackets and braces. Neither decoy appears."
+    }
+  ],
+  "expected": {
+    "everyCase": {
+      "stdout": "One JSON object framed as in fixtures/print/json-result.json expected.stdoutFraming. The subtype is success and is_error is false. num_turns equals providerRequests, result holds the final script's text and permission_denials follows the case's listed order.",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "workspaceAfterExit": "Seeded files unchanged."
+    }
+  },
+  "negativePath": "Only the leading slash and the two calls on restricted produce error results. The two sub/*.txt searches under the literal directory names return no matches without an error.",
+  "ryuziDifference": {
+    "adr": "docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md and docs/adr/0003-substitute-identity-in-root-help.md",
+    "decided": [
+      "The assistant name Claude at the start of search-root-slash request 2, messages[3].content[0].content, follows the identity substitution in fixtures/context/glob-tool-results-print.json ryuziDifference.decided[0]."
+    ]
+  },
+  "normalizations": [
+    "{home} replaces HOME and USERPROFILE, the run root. {profile} is {home}\\profile and {ws} is {home}\\ws. {ws} uses backslashes. {wsForwardSlashes} is the same absolute path with forward slashes in the projects key. TEMP and TMP are {home}\\temp.",
+    "{dummyKey} replaces the API key. {mockPort} and {proxyPort} replace the mock and dead proxy ports.",
+    "{prompt} is the case's prompt. Repeat the final --queue-events pair in provider.args for each entry in the case's scripts, with {n} starting at 1.",
+    "{attributionReminder} in requestLayout follows fixtures/context/grep-context-and-aliases-print.json normalizations.",
+    "Requests start at 1. Message and block indexes and character offsets start at 0. Lengths count Unicode characters before substitutions. Each tool script's message id is msg_ followed by its tool use id.",
+    "For contentRef, take the referenced text and apply the literal replacement where given. The root backslash is literal. The {home}\\outside and {ws}\\secret keys denote paths in the source fixtures."
+  ],
+  "coverage": "One run per case inside a command sandbox (F07). No repeat for comparison. The setup records a directory symlink from alias to the relative target real. Both archived trees contain the same files under both names but retain no link metadata. The captures establish the returned spellings only. No internal rewrite steps, folder names containing * or ?, or interactive rows were measured."
+}

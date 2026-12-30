@@ -1,0 +1,100 @@
+{
+  "case": "unreadable-or-terminal-stdin",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "b9d33215-ced2-4d95-9a81-a9d83a926dde",
+  "platform": "Windows",
+  "host": "the stdin handle varies by case; stdout and stderr are pipes, a pseudo console, or files",
+  "conditions": [
+    "the conditions of fixtures/print/input-and-value-errors.json: fresh profile, workspace, home and temporary directories per run under a probe root on another drive, the home directory being the workspace's parent and also holding the profile, app data and temporary directories; no directory from the workspace up to the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; environment built from scratch with a PATH of the Windows system folders only, which hold no git; telemetry, nonessential traffic and updates disabled; color disabled",
+    "dummy API key; ANTHROPIC_BASE_URL at the loopback recording mock (tools/mock-provider) replying 'Mock reply.'; ANTHROPIC_MODEL=claude-opus-5-5; project instruction-file discovery disabled (CLAUDE_CODE_DISABLE_CLAUDE_MDS=1)",
+    "git egress guard set although no git is on PATH: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a stub that logs its arguments and exits 255; the stub logged nothing",
+    "HTTPS_PROXY and HTTP_PROXY at a refusing logger on the node's assigned loopback port; NO_PROXY=127.0.0.1,localhost. The logger recorded no connection in any run",
+    "handle cases: started with CreateProcessW and STARTF_USESTDHANDLES, hStdInput as each case states, hStdOutput and hStdError the write ends of anonymous pipes read to their end; inheritable handles inherited; started suspended inside a job object, sharing the harness's console; a 25 ms sample of the TCP table showed only the loopback connection to the mock",
+    "terminal cases: tools/conpty-capture with an 80x24 pseudo console (inbox conhost), scrollback 5000, no replies to queries, one step that waits for the exit; WT_SESSION not set. 'console' cases put all three streams on the pseudo console; 'console stdin, file output' cases start cmd /d /c with the comparator's stdout and stderr redirected to files, so only stdin is the console"
+  ],
+  "stdinHandleCases": [
+    { "stdin": "NULL", "how": "hStdInput 0: no standard input handle" },
+    { "stdin": "INVALID_HANDLE_VALUE", "how": "hStdInput -1" },
+    { "stdin": "stale", "how": "hStdInput 0x00FFFFFC, a value that names no handle in the child" },
+    { "stdin": "write-only file", "how": "an inheritable handle to a file holding the prompt, opened with GENERIC_WRITE only" },
+    { "stdin": "directory", "how": "an inheritable directory handle opened with GENERIC_READ and FILE_FLAG_BACKUP_SEMANTICS" },
+    { "stdin": "pipe write end", "how": "the inheritable write end of an anonymous pipe whose read end the harness holds" }
+  ],
+  "expected": {
+    "withoutPromptArgument": {
+      "argv": ["-p"],
+      "stdoutUtf8": "",
+      "stderrUtf8ByStdin": {
+        "NULL, INVALID_HANDLE_VALUE, stale, write-only file, directory": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "pipe write end": "Warning: stdin is unreadable (ENOTCONN), proceeding without piped input. If you piped input, it was not received — pass it as a prompt argument, or check that the process launching Claude Code wires stdin to a pipe or /dev/null.\nError: Input must be provided either through stdin or as a prompt argument when using --print\n"
+      },
+      "exitCode": 1,
+      "providerRequests": 0,
+      "entriesAfterExit": {
+        "profile": [".claude.json", "backups/", "backups/.claude.json.backup.{epochMs}", "sessions/"],
+        "temporary directory": ["claude/"]
+      },
+      "observedExitMs": "330-484",
+      "note": "every unreadable handle ends the read at once: no 3 s wait and no 3 s warning. Only the pipe's write end, whose read fails with an error the comparator classes as unreadable, adds the unreadable-stdin warning; the others read as an empty stdin. The status, message and effects are those of fixtures/print/no-input.json"
+    },
+    "withPromptArgument": {
+      "argv": ["-p", "Reply with one line."],
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8ByStdin": {
+        "NULL, INVALID_HANDLE_VALUE, stale, write-only file, directory": "",
+        "pipe write end": "Warning: stdin is unreadable (ENOTCONN), proceeding without piped input. If you piped input, it was not received — pass it as a prompt argument, or check that the process launching Claude Code wires stdin to a pipe or /dev/null.\n"
+      },
+      "exitCode": 0,
+      "providerRequests": 1,
+      "promptBlockUtf8": "Reply with one line.",
+      "entriesAfterExit": "those of fixtures/print/stdin-text.json, with the file-watch probe under the timed rule of fixtures/print/file-watch-probe-timing.json",
+      "observedExitMs": "490-646",
+      "note": "the argument alone is sent, with no LF, as the last user text block; the reply is printed and the exit is 0"
+    },
+    "terminal": {
+      "console, -p": {
+        "screenRows": ["Error: Input must be provided either through stdin or as a prompt argument when", "using --print"],
+        "cursor": { "row": 2, "col": 0, "visible": true },
+        "exitCode": 1,
+        "providerRequests": 0,
+        "entriesAfterExit": "the no-input effects above",
+        "observedExitMs": "365-406"
+      },
+      "console, -p \"Reply with one line.\"": {
+        "screenRows": ["Mock reply."],
+        "cursor": { "row": 1, "col": 0, "visible": true },
+        "exitCode": 0,
+        "providerRequests": 1,
+        "entriesAfterExit": "those of fixtures/print/stdin-text.json, with the file-watch probe under the timed rule of fixtures/print/file-watch-probe-timing.json",
+        "observedExitMs": "522-588"
+      },
+      "console stdin, file output, -p": {
+        "stdoutFileUtf8": "",
+        "stderrFileUtf8": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+        "screenRows": [],
+        "exitCode": 1,
+        "providerRequests": 0,
+        "entriesAfterExit": "the no-input effects above"
+      },
+      "console stdin, file output, -p \"Reply with one line.\"": {
+        "stdoutFileUtf8": "Mock reply.\n",
+        "stderrFileUtf8": "",
+        "screenRows": [],
+        "exitCode": 0,
+        "providerRequests": 1,
+        "entriesAfterExit": "those of fixtures/print/stdin-text.json, with the file-watch probe under the timed rule of fixtures/print/file-watch-probe-timing.json"
+      },
+      "consoleOutput": "In every terminal case the raw output is the pseudo console's own frame (DECSET 9001 and 1004 set, cursor hidden, clear, home, the title 'claude', cursor shown), the text with CRLF, then 9001 and 1004 reset. The text has no styles, the screen stays on the main buffer, and nothing is drawn by the application beyond its text. The title is the comparator's: its option hook sets the process title to 'claude' unless CLAUDE_CODE_DISABLE_TERMINAL_TITLE is set (static reading); the mode events are the pseudo console's, as in fixtures/terminal/help-80x24.json"
+    }
+  },
+  "staticReading": "Print mode reads stdin only when stdin is not a terminal (and not in the mcp mode). It sets UTF-8 decoding and adds a data listener; if that throws an error whose code is EPIPE, EIO, ENXIO, EBADF, EISDIR, ENOTCONN or ECONNRESET, it writes the unreadable-stdin warning naming the code and goes on with the prompt argument alone. Otherwise it waits for the end of stdin, or for a 3000 ms timer that the first data cancels. A stdin read error raised later, with code EPIPE, EIO, ENXIO or EBADF, destroys the stream, which ends the wait. A terminal stdin is never read: the prompt argument is the whole input.",
+  "identity": "The warning names the comparator ('Claude Code'); ADR 0001 substitutes Ryuzi's name. The title 'claude' is the comparator's command name; Ryuzi's counterpart is 'ryuzi'.",
+  "forRyuzi": "An earlier ticket's 'stdin read error reported as empty input' (ticket 20): the comparator reports a NULL, invalid, stale, write-only or directory stdin exactly as an empty stdin (the no-input error, or the argument alone), with no warning and no wait. Only a read that fails as an unreadable stream adds the warning, and the run goes on. A terminal stdin is not read.",
+  "normalizations": [
+    "{epochMs} is the backup's time stamp in ms since the Unix epoch.",
+    "Profile entries are the comparator's own layout under its configuration directory (ADR 0001, ADR 0004); compare the workspace, home and temporary-directory effects, with claude/ named ryuzi/ (ADR 0019). The harness's own stdin file and directory in the home directory are not effects of the run.",
+    "Times count from the harness's process-creation call (handle cases) or the capture's start (terminal cases), include start-up, and are observed minimum-maximum values over both runs, not compared bounds."
+  ],
+  "coverage": "Twelve handle cases and four terminal cases, twice each in fresh profiles; the runs agreed on stdout, stderr, exit status, request count, screen rows, cursor and the directory listings. Not covered: a stdin pipe that fails after data has arrived, a socket as stdin, a console with input queued before the start, and Windows Terminal (an earlier ticket)."
+}

@@ -1,0 +1,118 @@
+{
+  "case": "print-killed-action",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "ecb5d2b3-6730-4b17-8251-e077c08372ab",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "the conditions of print-create.json: fresh profile, home, app data and temporary directory; empty workspaces ws-a and ws-b that are not git repositories",
+    "the profile's settings.json holds {\"permissions\":{\"allow\":[\"Bash\"]}}, so the Bash call runs in print mode without a permission prompt",
+    "Git for Windows is installed; the comparator's Bash tool runs in Git Bash although git is not on the minimal PATH",
+    "step 1's mock answers with one queued tool_use block: Bash, id toolu_c06w8_000001, command `echo started >> counter.txt && ping -n 30 127.0.0.1`, description `Count and wait`, stop_reason tool_use; later steps each start their own mock answering `Reply two.` and `Reply three.`",
+    "the kill: the driver polls ws-a/counter.txt every 100 ms; 1.5 s after it appears it ends claude.exe alone with TerminateProcess (exit code 1 is the driver's). The Bash child processes and ping are left running; the driver ends them 1 s later by closing the job",
+    "case kill-c: step 2 is `-c -p`, step 3 is `--resume {S1} -p`; case kill-r: step 2 is `--resume {S1} -p`, step 3 is `-c -p`. Each case ran twice"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["-c", "-p", "Next prompt.", "--output-format", "json"],
+  "stdinUtf8": "",
+  "steps": [
+    {
+      "n": 1,
+      "workingDirectory": "ws-a",
+      "argv": ["-p", "Count and wait.", "--output-format", "json"],
+      "expected": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "",
+        "exit": "killed by the driver during the Bash call; nothing is written to stdout or stderr before the kill",
+        "providerRequests": 1,
+        "counterLines": ["started"],
+        "processesBeforeKill": "claude.exe, and under it bash.exe (twice), conhost.exe, bash.exe and PING.EXE",
+        "processesAfterKillingClaudeOnly": "bash.exe (three), conhost.exe and PING.EXE keep running: the comparator's death does not end the Action",
+        "sessionFileAtKill": {
+          "records": 23,
+          "endsWithLF": true,
+          "order": [
+            "api-request-route", "queue-operation enqueue", "queue-operation dequeue",
+            "user 'Count and wait.' (parentUuid null)",
+            "attachment environment", "attachment model", "attachment deferred_tools_delta", "attachment agent_listing_delta", "attachment skill_listing",
+            "atis-latch",
+            "attachment session_context", "attachment date", "attachment remote_session_change", "attachment prompt_snapshot",
+            "api-request-shape", "api-request-blob", "api-request-blob", "api-request", "tools-used",
+            "assistant: one tool_use block (Bash, toolu_c06w8_000001), stop_reason tool_use, parent the prompt_snapshot attachment",
+            "last-prompt 'Count and wait.', leafUuid the tool_use assistant",
+            "atis-latch", "api-request-route"
+          ],
+          "note": "No tool result and no turn end is written before the kill. The file is the same, byte for byte, before and after the kill."
+        },
+        "leftBehind": [
+          "{profile}/sessions/{pid}.json and {profile}/sessions/{pid}.{hash}.key (the killed process's files; removed by the next run)",
+          "{profile}/shell-snapshots/login-path-{hash}.sh and snapshot-bash-{n}-{rand}.sh",
+          "{profile}/session-env/{S1}/ (empty)",
+          "{temp}/claude/{hash}/{S1}/started/ and tasks/{rand}.output",
+          "ws-a/counter.txt"
+        ]
+      }
+    },
+    {
+      "n": 2,
+      "workingDirectory": "ws-a",
+      "argv": ["-c", "-p", "Next prompt.", "--output-format", "json"],
+      "argvKillR": ["--resume", "{S1}", "-p", "Next prompt.", "--output-format", "json"],
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "sessionId": "S1",
+        "result": "'Reply two.', num_turns 1, total_cost_usd 0.00014800000000000002: the killed turn adds no cost",
+        "counterLines": ["started"],
+        "actionRunsAgain": false,
+        "requestMessages": "[user: reminder, 'Count and wait.'], [system], [assistant: tool_use Bash toolu_c06w8_000001], [user: tool_result toolu_c06w8_000001, is_error true, content '{interruptedToolResult}'], [assistant: 'No response requested.'], [user: 'Next prompt.']",
+        "sessionFile": {
+          "appended": 14,
+          "order": [
+            "queue-operation enqueue 'Next prompt.'", "queue-operation dequeue", "api-request-route",
+            "user (synthetic): parent the tool_use assistant; content [tool_result toolu_c06w8_000001, is_error true, content '{interruptedToolResult}']; toolUseResult '{interruptedToolResult}'; toolDenialKind 'interrupted'; sourceToolAssistantUUID the tool_use assistant",
+            "assistant (synthetic): parent the synthetic user; model '<synthetic>', message id a fresh UUID, stop_reason stop_sequence, content [text 'No response requested.'], isApiErrorMessage false",
+            "user 'Next prompt.': parent the synthetic assistant",
+            "api-request",
+            "assistant 'Reply two.'", "attachment prompt_snapshot",
+            "last-prompt 'Next prompt.', leafUuid the prompt_snapshot attachment",
+            "mode", "atis-latch", "api-request-route", "cost-state"
+          ],
+          "note": "The synthetic pair is written once, by the first run that opens the session after the kill. The earlier 23 records are kept unchanged."
+        },
+        "removed": "the killed process's {profile}/sessions/{pid}.json and .key"
+      }
+    },
+    {
+      "n": 3,
+      "workingDirectory": "ws-a",
+      "argv": ["--resume", "{S1}", "-p", "Third prompt.", "--output-format", "json"],
+      "argvKillR": ["-c", "-p", "Third prompt.", "--output-format", "json"],
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "sessionId": "S1",
+        "result": "'Reply three.', total_cost_usd 0.00029600000000000004",
+        "counterLines": ["started"],
+        "requestMessages": "the history of step 2 as sent there, then [assistant: 'Reply two.'], [user: 'Third prompt.']",
+        "sessionFile": "11 records appended: tools-used, api-request-route, two queue operations, api-request-route, the user (parent step 2's prompt_snapshot attachment), api-request, the assistant, last-prompt, api-request-route, cost-state. No new synthetic record."
+      }
+    }
+  ],
+  "interruptedToolResult": "[Tool call interrupted: the session ended before this call's result was recorded, so its outcome is unknown. Check whether it took effect before relying on it or running it again.]",
+  "static": "The marker is the constant rE in chunk-w02vvyx8.js. chunk-apeq4vjx.js (s5n, deserializing a session) gives an unresolved tool_use a synthetic error tool_result with rE, mu ('[Request interrupted by user for tool use]') or the fork marker, depending on CLAUDE_CODE_RESUME_INTERRUPTED_TURN and CLAUDE_CODE_RESUME_SHOWS_CUT_OFF_CALLS; neither variable was set here. The synthetic assistant 'No response requested.' that follows is RO (chunk-nts0thhf.js), inserted by the same function after a chain that ends on the user side.",
+  "normalizations": [
+    "Substitute {S1}, {profile}, {temp}, {pid}, {hash}, {n}, {rand}, {mockPort} and the dummy key.",
+    "Compare the session file by record type, order and parent chain, and by the content of user and assistant records; uuids, timestamps, request IDs and the synthetic assistant's message id are run-specific.",
+    "Records without a uuid that are written by two processes (api-request-route, atis-latch, tools-used) are compared by kind and count, not by exact position.",
+    "The step 1 exit code is the driver's, not the comparator's.",
+    "Timings are not compared: counter.txt was seen 1000 to 1197 ms after launch and the kill came 2508 to 2713 ms after launch (4 runs, evidence ecb5d2b3-6730-4b17-8251-e077c08372ab)."
+  ],
+  "coverage": "Both orders (kill-c, kill-r) ran twice each and agreed on every compared value. The killed Action is not run again: the comparator records it as interrupted with an unknown outcome and tells the model to check before running it again. Killing during a held stream (no tool_use yet) is covered by print-torn-record.json's synthetic 'No response requested.' only for a torn file; a kill before the tool_use record is written is not covered. stream-json output is not covered."
+}

@@ -1,0 +1,128 @@
+{
+  "case": "mcp-http-headers-and-helper-print",
+  "family": "F11",
+  "status": "characterized",
+  "evidenceId": "1d55e271-69d1-4d4c-aa6b-141addcd2390",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "conditions": [
+    "as in mcp-http-client-lifecycle-print: fresh directories under a probe root with no marker files in any ancestor, the environment built from scratch with a dummy key and the loopback mock, telemetry, nonessential traffic and the autoupdater off, NO_PROXY=127.0.0.1,localhost, both proxy variables at the refusing logger on 127.0.0.1:19160, NO_COLOR=1, the git egress guard and a BROWSER stub; a trusted workspace; stdin closed at once",
+    "the peer is tools/mcp-peer in HTTP mode, started by the driver before the comparator; the configuration is passed with --mcp-config, so its servers are dynamic (not repo-resident)",
+    "the mock answers the first request with entry 7's tool_use of mcp__peer__echo and the second with 'Mock reply.'; argv adds --allowedTools mcp__peer__echo",
+    "the helper is {root}\\mcp\\helper.cmd, a batch file that appends 'run name=%CLAUDE_CODE_MCP_SERVER_NAME% url=%CLAUDE_CODE_MCP_SERVER_URL% cwd=%CD%' to helper.log, appends the output of set to helper.log.env, types a prepared file to stdout and exits with the case's code"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--queue-events", "queue-1.sse"]
+  },
+  "argv": ["-p", "Use the peer.", "--mcp-config", "{root}\\mcp\\config.json", "--output-format", "stream-json", "--verbose", "--allowedTools", "mcp__peer__echo"],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "environment expansion in the URL and headers",
+      "comparatorEnvironmentAdds": { "C11_PEER_PORT": "{peerPort}", "C11_HEADER": "from-env-1" },
+      "config": { "mcpServers": { "peer": { "type": "http", "url": "http://127.0.0.1:${C11_PEER_PORT}/mcp", "headers": { "X-Static": "static-1", "X-From-Env": "${C11_HEADER}", "X-Default": "${C11_UNSET_HEADER:-fallback-1}", "X-Missing": "a-${C11_UNSET_OTHER}-b" } } } },
+      "expect": {
+        "url": "the client connects to http://127.0.0.1:{peerPort}/mcp: ${C11_PEER_PORT} in the URL is expanded",
+        "headersOnEveryRequest": ["x-default: fallback-1", "x-from-env: from-env-1", "x-missing: a-${C11_UNSET_OTHER}-b", "x-static: static-1"],
+        "rules": [
+          "${NAME} takes the variable's value, and ${NAME:-default} the default when the variable is unset",
+          "an unset ${NAME} without a default stays in the value literally, and the MCP log says 'Header values reference unset environment variables: C11_UNSET_OTHER' before the transport starts; the server still connects",
+          "the configured headers are sent on every request of the session, server/discover, initialize, notifications, the GET stream and the calls alike"
+        ],
+        "initializeHeaders": ["Accept: application/json, text/event-stream", "Accept-Encoding: identity", "Content-Type: application/json", "User-Agent: claude-code/2.1.337 (sdk-cli)", "x-default: fallback-1", "x-from-env: from-env-1", "x-missing: a-${C11_UNSET_OTHER}-b", "x-static: static-1", "Connection: keep-alive", "Host: 127.0.0.1:{peerPort}", "Content-Length: 341"],
+        "toolResult": [{ "type": "text", "text": "echo: hello 1" }],
+        "mcpLog": "the transport options line lists the configured header names with every value shown as [REDACTED]",
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "a static Authorization header",
+      "peerArgs": ["--auth"],
+      "peerAuth": "every MCP request needs Authorization: Bearer mcp-peer-token, else 401 with WWW-Authenticate (entry 12)",
+      "config": { "mcpServers": { "peer": { "type": "http", "url": "http://127.0.0.1:{peerPort}/mcp", "headers": { "Authorization": "Bearer mcp-peer-token" } } } },
+      "expect": {
+        "headersOnEveryRequest": ["Authorization: Bearer mcp-peer-token"],
+        "initializeHeaders": ["Accept: application/json, text/event-stream", "Accept-Encoding: identity", "Authorization: Bearer mcp-peer-token", "Content-Type: application/json", "User-Agent: claude-code/2.1.337 (sdk-cli)", "Connection: keep-alive", "Host: 127.0.0.1:{peerPort}", "Content-Length: 341"],
+        "peer": "entry 7's exchange, every request authorized; no discovery request and no 401",
+        "mcpLog": "the transport options line shows Authorization as [REDACTED] and hasAuthProvider false (true in the other cases)",
+        "toolResult": [{ "type": "text", "text": "echo: hello 1" }],
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "headersHelper merged over static headers",
+      "config": { "mcpServers": { "peer": { "type": "http", "url": "http://127.0.0.1:{peerPort}/mcp", "headersHelper": "{root}\\mcp\\helper.cmd", "headers": { "X-Static": "static-1", "X-Only-Static": "s-2" } } } },
+      "helperStdout": "{\"X-Helper\": \"helper-1\", \"X-Static\": \"from-helper\"}",
+      "helperExit": 0,
+      "expect": {
+        "helperRuns": 1,
+        "helperLog": "run name=peer url=http://127.0.0.1:{peerPort}/mcp cwd={ws}",
+        "helperEnvironment": "the comparator's environment, ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL included, plus CLAUDE_CODE_MCP_SERVER_NAME (peer), CLAUDE_CODE_MCP_SERVER_URL, AI_AGENT (claude-code_2-1-337_harness), CLAUDE_CODE_ENTRYPOINT (sdk-cli), CLAUDE_CODE_MESSAGING_SOCKET, CLAUDE_CODE_MESSAGING_TOKEN, COREPACK_ENABLE_AUTO_PIN (0), NoDefaultCurrentDirectoryInExePath (1) and SHELL (Git Bash at its default location); PROMPT is cmd's own. CLAUDECODE is not set. Names are compared; the values named here are as observed in both runs",
+        "headersOnEveryRequest": ["x-helper: helper-1", "x-only-static: s-2", "x-static: from-helper"],
+        "rules": [
+          "the helper runs once, before the transport starts, through the shell, in the workspace",
+          "its JSON object's headers are merged over the static headers: a name in both takes the helper's value, and static names it does not give are kept"
+        ],
+        "mcpLog": "'Executing headersHelper to get dynamic headers', 'Successfully retrieved 2 headers from headersHelper', then the transport options line with X-Static, X-Only-Static and X-Helper, values [REDACTED]",
+        "toolResult": [{ "type": "text", "text": "echo: hello 1" }],
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "headersHelper exits 1",
+      "config": { "mcpServers": { "peer": { "type": "http", "url": "http://127.0.0.1:{peerPort}/mcp", "headersHelper": "{root}\\mcp\\helper.cmd", "headers": { "X-Static": "static-1" } } } },
+      "helperStdout": "{\"X-Helper\": \"helper-1\"}",
+      "helperExit": 1,
+      "expect": {
+        "helperRuns": 1,
+        "headersOnEveryRequest": ["x-static: static-1"],
+        "rules": ["a failing helper's output is not used, even when it is valid JSON; the static headers are sent and the server connects"],
+        "mcpLog": "an error entry 'Error getting headers from headersHelper: headersHelper for MCP server 'peer' did not return a valid value'",
+        "init": { "mcp_servers": [{ "name": "peer", "status": "connected", "source": "dynamic" }] },
+        "toolResult": [{ "type": "text", "text": "echo: hello 1" }],
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "headersHelper prints text that is not JSON",
+      "config": { "mcpServers": { "peer": { "type": "http", "url": "http://127.0.0.1:{peerPort}/mcp", "headersHelper": "{root}\\mcp\\helper.cmd", "headers": { "X-Static": "static-1" } } } },
+      "helperStdout": "not json",
+      "helperExit": 0,
+      "expect": {
+        "helperRuns": 1,
+        "headersOnEveryRequest": ["x-static: static-1"],
+        "mcpLog": "an error entry 'Error getting headers from headersHelper: headersHelper for MCP server 'peer' did not return valid JSON'",
+        "toolResult": [{ "type": "text", "text": "echo: hello 1" }],
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "rule": "A type http server's headers are sent on every request after ${NAME} and ${NAME:-default} expansion; an unset name without a default stays literal and is logged. The URL is expanded the same way. A headersHelper runs once, before the server connects, through the shell in the workspace, with the server's name and URL in its environment, and its JSON object is merged over the static headers. A helper that fails or prints something other than a JSON object is logged and ignored: the static headers are sent and the server still connects. Nothing about headers reaches stderr, the records or the exit status.",
+    "headerOrder": "the runtime sends header names in sorted order, with Accept, Accept-Encoding, Authorization, Content-Type and User-Agent in that case and every other name lowercased, then Connection, Host and Content-Length",
+    "credentialManager": "no target added or removed",
+    "network": "every socket of the comparator went to the peer or the mock on loopback; none to the proxy logger",
+    "entriesAfterExit": "as in mcp-http-client-lifecycle-print; the helper's own log files are in {root}\\mcp",
+    "staticReading": "chunk-zm2xkyd6.js runs the helper with CLAUDE_CODE_MCP_SERVER_NAME and CLAUDE_CODE_MCP_SERVER_URL (and CLAUDE_PLUGIN_ROOT for a plugin's server), refuses to run it for a repo-resident configuration in a workspace without persisted trust ('headersHelper not run: this workspace has no persisted trust; ...', not measured), and names four failures: exec_failed 'did not return a valid value', parse_failed 'did not return valid JSON', non_object 'must return a JSON object with string key-value pairs' and non_string_value 'returned a non-string header value'. Static header values containing '${' are expanded with the missing names collected for the log line"
+  },
+  "identity": {
+    "settled": "as in mcp-http-client-lifecycle-print (ADR 0037 and its owner edit)",
+    "undecided": {
+      "userAgent": "as in mcp-http-client-lifecycle-print",
+      "helperEnvironment": "CLAUDE_CODE_MCP_SERVER_NAME and CLAUDE_CODE_MCP_SERVER_URL are product-named variables given to a program the user configures; ADR 0004 and ADR 0037 suggest RYUZI_ names, but no decision names these two"
+    }
+  },
+  "normalizations": [
+    "As in mcp-http-client-lifecycle-print: {root}, {ws}, {peerPort}, {dummyKey}, {mockPort}; usage, cost, timing, uuid and session_id fields are not compared; the peer's connection set-up and teardown records are compared as an unordered set; client ports are not compared.",
+    "The helper's log is compared with paths and ports normalized, and its environment by names only.",
+    "MCP log lines are compared between the runs with digits normalized: equal in order in every case."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout records (volatile fields removed), stderr, exit status, every provider request's model, tool names, roles and tool_results, every peer log record, the helper's log and environment names, and every directory entry except the transient file-watch probe. Not covered: a helper in a repo-resident .mcp.json (trusted and untrusted), a helper returning a non-object or a non-string value, a helper that hangs, re-running the helper on reconnect, headers on a type sse server, ${NAME} in other fields, and an empty variable."
+}

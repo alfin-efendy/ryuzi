@@ -1,0 +1,83 @@
+{
+  "case": "attach-serve-session-id",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "f54d336a-6876-43ef-9652-769a977439bf",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "fresh profile and workspace per run under a probe root on another drive than the account's home; the home directory is the workspace's parent and also holds the profile, app data and temporary directories. No directory from the probe root up to the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git",
+    "environment built from scratch: system variables and a minimal PATH; telemetry, nonessential traffic and updates disabled",
+    "HTTPS_PROXY and HTTP_PROXY at a refusing logger on the node's assigned loopback port ({loggerPort}); NO_PROXY=127.0.0.1,localhost. The logger recorded no connection in any run",
+    "no provider keys supplied",
+    "color disabled",
+    "piped stdin, stdout and stderr; stdin at EOF; stdout and stderr read to their ends",
+    "the process shares the harness's console: no creation flag gives it a console of its own",
+    "the process starts suspended inside a job object, so every process that joins its job is counted"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    { "argv": ["--attach-serve", "session_x"] },
+    { "argv": ["--attach-serve", "cse_abc"] },
+    { "argv": ["--attach-serve", "session_01AbC_9z"] },
+    {
+      "argv": ["--attach-serve", "https://127.0.0.1:{loggerPort}/code/session_x"],
+      "note": "a value holding '/' and no whitespace is a session ID when one of its '/', '?' or '#' segments is; this one names the refusing logger, which recorded no connection"
+    }
+  ],
+  "expected": {
+    "stdoutUtf8": "",
+    "stderrUtf8": "Error: --attach-serve requires the serve-only headless launch (non-interactive, --input-format stream-json and --output-format stream-json) and an enabled headless cloud client; it never falls back to a plain attach\n",
+    "exitCode": 85,
+    "entries": "configWritten",
+    "processes": { "created": 1, "runningAfterExit": 0 },
+    "network": "no connection reached the refusing logger in any run"
+  },
+  "negativePaths": [
+    {
+      "argv": ["--attach-serve", "x"],
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "Error: --attach-serve expects a session id (cse_...), got \"x\"\n",
+        "exitCode": 1,
+        "entries": "configWritten"
+      },
+      "note": "not a session ID: the same bytes as fixtures/cli/hidden-options.json withValue for this option"
+    },
+    {
+      "argv": ["--attach-serve", "session_"],
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "Error: --attach-serve expects a session id (cse_...), got \"session_\"\n",
+        "exitCode": 1,
+        "entries": "configWritten"
+      },
+      "note": "the prefix alone is not a session ID: at least one letter, digit or underscore must follow it"
+    },
+    {
+      "argv": ["--attach-serve"],
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "error: option '--attach-serve <session_id>' argument missing\n",
+        "exitCode": 1,
+        "entries": "none"
+      }
+    }
+  ],
+  "entries": {
+    "none": "no entries in the workspace, home, profile, local app data, roaming app data or temporary directory",
+    "configWritten": {
+      "configuration": [".claude.json", "backups/", "backups/.claude.json.backup.{ms}"],
+      "configurationKeys": ["firstStartTime", "firstStartVersion", "machineID", "opusProMigrationComplete", "seenNotifications", "hasResetAutoModeOptInForDefaultOffer", "migrationVersion"],
+      "others": "none: the workspace, home, local app data, roaming app data and temporary directory stay empty"
+    }
+  },
+  "staticReading": "A session ID is a value matching ^(?:session|cse)_[A-Za-z0-9_]+$, or a value with '/' and no whitespace one of whose '/', '?' or '#' segments matches it. A value that is not one gives the 'expects a session id' message. With a session ID, the launch must be the serve-only headless one (non-interactive with stream-json input and output) and the hosted headless-client switch must be on; otherwise the run ends with the serve-only message. Its status comes from the launcher's code table (80 system folder, 82 Windows on ARM, 83 Windows serving off, 85 unsupported setup) only when the switch reads off from a trusted source, as in a fresh profile with nonessential traffic disabled; which code applies depends on the host's setup checks, and every run here got 85. Otherwise, for example when the switch is read from a disk cache, the result carries no status of its own (not measured). --attach-serve combined with --cloud or --remote has its own message (not measured).",
+  "identity": "The serve-only message names no vendor span, so ADR 0022 keeps it unchanged. In the negative path's message ADR 0022 replaces '(cse_...)' with '(hosted session ID)'; the expected stderr here is the comparator's. A use that passes every check is a hosted use and reports `Error: --attach-serve is not available in Ryuzi.` (ADR 0022; not measured: it needs the serve-only launch and the vendor's hosted client).",
+  "normalizations": [
+    "{loggerPort} is the refusing logger's port, the node's assigned port (19150 in these runs); it does not appear in any output. {ms} in a backup file name is a millisecond timestamp.",
+    "Profile entries and keys are the comparator's own layout under its configuration directory; they are recorded, not prescribed. an earlier clearance file clears these checks with Ryuzi writing nothing to its profile.",
+    "Times are not compared."
+  ],
+  "coverage": "Four session-ID forms, two values that are not session IDs and the missing value, twice each in fresh profiles. Not covered: the serve-only headless launch itself (-p with stream-json input and output), --attach-serve with --cloud or --remote, stdout or stdin on a terminal, and stderr closed."
+}

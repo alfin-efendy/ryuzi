@@ -1,0 +1,141 @@
+{
+  "case": "memory-panel-empty-120x40",
+  "family": "F07",
+  "status": "characterized",
+  "evidenceId": "bda57d27-b1ae-49a7-a3b9-ca09ad04bb1d",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "One run (run-1) in a fresh home {home}, profile {profile} = {home}\\profile, app data, temporary directory {home}\\temp and trusted workspace {ws} = {home}\\ws. No memory file exists in {ws} or {profile}: no CLAUDE.md, CLAUDE.local.md, AGENTS.md, .claude/rules file or profile memory file is seeded; {ws} stays empty and {profile} holds only .claude.json and settings.json before launch.",
+    "The profile's .claude.json holds completed onboarding (lastOnboardingVersion 2.1.337), the dummy key's approved suffix and {ws} trusted (hasTrustDialogAccepted true). User settings in {profile}\\settings.json are {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}. CLAUDE_CODE_DISABLE_CLAUDE_MDS is unset for this case.",
+    "The environment is built from scratch: minimal PATH (system32, Windows, Wbem, WindowsPowerShell), HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP and TMP under {home}, CLAUDE_CONFIG_DIR {profile}, dummy key in ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL at the loopback mock, HTTPS_PROXY and HTTP_PROXY at a dead loopback port, NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_COLOR=1, GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND to the harness stub, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1 and WT_SESSION. EDITOR and VISUAL are {python} -I {home}\\editor_stub.py, an editor stand-in that appends its argv as one JSON line to the run's out/editor_calls.jsonl and exits.",
+    "The mock is started with --reply ok --target-model claude-opus-5-5 and no queued reply; title requests would get ok, but no request arrives.",
+    "Keys use win32-input-mode; typed text is sent in one write. The launch waits for the composer, idles 1500 ms, types /memory, pauses 500 ms, presses Enter, waits for the panel and idles 1500 ms before the first snapshot; Enter is followed by 1500 ms before the second snapshot. Two Ctrl+C presses follow the last snapshot and exit with status 0."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "WT_SESSION": "{wtSession}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "EDITOR": "{python} -I {home}\\editor_stub.py",
+    "VISUAL": "{python} -I {home}\\editor_stub.py"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5"
+    ],
+    "scripts": "No queued reply; no request arrived."
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "steps": [
+    {
+      "input": {
+        "text": "/memory",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": [
+          "Memory",
+          "memory",
+          "Esc"
+        ]
+      },
+      "rows": {
+        "28": "{overlineFullWidth}"
+      },
+      "rowsFrom": "Rows 1-2 are commonRows['1'] and ['2'] of fixtures/context/memory-and-context-120x40.json; row 3 is ' ▝▝   ▝▝   ~\\ws'. Rows 29, 31, 33, 34, 35, 37 and 39 are that fixture's steps[1].rows['26','28','30','32','35','37','39'] respectively; rows 30, 32, 36 and 38 are blank. With no memory files the extra file rows are absent and the frame sits at rows 28-39 instead of 25-39.",
+      "cursorVisible": false,
+      "inverse": [],
+      "note": "Even with no memory files the Memory panel lists Auto-memory, User instructions, Project instructions and Open auto-memory folder as selectable items."
+    },
+    {
+      "input": {
+        "keys": [
+          "Enter"
+        ]
+      },
+      "rows": {
+        "6": "❯ /memory",
+        "7": "  ⎿ \u00a0Opened ~/profile/CLAUDE.md",
+        "9": "     ▎ Using $VISUAL=\"{python} -I",
+        "10": "     ▎ {home}\\editor_stub.py\". To change editor,",
+        "11": "     ▎ set $EDITOR or $VISUAL environment variable.",
+        "36": "{ruleFullWidth}",
+        "37": "❯\u00a0",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts"
+      },
+      "rowsFrom": "Rows 1-2 are commonRows['1'] and ['2'] of fixtures/context/memory-and-context-120x40.json; row 3 is ' ▝▝   ▝▝   ~\\ws'. Rows 4-5, 8 and 12-35 are blank.",
+      "cursorVisible": false,
+      "inverse": [
+        [
+          37,
+          2,
+          3
+        ]
+      ],
+      "note": "Enter closes the Memory panel and changes the rows. It creates an empty 0-byte {profile}\\CLAUDE.md and launches $VISUAL with its path; the screen shows the Opened line and the Using $VISUAL notice, whose editor path is shown with backslashes as captured."
+    }
+  ],
+  "providerRequests": 0,
+  "requests": "No request; no queued reply was used.",
+  "editorCalls": [
+    [
+      "{home}\\profile\\CLAUDE.md"
+    ]
+  ],
+  "exit": "Two Ctrl+C presses after the last snapshot; exit status 0.",
+  "expected": {
+    "k-m10-memory-empty-enter": "Enter on the empty Memory panel closes the panel and changes rows, although the panel had no memory files. It creates an empty 0-byte {profile}\\CLAUDE.md and invokes $VISUAL with {home}\\profile\\CLAUDE.md, showing 'Opened ~/profile/CLAUDE.md' and the Using $VISUAL notice. No request is sent; workspace files and profile settings.json are unchanged.",
+    "workspace": "empty before and after; no file changed",
+    "profileAfterExit": "CLAUDE.md added with 0 bytes; settings.json unchanged; .claude.json rewritten and backups/, history.jsonl and projects/ (one session transcript) added; after exit an empty sessions/ directory is present, and its state before exit is not recorded; no projects memory folder appears",
+    "editorCalls": "one call: {home}\\profile\\CLAUDE.md"
+  },
+  "identity": {
+    "substitutions": {
+      "paths": "Profile and workspace .claude names, and CLAUDE_* environment names, follow ADR 0004 and ADR 0005 as in fixtures/context/memory-and-context-120x40.json."
+    },
+    "undecided": {
+      "productName": "The window title is '✳ Claude Code'; header rows 1-2 name Claude Code v2.1.337 and Opus 5.5 · API Usage Billing; kept as captured.",
+      "memoryFiles": "'~/profile/CLAUDE.md' and './CLAUDE.md' are the comparator's names as displayed; Ryuzi's wording is not decided.",
+      "docsLink": "'Learn more' points to the vendor's memory documentation."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory and HOME/USERPROFILE, {ws} is {home}\\ws, {profile} is {home}\\profile. Absolute paths use backslashes as captured. Rows and columns count from 0; trailing ASCII spaces are ignored. The composer prompt is ❯ followed by U+00A0 and result rows put U+00A0 after '⎿ '.",
+    "{dummyKey}, {mockPort}, {proxyPort}, {wtSession}, {sshStub} and {python} replace the dummy API key, the loopback mock port, the dead loopback proxy port, the fixed WT_SESSION value, the GIT_SSH_COMMAND stub and the absolute Python executable path (backslashes as captured).",
+    "{overlineFullWidth} is ▔ repeated 120 times; {ruleFullWidth} is ─ repeated 120 times.",
+    "Only listed rows and referenced rows are compared; unlisted rows are blank or as in the previous step. inverse lists [row, first column, exclusive end column] spans in reverse video; the cursor stays hidden in the alternate buffer."
+  ],
+  "coverage": "One run of k-m10-memory-empty-enter (run-1); no repeat, so no run-to-run agreement to report. Not covered: a memory file present (see fixtures/context/memory-and-context-120x40.json), Down or Esc in this panel, toggling Auto-memory, Open auto-memory folder, other terminal sizes, and the content the editor stand-in would receive beyond the one recorded argument."
+}

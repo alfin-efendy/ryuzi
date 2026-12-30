@@ -1,0 +1,118 @@
+{
+  "case": "invalid-request-400-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "443e9776-b1f4-4cb6-abbf-9b5de90c9273",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor; the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on (CLAUDE_CODE_DISABLE_CLAUDE_MDS is not set)",
+    "the environment is built from scratch: a minimal PATH (system32, Windows, Wbem, WindowsPowerShell), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05w3AA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19140 and NO_COLOR=1",
+    "127.0.0.1:19140 is owned by the probe. During the first launch it terminates CONNECT to api.anthropic.com:443 and platform.claude.com:443 with a probe CA (NODE_EXTRA_CA_CERTS) and answers the two reachability GETs; it refuses every other request with 403 (each first launch also tried CONNECT downloads.claude.ai:443). During the measured relaunch it logs and refuses everything; it saw no connection in any measured relaunch",
+    "a first launch in the same run completes the theme, custom-key approval, security notes and workspace trust, then exits with Ctrl+C twice; only the relaunch (no arguments) is described here",
+    "the loopback mock (tools/mock-provider) answers requests for other models (the session-title request to claude-haiku-5-5) at once with a streamed 'ok'; plans given with --respond apply, in order, to requests for claude-opus-5-5 only",
+    "the session-title request is a helper request. With a base URL other than Anthropic's, the comparator sends helper requests to claude-haiku-5-5 only while ANTHROPIC_AUTH_TOKEN is unset and the key (not a /login managed key) starts with 'sk-ant-' and has 'api' as its 8th-10th characters; with any other key form, or with ANTHROPIC_AUTH_TOKEN set, they go to the main model, claude-opus-5-5, and take that model's --respond plans in turn. ANTHROPIC_SMALL_FAST_MODEL, or else ANTHROPIC_DEFAULT_HAIKU_MODEL, names the helper model instead (static reading, chunk-48dbct1s.js and chunk-gx03qqms.js). Every run here had such a key and none of those variables, and every claude-haiku-5-5 request it logged was the session-naming request, one per submitted prompt, sent with the main request (wave-4 key-form sweep, read from each run's driver and request log)",
+    "every claude-opus-5-5 request is answered at once with HTTP 400 and the body {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"mock-provider: invalid request\"}}; the error message names no beta or field",
+    "after Enter the harness takes 15 snapshots about 108 ms apart, waits 2 s and takes another",
+    "submit timing (from the capture clock of each run; the composer's first frame is the first output chunk that draws the composer prompt ❯): the prompt is typed 2.42 s after that frame and Enter is written at 2.84 s in both runs (2.841 and 2.844 s). The '2 s more' snapshot is taken at 6.98 and 6.96 s and the first Ctrl+C at 6.98 and 6.97 s, all before the effort notice and the footer suffix expire about 10 s after that frame, so in both runs the notice and the suffix still showed in the first two steps below. Wave-4 hygiene: read from the existing captures, no re-measurement",
+    "keys are win32-input-mode records; terminal queries are left unanswered"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--respond",
+      "status:400",
+      "(40 times)"
+    ]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "Say hello.",
+        "keys": [
+          "Enter"
+        ]
+      },
+      "rows": {
+        "6": "❯ Say hello.",
+        "8": "∷ API Error: 400 mock-provider: invalid request",
+        "34": "",
+        "35": "{effortNotice}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle){agentsSuffix}"
+      },
+      "title": "✳ {productName}",
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "observed": "not compared. '{spinner} {verb}…' is drawn on row 34 at submit, with ' · esc to interrupt' in the footer, and stays until the error row replaces it: the first snapshot after Enter, 70 and 58 ms after the first 400, still showed it in both runs, and the next showed the error row. In the raw output the error row was written 24 and 27 ms after the mock sent the last 400 (capture and mock clocks aligned by the sync tick posted at the start of the relaunch). No retry row was drawn in either run",
+      "note": "the error row starts with U+2237 and quotes the provider's error message after the status. The Turn ends: no spinner, no completion row, 'esc to interrupt' gone, and the composer is empty and focused. The submitted prompt stays in the transcript"
+    },
+    {
+      "after": "2 s more",
+      "rows": "unchanged",
+      "observed": "not compared. Taken 6.98 and 6.96 s after the composer's first frame, so row 35 still showed the effort notice and the footer still ended with ' · ← for agents' in both runs; a step taken more than about 10 s after that frame would show a blank row 35 and no suffix, which {effortNotice} and {agentsSuffix} also match"
+    },
+    {
+      "input": {
+        "keys": [
+          "Ctrl+C",
+          "Ctrl+C"
+        ]
+      },
+      "exitCode": 0,
+      "buffer": "main",
+      "mainScreen": {
+        "1": "Resume this session with:",
+        "2": "{command} --resume {sessionId}"
+      },
+      "note": "the first Ctrl+C shows '  Press Ctrl-C again to exit' on row 39; the second exits"
+    }
+  ],
+  "expected": {
+    "providerRequests": "one session-title request and 8 claude-opus-5-5 requests to the same destination, with no retry wait between them and X-Stainless-Retry-Count 0 on each. They are not retries of one request: each drops request features",
+    "cascadeTiming": "not compared. On the mock's clock each main request left 12, 3, 4, 15, 2, 3 and 2 ms after the previous 400 in one run and 35, 4, 3, 38, 3, 2 and 2 ms in the other; first to last request took 47 and 92 ms",
+    "fallbackCascade": [
+      "1: the full request (11 anthropic-beta values, thinking {type: adaptive, display: updates}, a 'safeguards' body field, 15 tool definitions including ToolSearch and a deferred placeholder)",
+      "2: as 1 without the thinking-token-count beta",
+      "3: also without thinking-display-updates and display: updates, and with redact-thinking added",
+      "4: also without the dangerous-tool-use beta and the 'safeguards' field",
+      "5: the full request again without the advanced-tool-use beta: ToolSearch and the deferred placeholder are removed and the 13 deferred tools are sent in full (26 tool definitions)",
+      "6-8: steps 2-4 repeated on request 5"
+    ],
+    "sessionFile": "the session JSONL records eight api-request entries and then a synthetic assistant message with isApiErrorMessage true, error 'unknown' and the text 'API Error: 400 mock-provider: invalid request'",
+    "files": {
+      "workspace": "no entries",
+      "home": "no entries outside the probe directories",
+      "credentialManager": "no target added or removed"
+    },
+    "decisionInput": "Retries, settled by ADR 0009 (D7): a 400 is not retried as such, but it triggers up to eight requests that drop beta features in turn, all to the same destination. ADR 0009 does not name this fallback; whether Ryuzi re-sends with fewer features is fixed with the entry that implements it"
+  },
+  "identity": {
+    "undecided": {
+      "errorRow": "'API Error: {status} {message}' quotes the provider's message; whether Ryuzi quotes provider text is undecided"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in terminal/stream-two-chunks-120x40.json: {spinner} is one animation frame of · ✢ ✳ ✶ ✻ ✽ *; {titleSpinner} is ◐ or ◑; {verb} is a random present-participle verb and {pastVerb} a random past-tense verb; {seconds} is elapsed whole seconds; {clock} is local time as h:mm AM/PM; {sessionId} is the session UUID; {productName} is the comparator's name in the title. {logo}, {version}, {activeModelLabel}, {billingLabel}, {workspace} ('~\\workspace' here), {command}, {ruleFullWidth} and {padTo118} are as in terminal/first-run-120x40.json.",
+    "Rows not listed are blank or unchanged from the previous step. Trailing spaces are ignored. The composer prompt is ❯ followed by U+00A0. In rows that start with '  ⎿', the space after ⎿ is U+00A0 in committed rows and in tip rows and U+0020 while a tool runs; both are compared as a space.",
+    "Timed rows: row 35 shows the effort notice '{padTo118}◐ medium · /effort' from the composer's first frame until about 10 s later, and the footer ends with ' · ← for agents' only while the draft is empty and only until about 10 s after that frame. This is the rule F03 recorded for the composer (evidence 09b62de4-c66a-4917-8174-ffe4f648ad99). Neither row is tied to the Turn's events. {effortNotice} matches the notice or a blank row 35 and {agentsSuffix} matches the suffix or nothing; they are written in every step where either state can occur under the stated conditions, and a step that gives row 35 as '' or the footer without {agentsSuffix} always comes more than 10 s after the composer's first frame.",
+    "A drawn cursor is an inverse one-cell span (NO_COLOR leaves no other style). The terminal cursor stays hidden in the alternate buffer.",
+    "Frames are compared after the screen settled; byte sequences, repaint order and timing within a step are not compared unless a step gives a time."
+  ],
+  "coverage": "Two runs in separate fresh profiles (runs tty-error-400-4 and tty-error-400-5) agreed on every listed row, title, drawn cursor, exit status and on the number, order and beta lists of the requests. An earlier exploration with only five 400s showed the sixth request succeeding, so the cascade stops at the first success. Not covered: other 4xx statuses, a 400 whose message names a beta, and a 400 after streaming started."
+}

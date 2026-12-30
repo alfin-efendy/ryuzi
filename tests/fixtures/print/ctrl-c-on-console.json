@@ -1,0 +1,853 @@
+{
+  "case": "print-ctrl-c-on-console",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "d38136c2-517b-4f53-804c-0636cd21724c",
+  "platform": "Windows",
+  "host": "conpty-capture 0.1.0 on the Windows pseudo console at 120x40 with -p and console input and output",
+  "comparator": "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Measured 2026-12-15 inside a command sandbox. Each run has its own home, profile, temporary directory and trusted workspace. The profile is onboarded. Its settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The scenario inherits no environment variables. HOME and USERPROFILE point to the run home, CLAUDE_CONFIG_DIR to its profile, TEMP and TMP to its temp directory. The working directory is its ws subdirectory. WT_SESSION is set. HTTP_PROXY and HTTPS_PROXY point to a dead loopback proxy. NO_PROXY=127.0.0.1,localhost. NO_COLOR, DISABLE_TELEMETRY, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, DISABLE_AUTOUPDATER, CLAUDE_CODE_DISABLE_CLAUDE_MDS and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL are 1. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND uses the harness stub.",
+    "The loopback Python mock reads one queued script per main request in order. Its arguments describe the queue and routing from the case and captures. No title request arrived. No composer wait or separate stderr capture.",
+    "The driver sleeps 6500 ms before Ctrl+C, then 500 ms before console-interrupt. It waits for exit and sleeps another 500 ms before console-settled."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}"
+  },
+  "argv": "see variants",
+  "stdinUtf8": "console key input only",
+  "provider": {
+    "tool": "pymock_c05b.py",
+    "args": [
+      "--port",
+      "{mockPort}",
+      "--log",
+      "{out}\\mock.jsonl",
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "{providerPlan}"
+    ]
+  },
+  "scripts": {
+    "print-ctrlc-retry-text-queue-1": "@header retry-after: 7\n@status 529\n{\"type\": \"error\", \"error\": {\"type\": \"overloaded_error\", \"message\": \"CTRL_RETRY\"}}",
+    "print-ctrlc-retry-text-queue-2": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_cc_rt\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"CTRL_LATE\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "print-ctrlc-retry-json-queue-2": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_cc_rj\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"CTRL_LATE\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "print-ctrlc-hold-text-queue-1": "@delay 8000\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_cc_ht\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"CTRL_LATE\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "print-ctrlc-hold-json-queue-1": "@delay 8000\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_cc_hj\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"CTRL_LATE\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "print-ctrlc-msgstart-text-queue-1": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_cc_mt\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\n@sleep 8000\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"CTRL_LATE\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "print-ctrlc-msgstart-json-queue-1": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_cc_mj\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\n@sleep 8000\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"CTRL_LATE\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "print-ctrlc-blkstart-text-queue-1": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_cc_bt\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\n@sleep 8000\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"CTRL_LATE\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n",
+    "print-ctrlc-blkstart-json-queue-1": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_cc_bj\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\n@sleep 8000\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"CTRL_LATE\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"output_tokens\": 5}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n"
+  },
+  "expected": {
+    "tools": "Every main request uses the order in fixtures/authorization/ask-user-question-print.json#/cases/0/observed/launches/0/requests/0/tools.",
+    "toolDescriptionCharacters": "as in fixtures/print/retry-notice-on-console.json#/expected/toolDescriptionCharacters",
+    "result": "The text line is the one in fixtures/print/interrupt-text-output.json#/variants/0/expected/stdoutUtf8. For JSON the terminal_reason, is_error and num_turns values match fixtures/print/interrupt-before-first-event.json#/expected/records/2/fields. The console samples below also distinguish usage with and without message_start."
+  },
+  "variants": [
+    {
+      "variant": "print-ctrlc-retry-text",
+      "argv": [
+        "-p",
+        "CTRL_INPUT",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "{script:print-ctrlc-retry-text-queue-1}",
+        "--queue-events",
+        "{script:print-ctrlc-retry-text-queue-2}"
+      ],
+      "runs": [
+        "print-ctrlc-retry-text/run-1"
+      ],
+      "input": {
+        "keys": [
+          "Ctrl+C"
+        ],
+        "atMs": 6529
+      },
+      "expected": {
+        "console-interrupt": {
+          "atMs": 7933,
+          "afterExit": true,
+          "consoleRows": [
+            "API overloaded · retrying in 8s · attempt 1 of 10",
+            "as in fixtures/print/interrupt-text-output.json#/variants/0/expected/stdoutUtf8"
+          ]
+        },
+        "console-settled": {
+          "atMs": 9263,
+          "afterExit": true,
+          "consoleRows": [
+            "API overloaded · retrying in 8s · attempt 1 of 10",
+            "as in fixtures/print/interrupt-text-output.json#/variants/0/expected/stdoutUtf8"
+          ]
+        },
+        "noticeCount": 1,
+        "lateReplyVisible": false,
+        "exitCode": 0,
+        "providerRequests": 1,
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "CTRL_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "status": 529,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          }
+        ],
+        "prose": {
+          "systemCharacters": [
+            74,
+            62,
+            7139
+          ],
+          "attributionReminderCharacters": 580,
+          "environmentCharacters": 9273,
+          "markers": []
+        },
+        "observedRequestMs": [
+          2282
+        ],
+        "observedGapsMs": [],
+        "observedKeyTimes": [
+          {
+            "key": "Ctrl+C",
+            "mainRequestsBeforeKey": 1,
+            "fromFirstRequestMs": 4247,
+            "stepEndFromFirstRequestMs": 4730,
+            "fromLastResponseMs": 4245
+          }
+        ]
+      }
+    },
+    {
+      "variant": "print-ctrlc-retry-json",
+      "argv": [
+        "-p",
+        "CTRL_INPUT",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "{script:print-ctrlc-retry-text-queue-1}",
+        "--queue-events",
+        "{script:print-ctrlc-retry-json-queue-2}"
+      ],
+      "runs": [
+        "print-ctrlc-retry-json/run-1"
+      ],
+      "input": {
+        "keys": [
+          "Ctrl+C"
+        ],
+        "atMs": 6528
+      },
+      "expected": {
+        "consoleJson": {
+          "template": "type, subtype, terminal_reason, is_error, num_turns, total_cost_usd as in fixtures/print/interrupt-during-retry-wait.json#/expected/records/4",
+          "modelUsage": {}
+        },
+        "console-interrupt": {
+          "atMs": 7935,
+          "afterExit": true,
+          "consoleRowCount": 11
+        },
+        "console-settled": {
+          "atMs": 9269,
+          "afterExit": true,
+          "consoleRowCount": 11
+        },
+        "noticeCount": 0,
+        "lateReplyVisible": false,
+        "exitCode": 0,
+        "providerRequests": 1,
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "CTRL_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "status": 529,
+              "eventsWritten": 0,
+              "completed": true
+            }
+          }
+        ],
+        "prose": {
+          "systemCharacters": [
+            74,
+            62,
+            7139
+          ],
+          "attributionReminderCharacters": 580,
+          "environmentCharacters": 9273,
+          "markers": []
+        },
+        "observedRequestMs": [
+          1660
+        ],
+        "observedGapsMs": [],
+        "observedKeyTimes": [
+          {
+            "key": "Ctrl+C",
+            "mainRequestsBeforeKey": 1,
+            "fromFirstRequestMs": 4868,
+            "stepEndFromFirstRequestMs": 5357,
+            "fromLastResponseMs": 4866
+          }
+        ]
+      }
+    },
+    {
+      "variant": "print-ctrlc-hold-text",
+      "argv": [
+        "-p",
+        "CTRL_INPUT",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "{script:print-ctrlc-hold-text-queue-1}"
+      ],
+      "runs": [
+        "print-ctrlc-hold-text/run-1"
+      ],
+      "input": {
+        "keys": [
+          "Ctrl+C"
+        ],
+        "atMs": 6526
+      },
+      "expected": {
+        "console-interrupt": {
+          "atMs": 7929,
+          "afterExit": true,
+          "consoleRows": [
+            "as in fixtures/print/interrupt-text-output.json#/variants/0/expected/stdoutUtf8"
+          ]
+        },
+        "console-settled": {
+          "atMs": 9265,
+          "afterExit": true,
+          "consoleRows": [
+            "as in fixtures/print/interrupt-text-output.json#/variants/0/expected/stdoutUtf8"
+          ]
+        },
+        "noticeCount": 0,
+        "lateReplyVisible": false,
+        "exitCode": 0,
+        "providerRequests": 1,
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "CTRL_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "eventsWritten": 0,
+              "note": "No response record in the capture."
+            }
+          }
+        ],
+        "prose": {
+          "systemCharacters": [
+            74,
+            62,
+            7137
+          ],
+          "attributionReminderCharacters": 580,
+          "environmentCharacters": 9272,
+          "markers": []
+        },
+        "observedRequestMs": [
+          1612
+        ],
+        "observedGapsMs": [],
+        "observedKeyTimes": [
+          {
+            "key": "Ctrl+C",
+            "mainRequestsBeforeKey": 1,
+            "fromFirstRequestMs": 4914,
+            "stepEndFromFirstRequestMs": 5392
+          }
+        ]
+      }
+    },
+    {
+      "variant": "print-ctrlc-hold-json",
+      "argv": [
+        "-p",
+        "CTRL_INPUT",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "{script:print-ctrlc-hold-json-queue-1}"
+      ],
+      "runs": [
+        "print-ctrlc-hold-json/run-1"
+      ],
+      "input": {
+        "keys": [
+          "Ctrl+C"
+        ],
+        "atMs": 6531
+      },
+      "expected": {
+        "consoleJson": {
+          "template": "type, subtype, terminal_reason, is_error, num_turns, total_cost_usd and modelUsage as in fixtures/print/interrupt-before-first-event.json#/expected/records/2"
+        },
+        "console-interrupt": {
+          "atMs": 7927,
+          "afterExit": true,
+          "consoleRowCount": 11
+        },
+        "console-settled": {
+          "atMs": 9262,
+          "afterExit": true,
+          "consoleRowCount": 11
+        },
+        "noticeCount": 0,
+        "lateReplyVisible": false,
+        "exitCode": 0,
+        "providerRequests": 1,
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "CTRL_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "eventsWritten": 0,
+              "note": "No response record in the capture."
+            }
+          }
+        ],
+        "prose": {
+          "systemCharacters": [
+            74,
+            62,
+            7137
+          ],
+          "attributionReminderCharacters": 580,
+          "environmentCharacters": 9272,
+          "markers": []
+        },
+        "observedRequestMs": [
+          1731
+        ],
+        "observedGapsMs": [],
+        "observedKeyTimes": [
+          {
+            "key": "Ctrl+C",
+            "mainRequestsBeforeKey": 1,
+            "fromFirstRequestMs": 4800,
+            "stepEndFromFirstRequestMs": 5282
+          }
+        ]
+      }
+    },
+    {
+      "variant": "print-ctrlc-msgstart-text",
+      "argv": [
+        "-p",
+        "CTRL_INPUT",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "{script:print-ctrlc-msgstart-text-queue-1}"
+      ],
+      "runs": [
+        "print-ctrlc-msgstart-text/run-1"
+      ],
+      "input": {
+        "keys": [
+          "Ctrl+C"
+        ],
+        "atMs": 6533
+      },
+      "expected": {
+        "console-interrupt": {
+          "atMs": 7931,
+          "afterExit": true,
+          "consoleRows": [
+            "as in fixtures/print/interrupt-text-output.json#/variants/0/expected/stdoutUtf8"
+          ]
+        },
+        "console-settled": {
+          "atMs": 9262,
+          "afterExit": true,
+          "consoleRows": [
+            "as in fixtures/print/interrupt-text-output.json#/variants/0/expected/stdoutUtf8"
+          ]
+        },
+        "noticeCount": 0,
+        "lateReplyVisible": false,
+        "exitCode": 0,
+        "providerRequests": 1,
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "CTRL_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 1,
+              "completed": false
+            }
+          }
+        ],
+        "prose": {
+          "systemCharacters": [
+            74,
+            62,
+            7145
+          ],
+          "attributionReminderCharacters": 580,
+          "environmentCharacters": 9276,
+          "markers": []
+        },
+        "observedRequestMs": [
+          1750
+        ],
+        "observedGapsMs": [],
+        "observedKeyTimes": [
+          {
+            "key": "Ctrl+C",
+            "mainRequestsBeforeKey": 1,
+            "fromFirstRequestMs": 4783,
+            "stepEndFromFirstRequestMs": 5261,
+            "fromFirstStreamLastEventMs": 4781,
+            "stepEndFromFirstStreamLastEventMs": 5259
+          }
+        ]
+      }
+    },
+    {
+      "variant": "print-ctrlc-msgstart-json",
+      "argv": [
+        "-p",
+        "CTRL_INPUT",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "{script:print-ctrlc-msgstart-json-queue-1}"
+      ],
+      "runs": [
+        "print-ctrlc-msgstart-json/run-1"
+      ],
+      "input": {
+        "keys": [
+          "Ctrl+C"
+        ],
+        "atMs": 6527
+      },
+      "expected": {
+        "consoleJson": {
+          "type": "result",
+          "subtype": "error_during_execution",
+          "terminal_reason": "aborted_streaming",
+          "is_error": true,
+          "num_turns": 2,
+          "total_cost_usd": 0.000068,
+          "modelUsage": {
+            "claude-opus-5-5": {
+              "inputTokens": 12,
+              "outputTokens": 1
+            }
+          }
+        },
+        "console-interrupt": {
+          "atMs": 7930,
+          "afterExit": true,
+          "consoleRowCount": 14
+        },
+        "console-settled": {
+          "atMs": 9258,
+          "afterExit": true,
+          "consoleRowCount": 14
+        },
+        "noticeCount": 0,
+        "lateReplyVisible": false,
+        "exitCode": 0,
+        "providerRequests": 1,
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "CTRL_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 1,
+              "completed": false
+            }
+          }
+        ],
+        "prose": {
+          "systemCharacters": [
+            74,
+            62,
+            7145
+          ],
+          "attributionReminderCharacters": 580,
+          "environmentCharacters": 9276,
+          "markers": []
+        },
+        "observedRequestMs": [
+          1701
+        ],
+        "observedGapsMs": [],
+        "observedKeyTimes": [
+          {
+            "key": "Ctrl+C",
+            "mainRequestsBeforeKey": 1,
+            "fromFirstRequestMs": 4826,
+            "stepEndFromFirstRequestMs": 5309,
+            "fromFirstStreamLastEventMs": 4823,
+            "stepEndFromFirstStreamLastEventMs": 5306
+          }
+        ]
+      }
+    },
+    {
+      "variant": "print-ctrlc-blkstart-text",
+      "argv": [
+        "-p",
+        "CTRL_INPUT",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "{script:print-ctrlc-blkstart-text-queue-1}"
+      ],
+      "runs": [
+        "print-ctrlc-blkstart-text/run-1"
+      ],
+      "input": {
+        "keys": [
+          "Ctrl+C"
+        ],
+        "atMs": 6520
+      },
+      "expected": {
+        "console-interrupt": {
+          "atMs": 7935,
+          "afterExit": true,
+          "consoleRows": [
+            "as in fixtures/print/interrupt-text-output.json#/variants/0/expected/stdoutUtf8"
+          ]
+        },
+        "console-settled": {
+          "atMs": 9267,
+          "afterExit": true,
+          "consoleRows": [
+            "as in fixtures/print/interrupt-text-output.json#/variants/0/expected/stdoutUtf8"
+          ]
+        },
+        "noticeCount": 0,
+        "lateReplyVisible": false,
+        "exitCode": 0,
+        "providerRequests": 1,
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "CTRL_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 2,
+              "completed": false
+            }
+          }
+        ],
+        "prose": {
+          "systemCharacters": [
+            74,
+            62,
+            7145
+          ],
+          "attributionReminderCharacters": 580,
+          "environmentCharacters": 9276,
+          "markers": []
+        },
+        "observedRequestMs": [
+          1720
+        ],
+        "observedGapsMs": [],
+        "observedKeyTimes": [
+          {
+            "key": "Ctrl+C",
+            "mainRequestsBeforeKey": 1,
+            "fromFirstRequestMs": 4800,
+            "stepEndFromFirstRequestMs": 5286,
+            "fromFirstStreamLastEventMs": 4797,
+            "stepEndFromFirstStreamLastEventMs": 5283
+          }
+        ]
+      }
+    },
+    {
+      "variant": "print-ctrlc-blkstart-json",
+      "argv": [
+        "-p",
+        "CTRL_INPUT",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ],
+      "providerPlan": [
+        "--queue-events",
+        "{script:print-ctrlc-blkstart-json-queue-1}"
+      ],
+      "runs": [
+        "print-ctrlc-blkstart-json/run-1"
+      ],
+      "input": {
+        "keys": [
+          "Ctrl+C"
+        ],
+        "atMs": 6532
+      },
+      "expected": {
+        "consoleJson": {
+          "type": "result",
+          "subtype": "error_during_execution",
+          "terminal_reason": "aborted_streaming",
+          "is_error": true,
+          "num_turns": 2,
+          "total_cost_usd": 0.000068,
+          "modelUsage": {
+            "claude-opus-5-5": {
+              "inputTokens": 12,
+              "outputTokens": 1
+            }
+          }
+        },
+        "console-interrupt": {
+          "atMs": 7942,
+          "afterExit": true,
+          "consoleRowCount": 14
+        },
+        "console-settled": {
+          "atMs": 9256,
+          "afterExit": true,
+          "consoleRowCount": 14
+        },
+        "noticeCount": 0,
+        "lateReplyVisible": false,
+        "exitCode": 0,
+        "providerRequests": 1,
+        "requests": [
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "CTRL_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  "{environment}"
+                ]
+              }
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 2,
+              "completed": false
+            }
+          }
+        ],
+        "prose": {
+          "systemCharacters": [
+            74,
+            62,
+            7145
+          ],
+          "attributionReminderCharacters": 580,
+          "environmentCharacters": 9276,
+          "markers": []
+        },
+        "observedRequestMs": [
+          1722
+        ],
+        "observedGapsMs": [],
+        "observedKeyTimes": [
+          {
+            "key": "Ctrl+C",
+            "mainRequestsBeforeKey": 1,
+            "fromFirstRequestMs": 4810,
+            "stepEndFromFirstRequestMs": 5295,
+            "fromFirstStreamLastEventMs": 4807,
+            "stepEndFromFirstStreamLastEventMs": 5292
+          }
+        ]
+      }
+    }
+  ],
+  "identity": {
+    "undecided": {
+      "notice": "Retry labels as in fixtures/print/retry-notice-terminal-stderr.json#/identity/undecided/messages.",
+      "model": "claude-opus-5-5 in consoleJson.modelUsage after message_start.",
+      "text": "as in fixtures/print/interrupt-text-output.json#/identity/undecided/text"
+    }
+  },
+  "normalizations": [
+    "{out} is the run output directory. {mockPort} is the loopback mock port. {dummyKey} replaces the dummy API key. {providerPlan} expands to the variant arguments. Each {script:NAME} names the corresponding scripts entry in queue order, including unused replies. The mock substitutes the requested model for {{model}}.",
+    "Requests and providerRequests count main requests only, starting at 1. Message and block indexes start at 0. observedRequestMs gives approximate arrival times from the first launch using the mock wall clock and process creation time. observedGapsMs uses consecutive arrival times on the mock monotonic clock. Times are observed milliseconds, not compared.",
+    "For each main request, prose gives character counts before normalization. systemCharacters follows system[].text in order. {attributionReminder} is messages[0].content[0].text. {environment} is messages[1].content[0].text or the later string content. Tool description counts use zero-based paths from the request root. None of these texts contains a case marker.",
+    "Input atMs is the write in the capture input log. Snapshot and step times use the capture clock. Relative key times use process creation plus capture time against mock wall times and are approximate. Step end includes settling.",
+    "consoleJson selects fields from the object spanning the indicated rows in both snapshots. Volatile IDs, clocks and durations are omitted."
+  ],
+  "coverage": "One run per combination of four response schedules and two output formats. All eight exited with code 0 and one main request. No second Ctrl+C or post-delta interrupt."
+}

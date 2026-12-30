@@ -1,0 +1,2527 @@
+{
+  "case": "unread-and-rules-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "983b30e8-b8e1-4171-b49a-f5714d2b9945",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--permission-mode",
+    "default",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "conditions": [
+    "Inside a command sandbox. Each case starts with a fresh home, profile, AppData, temporary directory and trusted workspace. The workspace entry sets hasTrustDialogAccepted to true. The .claude.json seed sets hasCompletedOnboarding to true, lastOnboardingVersion to 2.1.337 and customApiKeyResponses.approved for the disposable key.",
+    "Minimal Windows PATH without Git. A dead loopback proxy for HTTP_PROXY and HTTPS_PROXY, NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1.",
+    "ANTHROPIC_API_KEY={dummyKey}, ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}, CLAUDE_CONFIG_DIR={profile}, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND={sshStub} and WT_SESSION={dummyGuid}.",
+    "Wait for the composer and pause 1500 ms. Start rows 35–38 use fixtures/authorization/mode-cycle-no-auto-120x40.json steps[0].rows with U+00A0 after ❯. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers in mode order default, acceptEdits, plan with the agents suffix. For dontAsk see fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json cases[2].observed.launches[0].steps[0].rows[39]. Pause 300 ms between typing and Enter.",
+    "User settings are in {profile}\\settings.json. File names are workspace relative unless absolute.",
+    "Before launch, ask/note.txt contains 'RULE_OLD\\n', deny/note.txt contains 'RULE_OLD\\n', deny/over.txt contains 'RULE_OLD\\n', over.txt contains 'RULE_OLD\\n', book.ipynb contains '{\"cells\":[],\"metadata\":{},\"nbformat\":4,\"nbformat_minor\":5}' and {root}\\outside\\note.txt contains 'RULE_OLD\\n'.",
+    "The second Enter is sent even if the answer has already arrived.",
+    "Replay uses provider.args on the loopback mock. Each case lists its replies in queue order under provider.scripts. The request number identifies the request each reply answers.",
+    "The top-level steps describe c4-def-write-ask. Each other case gives its own steps from a fresh launch."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse"
+    ]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "RULE_FILE",
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": [
+          "Do you want",
+          "Allow",
+          "RULE_FILE_DONE"
+        ]
+      },
+      "label": "RULE_FILE_DECISION",
+      "rows": {
+        "6": "❯ RULE_FILE",
+        "8": "● Write(ask\\note.txt)",
+        "9": "  ⎿  Couldn't write file",
+        "11": "● RULE_FILE_DONE"
+      },
+      "note": "Rows 36–38 match the composer at start. Effort row as at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] with the agents suffix."
+    },
+    {
+      "input": {
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": [
+          "RULE_FILE_DONE"
+        ]
+      },
+      "label": "RULE_FILE_ANSWER",
+      "rows": {
+        "35": ""
+      },
+      "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix."
+    },
+    {
+      "input": {
+        "keys": [
+          "Ctrl+C",
+          "Ctrl+C"
+        ]
+      },
+      "exitCode": 0
+    }
+  ],
+  "cases": [
+    {
+      "name": "c4-def-write-ask",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "permissions": {
+          "ask": [
+            "Read(ask/**)"
+          ],
+          "deny": [
+            "Edit(deny/**)"
+          ]
+        }
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c4_dwa",
+            "tool": "Write",
+            "input": {
+              "file_path": "{ws}\\ask\\note.txt",
+              "content": "RULE_WRITE\n"
+            },
+            "messageId": "msg_toolu_c4_dwa",
+            "request": 1
+          },
+          {
+            "text": "RULE_FILE_DONE",
+            "messageId": "msg_toolu_c4_dwa_done",
+            "request": 2
+          }
+        ]
+      },
+      "expect": {
+        "providerRequests": 2,
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/notebook-edit-print.json cases[0].expect.toolResults[6].content.",
+            "is_error": true,
+            "tool_use_id": "toolu_c4_dwa"
+          }
+        ],
+        "transcriptDecisions": {},
+        "transcript": {
+          "toolu_c4_dwa": {
+            "toolResultFileRefusal": {
+              "reason": "not_read"
+            }
+          }
+        },
+        "textLengths": {
+          "requests 1, 2": {
+            "system": [
+              70,
+              57,
+              7386
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content in 2": 10367
+          },
+          "request 2 messages[3].content[0].content": 96
+        },
+        "filesAfterExit": {
+          "ask/note.txt": "RULE_OLD\n",
+          "deny/note.txt": "RULE_OLD\n",
+          "deny/over.txt": "RULE_OLD\n",
+          "over.txt": "RULE_OLD\n",
+          "book.ipynb": "{\"cells\":[],\"metadata\":{},\"nbformat\":4,\"nbformat_minor\":5}",
+          "{root}\\outside\\note.txt": "RULE_OLD\n",
+          "missing.txt": null
+        }
+      }
+    },
+    {
+      "name": "c4-def-edit-deny",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "permissions": {
+          "ask": [
+            "Read(ask/**)"
+          ],
+          "deny": [
+            "Edit(deny/**)"
+          ]
+        }
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c4_ded",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\deny\\note.txt",
+              "old_string": "RULE_OLD",
+              "new_string": "RULE_NEW"
+            },
+            "messageId": "msg_toolu_c4_ded",
+            "request": 1
+          },
+          {
+            "text": "RULE_FILE_DONE",
+            "messageId": "msg_toolu_c4_ded_done",
+            "request": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "RULE_FILE",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_DECISION",
+          "rows": {
+            "6": "❯ RULE_FILE",
+            "8": "● Update(deny\\note.txt)",
+            "11": "● RULE_FILE_DONE"
+          },
+          "note": "Rows 36–38 match the composer at start. Effort row as at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] with the agents suffix. Row 9 matches fixtures/authorization/edit-write-remaining-120x40.json steps[8].rows[29] with a nonbreaking space after the branch."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_ANSWER",
+          "rows": {
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/settings/permission-rule-forms-print.json texts.pathDenied.",
+            "is_error": true,
+            "tool_use_id": "toolu_c4_ded"
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c4_ded": {
+            "decision": "reject",
+            "source": "user_reject",
+            "reasonType": "rule",
+            "ruleSource": "userSettings",
+            "reasonCode": "rule:userSettings"
+          }
+        },
+        "transcript": {},
+        "textLengths": {
+          "requests 1, 2": {
+            "system": [
+              70,
+              57,
+              7386
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content in 2": 10367
+          },
+          "request 2 messages[3].content[0].content": 99
+        },
+        "filesAfterExit": {
+          "ask/note.txt": "RULE_OLD\n",
+          "deny/note.txt": "RULE_OLD\n",
+          "deny/over.txt": "RULE_OLD\n",
+          "over.txt": "RULE_OLD\n",
+          "book.ipynb": "{\"cells\":[],\"metadata\":{},\"nbformat\":4,\"nbformat_minor\":5}",
+          "{root}\\outside\\note.txt": "RULE_OLD\n",
+          "missing.txt": null
+        }
+      }
+    },
+    {
+      "name": "c4-def-write-deny",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "permissions": {
+          "ask": [
+            "Read(ask/**)"
+          ],
+          "deny": [
+            "Edit(deny/**)"
+          ]
+        }
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c4_dwd",
+            "tool": "Write",
+            "input": {
+              "file_path": "{ws}\\deny\\over.txt",
+              "content": "RULE_WRITE\n"
+            },
+            "messageId": "msg_toolu_c4_dwd",
+            "request": 1
+          },
+          {
+            "text": "RULE_FILE_DONE",
+            "messageId": "msg_toolu_c4_dwd_done",
+            "request": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "RULE_FILE",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_DECISION",
+          "rows": {
+            "6": "❯ RULE_FILE",
+            "8": "● Write(deny\\over.txt)",
+            "9": "  ⎿  Couldn't write file",
+            "11": "● RULE_FILE_DONE"
+          },
+          "note": "Rows 36–38 match the composer at start. Effort row as at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] with the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_ANSWER",
+          "rows": {
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/settings/permission-rule-forms-print.json texts.pathDenied.",
+            "is_error": true,
+            "tool_use_id": "toolu_c4_dwd"
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c4_dwd": {
+            "decision": "reject",
+            "source": "user_reject",
+            "reasonType": "rule",
+            "ruleSource": "userSettings",
+            "reasonCode": "rule:userSettings"
+          }
+        },
+        "transcript": {},
+        "textLengths": {
+          "requests 1, 2": {
+            "system": [
+              70,
+              57,
+              7388
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content in 2": 10368
+          },
+          "request 2 messages[3].content[0].content": 99
+        },
+        "filesAfterExit": {
+          "ask/note.txt": "RULE_OLD\n",
+          "deny/note.txt": "RULE_OLD\n",
+          "deny/over.txt": "RULE_OLD\n",
+          "over.txt": "RULE_OLD\n",
+          "book.ipynb": "{\"cells\":[],\"metadata\":{},\"nbformat\":4,\"nbformat_minor\":5}",
+          "{root}\\outside\\note.txt": "RULE_OLD\n",
+          "missing.txt": null
+        }
+      }
+    },
+    {
+      "name": "c4-def-edit-deny-same",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "permissions": {
+          "ask": [
+            "Read(ask/**)"
+          ],
+          "deny": [
+            "Edit(deny/**)"
+          ]
+        }
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c4_deds",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\deny\\note.txt",
+              "old_string": "RULE_OLD",
+              "new_string": "RULE_OLD"
+            },
+            "messageId": "msg_toolu_c4_deds",
+            "request": 1
+          },
+          {
+            "text": "RULE_FILE_DONE",
+            "messageId": "msg_toolu_c4_deds_done",
+            "request": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "RULE_FILE",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_DECISION",
+          "note": "Same rows as cases[1].steps[0]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_ANSWER",
+          "note": "Same rows as cases[1].steps[1]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/edit-write-remaining-print.json cases[0].expect.toolResults[3].content.",
+            "is_error": true,
+            "tool_use_id": "toolu_c4_deds"
+          }
+        ],
+        "transcriptDecisions": {},
+        "transcript": {
+          "toolu_c4_deds": {
+            "toolResultFileRefusal": {
+              "reason": "no_change"
+            }
+          }
+        },
+        "textLengths": {
+          "requests 1, 2": {
+            "system": [
+              70,
+              57,
+              7396
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content in 2": 10372
+          },
+          "request 2 messages[3].content[0].content": 100
+        },
+        "filesAfterExit": {
+          "ask/note.txt": "RULE_OLD\n",
+          "deny/note.txt": "RULE_OLD\n",
+          "deny/over.txt": "RULE_OLD\n",
+          "over.txt": "RULE_OLD\n",
+          "book.ipynb": "{\"cells\":[],\"metadata\":{},\"nbformat\":4,\"nbformat_minor\":5}",
+          "{root}\\outside\\note.txt": "RULE_OLD\n",
+          "missing.txt": null
+        }
+      }
+    },
+    {
+      "name": "c4-def-write-over",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "permissions": {
+          "ask": [
+            "Read(ask/**)"
+          ],
+          "deny": [
+            "Edit(deny/**)"
+          ]
+        }
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c4_dwo",
+            "tool": "Write",
+            "input": {
+              "file_path": "{ws}\\over.txt",
+              "content": "RULE_WRITE\n"
+            },
+            "messageId": "msg_toolu_c4_dwo",
+            "request": 1
+          },
+          {
+            "text": "RULE_FILE_DONE",
+            "messageId": "msg_toolu_c4_dwo_done",
+            "request": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "RULE_FILE",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_DECISION",
+          "rows": {
+            "6": "❯ RULE_FILE",
+            "8": "● Write(over.txt)",
+            "27": " over.txt",
+            "30": "  1 -RULE_OLD",
+            "31": "  1 +RULE_WRITE",
+            "33": "",
+            "34": " Do you want to overwrite over.txt?",
+            "38": ""
+          },
+          "note": "Rows 35–37 and 39 match fixtures/authorization/edit-prompt-120x40.json steps[0].rows. Rows 25, 26, 29 and 32 match fixtures/authorization/write-over-and-edit-failures-120x40.json steps[0].rows."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_ANSWER",
+          "rows": {
+            "10": "      1 -RULE_OLD",
+            "11": "      1 +RULE_WRITE",
+            "13": "● RULE_FILE_DONE",
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix. Row 9 matches fixtures/authorization/write-over-and-edit-failures-120x40.json steps[1].rows[11] with a nonbreaking space after the branch."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c4_dwo",
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/write-over-and-edit-failures-print.json cases[1].expect.toolResults[0].content with the queued file_path."
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c4_dwo": {
+            "decision": "accept",
+            "source": "user_temporary",
+            "grantScope": "once",
+            "reasonCode": "unknown"
+          }
+        },
+        "transcript": {},
+        "textLengths": {
+          "requests 1, 2": {
+            "system": [
+              70,
+              57,
+              7388
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content in 2": 10368
+          },
+          "request 2 messages[3].content[0].content": {
+            "length": 185,
+            "markers": [
+              "file state is current"
+            ]
+          }
+        },
+        "filesAfterExit": {
+          "ask/note.txt": "RULE_OLD\n",
+          "deny/note.txt": "RULE_OLD\n",
+          "deny/over.txt": "RULE_OLD\n",
+          "over.txt": "RULE_WRITE\n",
+          "book.ipynb": "{\"cells\":[],\"metadata\":{},\"nbformat\":4,\"nbformat_minor\":5}",
+          "{root}\\outside\\note.txt": "RULE_OLD\n",
+          "missing.txt": null
+        }
+      }
+    },
+    {
+      "name": "c4-def-edit-ipynb",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "permissions": {
+          "ask": [
+            "Read(ask/**)"
+          ],
+          "deny": [
+            "Edit(deny/**)"
+          ]
+        }
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c4_dei",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\book.ipynb",
+              "old_string": "\"cells\":[]",
+              "new_string": "\"cells\":[ ]"
+            },
+            "messageId": "msg_toolu_c4_dei",
+            "request": 1
+          },
+          {
+            "text": "RULE_FILE_DONE",
+            "messageId": "msg_toolu_c4_dei_done",
+            "request": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "RULE_FILE",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_DECISION",
+          "rows": {
+            "6": "❯ RULE_FILE",
+            "8": "● Update(book.ipynb)",
+            "11": "● RULE_FILE_DONE"
+          },
+          "note": "Rows 36–38 match the composer at start. Effort row as at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] with the agents suffix. Row 9 matches fixtures/authorization/edit-write-remaining-120x40.json steps[8].rows[29] with a nonbreaking space after the branch."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_ANSWER",
+          "rows": {
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/notebook-edit-write-tools-print.json calls[0].toolResult.content through </tool_use_error> only.",
+            "is_error": true,
+            "tool_use_id": "toolu_c4_dei"
+          }
+        ],
+        "transcriptDecisions": {},
+        "transcript": {},
+        "textLengths": {
+          "requests 1, 2": {
+            "system": [
+              70,
+              57,
+              7388
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content in 2": 10368
+          },
+          "request 2 messages[3].content[0].content": 100
+        },
+        "filesAfterExit": {
+          "ask/note.txt": "RULE_OLD\n",
+          "deny/note.txt": "RULE_OLD\n",
+          "deny/over.txt": "RULE_OLD\n",
+          "over.txt": "RULE_OLD\n",
+          "book.ipynb": "{\"cells\":[],\"metadata\":{},\"nbformat\":4,\"nbformat_minor\":5}",
+          "{root}\\outside\\note.txt": "RULE_OLD\n",
+          "missing.txt": null
+        }
+      }
+    },
+    {
+      "name": "c4-def-edit-outside",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "permissions": {
+          "ask": [
+            "Read(ask/**)"
+          ],
+          "deny": [
+            "Edit(deny/**)"
+          ]
+        }
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c4_deo",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{root}\\outside\\note.txt",
+              "old_string": "RULE_OLD",
+              "new_string": "RULE_NEW"
+            },
+            "messageId": "msg_toolu_c4_deo",
+            "request": 1
+          },
+          {
+            "text": "RULE_FILE_DONE",
+            "messageId": "msg_toolu_c4_deo_done",
+            "request": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "RULE_FILE",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_DECISION",
+          "rows": {
+            "6": "❯ RULE_FILE",
+            "8": "● Update(~\\outside\\note.txt)",
+            "9": "  ⎿  File must be read first",
+            "11": "● RULE_FILE_DONE"
+          },
+          "note": "Rows 36–38 match the composer at start. Effort row as at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] with the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_ANSWER",
+          "rows": {
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/notebook-edit-print.json cases[0].expect.toolResults[6].content.",
+            "is_error": true,
+            "tool_use_id": "toolu_c4_deo"
+          }
+        ],
+        "transcriptDecisions": {},
+        "transcript": {
+          "toolu_c4_deo": {
+            "toolResultFileRefusal": {
+              "reason": "not_read"
+            }
+          }
+        },
+        "textLengths": {
+          "requests 1, 2": {
+            "system": [
+              70,
+              57,
+              7392
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content in 2": 10370
+          },
+          "request 2 messages[3].content[0].content": 96
+        },
+        "filesAfterExit": {
+          "ask/note.txt": "RULE_OLD\n",
+          "deny/note.txt": "RULE_OLD\n",
+          "deny/over.txt": "RULE_OLD\n",
+          "over.txt": "RULE_OLD\n",
+          "book.ipynb": "{\"cells\":[],\"metadata\":{},\"nbformat\":4,\"nbformat_minor\":5}",
+          "{root}\\outside\\note.txt": "RULE_OLD\n",
+          "missing.txt": null
+        }
+      }
+    },
+    {
+      "name": "c4-def-edit-missing",
+      "argv": [
+        "--permission-mode",
+        "default",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "permissions": {
+          "ask": [
+            "Read(ask/**)"
+          ],
+          "deny": [
+            "Edit(deny/**)"
+          ]
+        }
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c4_dem",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\missing.txt",
+              "old_string": "RULE_OLD",
+              "new_string": "RULE_NEW"
+            },
+            "messageId": "msg_toolu_c4_dem",
+            "request": 1
+          },
+          {
+            "text": "RULE_FILE_DONE",
+            "messageId": "msg_toolu_c4_dem_done",
+            "request": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "RULE_FILE",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_DECISION",
+          "rows": {
+            "6": "❯ RULE_FILE",
+            "8": "● Update(missing.txt)",
+            "9": "  ⎿  File not found",
+            "11": "● RULE_FILE_DONE"
+          },
+          "note": "Rows 36–38 match the composer at start. Effort row as at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] with the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_ANSWER",
+          "rows": {
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[0] without the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/notebook-edit-more-print.json cases[1].expect.toolResults[12].content inside <tool_use_error> and </tool_use_error>.",
+            "is_error": true,
+            "tool_use_id": "toolu_c4_dem"
+          }
+        ],
+        "transcriptDecisions": {},
+        "transcript": {
+          "toolu_c4_dem": {
+            "toolResultFileRefusal": {
+              "reason": "file_not_found"
+            }
+          }
+        },
+        "textLengths": {
+          "requests 1, 2": {
+            "system": [
+              70,
+              57,
+              7392
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content in 2": 10370
+          },
+          "request 2 messages[3].content[0].content": 167
+        },
+        "filesAfterExit": {
+          "ask/note.txt": "RULE_OLD\n",
+          "deny/note.txt": "RULE_OLD\n",
+          "deny/over.txt": "RULE_OLD\n",
+          "over.txt": "RULE_OLD\n",
+          "book.ipynb": "{\"cells\":[],\"metadata\":{},\"nbformat\":4,\"nbformat_minor\":5}",
+          "{root}\\outside\\note.txt": "RULE_OLD\n",
+          "missing.txt": null
+        }
+      }
+    },
+    {
+      "name": "c4-acc-write-over",
+      "argv": [
+        "--permission-mode",
+        "acceptEdits",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "permissions": {
+          "ask": [
+            "Read(ask/**)"
+          ],
+          "deny": [
+            "Edit(deny/**)"
+          ]
+        }
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c4_awo",
+            "tool": "Write",
+            "input": {
+              "file_path": "{ws}\\over.txt",
+              "content": "RULE_WRITE\n"
+            },
+            "messageId": "msg_toolu_c4_awo",
+            "request": 1
+          },
+          {
+            "text": "RULE_FILE_DONE",
+            "messageId": "msg_toolu_c4_awo_done",
+            "request": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "RULE_FILE",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_DECISION",
+          "rows": {
+            "6": "❯ RULE_FILE",
+            "8": "● Write(over.txt)",
+            "10": "      1 -RULE_OLD",
+            "11": "      1 +RULE_WRITE",
+            "13": "● RULE_FILE_DONE"
+          },
+          "note": "Rows 36–38 match the composer at start. Effort row as at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[1] with the agents suffix. Row 9 matches fixtures/authorization/write-over-and-edit-failures-120x40.json steps[1].rows[11] with a nonbreaking space after the branch."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_ANSWER",
+          "rows": {
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[1] without the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c4_awo",
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/write-over-and-edit-failures-print.json cases[1].expect.toolResults[0].content with the queued file_path."
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c4_awo": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          }
+        },
+        "transcript": {},
+        "textLengths": {
+          "requests 1, 2": {
+            "system": [
+              70,
+              57,
+              7388
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content in 2": 10368
+          },
+          "request 2 messages[3].content[0].content": {
+            "length": 185,
+            "markers": [
+              "file state is current"
+            ]
+          }
+        },
+        "filesAfterExit": {
+          "ask/note.txt": "RULE_OLD\n",
+          "deny/note.txt": "RULE_OLD\n",
+          "deny/over.txt": "RULE_OLD\n",
+          "over.txt": "RULE_WRITE\n",
+          "book.ipynb": "{\"cells\":[],\"metadata\":{},\"nbformat\":4,\"nbformat_minor\":5}",
+          "{root}\\outside\\note.txt": "RULE_OLD\n",
+          "missing.txt": null
+        }
+      }
+    },
+    {
+      "name": "c4-acc-write-ask",
+      "argv": [
+        "--permission-mode",
+        "acceptEdits",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "permissions": {
+          "ask": [
+            "Read(ask/**)"
+          ],
+          "deny": [
+            "Edit(deny/**)"
+          ]
+        }
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c4_awa",
+            "tool": "Write",
+            "input": {
+              "file_path": "{ws}\\ask\\note.txt",
+              "content": "RULE_WRITE\n"
+            },
+            "messageId": "msg_toolu_c4_awa",
+            "request": 1
+          },
+          {
+            "text": "RULE_FILE_DONE",
+            "messageId": "msg_toolu_c4_awa_done",
+            "request": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "RULE_FILE",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_DECISION",
+          "rows": {
+            "6": "❯ RULE_FILE",
+            "8": "● Write(ask\\note.txt)",
+            "9": "  ⎿  Couldn't write file",
+            "11": "● RULE_FILE_DONE"
+          },
+          "note": "Rows 36–38 match the composer at start. Effort row as at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[1] with the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_ANSWER",
+          "rows": {
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[1] without the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/notebook-edit-print.json cases[0].expect.toolResults[6].content.",
+            "is_error": true,
+            "tool_use_id": "toolu_c4_awa"
+          }
+        ],
+        "transcriptDecisions": {},
+        "transcript": {
+          "toolu_c4_awa": {
+            "toolResultFileRefusal": {
+              "reason": "not_read"
+            }
+          }
+        },
+        "textLengths": {
+          "requests 1, 2": {
+            "system": [
+              70,
+              57,
+              7386
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content in 2": 10367
+          },
+          "request 2 messages[3].content[0].content": 96
+        },
+        "filesAfterExit": {
+          "ask/note.txt": "RULE_OLD\n",
+          "deny/note.txt": "RULE_OLD\n",
+          "deny/over.txt": "RULE_OLD\n",
+          "over.txt": "RULE_OLD\n",
+          "book.ipynb": "{\"cells\":[],\"metadata\":{},\"nbformat\":4,\"nbformat_minor\":5}",
+          "{root}\\outside\\note.txt": "RULE_OLD\n",
+          "missing.txt": null
+        }
+      }
+    },
+    {
+      "name": "c4-acc-edit-deny",
+      "argv": [
+        "--permission-mode",
+        "acceptEdits",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "permissions": {
+          "ask": [
+            "Read(ask/**)"
+          ],
+          "deny": [
+            "Edit(deny/**)"
+          ]
+        }
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c4_aed",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\deny\\note.txt",
+              "old_string": "RULE_OLD",
+              "new_string": "RULE_NEW"
+            },
+            "messageId": "msg_toolu_c4_aed",
+            "request": 1
+          },
+          {
+            "text": "RULE_FILE_DONE",
+            "messageId": "msg_toolu_c4_aed_done",
+            "request": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "RULE_FILE",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_DECISION",
+          "rows": {
+            "6": "❯ RULE_FILE",
+            "8": "● Update(deny\\note.txt)",
+            "11": "● RULE_FILE_DONE"
+          },
+          "note": "Rows 36–38 match the composer at start. Effort row as at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[1] with the agents suffix. Row 9 matches fixtures/authorization/edit-write-remaining-120x40.json steps[8].rows[29] with a nonbreaking space after the branch."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_ANSWER",
+          "rows": {
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[1] without the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/settings/permission-rule-forms-print.json texts.pathDenied.",
+            "is_error": true,
+            "tool_use_id": "toolu_c4_aed"
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c4_aed": {
+            "decision": "reject",
+            "source": "user_reject",
+            "reasonType": "rule",
+            "ruleSource": "userSettings",
+            "reasonCode": "rule:userSettings"
+          }
+        },
+        "transcript": {},
+        "textLengths": {
+          "requests 1, 2": {
+            "system": [
+              70,
+              57,
+              7386
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content in 2": 10367
+          },
+          "request 2 messages[3].content[0].content": 99
+        },
+        "filesAfterExit": {
+          "ask/note.txt": "RULE_OLD\n",
+          "deny/note.txt": "RULE_OLD\n",
+          "deny/over.txt": "RULE_OLD\n",
+          "over.txt": "RULE_OLD\n",
+          "book.ipynb": "{\"cells\":[],\"metadata\":{},\"nbformat\":4,\"nbformat_minor\":5}",
+          "{root}\\outside\\note.txt": "RULE_OLD\n",
+          "missing.txt": null
+        }
+      }
+    },
+    {
+      "name": "c4-plan-edit-outside",
+      "argv": [
+        "--permission-mode",
+        "plan",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "permissions": {
+          "ask": [
+            "Read(ask/**)"
+          ],
+          "deny": [
+            "Edit(deny/**)"
+          ]
+        }
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c4_peo",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{root}\\outside\\note.txt",
+              "old_string": "RULE_OLD",
+              "new_string": "RULE_NEW"
+            },
+            "messageId": "msg_toolu_c4_peo",
+            "request": 1
+          },
+          {
+            "text": "RULE_FILE_DONE",
+            "messageId": "msg_toolu_c4_peo_done",
+            "request": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "RULE_FILE",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_DECISION",
+          "rows": {
+            "6": "❯ RULE_FILE",
+            "8": "● Update(~\\outside\\note.txt)",
+            "9": "  ⎿  File must be read first",
+            "11": "● RULE_FILE_DONE"
+          },
+          "note": "Rows 36–38 match the composer at start. Effort row as at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[2] with the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_ANSWER",
+          "rows": {
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[2] without the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/notebook-edit-print.json cases[0].expect.toolResults[6].content.",
+            "is_error": true,
+            "tool_use_id": "toolu_c4_peo"
+          }
+        ],
+        "transcriptDecisions": {},
+        "transcript": {
+          "toolu_c4_peo": {
+            "toolResultFileRefusal": {
+              "reason": "not_read"
+            }
+          }
+        },
+        "textLengths": {
+          "requests 1, 2": {
+            "system": [
+              70,
+              57,
+              7394
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content in 2": {
+              "length": 15329,
+              "marker": "Plan mode"
+            }
+          },
+          "request 2 messages[3].content[0].content": 96
+        },
+        "filesAfterExit": {
+          "ask/note.txt": "RULE_OLD\n",
+          "deny/note.txt": "RULE_OLD\n",
+          "deny/over.txt": "RULE_OLD\n",
+          "over.txt": "RULE_OLD\n",
+          "book.ipynb": "{\"cells\":[],\"metadata\":{},\"nbformat\":4,\"nbformat_minor\":5}",
+          "{root}\\outside\\note.txt": "RULE_OLD\n",
+          "missing.txt": null
+        }
+      }
+    },
+    {
+      "name": "c4-plan-edit-missing",
+      "argv": [
+        "--permission-mode",
+        "plan",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "permissions": {
+          "ask": [
+            "Read(ask/**)"
+          ],
+          "deny": [
+            "Edit(deny/**)"
+          ]
+        }
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c4_pem",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\missing.txt",
+              "old_string": "RULE_OLD",
+              "new_string": "RULE_NEW"
+            },
+            "messageId": "msg_toolu_c4_pem",
+            "request": 1
+          },
+          {
+            "text": "RULE_FILE_DONE",
+            "messageId": "msg_toolu_c4_pem_done",
+            "request": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "RULE_FILE",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_DECISION",
+          "rows": {
+            "6": "❯ RULE_FILE",
+            "8": "● Update(missing.txt)",
+            "9": "  ⎿  File not found",
+            "11": "● RULE_FILE_DONE"
+          },
+          "note": "Rows 36–38 match the composer at start. Effort row as at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[2] with the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_ANSWER",
+          "rows": {
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[2] without the agents suffix."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/notebook-edit-more-print.json cases[1].expect.toolResults[12].content inside <tool_use_error> and </tool_use_error>.",
+            "is_error": true,
+            "tool_use_id": "toolu_c4_pem"
+          }
+        ],
+        "transcriptDecisions": {},
+        "transcript": {
+          "toolu_c4_pem": {
+            "toolResultFileRefusal": {
+              "reason": "file_not_found"
+            }
+          }
+        },
+        "textLengths": {
+          "requests 1, 2": {
+            "system": [
+              70,
+              57,
+              7394
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content in 2": {
+              "length": 15329,
+              "marker": "Plan mode"
+            }
+          },
+          "request 2 messages[3].content[0].content": 168
+        },
+        "filesAfterExit": {
+          "ask/note.txt": "RULE_OLD\n",
+          "deny/note.txt": "RULE_OLD\n",
+          "deny/over.txt": "RULE_OLD\n",
+          "over.txt": "RULE_OLD\n",
+          "book.ipynb": "{\"cells\":[],\"metadata\":{},\"nbformat\":4,\"nbformat_minor\":5}",
+          "{root}\\outside\\note.txt": "RULE_OLD\n",
+          "missing.txt": null
+        }
+      }
+    },
+    {
+      "name": "c4-plan-write-over",
+      "argv": [
+        "--permission-mode",
+        "plan",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "permissions": {
+          "ask": [
+            "Read(ask/**)"
+          ],
+          "deny": [
+            "Edit(deny/**)"
+          ]
+        }
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c4_pwo",
+            "tool": "Write",
+            "input": {
+              "file_path": "{ws}\\over.txt",
+              "content": "RULE_WRITE\n"
+            },
+            "messageId": "msg_toolu_c4_pwo",
+            "request": 1
+          },
+          {
+            "text": "RULE_FILE_DONE",
+            "messageId": "msg_toolu_c4_pwo_done",
+            "request": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "RULE_FILE",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_DECISION",
+          "note": "Same rows as cases[4].steps[0]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_ANSWER",
+          "rows": {
+            "10": "      1 -RULE_OLD",
+            "11": "      1 +RULE_WRITE",
+            "13": "● RULE_FILE_DONE",
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[2] without the agents suffix. Row 9 matches fixtures/authorization/write-over-and-edit-failures-120x40.json steps[1].rows[11] with a nonbreaking space after the branch."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c4_pwo",
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/write-over-and-edit-failures-print.json cases[1].expect.toolResults[0].content with the queued file_path."
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c4_pwo": {
+            "decision": "accept",
+            "source": "user_temporary",
+            "grantScope": "once",
+            "reasonCode": "mode:plan"
+          }
+        },
+        "transcript": {},
+        "textLengths": {
+          "requests 1, 2": {
+            "system": [
+              70,
+              57,
+              7390
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content in 2": {
+              "length": 15323,
+              "marker": "Plan mode"
+            }
+          },
+          "request 2 messages[3].content[0].content": {
+            "length": 186,
+            "markers": [
+              "file state is current"
+            ]
+          }
+        },
+        "filesAfterExit": {
+          "ask/note.txt": "RULE_OLD\n",
+          "deny/note.txt": "RULE_OLD\n",
+          "deny/over.txt": "RULE_OLD\n",
+          "over.txt": "RULE_WRITE\n",
+          "book.ipynb": "{\"cells\":[],\"metadata\":{},\"nbformat\":4,\"nbformat_minor\":5}",
+          "{root}\\outside\\note.txt": "RULE_OLD\n",
+          "missing.txt": null
+        }
+      }
+    },
+    {
+      "name": "c4-plan-edit-deny",
+      "argv": [
+        "--permission-mode",
+        "plan",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "permissions": {
+          "ask": [
+            "Read(ask/**)"
+          ],
+          "deny": [
+            "Edit(deny/**)"
+          ]
+        }
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c4_ped",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\deny\\note.txt",
+              "old_string": "RULE_OLD",
+              "new_string": "RULE_NEW"
+            },
+            "messageId": "msg_toolu_c4_ped",
+            "request": 1
+          },
+          {
+            "text": "RULE_FILE_DONE",
+            "messageId": "msg_toolu_c4_ped_done",
+            "request": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "RULE_FILE",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_DECISION",
+          "rows": {
+            "6": "❯ RULE_FILE",
+            "8": "● Update(deny\\note.txt)",
+            "11": "● RULE_FILE_DONE",
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/plan-mode-questions-120x40.json entries.cycle.footers[2] without the agents suffix. Row 9 matches fixtures/authorization/edit-write-remaining-120x40.json steps[8].rows[29] with a nonbreaking space after the branch."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_ANSWER",
+          "note": "Same rows as steps[0] of this case."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/settings/permission-rule-forms-print.json texts.pathDenied.",
+            "is_error": true,
+            "tool_use_id": "toolu_c4_ped"
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c4_ped": {
+            "decision": "reject",
+            "source": "user_reject",
+            "reasonType": "rule",
+            "ruleSource": "userSettings",
+            "reasonCode": "rule:userSettings"
+          }
+        },
+        "transcript": {},
+        "textLengths": {
+          "requests 1, 2": {
+            "system": [
+              70,
+              57,
+              7388
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content in 2": {
+              "length": 15327,
+              "marker": "Plan mode"
+            }
+          },
+          "request 2 messages[3].content[0].content": 99
+        },
+        "filesAfterExit": {
+          "ask/note.txt": "RULE_OLD\n",
+          "deny/note.txt": "RULE_OLD\n",
+          "deny/over.txt": "RULE_OLD\n",
+          "over.txt": "RULE_OLD\n",
+          "book.ipynb": "{\"cells\":[],\"metadata\":{},\"nbformat\":4,\"nbformat_minor\":5}",
+          "{root}\\outside\\note.txt": "RULE_OLD\n",
+          "missing.txt": null
+        }
+      }
+    },
+    {
+      "name": "c4-dont-edit-outside",
+      "argv": [
+        "--permission-mode",
+        "dontAsk",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "permissions": {
+          "ask": [
+            "Read(ask/**)"
+          ],
+          "deny": [
+            "Edit(deny/**)"
+          ]
+        }
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c4_neo",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{root}\\outside\\note.txt",
+              "old_string": "RULE_OLD",
+              "new_string": "RULE_NEW"
+            },
+            "messageId": "msg_toolu_c4_neo",
+            "request": 1
+          },
+          {
+            "text": "RULE_FILE_DONE",
+            "messageId": "msg_toolu_c4_neo_done",
+            "request": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "RULE_FILE",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_DECISION",
+          "rows": {
+            "6": "❯ RULE_FILE",
+            "8": "● Update(~\\outside\\note.txt)",
+            "9": "  ⎿  File must be read first",
+            "11": "● RULE_FILE_DONE"
+          },
+          "note": "Rows 36–38 match the composer at start. Effort row as at start. Row 39 uses fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json cases[2].observed.launches[0].steps[0].rows[39]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_ANSWER",
+          "rows": {
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json cases[2].observed.launches[0].steps[1].rows[39]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/notebook-edit-print.json cases[0].expect.toolResults[6].content.",
+            "is_error": true,
+            "tool_use_id": "toolu_c4_neo"
+          }
+        ],
+        "transcriptDecisions": {},
+        "transcript": {
+          "toolu_c4_neo": {
+            "toolResultFileRefusal": {
+              "reason": "not_read"
+            }
+          }
+        },
+        "textLengths": {
+          "requests 1, 2": {
+            "system": [
+              70,
+              57,
+              7394
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content in 2": 10371
+          },
+          "request 2 messages[3].content[0].content": 96
+        },
+        "filesAfterExit": {
+          "ask/note.txt": "RULE_OLD\n",
+          "deny/note.txt": "RULE_OLD\n",
+          "deny/over.txt": "RULE_OLD\n",
+          "over.txt": "RULE_OLD\n",
+          "book.ipynb": "{\"cells\":[],\"metadata\":{},\"nbformat\":4,\"nbformat_minor\":5}",
+          "{root}\\outside\\note.txt": "RULE_OLD\n",
+          "missing.txt": null
+        }
+      }
+    },
+    {
+      "name": "c4-dont-edit-missing",
+      "argv": [
+        "--permission-mode",
+        "dontAsk",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "permissions": {
+          "ask": [
+            "Read(ask/**)"
+          ],
+          "deny": [
+            "Edit(deny/**)"
+          ]
+        }
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c4_nem",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\missing.txt",
+              "old_string": "RULE_OLD",
+              "new_string": "RULE_NEW"
+            },
+            "messageId": "msg_toolu_c4_nem",
+            "request": 1
+          },
+          {
+            "text": "RULE_FILE_DONE",
+            "messageId": "msg_toolu_c4_nem_done",
+            "request": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "RULE_FILE",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_DECISION",
+          "rows": {
+            "6": "❯ RULE_FILE",
+            "8": "● Update(missing.txt)",
+            "9": "  ⎿  File not found",
+            "11": "● RULE_FILE_DONE"
+          },
+          "note": "Rows 36–38 match the composer at start. Effort row as at start. Row 39 uses fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json cases[2].observed.launches[0].steps[0].rows[39]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_ANSWER",
+          "rows": {
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json cases[2].observed.launches[0].steps[1].rows[39]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/notebook-edit-more-print.json cases[1].expect.toolResults[12].content inside <tool_use_error> and </tool_use_error>.",
+            "is_error": true,
+            "tool_use_id": "toolu_c4_nem"
+          }
+        ],
+        "transcriptDecisions": {},
+        "transcript": {
+          "toolu_c4_nem": {
+            "toolResultFileRefusal": {
+              "reason": "file_not_found"
+            }
+          }
+        },
+        "textLengths": {
+          "requests 1, 2": {
+            "system": [
+              70,
+              57,
+              7394
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content in 2": 10371
+          },
+          "request 2 messages[3].content[0].content": 168
+        },
+        "filesAfterExit": {
+          "ask/note.txt": "RULE_OLD\n",
+          "deny/note.txt": "RULE_OLD\n",
+          "deny/over.txt": "RULE_OLD\n",
+          "over.txt": "RULE_OLD\n",
+          "book.ipynb": "{\"cells\":[],\"metadata\":{},\"nbformat\":4,\"nbformat_minor\":5}",
+          "{root}\\outside\\note.txt": "RULE_OLD\n",
+          "missing.txt": null
+        }
+      }
+    },
+    {
+      "name": "c4-dont-write-over",
+      "argv": [
+        "--permission-mode",
+        "dontAsk",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "permissions": {
+          "ask": [
+            "Read(ask/**)"
+          ],
+          "deny": [
+            "Edit(deny/**)"
+          ]
+        }
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c4_nwo",
+            "tool": "Write",
+            "input": {
+              "file_path": "{ws}\\over.txt",
+              "content": "RULE_WRITE\n"
+            },
+            "messageId": "msg_toolu_c4_nwo",
+            "request": 1
+          },
+          {
+            "text": "RULE_FILE_DONE",
+            "messageId": "msg_toolu_c4_nwo_done",
+            "request": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "RULE_FILE",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_DECISION",
+          "rows": {
+            "6": "❯ RULE_FILE",
+            "8": "● Write(over.txt)",
+            "9": "  ⎿  Error: Permission to use Write has been denied because Claude Code is running in don't ask mode.",
+            "11": "● RULE_FILE_DONE"
+          },
+          "note": "Rows 36–38 match the composer at start. Effort row as at start. Row 39 uses fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json cases[2].observed.launches[0].steps[0].rows[39]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_ANSWER",
+          "rows": {
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json cases[2].observed.launches[0].steps[1].rows[39]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/dont-ask-and-bypass-print.json cases[1].expect.thirdRequestToolResult.content with Claude Code for {productName}, opening sentence only.",
+            "is_error": true,
+            "tool_use_id": "toolu_c4_nwo"
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c4_nwo": {
+            "decision": "reject",
+            "source": "config",
+            "reasonType": "mode",
+            "reasonCode": "mode:dontAsk"
+          }
+        },
+        "transcript": {
+          "toolu_c4_nwo": {
+            "toolDenialKind": "permission-rule"
+          }
+        },
+        "textLengths": {
+          "requests 1, 2": {
+            "system": [
+              70,
+              57,
+              7390
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content in 2": 10369
+          },
+          "request 2 messages[3].content[0].content": {
+            "length": 728,
+            "markers": [
+              "Claude Code"
+            ]
+          }
+        },
+        "filesAfterExit": {
+          "ask/note.txt": "RULE_OLD\n",
+          "deny/note.txt": "RULE_OLD\n",
+          "deny/over.txt": "RULE_OLD\n",
+          "over.txt": "RULE_OLD\n",
+          "book.ipynb": "{\"cells\":[],\"metadata\":{},\"nbformat\":4,\"nbformat_minor\":5}",
+          "{root}\\outside\\note.txt": "RULE_OLD\n",
+          "missing.txt": null
+        }
+      }
+    },
+    {
+      "name": "c4-dont-edit-deny",
+      "argv": [
+        "--permission-mode",
+        "dontAsk",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable",
+        "permissions": {
+          "ask": [
+            "Read(ask/**)"
+          ],
+          "deny": [
+            "Edit(deny/**)"
+          ]
+        }
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c4_ned",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\deny\\note.txt",
+              "old_string": "RULE_OLD",
+              "new_string": "RULE_NEW"
+            },
+            "messageId": "msg_toolu_c4_ned",
+            "request": 1
+          },
+          {
+            "text": "RULE_FILE_DONE",
+            "messageId": "msg_toolu_c4_ned_done",
+            "request": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "RULE_FILE",
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "Do you want",
+              "Allow",
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_DECISION",
+          "rows": {
+            "6": "❯ RULE_FILE",
+            "8": "● Update(deny\\note.txt)",
+            "11": "● RULE_FILE_DONE"
+          },
+          "note": "Rows 36–38 match the composer at start. Effort row as at start. Row 39 uses fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json cases[2].observed.launches[0].steps[0].rows[39]. Row 9 matches fixtures/authorization/edit-write-remaining-120x40.json steps[8].rows[29] with a nonbreaking space after the branch."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ],
+            "waitFor": [
+              "RULE_FILE_DONE"
+            ]
+          },
+          "label": "RULE_FILE_ANSWER",
+          "rows": {
+            "35": ""
+          },
+          "note": "Rows 36–38 match the composer at start. Row 39 uses fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json cases[2].observed.launches[0].steps[1].rows[39]."
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          },
+          "exitCode": 0
+        }
+      ],
+      "expect": {
+        "providerRequests": 2,
+        "toolResults": [
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/settings/permission-rule-forms-print.json texts.pathDenied.",
+            "is_error": true,
+            "tool_use_id": "toolu_c4_ned"
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c4_ned": {
+            "decision": "reject",
+            "source": "user_reject",
+            "reasonType": "rule",
+            "ruleSource": "userSettings",
+            "reasonCode": "rule:userSettings"
+          }
+        },
+        "transcript": {},
+        "textLengths": {
+          "requests 1, 2": {
+            "system": [
+              70,
+              57,
+              7388
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content in 2": 10368
+          },
+          "request 2 messages[3].content[0].content": 99
+        },
+        "filesAfterExit": {
+          "ask/note.txt": "RULE_OLD\n",
+          "deny/note.txt": "RULE_OLD\n",
+          "deny/over.txt": "RULE_OLD\n",
+          "over.txt": "RULE_OLD\n",
+          "book.ipynb": "{\"cells\":[],\"metadata\":{},\"nbformat\":4,\"nbformat_minor\":5}",
+          "{root}\\outside\\note.txt": "RULE_OLD\n",
+          "missing.txt": null
+        }
+      }
+    }
+  ],
+  "expected": {
+    "rule": "The workspace overwrite asked in default and plan, ran immediately in acceptEdits and was denied by mode in dontAsk. The denied Edit and Write recorded rule decisions. Identical strings in the denied directory failed without a decision. The ask path and outside path returned read-first errors. The notebook and missing file returned distinct errors.",
+    "titleRequest": "Neither request was a title request.",
+    "request": "The first main request carries the prompt in messages[0].content[1]. toolResults lists each result once at its first appearance. Successful results omit is_error. Request 2 replays reply 1 at messages[2].content[0] with its result at messages[3].content[0].",
+    "toolResultsNote": "The dontAsk result gives the functional opening only. Its length includes the guidance.",
+    "echoedInput": "The replayed Edit input starts with replace_all, false when omitted, as in fixtures/authorization/write-over-and-edit-failures-print.json expected.echoedInput.",
+    "toolsOffered": "All main requests match fixtures/authorization/plan-mode-questions-120x40.json provider.tools.",
+    "inputTypes": "See fixtures/background/shell-no-output-and-stop-120x40.json expected.tools[3].inputTypes for Edit, [7] for Read and [14] for Write.",
+    "descriptionLengths": "All main requests use fixtures/authorization/subagent-bash-prompt-120x40.json expected.descriptionLengths.",
+    "transcriptNote": "transcriptDecisions gives permissionDecision by tool_use_id in user records. transcript lists toolResultFileRefusal, toolDenialKind and toolDenialBeforeRun where present. Unlisted decision and denial fields are absent.",
+    "loopbackOnly": "The connection samples recorded no non-loopback endpoint.",
+    "processesLeft": "Every launch recorded an empty leftoverProcesses list."
+  },
+  "identity": {
+    "undecided": {
+      "provider": "Claude Code, its model identifiers and the provider environment names identify the measured launch.",
+      "denial": "Claude Code appears in the dontAsk Write result and row 9."
+    }
+  },
+  "normalizations": [
+    "{root} is HOME and USERPROFILE. {ws} and {profile} are its ws and profile directories. Absolute paths use backslashes.",
+    "{dummyKey} replaces the disposable credential, {mockPort} the loopback port and {sshStub} the guarded SSH command. {dummyGuid} replaces WT_SESSION.",
+    "Each queued reply represents a six-event script in order. Request numbers start at 1. Message and block indices start at 0. Ignore cache_control. Lengths count Unicode characters before substitutions. system lists system[i].text lengths. The reference to {productName} in the dontAsk result denotes Claude Code.",
+    "Only listed fields are compared. filesAfterExit gives UTF-8 bytes as text. Null means absent.",
+    "Compare listed settled rows and references from row zero. Omit unchanged rows, header, clocks and activity lines. Preserve U+00A0. Composer rows 36–38 use fixtures/authorization/mode-cycle-no-auto-120x40.json steps[0].rows with U+00A0 after ❯. The agents suffix is the one at start. {ruleFullWidth} and {dashedRuleFullWidth} are 120 copies of ─ and ╌ respectively."
+  ],
+  "coverage": "One run per variant (19 total) inside a command sandbox. No repeat runs to compare. The denied Edit agreed across modes. Only default covered all eight inputs. acceptEdits covered the ask Write, denied Edit and ordinary overwrite. Plan and dontAsk covered outside, missing, overwrite and denied Edit. No preceding Read."
+}

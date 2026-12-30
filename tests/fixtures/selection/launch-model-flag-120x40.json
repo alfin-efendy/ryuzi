@@ -1,0 +1,186 @@
+{
+  "case": "launch-model-flag-120x40",
+  "family": "F04",
+  "status": "characterized",
+  "evidenceId": "f4e0d346-6809-49f6-a4a3-de69debb4a69",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "directories, environment, seeded profile, proxy guard at 127.0.0.1:19130 and endpoint sampling as in model-picker-cold-cache-120x40.json",
+    "user settings hold only {\"theme\": \"auto\"}; no project settings and no ANTHROPIC_MODEL",
+    "each case is one interactive launch in its own fresh profile with the argv below; the steps are the same in both cases"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "stdinUtf8": null,
+  "summary": "An interactive launch with --model shows the resolved model's label in the header, never in the footer, and names no origin: there is no startup notice and no 'Using …' line under Ctrl+O. /status shows the full ID, or the alias with its ID. The picker checks and focuses the launched model; for an ID outside the five entries it adds a sixth entry. The turn request goes to the resolved ID with that model's catalog parameters. Nothing is saved.",
+  "steps": [
+    { "name": "composer", "input": { "waitFor": "composer" } },
+    { "name": "detailed transcript", "input": { "keys": ["Ctrl+O"] } },
+    { "name": "back", "input": { "keys": ["Ctrl+O"] } },
+    { "name": "status", "input": { "text": "/status", "then": ["Enter"] } },
+    { "name": "status closed", "input": { "keys": ["Esc"] } },
+    { "name": "picker", "input": { "text": "/model", "then": ["Enter"] } },
+    { "name": "picker closed", "input": { "keys": ["Esc"] } },
+    { "name": "prompt", "input": { "text": "Reply with one line.", "then": ["Enter"] } },
+    { "name": "exit", "input": { "keys": ["Ctrl+C", "Ctrl+C"] } }
+  ],
+  "cases": [
+    {
+      "name": "full ID",
+      "argv": ["--model", "claude-sonnet-4-6"],
+      "composer": {
+        "rows": {
+          "2": "{logo} Sonnet 4.6 · {billingLabel}",
+          "35": "{padTo118}● high · /effort",
+          "37": "❯ ",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+        },
+        "note": "rows 5-8 are the auto-mode notice; there is no '1 more notice hidden' row. Rows 35 and 39 are timed (timedEffects). The footer names no model"
+      },
+      "detailedTranscript": {
+        "rows": {
+          "2": "{logo} Sonnet 4.6 · {billingLabel}",
+          "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+        },
+        "note": "no 'Using …' line: rows 9-37 are blank"
+      },
+      "back": { "note": "the composer again; row 35 is blank after the detailed transcript has been shown (as in model-origin-display.json)" },
+      "status": {
+        "rows": {
+          "3": "  Settings  Status   Config   Usage   Stats",
+          "16": "  Model:                      claude-sonnet-4-6",
+          "17": "  Setting sources:            User settings",
+          "18": "  Managed settings (remote):  not fetched — not available with a custom ANTHROPIC_BASE_URL",
+          "19": "  Organization policy:        not fetched with a custom ANTHROPIC_BASE_URL",
+          "28": "  ←/→ to switch · Esc to close"
+        },
+        "note": "rows 5-14 and 20-26 (version, session, peer address, cwd, credentials, base URL, proxy, auto mode, features, diagnostics) are not part of this case; the workspace path fitted on one row"
+      },
+      "picker": {
+        "rows": {
+          "rowRange": [25, 39],
+          "25": "{overlineFullWidth}",
+          "26": "  Select model",
+          "27": "  Your pick is the default for new sessions. For other models, use --model.",
+          "29": "    1. Default (recommended)  Use the default model (currently Opus 5.5) · $4/$20 per Mtok",
+          "30": "    2. Opus                   Opus 5.5 · Best for everyday, complex tasks · $4/$20 per Mtok",
+          "31": "    3. Fable                  Fable 5.2 · Most capable for your hardest and longest-running tasks · $8/$40 per Mtok",
+          "32": "    4. Sonnet                 Sonnet 5.5 · Efficient for routine tasks · $2/$10 per Mtok",
+          "33": "    5. Haiku                  Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts",
+          "34": "                              over 100k)",
+          "35": "  ❯ 6. Sonnet 4.6 ✔           Newer version available · select Sonnet for Sonnet 5.5",
+          "37": "  ● High effort (default) ←/→ to adjust",
+          "39": "  ↑/↓ to navigate · s to use this session only · Enter to save · Esc to cancel"
+        },
+        "focus": 6
+      },
+      "pickerClosed": {
+        "rows": {
+          "2": "{logo} Sonnet 4.6 · {billingLabel}",
+          "10": "❯ /model",
+          "11": "  ⎿  Kept model as Sonnet 4.6"
+        }
+      },
+      "prompt": {
+        "rows": { "13": "❯ Reply with one line.", "15": "● Mock reply.", "17": "✻ {verb} for {seconds}s · done {clock}" },
+        "requests": [
+          { "model": "claude-haiku-5-5", "tools": 0, "purpose": "session naming", "effort": "medium", "maxTokens": 128000 },
+          {
+            "model": "claude-sonnet-4-6",
+            "tools": 15,
+            "purpose": "the turn",
+            "outputConfig": { "effort": "high" },
+            "thinking": { "type": "adaptive", "display": "updates" },
+            "maxTokens": 32000,
+            "messageRoles": ["user"],
+            "history": "the /model record with '<local-command-stdout>Kept model as `Sonnet 4.6`</local-command-stdout>' before the prompt"
+          }
+        ]
+      }
+    },
+    {
+      "name": "alias",
+      "argv": ["--model", "sonnet"],
+      "composer": {
+        "rows": {
+          "2": "{logo} Sonnet 5.5 · {billingLabel}",
+          "35": "{padTo118}◐ medium · /effort",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+        },
+        "note": "as in case 'full ID' apart from the label and the effort level"
+      },
+      "detailedTranscript": { "note": "as in case 'full ID', with 'Sonnet 5.5' in row 2; no 'Using …' line" },
+      "status": {
+        "rows": {
+          "16": "  Model:                      sonnet (claude-sonnet-5-5)",
+          "17": "  Setting sources:            User settings"
+        },
+        "note": "other listed rows as in case 'full ID'"
+      },
+      "picker": {
+        "rows": {
+          "rowRange": [26, 39],
+          "26": "{overlineFullWidth}",
+          "27": "  Select model",
+          "28": "  Your pick is the default for new sessions. For other models, use --model.",
+          "30": "    1. Default (recommended)  Use the default model (currently Opus 5.5) · $4/$20 per Mtok",
+          "31": "    2. Opus                   Opus 5.5 · Best for everyday, complex tasks · $4/$20 per Mtok",
+          "32": "    3. Fable                  Fable 5.2 · Most capable for your hardest and longest-running tasks · $8/$40 per Mtok",
+          "33": "  ❯ 4. Sonnet ✔               Sonnet 5.5 · Efficient for routine tasks · $2/$10 per Mtok",
+          "34": "    5. Haiku                  Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts",
+          "35": "                              over 100k)",
+          "37": "  ◐ Medium effort (default) ←/→ to adjust",
+          "39": "  ↑/↓ to navigate · s to use this session only · Enter to save · Esc to cancel"
+        },
+        "focus": 4
+      },
+      "pickerClosed": {
+        "rows": { "10": "❯ /model", "11": "  ⎿  Kept model as Sonnet 5.5" }
+      },
+      "prompt": {
+        "requests": [
+          { "model": "claude-haiku-5-5", "tools": 0, "purpose": "session naming", "effort": "medium" },
+          {
+            "model": "claude-sonnet-5-5",
+            "tools": 15,
+            "purpose": "the turn",
+            "outputConfig": { "effort": "medium" },
+            "thinking": { "type": "adaptive", "display": "updates" },
+            "maxTokens": 128000,
+            "messageRoles": ["user", "system"],
+            "history": "the /model record with '<local-command-stdout>Kept model as `Sonnet 5.5`</local-command-stdout>' before the prompt"
+          }
+        ]
+      }
+    }
+  ],
+  "expected": {
+    "exitCode": 0,
+    "afterExit": "'Resume this session with:' and '{command} --model <value> --resume {sessionId}', repeating the launch value as given: '--model claude-sonnet-4-6' or '--model sonnet'. Launches without --model (ANTHROPIC_MODEL, settings, or 's' in the picker) print '{command} --resume {sessionId}'",
+    "settings": "user settings.json unchanged ({\"theme\": \"auto\"}); --model is not saved",
+    "proxyRequests": 0,
+    "nonLoopbackConnections": 0,
+    "credentialStore": "no Windows Credential Manager entry whose target starts with this profile's service name",
+    "workspace": "unchanged (empty)"
+  },
+  "negativePath": "Esc in the picker keeps the launched model ('Kept model as …') and writes nothing. An unknown ID and a missing value are covered in print mode (print-model-alias-and-unknown.json, fixtures/cli/missing-model-value.json); interactively they were not measured.",
+  "staticOnly": "The bundle builds the origin notice only for project or managed settings and returns none when --model or ANTHROPIC_MODEL is set; these runs agree. Choosing another entry in a --model session, and --model with a provider-qualified or unknown ID interactively, were not measured.",
+  "multiProvider": "ADR 0001 sends the chosen ID unchanged. The comparator resolves the alias to a catalog ID and applies per-model catalog parameters (max_tokens 32000 and effort 'high' for claude-sonnet-4-6; 128000 and 'medium' for the alias's claude-sonnet-5-5); the label, the 'Newer version available' hint and the sixth entry come from its built-in catalog, which Ryuzi does not have. Ryuzi does not send the /model record as history (ADR 0013, D11).",
+  "identity": {
+    "undecided": {
+      "catalog": "Sonnet 4.6, Sonnet 5.5, the entry rows, prices and 'Newer version available · select Sonnet for Sonnet 5.5' come from the comparator's catalog; Ryuzi has no built-in alias (ADR 0003, D1)",
+      "statusRows": "the 'Managed settings (remote)' and 'Organization policy' rows name the comparator's remote services (auth-status-connect-purpose.json)",
+      "helperModel": "the session-naming request's small model (ADR 0007, D5)"
+    }
+  },
+  "keyForm": {
+    "dummyKey": "sk-ant-api03-{hex80}-{tag}: 'api' at characters 7-9 in every run",
+    "haikuOccurrences": "the claude-haiku-5-5 session-naming requests of both cases are helper requests and depend on the key form (session-naming-key-form-120x40.json); the '5. Haiku' picker rows are catalog entries and do not. The selected models (claude-sonnet-4-6, claude-sonnet-5-5) do not depend on it"
+  },
+  "normalizations": [
+    "Placeholders and row conventions as in fixtures/access/login-menu-cancel-120x40.json and fixtures/terminal/model-origin-display.json; unlisted rows are as in the previous step.",
+    "Request bodies are compared only in the fields listed; bundled system text is not recorded. The roles differ by model: for claude-sonnet-5-5 the comparator sends its environment context as a system-role message after the user message; for claude-sonnet-4-6 it sends that context as reminder blocks inside the user message.",
+    "Row 35, the footer suffix ' · ← for agents' and .claude.json backups and boot write follow timedEffects in fixtures/discovery/slash-menu-120x40.json."
+  ],
+  "coverage": "Case 'full ID': runs 2 and 3 in separate fresh profiles agreed on every captured screen, cursor visibility, exit status, file change (apart from the timed boot write), settings content and request after the timed normalizations; pilot run-1 agrees as well. Case 'alias': runs 1 and 2 agreed in the same way."
+}

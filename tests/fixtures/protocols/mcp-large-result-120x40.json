@@ -1,0 +1,58 @@
+{
+  "case": "mcp-large-result-120x40",
+  "family": "F11",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "ConPTY, 120 columns by 40 rows (tools/conpty-capture)",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Fresh trusted workspace, home and profile, dummy Provider key, loopback mock, unused loopback proxy, telemetry disabled.",
+    "The stock harness uses its Python mock Provider with the same queued message and count_tokens endpoints as tools/mock-provider."
+  ],
+  "argv": ["--model", "claude-opus-5-5", "--mcp-config", "mcp-config.json", "--allowedTools", "mcp__probe__large"],
+  "environment": {"ENABLE_TOOL_SEARCH": "false"},
+  "prompt": "Call large.",
+  "provider": {
+    "scripts": [
+      {"messageId": "msg_toolu_engine45_large", "tool": "mcp__probe__large", "id": "toolu_engine45_large", "input": {}, "request": 2},
+      {"messageId": "msg_engine45_done", "text": "SAVED-RESULT-DONE", "request": 4}
+    ]
+  },
+  "peer": {
+    "reply": "One text block: concatenate MARK_000000_XXXXXXXX through MARK_009999_XXXXXXXX in order without separators.",
+    "methods": ["server/discover", "initialize", "notifications/initialized", "tools/list", "tools/call"]
+  },
+  "expected": {
+    "providerRequests": [
+      {"path": "/v1/messages", "model": "claude-haiku-5-5", "stream": true},
+      {"path": "/v1/messages", "model": "claude-opus-5-5", "stream": true},
+      {"path": "/v1/messages/count_tokens", "model": "claude-opus-5-5"},
+      {"path": "/v1/messages", "model": "claude-opus-5-5", "stream": true}
+    ],
+    "countTokens": {
+      "request": 3,
+      "path": "/v1/messages/count_tokens",
+      "place": "messages[0] (user).content[0].text",
+      "characters": 200000,
+      "tools": 0,
+      "note": "The sole user message contains the full peer text, equal to the generated result. The count request did not consume the queued reply."
+    },
+    "nextRequestToolResult": {
+      "request": 4,
+      "tool_use_id": "toolu_engine45_large",
+      "contentStart": "<persisted-output>",
+      "contentEnd": "</persisted-output>",
+      "is_error": false
+    },
+    "savedFile": {
+      "name": "toolu_engine45_large.json",
+      "bytes": 200046,
+      "content": "The peer result.content array as JSON, containing the full generated text."
+    },
+    "exitCode": 0,
+    "stepFailures": [],
+    "leftoverProcesses": [],
+    "nonLoopback": []
+  },
+  "coverage": "One run, engine-45/saved-result/run-1, with the same result text as mcp-large-result-print.json. The initial Haiku request precedes the main Turn. Raw captures are outside the repository. Threshold and other Providers are unmeasured."
+}

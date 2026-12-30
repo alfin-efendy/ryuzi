@@ -1,0 +1,196 @@
+{
+  "case": "print-stream-json-thinking-and-tool",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "511a528e-ceb1-40ac-bc24-4a7c5db85722",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor; the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on (CLAUDE_CODE_DISABLE_CLAUDE_MDS is not set)",
+    "the environment is built from scratch: a minimal PATH (system32, Windows, Wbem, WindowsPowerShell), the home, profile, app data and temp variables above, a random dummy key in ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19140 and NO_COLOR=1",
+    "127.0.0.1:19140 is owned by the probe, logs every connection and refuses it with 403; it saw no connection in any run",
+    "the comparator runs in its own hidden console (CREATE_NEW_CONSOLE, SW_HIDE) inside a kill-on-close job object, with stdin piped and already at EOF, stdout and stderr piped separately, and Ctrl+C processing enabled as a shell would start it. Console control events come from a helper that attaches to that console and raises CTRL_C_EVENT for all of its processes",
+    "variant thinking: the claude-opus-5-5 request takes a queued script of ten events at once: message_start (msg_c05w3_thinking), a thinking block (thinking_delta 'The user wants a short greeting.', signature_delta 'c2lnbmF0dXJlLWMwNXcz'), a text block with one delta 'Hello world.', message_delta (end_turn, output_tokens 20) and message_stop",
+    "variant tool-then-text: the first request takes six events at once: message_start (msg_c05w3_tool_echo), a tool_use block (toolu_c05w3_000002, Bash, input {\"command\": \"echo c05w3-marker\", \"description\": \"Print a marker\"}), message_delta (tool_use) and message_stop; the follow-up is answered with 'Done.'. The profile's settings.json holds the probe-local allow rule {\"permissions\":{\"allow\":[\"Bash(ping -n 30 127.0.0.1)\",\"Bash(echo c05w3-marker)\"]}}"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}"
+  },
+  "stdinUtf8": "",
+  "variants": [
+    {
+      "variant": "thinking",
+      "argv": [
+        "-p",
+        "Think, then say hello.",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "runs": [
+        "sj-thinking-3",
+        "sj-thinking-4"
+      ],
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "thinking.sse"
+        ]
+      },
+      "expected": {
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "system/thinking_tokens",
+            "fields": {
+              "estimated_tokens": 8,
+              "estimated_tokens_delta": 8
+            },
+            "keys": [
+              "type",
+              "subtype",
+              "estimated_tokens",
+              "estimated_tokens_delta",
+              "session_id",
+              "uuid"
+            ]
+          },
+          {
+            "record": "assistant",
+            "message": "content [{type thinking, thinking 'The user wants a short greeting.', signature 'c2lnbmF0dXJlLWMwNXcz'}], stop_reason null, the message-start usage",
+            "extraKeys": [
+              "request_id",
+              "thinking_duration_ms",
+              "thinking_display"
+            ],
+            "fields": {
+              "thinking_display": "updates",
+              "thinking_duration_ms": "{ms}"
+            }
+          },
+          {
+            "record": "assistant",
+            "message": "the same message id, content [{type text, text 'Hello world.'}], stop_reason null",
+            "extraKeys": [
+              "request_id"
+            ]
+          },
+          {
+            "record": "result/success",
+            "fields": {
+              "is_error": false,
+              "result": "Hello world.",
+              "stop_reason": "end_turn",
+              "num_turns": 1
+            }
+          }
+        ],
+        "note": "one assistant record per content block, in block order; no record per delta",
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "variant": "tool-then-text",
+      "argv": [
+        "-p",
+        "Run the marker command.",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "runs": [
+        "sj-tool-text-2",
+        "sj-tool-text-3"
+      ],
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": [
+          "--reply",
+          "Done.",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "tool_echo.sse"
+        ]
+      },
+      "expected": {
+        "records": [
+          {
+            "record": "system/init",
+            "template": "as in print/stream-json-two-deltas.json"
+          },
+          {
+            "record": "assistant",
+            "message": "msg_c05w3_tool_echo with one tool_use block {id toolu_c05w3_000002, name Bash, input as streamed}, stop_reason null"
+          },
+          {
+            "record": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "tool_use_id": "toolu_c05w3_000002",
+                  "type": "tool_result",
+                  "content": "c05w3-marker",
+                  "is_error": false
+                }
+              ]
+            },
+            "fields": {
+              "tool_use_result": {
+                "stdout": "c05w3-marker",
+                "stderr": "",
+                "interrupted": false,
+                "isImage": false,
+                "noOutputExpected": false
+              },
+              "tool_result_meta": [
+                {
+                  "id": "toolu_c05w3_000002",
+                  "permission_decision": {
+                    "decision": "accept",
+                    "source": "user_permanent",
+                    "reason_type": "rule"
+                  }
+                }
+              ]
+            },
+            "note": "the tool_result's keys come in the order tool_use_id, type, content, is_error"
+          },
+          {
+            "record": "assistant",
+            "message": "msg_mock_000002 with content [{type text, text 'Done.'}]"
+          },
+          {
+            "record": "result/success",
+            "fields": {
+              "is_error": false,
+              "result": "Done.",
+              "stop_reason": "end_turn",
+              "num_turns": 2
+            },
+            "note": "usage adds both requests: input_tokens 24, output_tokens 25"
+          }
+        ],
+        "providerRequests": "two: the tool request, then the follow-up whose last user message is the tool_result 'c05w3-marker'",
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "normalizations": [
+    "Records are compared as JSON values; session_id, uuid, timestamp, written_at, duration_ms, duration_api_ms, request_id, thinking_duration_ms and the timing fields of result/success (ttft_ms, ttft_stream_ms, time_to_request_ms, first_content_frame_ms) are not compared."
+  ],
+  "coverage": "Each variant ran twice in separate fresh profiles (runs sj-thinking-3 and sj-thinking-4; runs sj-tool-text-2 and sj-tool-text-3) and agreed on every record except the fields above. Not covered: --include-partial-messages with these blocks, redacted thinking, a failing tool and several tool calls in one message."
+}

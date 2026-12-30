@@ -1,0 +1,523 @@
+{
+  "case": "kill-agents-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "486952bc-9de7-4f33-87ab-f906d5a73291",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost with WT_SESSION set, fullscreen",
+  "comparator": "Reference build 2.1.337 (SHA-256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Stock f02-60 harness on the host, fresh profile and trusted workspace per launch, onboarding complete. Manual mode, theme auto, disableAutoMode disable.",
+    "Loopback mock Provider, target Model claude-opus-5-5, fallback ok. The agent and main conversation share the reply queue. Shell cases allow Bash(*) and use the harness Python.",
+    "Wait for the composer and pause 1500 ms. After submitting a prompt wait for the launch reply and pause 1500 ms. Each chord uses separate key writes with a 200 ms sleep between steps. Steps also wait for quiet output.",
+    "Wait 300 ms and take a snapshot after each chord. For agent and shell, wait another 2300 then 800 ms after the first snapshot before the late chord. For finish, wait for SHELL_DONE before repeating. The final snapshot follows another 1800 ms.",
+    "sentAtMs is the input write time and atMs is the screen time since launch. Rows are zero-based. Only relevant rows are kept. Leading spaces use {padToN} and the wall clock uses {time}.",
+    "Ctrl+C twice to exit. Shell run 1 reached the exit dialog and the harness ended the launch. Run 2 adds Enter there. Both showed the same shell count and no-agent notice on every chord."
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "cases": {
+    "none": {
+      "run": 1,
+      "argv": [
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "queue": [],
+      "steps": [
+        {
+          "after": "empty-x",
+          "keys": [
+            "Ctrl+X"
+          ],
+          "sentAtMs": 4230,
+          "atMs": 4701
+        },
+        {
+          "after": "empty-k",
+          "keys": [
+            "Ctrl+K"
+          ],
+          "sentAtMs": 4907,
+          "atMs": 5376,
+          "rows": {
+            "35": "{padTo90}No background agents running",
+            "37": "❯"
+          }
+        },
+        {
+          "after": "exit-1",
+          "keys": [
+            "Ctrl+C"
+          ],
+          "sentAtMs": 6102,
+          "atMs": 6572
+        },
+        {
+          "after": "exit-2",
+          "keys": [
+            "Ctrl+C"
+          ],
+          "sentAtMs": 6574,
+          "atMs": 7063
+        }
+      ],
+      "exitCode": 0
+    },
+    "agent": {
+      "run": 1,
+      "argv": [
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "default"
+      ],
+      "queue": [
+        {
+          "tool": "Agent",
+          "input": {
+            "description": "BG task",
+            "prompt": "Say BG_ALPHA.",
+            "subagent_type": "general-purpose",
+            "run_in_background": true
+          }
+        },
+        "BG_LAUNCHED",
+        {
+          "delayMs": 30000,
+          "text": "BG_ALPHA done"
+        },
+        "BG_NOTIF_DONE"
+      ],
+      "steps": [
+        {
+          "after": "type-running",
+          "text": "Run background agent.",
+          "sentAtMs": 3402,
+          "atMs": 3826
+        },
+        {
+          "after": "submit-running",
+          "keys": [
+            "Enter"
+          ],
+          "sentAtMs": 3828,
+          "atMs": 4521
+        },
+        {
+          "after": "running",
+          "atMs": 6850,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "32": "{padTo100}◐ medium · /effort",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        2s"
+          }
+        },
+        {
+          "after": "first-x",
+          "keys": [
+            "Ctrl+X"
+          ],
+          "sentAtMs": 6852,
+          "atMs": 7467
+        },
+        {
+          "after": "first-k",
+          "keys": [
+            "Ctrl+K"
+          ],
+          "sentAtMs": 7685,
+          "atMs": 8463,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "32": "{padTo67}Press ctrl+x ctrl+k again to stop background agents",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        4s"
+          }
+        },
+        {
+          "after": "expired",
+          "atMs": 12569,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "32": "{padTo100}◐ medium · /effort",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                        8s"
+          }
+        },
+        {
+          "after": "late-x",
+          "keys": [
+            "Ctrl+X"
+          ],
+          "sentAtMs": 12571,
+          "atMs": 13467
+        },
+        {
+          "after": "late-k",
+          "keys": [
+            "Ctrl+K"
+          ],
+          "sentAtMs": 13672,
+          "atMs": 14463,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "32": "{padTo67}Press ctrl+x ctrl+k again to stop background agents",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                                       10s"
+          }
+        },
+        {
+          "after": "confirm-x",
+          "keys": [
+            "Ctrl+X"
+          ],
+          "sentAtMs": 15476,
+          "atMs": 15997
+        },
+        {
+          "after": "confirm-k",
+          "keys": [
+            "Ctrl+K"
+          ],
+          "sentAtMs": 16205,
+          "atMs": 16803,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "∷ Background agents stopped",
+            "17": "❯ Background agent \"BG task\" was stopped by the user.",
+            "19": "● BG_NOTIF_DONE",
+            "32": "{padTo100}◐ medium · /effort",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to resume subagent",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                             stopped · 12s"
+          }
+        },
+        {
+          "after": "final",
+          "atMs": 19344,
+          "rows": {
+            "13": "✻ Waiting for 1 background agent to finish",
+            "15": "∷ Background agents stopped",
+            "17": "❯ Background agent \"BG task\" was stopped by the user.",
+            "19": "● BG_NOTIF_DONE",
+            "32": "{padTo100}◐ medium · /effort",
+            "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to resume subagent",
+            "38": "  ● main",
+            "39": "  ◯ general-purpose  BG task                                                                             stopped · 12s"
+          }
+        },
+        {
+          "after": "exit-1",
+          "keys": [
+            "Ctrl+C"
+          ],
+          "sentAtMs": 19346,
+          "atMs": 19830
+        },
+        {
+          "after": "exit-2",
+          "keys": [
+            "Ctrl+C"
+          ],
+          "sentAtMs": 19832,
+          "atMs": 20299
+        }
+      ],
+      "exitCode": 0
+    },
+    "shell": {
+      "run": 2,
+      "argv": [
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "queue": [
+        {
+          "tool": "Bash",
+          "input": {
+            "command": "\"{python}\" -I -c \"import time; time.sleep(40)\"",
+            "description": "Sleep 40 seconds in background",
+            "run_in_background": true
+          }
+        },
+        "BG-DONE",
+        "SHELL_DONE"
+      ],
+      "steps": [
+        {
+          "after": "type-running",
+          "text": "Start a background sleep.",
+          "sentAtMs": 4113,
+          "atMs": 4599
+        },
+        {
+          "after": "submit-running",
+          "keys": [
+            "Enter"
+          ],
+          "sentAtMs": 4601,
+          "atMs": 6191
+        },
+        {
+          "after": "running",
+          "atMs": 8527,
+          "rows": {
+            "12": "✻ Cooked for 1s · done {time} · 1 shell still running",
+            "35": "{padTo100}◐ medium · /effort",
+            "39": "  ⏸ manual mode on · 1 shell · ← for agents · ↓ to manage"
+          }
+        },
+        {
+          "after": "first-x",
+          "keys": [
+            "Ctrl+X"
+          ],
+          "sentAtMs": 8529,
+          "atMs": 9014
+        },
+        {
+          "after": "first-k",
+          "keys": [
+            "Ctrl+K"
+          ],
+          "sentAtMs": 9220,
+          "atMs": 9693,
+          "rows": {
+            "12": "✻ Cooked for 1s · done {time} · 1 shell still running",
+            "35": "{padTo90}No background agents running",
+            "39": "  ⏸ manual mode on · 1 shell · ← for agents · ↓ to manage"
+          }
+        },
+        {
+          "after": "expired",
+          "atMs": 13513,
+          "rows": {
+            "12": "✻ Cooked for 1s · done {time} · 1 shell still running",
+            "35": "{padTo100}◐ medium · /effort",
+            "39": "  ⏸ manual mode on · 1 shell · ↓ to manage"
+          }
+        },
+        {
+          "after": "late-x",
+          "keys": [
+            "Ctrl+X"
+          ],
+          "sentAtMs": 13515,
+          "atMs": 13986
+        },
+        {
+          "after": "late-k",
+          "keys": [
+            "Ctrl+K"
+          ],
+          "sentAtMs": 14193,
+          "atMs": 14663,
+          "rows": {
+            "12": "✻ Cooked for 1s · done {time} · 1 shell still running",
+            "35": "{padTo90}No background agents running",
+            "39": "  ⏸ manual mode on · 1 shell · ↓ to manage"
+          }
+        },
+        {
+          "after": "confirm-x",
+          "keys": [
+            "Ctrl+X"
+          ],
+          "sentAtMs": 15391,
+          "atMs": 15862
+        },
+        {
+          "after": "confirm-k",
+          "keys": [
+            "Ctrl+K"
+          ],
+          "sentAtMs": 16070,
+          "atMs": 16541,
+          "rows": {
+            "12": "✻ Cooked for 1s · done {time} · 1 shell still running",
+            "35": "{padTo90}No background agents running",
+            "39": "  ⏸ manual mode on · 1 shell · ↓ to manage"
+          }
+        },
+        {
+          "after": "final",
+          "atMs": 19108,
+          "rows": {
+            "12": "✻ Cooked for 1s · done {time} · 1 shell still running",
+            "35": "{padTo100}◐ medium · /effort",
+            "39": "  ⏸ manual mode on · 1 shell · ↓ to manage"
+          }
+        },
+        {
+          "after": "exit-1",
+          "keys": [
+            "Ctrl+C"
+          ],
+          "sentAtMs": 19110,
+          "atMs": 19686
+        },
+        {
+          "after": "exit-2",
+          "keys": [
+            "Ctrl+C"
+          ],
+          "sentAtMs": 19689,
+          "atMs": 20180,
+          "rows": {
+            "31": "  The following will stop when you exit:",
+            "33": "  shell · Sleep 40 seconds in background",
+            "35": "  ❯ 1. Exit and stop tasks",
+            "36": "    2. Move to background and exit",
+            "37": "    3. Stay",
+            "39": "  Enter to confirm · Esc to cancel"
+          }
+        },
+        {
+          "after": "exit-confirm",
+          "keys": [
+            "Enter"
+          ],
+          "sentAtMs": 20182,
+          "atMs": 20684
+        }
+      ],
+      "exitCode": 0
+    },
+    "finish": {
+      "run": 1,
+      "argv": [
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "queue": [
+        {
+          "tool": "Bash",
+          "input": {
+            "command": "\"{python}\" -I -c \"import time; time.sleep(4)\"",
+            "description": "Sleep 4 seconds in background",
+            "run_in_background": true
+          }
+        },
+        "BG-DONE",
+        "SHELL_DONE"
+      ],
+      "steps": [
+        {
+          "after": "type-running",
+          "text": "Start a background sleep.",
+          "sentAtMs": 3977,
+          "atMs": 4402
+        },
+        {
+          "after": "submit-running",
+          "keys": [
+            "Enter"
+          ],
+          "sentAtMs": 4404,
+          "atMs": 5740
+        },
+        {
+          "after": "running",
+          "atMs": 8075,
+          "rows": {
+            "12": "✻ Cooked for 0s · done {time} · 1 shell still running",
+            "35": "{padTo100}◐ medium · /effort",
+            "39": "  ⏸ manual mode on · 1 shell · ← for agents · ↓ to manage"
+          }
+        },
+        {
+          "after": "first-x",
+          "keys": [
+            "Ctrl+X"
+          ],
+          "sentAtMs": 8076,
+          "atMs": 8547
+        },
+        {
+          "after": "first-k",
+          "keys": [
+            "Ctrl+K"
+          ],
+          "sentAtMs": 8753,
+          "atMs": 9227,
+          "rows": {
+            "12": "✻ Cooked for 0s · done {time} · 1 shell still running",
+            "35": "{padTo90}No background agents running",
+            "39": "  ⏸ manual mode on · 1 shell · ← for agents · ↓ to manage"
+          }
+        },
+        {
+          "after": "completed",
+          "atMs": 10365,
+          "rows": {
+            "12": "✻ Cooked for 0s · done {time}",
+            "14": "● Background command \"Sleep 4 seconds in background\" completed (exit code 0)",
+            "16": "● SHELL_DONE",
+            "35": "{padTo90}No background agents running",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          }
+        },
+        {
+          "after": "after-end-x",
+          "keys": [
+            "Ctrl+X"
+          ],
+          "sentAtMs": 10366,
+          "atMs": 11167
+        },
+        {
+          "after": "after-end-k",
+          "keys": [
+            "Ctrl+K"
+          ],
+          "sentAtMs": 11373,
+          "atMs": 11844,
+          "rows": {
+            "12": "✻ Cooked for 0s · done {time}",
+            "14": "● Background command \"Sleep 4 seconds in background\" completed (exit code 0)",
+            "16": "● SHELL_DONE",
+            "35": "{padTo90}No background agents running",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "after": "final",
+          "atMs": 14384,
+          "rows": {
+            "12": "✻ Cooked for 0s · done {time}",
+            "14": "● Background command \"Sleep 4 seconds in background\" completed (exit code 0)",
+            "16": "● SHELL_DONE",
+            "35": "{padTo100}◐ medium · /effort",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        },
+        {
+          "after": "exit-1",
+          "keys": [
+            "Ctrl+C"
+          ],
+          "sentAtMs": 14386,
+          "atMs": 14857
+        },
+        {
+          "after": "exit-2",
+          "keys": [
+            "Ctrl+C"
+          ],
+          "sentAtMs": 14860,
+          "atMs": 15344
+        }
+      ],
+      "exitCode": 0
+    }
+  },
+  "coverage": "Single held agent, single running shell, a shell finishing between presses and no work. Only the agent showed the confirmation. The compact hint (chunk-7efwbsvy.js kill-agents-confirm) and exact inclusive 3000 ms boundary (Prt) are source-only. No classic, narrow, mixed or multiple Task case, or agent finishing between presses."
+}

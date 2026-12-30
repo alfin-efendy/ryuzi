@@ -1,0 +1,546 @@
+{
+  "case": "permissions-panel-navigation-120x40",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "522d43bd-8e87-4373-8572-a13a3ec9bd4a",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost (ConPTY), 120 columns x 40 rows",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "summary": "With no Auto mode tab, /permissions opens on Allow. Right and Tab carry list focus to a new tab. Clearing an unmatched Deny search selects Add a new rule… again. A project Bash deny also lists PowerShell. The Allow list orders six Read rules differently from the user file.",
+  "conditions": [
+    "Measured inside a command sandbox. Each launch has a fresh root with an onboarded profile, a trusted workspace {workspace}, separate temporary files and an approved dummy key. The profile's .claude.json backup has hasCompletedOnboarding true, lastOnboardingVersion 2.1.337 and hasTrustDialogAccepted true for the workspace.",
+    "HOME and USERPROFILE are {home}. The root holds profile, ws, AppData and temp. The user file is {profile}\\settings.json, project is {workspace}\\.claude\\settings.json and local is {workspace}\\.claude\\settings.local.json. A null seed means the file is absent.",
+    "No inherited environment. PATH contains System32, Windows, Wbem and WindowsPowerShell. WT_SESSION is set. NO_COLOR, DISABLE_TELEMETRY, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, DISABLE_AUTOUPDATER and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL are 1. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND names a stub.",
+    "HTTP_PROXY and HTTPS_PROXY point to a dead loopback proxy. NO_PROXY=127.0.0.1,localhost. The loopback mock answers title requests with ok. The queue is empty.",
+    "Wait for the composer, then 1500 ms before the start snapshot. Slash commands have a 500 ms wait before Enter. The final wait for exit is 20000 ms.",
+    "Each case supplies the three file seeds. Case argv replaces the launch arguments where given. The panel opens after Enter on /permissions. Each launch ends with two Ctrl+C inputs.",
+    "fixtures/authorization/turn-keys-120x40.json cases[10] (k-panel) steps[0].rows.31 supplies the five-tab row and steps[0].rows.33 the Allow description with 'Claude Code' for the product name. The panel frame is as in fixtures/settings/permissions-panel-120x40.json screens.allowTab, shifted with the tab row. Only changed rows, positions and selections are given here.",
+    "Wait 2000 ms after submitting /permissions. The no-auto cases wait 800 ms per navigation key except for 1000 ms on the first Right in run-1. Focus and search use 800 ms except 600 ms after /. Both deny cases use 600 ms except 800 ms on deny-list. Rule order uses 600 ms."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok"]
+  },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "seed": {
+    "note": "See cases[].seed for exact contents."
+  },
+  "screens": {
+    "footers": {
+      "tab": "fixtures/settings/permissions-panel-120x40.json screens.allowTab.rows.39",
+      "list": "fixtures/settings/permissions-panel-120x40.json screens.addInvalid.afterEsc.rows.39",
+      "search": "fixtures/settings/permissions-panel-flows-120x40.json screens.searchSlash.rows.39",
+      "empty": "fixtures/authorization/turn-keys-120x40.json cases[10] (k-panel) steps[1].rows.39"
+    },
+    "noAuto": {
+      "initialTab": {
+        "step": "initial-tab",
+        "cursor": "hidden",
+        "rows": {
+          "32": "  Claude Code won't ask before using allowed tools.",
+          "37": "    Read(ALLOW_MARKER)"
+        },
+        "inverse": [
+          [30, 33, 40]
+        ],
+        "note": "Allow. Use fixtures/authorization/turn-keys-120x40.json cases[10] (k-panel) steps[0].rows.31–37 one row higher, with ❯ on 36 and the seeded rule on 37. Footer tab."
+      },
+      "ask": {
+        "step": "right-1",
+        "cursor": "hidden",
+        "inverse": [
+          [31, 41, 46]
+        ],
+        "note": "Ask. As in fixtures/settings/permissions-panel-flows-120x40.json screens.askTab.rows except the tab row. Named allow in run-1."
+      },
+      "deny": {
+        "step": "right-2",
+        "cursor": "hidden",
+        "inverse": [
+          [31, 47, 53]
+        ],
+        "note": "Deny. As in fixtures/settings/permissions-panel-flows-120x40.json screens.denyTab.rows except the tab row."
+      },
+      "workspace": {
+        "step": "right-3",
+        "cursor": "hidden",
+        "inverse": [
+          [31, 54, 65]
+        ],
+        "note": "Workspace. Use fixtures/settings/permissions-panel-120x40.json screens.workspaceTab.rows.33–39 including the Started in row with the Windows path."
+      },
+      "recentlyBlocked": {
+        "step": "right-4",
+        "cursor": "hidden",
+        "inverse": [
+          [35, 14, 32]
+        ],
+        "note": "Recently blocked. Use fixtures/settings/permissions-panel-120x40.json screens.recentlyBlockedTab.rows.37 and 39."
+      },
+      "right5": "Same as initialTab. There was no Auto mode tab or mode notice at any step in either launch configuration.",
+      "backWrap": "Run-1 had right-6 (Ask) then Left to Allow. In run-2 Left from right-5 went to Recently blocked."
+    },
+    "focusAndSearch": {
+      "note": "The five-tab row is at the first inverse span. Each populated tab has its description on 32, the search field on 34 and Add a new rule… on 36. As in noAuto, Ask and Deny use their respective descriptions. The case's one rule per tab is on 37. activeRow marks ❯. Footer names refer to screens.footers.",
+      "run-1": {
+        "note": "Open matches run-2. Without Left, allow-right and allow-down show Ask with tab then list footer. ask-right and ask-first-rule show Deny with rows 36 then 37 marked. Tab reaches Workspace. Down, / and RULE_NO_MATCH leave Add directory… selected with the footer of fixtures/settings/permissions-panel-flows-120x40.json screens.workspaceAddFocused.rows.39. Escape closes the panel.",
+        "movements": [
+          {
+            "step": "allow-right",
+            "inverse": [
+              [30, 41, 46]
+            ],
+            "activeRow": 36
+          },
+          {
+            "step": "allow-down",
+            "inverse": [
+              [30, 41, 46]
+            ],
+            "activeRow": 36
+          },
+          {
+            "step": "ask-right",
+            "inverse": [
+              [30, 47, 53]
+            ],
+            "activeRow": 36
+          },
+          {
+            "step": "ask-first-rule",
+            "inverse": [
+              [30, 47, 53]
+            ],
+            "activeRow": 37
+          },
+          {
+            "step": "deny-tab",
+            "inverse": [
+              [31, 54, 65]
+            ],
+            "activeRow": 37
+          },
+          {
+            "step": "deny-first-rule",
+            "inverse": [
+              [31, 54, 65]
+            ],
+            "activeRow": 37
+          },
+          {
+            "step": "search-slash",
+            "inverse": [
+              [31, 54, 65]
+            ],
+            "activeRow": 37
+          },
+          {
+            "step": "empty-search",
+            "inverse": [
+              [31, 54, 65]
+            ],
+            "activeRow": 37
+          }
+        ]
+      },
+      "run-2": {
+        "open": "As noAuto.initialTab with Read(ALLOW_ROW). Left (to-recent) shows noAuto.recentlyBlocked. Right returns to Allow without a search caret.",
+        "movements": [
+          {
+            "step": "allow-right",
+            "inverse": [
+              [30, 33, 40]
+            ],
+            "activeRow": 36,
+            "footer": "tab"
+          },
+          {
+            "step": "allow-down",
+            "inverse": [
+              [30, 33, 40]
+            ],
+            "activeRow": 36,
+            "footer": "list"
+          },
+          {
+            "step": "ask-right",
+            "inverse": [
+              [30, 41, 46]
+            ],
+            "activeRow": 36,
+            "footer": "list"
+          },
+          {
+            "step": "ask-first-rule",
+            "inverse": [
+              [30, 41, 46]
+            ],
+            "activeRow": 37,
+            "footer": "list"
+          },
+          {
+            "step": "deny-tab",
+            "inverse": [
+              [30, 47, 53]
+            ],
+            "activeRow": 36,
+            "footer": "list"
+          },
+          {
+            "step": "deny-first-rule",
+            "inverse": [
+              [30, 47, 53]
+            ],
+            "activeRow": 37,
+            "footer": "list"
+          },
+          {
+            "step": "search-slash",
+            "inverse": [
+              [30, 47, 53],
+              [34, 4, 5]
+            ],
+            "activeRow": 37,
+            "footer": "search"
+          }
+        ],
+        "askFirstRule": {
+          "step": "ask-first-rule",
+          "cursor": "hidden",
+          "rows": {
+            "37": "  ❯ Read(ASK_ROW)"
+          },
+          "inverse": [
+            [30, 41, 46]
+          ],
+          "note": "Tab then resets the marker to row 36 on Deny, keeping list focus."
+        },
+        "searchSlash": {
+          "step": "search-slash",
+          "cursor": "hidden",
+          "rows": {
+            "37": "  ❯ Read(DENY_ROW)"
+          },
+          "inverse": [
+            [30, 47, 53],
+            [34, 4, 5]
+          ],
+          "note": "The same rule stays marked as at deny-first-rule. The second inverse span is the t of the search placeholder."
+        },
+        "emptySearch": {
+          "step": "empty-search",
+          "cursor": "hidden",
+          "rows": {
+            "35": "  ⌕ RULE_NO_MATCH",
+            "37": "  No rules match \"RULE_NO_MATCH\""
+          },
+          "inverse": [
+            [31, 47, 53],
+            [35, 17, 18]
+          ],
+          "note": "Deny description on 33. No selection. The inverse blank follows the query. Footer empty. The layout follows fixtures/authorization/turn-keys-120x40.json cases[10] (k-panel) steps[1].rows with Deny active and the new query."
+        },
+        "clearedSearch": {
+          "step": "cleared-search",
+          "cursor": "hidden",
+          "rows": {
+            "37": "    Read(DENY_ROW)"
+          },
+          "inverse": [
+            [30, 47, 53],
+            [34, 4, 5]
+          ],
+          "note": "The placeholder returns on 34 with its t inverse. Add a new rule… on 36 is marked. Footer search."
+        },
+        "esc": {
+          "step": "esc",
+          "cursor": "hidden",
+          "inverse": [
+            [30, 47, 53]
+          ],
+          "note": "Escape after cleared-search removes the inverse search caret. Add a new rule… stays marked and the list footer returns."
+        }
+      }
+    },
+    "projectBashDeny": {
+      "denyList": {
+        "step": "deny-list",
+        "cursor": "hidden",
+        "rows": {
+          "36": "    Bash(echo DENY_MARKER)"
+        },
+        "inverse": [
+          [29, 47, 53]
+        ],
+        "note": "The same Deny screen is tab-2 in run-1. Use fixtures/settings/permissions-panel-120x40.json screens.denyTab.rows.28, 30 and 32 shifted down three rows, then the Bash rule and row 37 PowerShell. Footer tab. No individual description or source row. The project-only case also shows PowerShell, contrary to fixtures/settings/permissions-panel-120x40.json screens.denyTab.note."
+      },
+      "run-1": "The third Right (deny-list) opens Workspace. Four Down inputs leave Add directory… marked, with the list footer of fixtures/settings/permissions-panel-flows-120x40.json screens.workspaceAddFocused.rows.39.",
+      "run-2": [
+        {
+          "step": "deny-focus",
+          "inverse": [
+            [29, 47, 53]
+          ],
+          "activeRow": 35,
+          "footer": "list"
+        },
+        {
+          "step": "deny-rule-1",
+          "inverse": [
+            [29, 47, 53]
+          ],
+          "activeRow": 36,
+          "footer": "list"
+        },
+        {
+          "step": "deny-rule-2",
+          "inverse": [
+            [29, 47, 53]
+          ],
+          "activeRow": 37,
+          "footer": "list"
+        },
+        {
+          "step": "deny-rule-3",
+          "inverse": [
+            [29, 47, 53]
+          ],
+          "activeRow": 35,
+          "footer": "list"
+        }
+      ],
+      "denyRule1": {
+        "step": "deny-rule-1",
+        "cursor": "hidden",
+        "rows": {
+          "36": "  ❯ Bash(echo DENY_MARKER)"
+        },
+        "inverse": [
+          [29, 47, 53]
+        ],
+        "note": "Bash is selected."
+      },
+      "denyRule2": {
+        "step": "deny-rule-2",
+        "cursor": "hidden",
+        "rows": {
+          "37": "  ❯ PowerShell"
+        },
+        "inverse": [
+          [29, 47, 53]
+        ],
+        "note": "The next Down wraps to Add a new rule… on 35."
+      }
+    },
+    "ruleOrder": {
+      "initial": {
+        "step": "rule-order",
+        "cursor": "hidden",
+        "rows": {
+          "32": "    Read(SORT_a)",
+          "33": "    Read(SORT_z)",
+          "34": "    Read(SORT_Z)",
+          "35": "    Read(SORT-A)",
+          "36": "    Read(SORT-a)",
+          "37": "    Read(SORT.A)"
+        },
+        "inverse": [
+          [25, 33, 40]
+        ],
+        "note": "Allow. The search placeholder is on 29 and Add a new rule… is marked on 31. No source row. Footer tab."
+      },
+      "down": [
+        {
+          "step": "rule-order-0",
+          "inverse": [
+            [25, 33, 40]
+          ],
+          "activeRow": 31,
+          "footer": "list"
+        },
+        {
+          "step": "rule-order-1",
+          "inverse": [
+            [25, 33, 40]
+          ],
+          "activeRow": 32,
+          "footer": "list"
+        },
+        {
+          "step": "rule-order-2",
+          "inverse": [
+            [25, 33, 40]
+          ],
+          "activeRow": 33,
+          "footer": "list"
+        },
+        {
+          "step": "rule-order-3",
+          "inverse": [
+            [25, 33, 40]
+          ],
+          "activeRow": 34,
+          "footer": "list"
+        },
+        {
+          "step": "rule-order-4",
+          "inverse": [
+            [25, 33, 40]
+          ],
+          "activeRow": 35,
+          "footer": "list"
+        },
+        {
+          "step": "rule-order-5",
+          "inverse": [
+            [25, 33, 40]
+          ],
+          "activeRow": 36,
+          "footer": "list"
+        },
+        {
+          "step": "rule-order-6",
+          "inverse": [
+            [25, 33, 40]
+          ],
+          "activeRow": 37,
+          "footer": "list"
+        },
+        {
+          "step": "rule-order-7",
+          "inverse": [
+            [25, 33, 40]
+          ],
+          "activeRow": 31,
+          "footer": "list"
+        }
+      ]
+    }
+  },
+  "cases": [
+    {
+      "group": "permissions-no-auto",
+      "name": "no-auto-disabled",
+      "probeRootLength": 66,
+      "seed": {
+        "user": "{\r\n  \"theme\": \"auto\",\r\n  \"disableAutoMode\": \"disable\",\r\n  \"permissions\": {\r\n    \"allow\": [\r\n      \"Read(ALLOW_MARKER)\"\r\n    ]\r\n  }\r\n}",
+        "project": null,
+        "local": null
+      },
+      "steps": {
+        "run-1": "type '/permissions', Enter, Right, Right, Right, Right, Right, Right, Left, Escape, Ctrl+C, Ctrl+C",
+        "run-2": "type '/permissions', Enter, Right, Right, Right, Right, Right, Left, Escape, Ctrl+C, Ctrl+C"
+      },
+      "writes": {},
+      "result": "Both runs open on Allow. Follow screens.noAuto, including the extra Right in run-1."
+    },
+    {
+      "group": "permissions-no-auto",
+      "name": "no-auto-haiku",
+      "probeRootLength": 63,
+      "seed": {
+        "user": "{\r\n  \"theme\": \"auto\",\r\n  \"permissions\": {\r\n    \"allow\": [\r\n      \"Read(ALLOW_MARKER)\"\r\n    ]\r\n  }\r\n}",
+        "project": null,
+        "local": null
+      },
+      "argv": ["--model", "claude-haiku-4-5"],
+      "steps": {
+        "run-1": "type '/permissions', Enter, Right, Right, Right, Right, Right, Right, Left, Escape, Ctrl+C, Ctrl+C",
+        "run-2": "type '/permissions', Enter, Right, Right, Right, Right, Right, Left, Escape, Ctrl+C, Ctrl+C"
+      },
+      "writes": {},
+      "result": "Same panel sequence as no-auto-disabled, with disableAutoMode omitted."
+    },
+    {
+      "group": "permissions-focus-and-search",
+      "name": "focus-and-search",
+      "probeRootLength": 66,
+      "seed": {
+        "user": "{\r\n  \"theme\": \"auto\",\r\n  \"disableAutoMode\": \"disable\",\r\n  \"permissions\": {\r\n    \"allow\": [\r\n      \"Read(ALLOW_ROW)\"\r\n    ],\r\n    \"ask\": [\r\n      \"Read(ASK_ROW)\"\r\n    ],\r\n    \"deny\": [\r\n      \"Read(DENY_ROW)\"\r\n    ]\r\n  }\r\n}",
+        "project": null,
+        "local": null
+      },
+      "steps": {
+        "run-1": "type '/permissions', Enter, Right, Down, Right, Down, Tab, Down, /, type 'RULE_NO_MATCH', Escape, Escape, Ctrl+C, Ctrl+C",
+        "run-2": "type '/permissions', Enter, Left, Right, Down, Right, Down, Tab, Down, /, type 'RULE_NO_MATCH', Escape, Escape, Ctrl+C, Ctrl+C"
+      },
+      "writes": {},
+      "result": "Both open on Allow. Run-1 goes directly to Ask. Only run-2 visits Recently blocked and searches Deny. See screens.focusAndSearch."
+    },
+    {
+      "group": "permissions-project-bash-deny",
+      "name": "project-bash-deny-file",
+      "probeRootLength": 72,
+      "seed": {
+        "user": "{\r\n  \"theme\": \"auto\",\r\n  \"disableAutoMode\": \"disable\"\r\n}",
+        "project": "{\n  \"permissions\": {\n    \"deny\": [\n      \"Bash(echo DENY_MARKER)\"\n    ]\n  }\n}",
+        "local": null
+      },
+      "steps": {
+        "run-1": "type '/permissions', Enter, Right, Right, Right, Down, Down, Down, Down, Escape, Ctrl+C, Ctrl+C",
+        "run-2": "type '/permissions', Enter, Right, Right, Down, Down, Down, Down, Escape, Ctrl+C, Ctrl+C"
+      },
+      "writes": {},
+      "result": "Both show the Bash rule and PowerShell at the second Right. Only run-2 moves through Deny. Project has only permissions with only deny."
+    },
+    {
+      "group": "permissions-project-bash-deny",
+      "name": "project-bash-deny-cli",
+      "probeRootLength": 71,
+      "seed": {
+        "user": "{\r\n  \"theme\": \"auto\",\r\n  \"disableAutoMode\": \"disable\"\r\n}",
+        "project": null,
+        "local": null
+      },
+      "argv": ["--model", "claude-opus-5-5", "--disallowedTools", "Bash(echo DENY_MARKER)"],
+      "steps": {
+        "run-1": "type '/permissions', Enter, Right, Right, Right, Down, Down, Down, Down, Escape, Ctrl+C, Ctrl+C",
+        "run-2": "type '/permissions', Enter, Right, Right, Down, Down, Down, Down, Escape, Ctrl+C, Ctrl+C"
+      },
+      "writes": {},
+      "result": "For the Deny list see fixtures/settings/permissions-panel-120x40.json $.cases[4].result with DENY_MARKER in place of cli-deny. Down follows screens.projectBashDeny for each run."
+    },
+    {
+      "group": "permissions-rule-order",
+      "name": "rule-order",
+      "probeRootLength": 60,
+      "seed": {
+        "user": "{\r\n  \"theme\": \"auto\",\r\n  \"disableAutoMode\": \"disable\",\r\n  \"permissions\": {\r\n    \"allow\": [\r\n      \"Read(SORT_z)\",\r\n      \"Read(SORT-A)\",\r\n      \"Read(SORT_a)\",\r\n      \"Read(SORT_Z)\",\r\n      \"Read(SORT.A)\",\r\n      \"Read(SORT-a)\"\r\n    ]\r\n  }\r\n}",
+        "project": null,
+        "local": null
+      },
+      "steps": "type '/permissions', Enter, Down, Down, Down, Down, Down, Down, Down, Down, Escape, Ctrl+C, Ctrl+C",
+      "writes": {},
+      "result": "The displayed order in screens.ruleOrder differs from the user file. The file keeps the seeded array order."
+    }
+  ],
+  "expected": {
+    "providerRequests": "none",
+    "exitCode": "0 except focus-and-search run-2, where the exit wait expired and the harness terminated the process.",
+    "files": "All three settings paths match cases[].seed after each run, including absence and key order."
+  },
+  "negativePath": "The unmatched Deny query empties the list. Escape clears the query and resets selection.",
+  "identity": {
+    "undecided": {
+      "settingsPaths": "The project and local paths use .claude and the profile uses CLAUDE_CONFIG_DIR.",
+      "productName": "The Allow description uses 'Claude Code' in place of the product placeholder in fixtures/authorization/turn-keys-120x40.json cases[10] (k-panel) steps[0].rows.33. Ask, Deny and Workspace also name Claude Code in their referenced descriptions."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE, also the run root. {workspace} and {profile} are the ws and profile directories under the run root. {dummyKey} replaces the credential and {mockPort} the loopback mock port.",
+    "Rows and columns count from zero. Each inverse span gives row, first column and exclusive end column. The terminal cursor is separate. Trailing ASCII spaces are dropped. U+00A0 is written \\u00a0.",
+    "probeRootLength counts characters in {home}. activeRow gives the row of the selection marker, independent of inverse tab and caret spans."
+  ],
+  "coverage": "Two runs each of no-auto-disabled and no-auto-haiku agreed through five Rights. Two runs per deny source agreed through the second Right. Both focus-and-search runs agreed on opening Allow, with different navigation thereafter. In each pair the settings and zero requests agreed. Only run-2 of each pair used the final key sequence. The harness ended focus-and-search run-2 after the exit wait (code 49374). A normal exit is not covered for that sequence. One run of rule-order. The Deny list does not establish a source for PowerShell or whether a shell call would run."
+}

@@ -1,0 +1,31 @@
+{
+  "case": "first-key-mode-rewrite-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "08447610-07ac-4665-9cc8-438d24119783",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the probe directories, environment and seeded onboarding of fixtures/terminal/lone-esc-hold-120x40.json: trusted workspace, no arguments, no connection opened (the loopback logger used as proxy and base URL logged none). The renderer is the default fullscreen one or the classic one (settings.json with \"tui\":\"default\")",
+    "four cases, two runs each in fresh profiles, holding the serial probe lock: firstkey-fs-late, firstkey-fs-early, firstkey-cl-late and firstkey-cl-early (r01 and r02 of evidenceId). Nothing is written to the pseudo console until the first key: 'a' typed 7.0 s ('late', 7030-7098 ms) or 2.0 s ('early', 2024-2033 ms) after the composer's first frame; 0.4 s; snapshot; Ctrl+C (1.2 s); Ctrl+C twice to exit"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "expected": {
+    "rule": "when input is read more than 5 s after the previous read, the comparator first writes its terminal input modes again, then handles the input. In the fullscreen renderer the rewrite is CSI ?2004h, CSI <u, CSI >5u, CSI >4;2m, CSI ?1000h, CSI ?1002h, CSI ?1003h and CSI ?1006h; in the classic renderer the first four only. It comes in the first output after the key, ahead of the key's echo. A first key within 5 s of start-up brings no rewrite",
+    "cases": {
+      "firstkey-fs-late": { "rewrite": ["?2004h", "<u", ">5u", ">4;2m", "?1000h", "?1002h", "?1003h", "?1006h"], "observed": "in the first output chunk, 0-1 ms after the key's write, which held only the rewrite; the echo followed; 2 of 2 runs" },
+      "firstkey-cl-late": { "rewrite": ["?2004h", "<u", ">5u", ">4;2m"], "observed": "in the first output chunk, 1 and 81 ms after the key's write, 2 of 2 runs; that chunk held only the rewrite, and the echo followed" },
+      "firstkey-fs-early": { "rewrite": [], "observed": "none of these sequences between 1 s after the first frame and the next write; the first output, 10 ms after the key, was an empty synchronized-update pair (CSI ?2026h CSI ?2026l)" },
+      "firstkey-cl-early": { "rewrite": [], "observed": "none; the first output, 10-12 ms after the key, was the same empty synchronized-update pair" }
+    },
+    "screen": "the rewrite changes nothing on the screen: the draft shows '❯ a' as in fixtures/terminal/composer-editing-120x40.json (row 37 fullscreen) and fixtures/terminal/composer-editing-classic-120x40.json, and every snapshot agreed between the runs",
+    "negativePath": "no rewrite sequence appeared between 1 s after the first frame and the key in any run, so the rewrite is not periodic while idle"
+  },
+  "staticReading": "the input reader keeps the time of its last read, set when the reader is created; on each readable event it calls the host's resume handler when more than 5000 ms have passed, which writes the terminal modes again, then updates the time and reads. Whether the terminal's replies to the start-up queries count as reads here was not traced, so the boundary relative to the first frame is open",
+  "normalizations": [
+    "Sequences are matched in the output chunks between the key's write and the next write; their order within the chunk is not compared. Times are on the harness clock, observed values with evidenceId, not compared."
+  ],
+  "coverage": "Two runs per case agreed. Not covered: keys between 2 s and 7 s after the first frame (the exact boundary relative to the screen), a gap of more than 5 s between two later keys (the same handler applies by reading), focus or resize events as the input, Windows Terminal. This settles the observation that an earlier ticket's exit-paths clearance takes from 2d8c94ed-f4f8-445c-b4d5-cdec42111118 for the classic renderer, and adds the fullscreen one."
+}

@@ -1,0 +1,185 @@
+{
+  "case": "composer-tasks-key-and-keybindings-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "f75f7927-9e5f-41e6-a869-336d666026e6",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set, using the alternate screen",
+  "conditions": [
+    "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5. One interactive launch per run with a fresh home, profile, temporary directory and trusted workspace {ws}. The default fullscreen renderer starts in manual mode.",
+    "The harness seeds {profile}\\.claude.json with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key approved in customApiKeyResponses and hasTrustDialogAccepted true for the workspace. {profile}\\settings.json contains {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The harness seeds {home}\\edit.py. The stand-in editor appends \" EDITED_PI\" to its last argument and logs that path in {home}\\edit.log.",
+    "The harness inherits no environment variables. HOME and USERPROFILE are {home}, APPDATA and LOCALAPPDATA are under {home}, TEMP and TMP are {home}\\temp, and CLAUDE_CONFIG_DIR is {profile}. PATH contains the Windows system directories and PowerShell. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND names an SSH stub.",
+    "DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1. EDITOR and VISUAL both run {python} -I {home}\\edit.py.",
+    "ANTHROPIC_API_KEY={dummyKey} and ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort} for the loopback mock Provider. HTTPS_PROXY and HTTP_PROXY point to the closed port at http://127.0.0.1:{proxyPort}. NO_PROXY=127.0.0.1,localhost.",
+    "The driver waits up to 90000 ms for the composer, sleeps 1500 ms and records the start snapshot. Text and keys use win32-input-mode records. The exit sequence is Ctrl+C twice, followed by a wait for exit of up to 20000 ms.",
+    "The case ran in a command sandbox.",
+    "In cx-tasks-key press Ctrl+T on the idle composer with no task list visible, wait 1500 ms and repeat. Type /keybindings and press Enter, then wait 4000 ms. The seeded profile has no keybindings.json."
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "expected": {
+    "steps": [
+      {
+        "after": "start",
+        "rows": {
+          "35": "{padTo100}◐ medium · /effort",
+          "36": "{ruleFullWidth}",
+          "37": "❯",
+          "38": "{ruleFullWidth}"
+        },
+        "drawnCursor": [37, 2],
+        "note": "Row 39 matches fixtures/terminal/model-origin-display.json $.cases[0].composer.rows[\"39\"]."
+      },
+      {
+        "after": "ctrl-t-1",
+        "rows": {
+          "35": "{padTo100}◐ medium · /effort",
+          "36": "{ruleFullWidth}",
+          "37": "❯",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+        },
+        "drawnCursor": [37, 2]
+      },
+      {
+        "after": "ctrl-t-2",
+        "rows": {
+          "35": "{padTo100}◐ medium · /effort",
+          "36": "{ruleFullWidth}",
+          "37": "❯",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+        },
+        "drawnCursor": [37, 2],
+        "note": "Both presses leave the displayed rows unchanged. No task list appears."
+      },
+      {
+        "after": "type-kb",
+        "rows": {
+          "35": "  ❯ /keybindings                Open your keyboard shortcuts file",
+          "37": "❯ /keybindings",
+          "39": "  ⏸ manual mode on"
+        },
+        "drawnCursor": [37, 14]
+      },
+      {
+        "after": "snap-kb",
+        "rows": {
+          "6": "❯ /keybindings",
+          "7": "  ⎿  Created {profile}\\keybindings.json with template.",
+          "8": "     Opened in your editor.",
+          "35": "",
+          "36": "{ruleFullWidth}",
+          "37": "❯",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏸ manual mode on · ? for shortcuts"
+        },
+        "drawnCursor": [37, 2]
+      }
+    ],
+    "requests": [],
+    "files": {
+      "history": {
+        "path": "{profile}\\history.jsonl",
+        "keys": ["display", "pastedContents", "timestamp", "project", "sessionId"],
+        "display": ["/keybindings"]
+      },
+      "{home}\\edit.log": ["{profile}\\keybindings.json"],
+      "{profile}\\keybindings.json": {
+        "bytes": 10190,
+        "keys": ["$schema", "$docs", "bindings"],
+        "endsWith": " EDITED_PI",
+        "note": "The keys belong to the template before the stand-in appended its marker after the final newline."
+      },
+      "sessionFile": {
+        "records": [
+          {
+            "type": "user",
+            "keys": [
+              "parentUuid",
+              "isSidechain",
+              "promptId",
+              "type",
+              "message",
+              "isMeta",
+              "rowSource",
+              "uuid",
+              "timestamp",
+              "userType",
+              "entrypoint",
+              "cwd",
+              "sessionId",
+              "version",
+              "gitBranch"
+            ],
+            "messageKeys": ["role", "content"],
+            "contentCharacters": 217
+          },
+          {
+            "type": "user",
+            "keys": [
+              "parentUuid",
+              "isSidechain",
+              "promptId",
+              "type",
+              "message",
+              "uuid",
+              "timestamp",
+              "rowSource",
+              "userType",
+              "entrypoint",
+              "cwd",
+              "sessionId",
+              "version",
+              "gitBranch"
+            ],
+            "message": {
+              "role": "user",
+              "content": "<command-name>/keybindings</command-name>\n            <command-message>keybindings</command-message>\n            <command-args></command-args>"
+            }
+          },
+          {
+            "type": "system",
+            "keys": [
+              "parentUuid",
+              "isSidechain",
+              "type",
+              "subtype",
+              "content",
+              "level",
+              "timestamp",
+              "uuid",
+              "isMeta",
+              "commandRun",
+              "userType",
+              "entrypoint",
+              "cwd",
+              "sessionId",
+              "version",
+              "gitBranch"
+            ],
+            "subtype": "local_command",
+            "content": "<local-command-stdout>Created {profile}\\keybindings.json with template. Opened in your editor.</local-command-stdout>"
+          }
+        ]
+      }
+    },
+    "afterExit": "The launch exited with code 0."
+  },
+  "identity": {
+    "undecided": {
+      "comparator": "Claude Code 2.1.337 is the captured product and version.",
+      "profile": "The seeded profile file is .claude.json. CLAUDE_CONFIG_DIR, CLAUDE_CODE_DISABLE_CLAUDE_MDS and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL name the comparator. ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL name its Provider.",
+      "model": "claude-opus-5-5 is the launch Model."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws directory and {profile} its profile directory. {python} is the absolute path to the stand-in interpreter. Paths use backslashes.",
+    "{dummyKey} stands for the offline API key, {mockPort} for the loopback Provider port and {proxyPort} for the unused proxy port. WT_SESSION is recorded only as set.",
+    "Only listed rows are compared. Rows and columns count from zero. The after field names the capture step. The drawnCursor pair gives the row and column of the inverse cell. Compare U+00A0 as a space and ignore trailing spaces. {ruleFullWidth} is 120 copies of ─. {padToN} pads with spaces to column N.",
+    "The editor log lists the file argument. The sessionFile records select the two user records and local_command system record in the project journal. The contentCharacters field counts Unicode code points in the omitted local command caveat."
+  ],
+  "coverage": "One run of cx-tasks-key. The two idle Ctrl+T presses agreed. The editor log and the appended marker identify the new profile file. No populated task list, existing keybindings file or real editor was measured. Image paste and history search were not measured."
+}

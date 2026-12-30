@@ -1,0 +1,157 @@
+{
+  "case": "descriptions-yaml-120x40",
+  "family": "F03",
+  "status": "characterized",
+  "evidenceId": "4317399f-1c9b-498e-a999-0a49319c8598",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set, alternate screen buffer",
+  "conditions": [
+    "Measured on 2026-12-15 inside a command sandbox. The run has its own home, profile, app data, temporary directory and trusted workspace {workspace}. The workspace holds the files in contributions.workspace before launch.",
+    "Comparator version 2.1.337 (SHA-256 prefix 22c67de30d21ccd5). The profile starts with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key approved and hasTrustDialogAccepted true for the workspace in .claude.json. User settings.json holds {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}.",
+    "No inherited environment. SystemDrive={systemDrive}, SystemRoot and windir are {systemRoot}, ComSpec={systemRoot}\\system32\\cmd.exe. PATH contains {systemRoot}\\system32, {systemRoot}, {systemRoot}\\System32\\Wbem and {systemRoot}\\System32\\WindowsPowerShell\\v1.0\\ in that order. PATHEXT=.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC.",
+    "OS=Windows_NT, PROCESSOR_ARCHITECTURE=AMD64, NUMBER_OF_PROCESSORS={processorCount}. HOME and USERPROFILE are {runDir}. HOMEDRIVE and HOMEPATH are its drive and path. APPDATA={runDir}\\AppData\\Roaming, LOCALAPPDATA={runDir}\\AppData\\Local, TEMP and TMP are {runDir}\\temp, CLAUDE_CONFIG_DIR={profileDir}.",
+    "DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, NO_COLOR=1, WT_SESSION={wtSession}.",
+    "GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND='{gitShell}' '{sshStub}'. HTTP_PROXY and HTTPS_PROXY point to the dead proxy at http://127.0.0.1:{proxyPort}, NO_PROXY=127.0.0.1,localhost.",
+    "ANTHROPIC_API_KEY={dummyKey}, ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}. The loopback mock had an empty reply queue and a fixed title reply of ok. No request reached it. Its command line was not captured.",
+    "Win32 input mode, one write per text input. The start snapshot follows a wait for the composer and a 1500 ms pause."
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "contributions": {
+    "workspace": {
+      ".claude/commands/probe-1-empty.md": "---\ndescription:\n---\nFRONT_BODY\n",
+      ".claude/commands/probe-2-dup.md": "---\ndescription: DUP_FIRST\ndescription: DUP_LAST\n---\nFRONT_BODY\n",
+      ".claude/commands/probe-3-comment.md": "---\n# COMMENT_LINE\ndescription: COMMENT_DESC # TRAILING_COMMENT\n---\nFRONT_BODY\n",
+      ".claude/commands/probe-4-fold.md": "---\ndescription: FOLD_FIRST\n  FOLD_NEXT\n---\nFRONT_BODY\n",
+      ".claude/agents/probe-1-empty.md": "---\nname: probe-1-empty\ndescription:\n---\nFRONT_BODY\n",
+      ".claude/agents/probe-2-dup.md": "---\nname: probe-2-dup\ndescription: DUP_FIRST\ndescription: DUP_LAST\n---\nFRONT_BODY\n",
+      ".claude/agents/probe-3-comment.md": "---\nname: probe-3-comment\n# COMMENT_LINE\ndescription: COMMENT_DESC # TRAILING_COMMENT\n---\nFRONT_BODY\n",
+      ".claude/agents/probe-4-fold.md": "---\nname: probe-4-fold\ndescription: FOLD_FIRST\n  FOLD_NEXT\n---\nFRONT_BODY\n"
+    }
+  },
+  "summary": "Empty, duplicate, commented and folded YAML descriptions in matching project commands and agents.",
+  "observed": {
+    "commands": "The explicit empty description on row 34 gives FRONT_BODY at column 32. For the case without front matter see fixtures/discovery/project-commands-120x40.json#/launches/0/steps/12/note. All four labels start at column 4 and descriptions at 32. The description lengths on rows 32–35 are 18, 30, 20 and 22.",
+    "agents": "With an explicit empty description, neither probe-1-empty nor FRONT_BODY appears in rows 31–35. For the missing description see fixtures/discovery/agent-mentions-120x40.json#/launches/0/steps/1/note. Rows 32–34 have agent names at column 6 and descriptions at 32 of lengths 8, 12 and 20. Rows 31 and 35 are file suggestions.",
+    "markers": "DUP_LAST is at row 32 column 32 in both lists. COMMENT_DESC is at column 32 on command row 35 and agent row 33. FOLD_FIRST and FOLD_NEXT start at columns 32 and 43 on command row 33 and agent row 34. Neither list shows DUP_FIRST, COMMENT_LINE or TRAILING_COMMENT.",
+    "exit": "The main screen was blank after exit, as in fixtures/discovery/agent-mentions-120x40.json#/launches/0/steps/8/mainScreenAfterExit.",
+    "files": "The seeded command and agent files were unchanged. The profile had no history.jsonl or project journal."
+  },
+  "launches": [
+    {
+      "name": "launch 1 – descriptions-yaml",
+      "startRows": {
+        "rowRange": [
+          4,
+          39
+        ],
+        "35": "{effort}",
+        "36": "{ruleFullWidth}",
+        "37": "{emptyDraft}",
+        "38": "{ruleFullWidth}",
+        "39": "{startFooter}"
+      },
+      "startDrawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "steps": [
+        {
+          "label": "command-yaml",
+          "input": {
+            "text": "/probe-",
+            "readAfterMs": 1500
+          },
+          "draft": "/probe-",
+          "selected": "/probe-2-dup",
+          "rowsChanged": {
+            "32": "  ❯ /probe-2-dup                DUP_LAST (project)",
+            "33": "    /probe-4-fold               FOLD_FIRST FOLD_NEXT (project)",
+            "34": "    /probe-1-empty              FRONT_BODY (project)",
+            "35": "    /probe-3-comment            COMMENT_DESC (project)",
+            "37": "❯ /probe-",
+            "39": "{draftFooter}"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 9
+          }
+        },
+        {
+          "label": "key-clear-cmd",
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "readAfterMs": 1000
+          }
+        },
+        {
+          "label": "agent-yaml",
+          "input": {
+            "text": "@probe-",
+            "readAfterMs": 1500
+          },
+          "draft": "@probe-",
+          "selected": null,
+          "rowsChanged": {
+            "31": "    + .claude\\agents\\probe-4-fold.md",
+            "32": "    * probe-2-dup (agent)       DUP_LAST",
+            "33": "    * probe-3-comment (agent)   COMMENT_DESC",
+            "34": "    * probe-4-fold (agent)      FOLD_FIRST FOLD_NEXT",
+            "35": "    + .claude\\agents\\probe-2-dup.md",
+            "37": "❯ @probe-"
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 9
+          }
+        },
+        {
+          "label": "key-clear-end",
+          "input": {
+            "keys": [
+              "Ctrl+C"
+            ],
+            "readAfterMs": 1000
+          }
+        },
+        {
+          "input": {
+            "keys": [
+              "Ctrl+C",
+              "Ctrl+C"
+            ]
+          }
+        }
+      ],
+      "files": {},
+      "timedFiles": [],
+      "timedTemp": [],
+      "historyAfterLaunch": null,
+      "mockRequests": [],
+      "proxyEvents": [],
+      "exitStatus": 0
+    }
+  ],
+  "normalizations": [
+    "{runDir} is the run directory, {profileDir} its profile subdirectory and {workspace} its ws subdirectory. These paths use backslashes.",
+    "{systemDrive} and {systemRoot} replace the Windows drive and directory. {processorCount} replaces the processor count. {gitShell} and {sshStub} replace the shell and SSH stub paths in GIT_SSH_COMMAND.",
+    "{dummyKey} replaces the API key, {wtSession} the WT_SESSION value, {mockPort} the loopback mock port and {proxyPort} the dead proxy port.",
+    "Rows, columns and character indices are zero-based. Cell ranges include both ends. startRows covers rows 4–39. Unlisted rows in that range are blank. rowsChanged lists changes since the preceding named snapshot, ignoring frames between snapshots. drawnCursor is the inverse cell. The prompt separator is U+00A0.",
+    "{effort}, {ruleFullWidth} and {startFooter} are respectively rows 35, 36 and 39 of fixtures/authorization/mode-cycle-no-auto-120x40.json#/steps/0/rows. {emptyDraft} is fixtures/discovery/unknown-command.json#/steps/1/rows/37.",
+    "{draftFooter} is fixtures/settings/detailed-view-draft-keys-120x40.json#/screens/normalDraft/rows/39.",
+    "readAfterMs gives the scripted pause before the snapshot or next input. Ctrl+C clears each draft. The last two presses exit.",
+    "The files field covers persistent changes relative to the seeded files, excluding .claude.json, its backups and the empty sessions directory.",
+    "timedFiles and timedTemp are empty because no timed filesystem changes were captured. proxyEvents lists proxy connections seen in the network samples. No endpoints were observed.",
+    "Project paths follow fixtures/discovery/project-commands-120x40.json#/normalizations/7 (ADR 0005). The profile file .claude.json follows ADR 0004. Comparator environment names are recorded as captured. Their equivalents remain undecided."
+  ],
+  "coverage": "One run of descriptions-yaml. Both drafts were read on the alternate screen. No independent repeat. Only the visible suggestion windows were measured. Entries beyond them and the internal YAML parsing steps are unverified. No step failed or process remained after exit."
+}

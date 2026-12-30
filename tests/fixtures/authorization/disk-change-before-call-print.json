@@ -1,0 +1,542 @@
+{
+  "case": "disk-change-before-call-print",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "983b30e8-b8e1-4171-b49a-f5714d2b9945",
+  "platform": "Windows",
+  "host": "none: print mode with captured stdout and stderr in a Windows console job",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Inside a command sandbox. Each case starts with a fresh home, profile, AppData, temporary directory and trusted workspace. The workspace entry sets hasTrustDialogAccepted to true. The .claude.json seed contains only projects. Standard input is empty.",
+    "Minimal Windows PATH without Git. A dead loopback proxy for HTTP_PROXY and HTTPS_PROXY, NO_PROXY=127.0.0.1,localhost, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1.",
+    "User settings are in {profile}\\settings.json. File names are workspace relative unless absolute.",
+    "Before launch, target.txt contains 'BEFORE_READ\\nTAIL\\n'.",
+    "The local helper watches for BEFORE_READ in the mock log. It finds the Read result in request 2 and rewrites the file during the 2000 ms hold on queue-2.sse.",
+    "For a write the helper sets mtime to the later of the write time and the prior mtime plus two seconds.",
+    "Replay uses provider.args on the loopback mock. Each case lists its replies in queue order under provider.scripts. The request number identifies the request each reply answers."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse",
+      "--queue-events",
+      "queue-3.sse"
+    ]
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "argv": [
+    "-p",
+    "FILE_CHECK",
+    "--output-format",
+    "json",
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "acceptEdits"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "c9-write-tail",
+      "argv": [
+        "-p",
+        "FILE_CHECK",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "acceptEdits"
+      ],
+      "userSettings": {
+        "disableAutoMode": "disable"
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c9_wt_r",
+            "tool": "Read",
+            "input": {
+              "file_path": "{ws}\\target.txt"
+            },
+            "messageId": "msg_toolu_c9_wt_r",
+            "request": 1
+          },
+          {
+            "id": "toolu_c9_wt_w",
+            "tool": "Write",
+            "input": {
+              "file_path": "{ws}\\target.txt",
+              "content": "AFTER_WRITE\n"
+            },
+            "messageId": "msg_toolu_c9_wt_w",
+            "request": 2,
+            "delayMs": 2000
+          },
+          {
+            "text": "BEFORE_CALL_DONE",
+            "messageId": "msg_toolu_c9_wt_done",
+            "request": 3
+          }
+        ]
+      },
+      "helper": {
+        "found_req": {
+          "seq": 2,
+          "tMs": 2524
+        },
+        "target": "{ws}\\target.txt",
+        "action": "write",
+        "before_bytes": "BEFORE_READ\nTAIL\n",
+        "beforeMtimeMs": -208,
+        "mutatedMs": 2559,
+        "after_bytes": "BEFORE_READ\nMUTATED_TAIL\n",
+        "afterMtimeMs": 2559
+      },
+      "expect": {
+        "providerRequests": 3,
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c9_wt_r",
+            "type": "tool_result",
+            "content": "1\tBEFORE_READ\n2\tTAIL\n3\t"
+          },
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/notebook-edit-print.json cases[2].expect.toolResults[2].content.",
+            "is_error": true,
+            "tool_use_id": "toolu_c9_wt_w"
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c9_wt_r": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          }
+        },
+        "transcript": {
+          "toolu_c9_wt_w": {
+            "toolResultFileRefusal": {
+              "reason": "changed_since_read"
+            }
+          }
+        },
+        "textLengths": {
+          "requests 1, 2, 3": {
+            "system": [
+              74,
+              62,
+              7121
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content in 2, 3": 9264
+          },
+          "request 2 messages[3].content[0].content": 23,
+          "request 3 messages[5].content[0].content": 147
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 3,
+          "result": "BEFORE_CALL_DONE",
+          "permission_denials": []
+        },
+        "filesAfterExit": {
+          "target.txt": "BEFORE_READ\nMUTATED_TAIL\n"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "c9-write-old",
+      "argv": [
+        "-p",
+        "FILE_CHECK",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "acceptEdits"
+      ],
+      "userSettings": {
+        "disableAutoMode": "disable"
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c9_wo_r",
+            "tool": "Read",
+            "input": {
+              "file_path": "{ws}\\target.txt"
+            },
+            "messageId": "msg_toolu_c9_wo_r",
+            "request": 1
+          },
+          {
+            "id": "toolu_c9_wo_w",
+            "tool": "Write",
+            "input": {
+              "file_path": "{ws}\\target.txt",
+              "content": "AFTER_WRITE\n"
+            },
+            "messageId": "msg_toolu_c9_wo_w",
+            "request": 2,
+            "delayMs": 2000
+          },
+          {
+            "text": "BEFORE_CALL_DONE",
+            "messageId": "msg_toolu_c9_wo_done",
+            "request": 3
+          }
+        ]
+      },
+      "helper": {
+        "found_req": {
+          "seq": 2,
+          "tMs": 2205
+        },
+        "target": "{ws}\\target.txt",
+        "action": "write",
+        "before_bytes": "BEFORE_READ\nTAIL\n",
+        "beforeMtimeMs": -216,
+        "mutatedMs": 2206,
+        "after_bytes": "MUTATED_OLD\nTAIL\n",
+        "afterMtimeMs": 2206
+      },
+      "expect": {
+        "providerRequests": 3,
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c9_wo_r",
+            "type": "tool_result",
+            "content": "1\tBEFORE_READ\n2\tTAIL\n3\t"
+          },
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/notebook-edit-print.json cases[2].expect.toolResults[2].content.",
+            "is_error": true,
+            "tool_use_id": "toolu_c9_wo_w"
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c9_wo_r": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          }
+        },
+        "transcript": {
+          "toolu_c9_wo_w": {
+            "toolResultFileRefusal": {
+              "reason": "changed_since_read"
+            }
+          }
+        },
+        "textLengths": {
+          "requests 1, 2, 3": {
+            "system": [
+              74,
+              62,
+              7119
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content in 2, 3": 9263
+          },
+          "request 2 messages[3].content[0].content": 23,
+          "request 3 messages[5].content[0].content": 147
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 3,
+          "result": "BEFORE_CALL_DONE",
+          "permission_denials": []
+        },
+        "filesAfterExit": {
+          "target.txt": "MUTATED_OLD\nTAIL\n"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "c9-edit-tail",
+      "argv": [
+        "-p",
+        "FILE_CHECK",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "acceptEdits"
+      ],
+      "userSettings": {
+        "disableAutoMode": "disable"
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c9_et_r",
+            "tool": "Read",
+            "input": {
+              "file_path": "{ws}\\target.txt"
+            },
+            "messageId": "msg_toolu_c9_et_r",
+            "request": 1
+          },
+          {
+            "id": "toolu_c9_et_e",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\target.txt",
+              "old_string": "BEFORE_READ",
+              "new_string": "AFTER_EDIT"
+            },
+            "messageId": "msg_toolu_c9_et_e",
+            "request": 2,
+            "delayMs": 2000
+          },
+          {
+            "text": "BEFORE_CALL_DONE",
+            "messageId": "msg_toolu_c9_et_done",
+            "request": 3
+          }
+        ]
+      },
+      "helper": {
+        "found_req": {
+          "seq": 2,
+          "tMs": 2216
+        },
+        "target": "{ws}\\target.txt",
+        "action": "write",
+        "before_bytes": "BEFORE_READ\nTAIL\n",
+        "beforeMtimeMs": -223,
+        "mutatedMs": 2245,
+        "after_bytes": "BEFORE_READ\nMUTATED_TAIL\n",
+        "afterMtimeMs": 2246
+      },
+      "expect": {
+        "providerRequests": 3,
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c9_et_r",
+            "type": "tool_result",
+            "content": "1\tBEFORE_READ\n2\tTAIL\n3\t"
+          },
+          {
+            "tool_use_id": "toolu_c9_et_e",
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/edit-write-remaining-print.json cases[1].expect.toolResults[1].content with the queued file_path, followed by the disk-change note counted in textLengths."
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c9_et_r": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          },
+          "toolu_c9_et_e": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          }
+        },
+        "transcript": {},
+        "textLengths": {
+          "requests 1, 2, 3": {
+            "system": [
+              74,
+              62,
+              7119
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content in 2, 3": 9263
+          },
+          "request 2 messages[3].content[0].content": 23,
+          "request 3 messages[5].content[0].content": {
+            "length": 324,
+            "markers": [
+              "modified on disk"
+            ]
+          }
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 3,
+          "result": "BEFORE_CALL_DONE",
+          "permission_denials": []
+        },
+        "filesAfterExit": {
+          "target.txt": "AFTER_EDIT\nMUTATED_TAIL\n"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "c9-edit-old",
+      "argv": [
+        "-p",
+        "FILE_CHECK",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5",
+        "--permission-mode",
+        "acceptEdits"
+      ],
+      "userSettings": {
+        "disableAutoMode": "disable"
+      },
+      "provider": {
+        "scripts": [
+          {
+            "id": "toolu_c9_eo_r",
+            "tool": "Read",
+            "input": {
+              "file_path": "{ws}\\target.txt"
+            },
+            "messageId": "msg_toolu_c9_eo_r",
+            "request": 1
+          },
+          {
+            "id": "toolu_c9_eo_e",
+            "tool": "Edit",
+            "input": {
+              "file_path": "{ws}\\target.txt",
+              "old_string": "BEFORE_READ",
+              "new_string": "AFTER_EDIT"
+            },
+            "messageId": "msg_toolu_c9_eo_e",
+            "request": 2,
+            "delayMs": 2000
+          },
+          {
+            "text": "BEFORE_CALL_DONE",
+            "messageId": "msg_toolu_c9_eo_done",
+            "request": 3
+          }
+        ]
+      },
+      "helper": {
+        "found_req": {
+          "seq": 2,
+          "tMs": 2222
+        },
+        "target": "{ws}\\target.txt",
+        "action": "write",
+        "before_bytes": "BEFORE_READ\nTAIL\n",
+        "beforeMtimeMs": -216,
+        "mutatedMs": 2248,
+        "after_bytes": "MUTATED_OLD\nTAIL\n",
+        "afterMtimeMs": 2249
+      },
+      "expect": {
+        "providerRequests": 3,
+        "toolResults": [
+          {
+            "tool_use_id": "toolu_c9_eo_r",
+            "type": "tool_result",
+            "content": "1\tBEFORE_READ\n2\tTAIL\n3\t"
+          },
+          {
+            "type": "tool_result",
+            "content": "As in fixtures/authorization/notebook-edit-print.json cases[2].expect.toolResults[2].content.",
+            "is_error": true,
+            "tool_use_id": "toolu_c9_eo_e"
+          }
+        ],
+        "transcriptDecisions": {
+          "toolu_c9_eo_r": {
+            "decision": "accept",
+            "source": "config",
+            "reasonType": "mode"
+          }
+        },
+        "transcript": {
+          "toolu_c9_eo_e": {
+            "toolResultFileRefusal": {
+              "reason": "changed_since_read"
+            }
+          }
+        },
+        "textLengths": {
+          "requests 1, 2, 3": {
+            "system": [
+              74,
+              62,
+              7117
+            ],
+            "messages[0].content[0].text": 580,
+            "messages[1].content[0].text in 1, messages[1].content in 2, 3": 9262
+          },
+          "request 2 messages[3].content[0].content": 23,
+          "request 3 messages[5].content[0].content": 147
+        },
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 3,
+          "result": "BEFORE_CALL_DONE",
+          "permission_denials": []
+        },
+        "filesAfterExit": {
+          "target.txt": "MUTATED_OLD\nTAIL\n"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "rule": "After the Read, both Writes and the Edit whose old text disappeared returned a wrapped modification error with no permission denial. With only the tail changed, Edit succeeded, retained that tail and reported the disk change.",
+    "request": "The first main request carries the prompt in messages[0].content[1]. toolResults lists each result once at its first appearance. Successful results omit is_error. Request 2 replays reply 1 at messages[2].content[0] with its result at messages[3].content[0]. Request 3 replays reply 2 at messages[4].content[0] with its result at messages[5].content[0].",
+    "toolResultsNote": "The successful Edit references the opening sentence. textLengths counts the entire result including the disk-change note.",
+    "echoedInput": "The replayed Edit input starts with replace_all, false when omitted, as in fixtures/authorization/write-over-and-edit-failures-print.json expected.echoedInput.",
+    "stdout": "No errors member appeared in stdout.",
+    "toolsOffered": "All main requests match fixtures/authorization/bash-default-deny-print.json expected.toolsOffered.",
+    "inputTypes": "See fixtures/extensions/plugin-dir-hook-data-print.json expected.request.tools[2].properties for Edit, [6] for Read and [13] for Write.",
+    "descriptionLengths": "All main requests use fixtures/authorization/subagent-bash-permissions-print.json expected.descriptionLengths.",
+    "transcriptNote": "transcriptDecisions gives permissionDecision by tool_use_id in user records. transcript lists toolResultFileRefusal, toolDenialKind and toolDenialBeforeRun where present. Unlisted decision and denial fields are absent.",
+    "loopbackOnly": "The connection samples recorded no non-loopback endpoint.",
+    "processesLeft": "Every launch recorded an empty leftoverProcesses list."
+  },
+  "identity": {
+    "undecided": {
+      "provider": "Claude Code, its model identifiers and the provider environment names identify the measured launch."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE. {ws} and {profile} are its ws and profile directories. Absolute paths use backslashes.",
+    "{dummyKey} replaces the disposable credential, {mockPort} the loopback port and {sshStub} the guarded SSH command.",
+    "Each queued reply represents a six-event script in order. Request numbers start at 1. Message and block indices start at 0. Ignore cache_control. Lengths count Unicode characters before substitutions. system lists system[i].text lengths.",
+    "Only listed fields are compared. filesAfterExit gives UTF-8 bytes as text. Null means absent.",
+    "Helper times are milliseconds relative to launch creation, rounded to the nearest millisecond. Null bytes and mtime mean absent. found_req.tMs uses the mock clock. Timing values are observations only."
+  ],
+  "coverage": "One run per variant (4 total) inside a command sandbox. No repeat runs to compare. The three failures agreed on result text and kept the helper bytes. Only acceptEdits with a held reply was measured here."
+}

@@ -1,0 +1,503 @@
+{
+  "case": "print-stream-json-tool-use-summary",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "60b6f335-d5ad-46e6-bbab-878de52b81e1",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "The offline harness of the comparator: each run has its own home, trusted workspace, profile, app data and temporary directory, a dummy key, no sign-in, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, the loopback mock Provider and no settings file. The harness reports no non-loopback endpoint and no leftover process.",
+    "The prompt is the argument; stdin is closed at once. ANTHROPIC_MODEL is claude-opus-5-5. The workspace holds the case's files before the launch; the Read calls name them by their absolute path.",
+    "The mock answers the requests whose model is claude-opus-5-5 from the case's queue in order; any other request gets the streamed reply 'ok'. The comparator sends its helper requests to its built-in helper model, claude-haiku-5-5.",
+    "env lists the variables a case adds. The comparator reads CLAUDE_CODE_EMIT_TOOL_USE_SUMMARIES; Ryuzi's name for it is RYUZI_EMIT_TOOL_USE_SUMMARIES (ADR 0004)."
+  ],
+  "argv": [
+    "-p",
+    "Read both notes.",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+  ],
+  "expected": {
+    "cases": [
+      {
+        "name": "two calls in one batch, with the variable",
+        "argv": [
+          "-p",
+          "Read both notes.",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {
+          "CLAUDE_CODE_EMIT_TOOL_USE_SUMMARIES": "1"
+        },
+        "files": {
+          "alpha.txt": "alpha note\n",
+          "beta.txt": "beta note\n"
+        },
+        "mock": [
+          "one streamed reply (id msg_batch, stop_reason tool_use) with two tool_use blocks: toolu_a1 Read {file_path: <workspace>\\alpha.txt}, then toolu_b2 Read {file_path: <workspace>\\beta.txt}",
+          "a streamed text reply 'Both notes read.' (id msg_done, end_turn)"
+        ],
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/init",
+            "assistant",
+            "assistant",
+            "user",
+            "user",
+            "assistant",
+            "tool_use_summary",
+            "result/success"
+          ],
+          "records": [
+            {
+              "type": "tool_use_summary",
+              "summary": "ok",
+              "preceding_tool_use_ids": [
+                "toolu_a1",
+                "toolu_b2"
+              ],
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            }
+          ],
+          "requests": [
+            {
+              "model": "claude-opus-5-5",
+              "kind": "main"
+            },
+            {
+              "model": "claude-haiku-5-5",
+              "kind": "helper",
+              "tools": [
+                {
+                  "name": "Read",
+                  "input": {
+                    "file_path": "{workspace}\\alpha.txt"
+                  }
+                },
+                {
+                  "name": "Read",
+                  "input": {
+                    "file_path": "{workspace}\\beta.txt"
+                  }
+                }
+              ],
+              "outputsAreTheToolResults": [
+                true,
+                true
+              ],
+              "lastAssistantText": null,
+              "toolsOffered": 0
+            },
+            {
+              "model": "claude-opus-5-5",
+              "kind": "main"
+            }
+          ],
+          "result": {
+            "subtype": "success",
+            "is_error": false,
+            "stop_reason": "end_turn",
+            "num_turns": 3,
+            "result": "Both notes read."
+          },
+          "modelUsageKeys": [
+            "claude-opus-5-5",
+            "claude-haiku-5-5"
+          ],
+          "sessionFileHasToolUseSummary": false
+        },
+        "note": "One helper request, sent after the batch's results and before the next main request, carries each call's name, input and result. Its answer 'ok' becomes the tool_use_summary record, written after the assistant records of the next reply and before the result."
+      },
+      {
+        "name": "two calls in one batch, without the variable",
+        "argv": [
+          "-p",
+          "Read both notes.",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {},
+        "files": {
+          "alpha.txt": "alpha note\n",
+          "beta.txt": "beta note\n"
+        },
+        "mock": [
+          "one streamed reply (id msg_batch, stop_reason tool_use) with two tool_use blocks: toolu_a1 Read {file_path: <workspace>\\alpha.txt}, then toolu_b2 Read {file_path: <workspace>\\beta.txt}",
+          "a streamed text reply 'Both notes read.' (id msg_done, end_turn)"
+        ],
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/init",
+            "assistant",
+            "assistant",
+            "user",
+            "user",
+            "assistant",
+            "result/success"
+          ],
+          "records": [],
+          "requests": [
+            {
+              "model": "claude-opus-5-5",
+              "kind": "main"
+            },
+            {
+              "model": "claude-opus-5-5",
+              "kind": "main"
+            }
+          ],
+          "result": {
+            "subtype": "success",
+            "is_error": false,
+            "stop_reason": "end_turn",
+            "num_turns": 3,
+            "result": "Both notes read."
+          },
+          "modelUsageKeys": [
+            "claude-opus-5-5"
+          ],
+          "sessionFileHasToolUseSummary": false
+        },
+        "note": "No helper request and no tool_use_summary record."
+      },
+      {
+        "name": "the batch's reply ends with text after the two calls",
+        "argv": [
+          "-p",
+          "Read both notes.",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {
+          "CLAUDE_CODE_EMIT_TOOL_USE_SUMMARIES": "1"
+        },
+        "files": {
+          "alpha.txt": "alpha note\n",
+          "beta.txt": "beta note\n"
+        },
+        "mock": [
+          "one streamed reply (id msg_batch, stop_reason tool_use) with two tool_use blocks: toolu_a1 Read {file_path: <workspace>\\alpha.txt}, then toolu_b2 Read {file_path: <workspace>\\beta.txt}, then a text block 'Checking the notes for the release.'",
+          "a streamed text reply 'Both notes read.' (id msg_done, end_turn)"
+        ],
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/init",
+            "assistant",
+            "assistant",
+            "assistant",
+            "user",
+            "user",
+            "assistant",
+            "tool_use_summary",
+            "result/success"
+          ],
+          "records": [
+            {
+              "type": "tool_use_summary",
+              "summary": "ok",
+              "preceding_tool_use_ids": [
+                "toolu_a1",
+                "toolu_b2"
+              ],
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            }
+          ],
+          "requests": [
+            {
+              "model": "claude-opus-5-5",
+              "kind": "main"
+            },
+            {
+              "model": "claude-haiku-5-5",
+              "kind": "helper",
+              "tools": [
+                {
+                  "name": "Read",
+                  "input": {
+                    "file_path": "{workspace}\\alpha.txt"
+                  }
+                },
+                {
+                  "name": "Read",
+                  "input": {
+                    "file_path": "{workspace}\\beta.txt"
+                  }
+                }
+              ],
+              "outputsAreTheToolResults": [
+                true,
+                true
+              ],
+              "lastAssistantText": "Checking the notes for the release.",
+              "toolsOffered": 0
+            },
+            {
+              "model": "claude-opus-5-5",
+              "kind": "main"
+            }
+          ],
+          "result": {
+            "subtype": "success",
+            "is_error": false,
+            "stop_reason": "end_turn",
+            "num_turns": 3,
+            "result": "Both notes read."
+          },
+          "modelUsageKeys": [
+            "claude-opus-5-5",
+            "claude-haiku-5-5"
+          ],
+          "sessionFileHasToolUseSummary": false
+        },
+        "note": "The text of the reply's last block is the last assistant text the helper request carries."
+      },
+      {
+        "name": "the batch's reply starts with text before the two calls",
+        "argv": [
+          "-p",
+          "Read both notes.",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {
+          "CLAUDE_CODE_EMIT_TOOL_USE_SUMMARIES": "1"
+        },
+        "files": {
+          "alpha.txt": "alpha note\n",
+          "beta.txt": "beta note\n"
+        },
+        "mock": [
+          "a text block 'Reading both notes now.' then one streamed reply (id msg_batch, stop_reason tool_use) with two tool_use blocks: toolu_a1 Read {file_path: <workspace>\\alpha.txt}, then toolu_b2 Read {file_path: <workspace>\\beta.txt}",
+          "a streamed text reply 'Both notes read.' (id msg_done, end_turn)"
+        ],
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/init",
+            "assistant",
+            "assistant",
+            "assistant",
+            "user",
+            "user",
+            "assistant",
+            "tool_use_summary",
+            "result/success"
+          ],
+          "records": [
+            {
+              "type": "tool_use_summary",
+              "summary": "ok",
+              "preceding_tool_use_ids": [
+                "toolu_a1",
+                "toolu_b2"
+              ],
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            }
+          ],
+          "requests": [
+            {
+              "model": "claude-opus-5-5",
+              "kind": "main"
+            },
+            {
+              "model": "claude-haiku-5-5",
+              "kind": "helper",
+              "tools": [
+                {
+                  "name": "Read",
+                  "input": {
+                    "file_path": "{workspace}\\alpha.txt"
+                  }
+                },
+                {
+                  "name": "Read",
+                  "input": {
+                    "file_path": "{workspace}\\beta.txt"
+                  }
+                }
+              ],
+              "outputsAreTheToolResults": [
+                true,
+                true
+              ],
+              "lastAssistantText": null,
+              "toolsOffered": 0
+            },
+            {
+              "model": "claude-opus-5-5",
+              "kind": "main"
+            }
+          ],
+          "result": {
+            "subtype": "success",
+            "is_error": false,
+            "stop_reason": "end_turn",
+            "num_turns": 3,
+            "result": "Both notes read."
+          },
+          "modelUsageKeys": [
+            "claude-opus-5-5",
+            "claude-haiku-5-5"
+          ],
+          "sessionFileHasToolUseSummary": false
+        },
+        "note": "A text block before the calls is not the reply's last block: the helper request carries no assistant text."
+      },
+      {
+        "name": "two batches in one Turn",
+        "argv": [
+          "-p",
+          "Read both notes.",
+          "--output-format",
+          "stream-json",
+          "--verbose"
+        ],
+        "env": {
+          "CLAUDE_CODE_EMIT_TOOL_USE_SUMMARIES": "1"
+        },
+        "files": {
+          "alpha.txt": "alpha note\n",
+          "beta.txt": "beta note\n"
+        },
+        "mock": [
+          "one streamed reply (id msg_batch, stop_reason tool_use) with two tool_use blocks: toolu_a1 Read {file_path: <workspace>\\alpha.txt}, then toolu_b2 Read {file_path: <workspace>\\beta.txt}",
+          "one streamed reply (id msg_batch2, stop_reason tool_use) with one tool_use block: toolu_c3 Read {file_path: <workspace>\\alpha.txt}",
+          "a streamed text reply 'Both notes read.' (id msg_done, end_turn)"
+        ],
+        "expected": {
+          "exitCode": 0,
+          "stderrUtf8": "",
+          "stdoutKinds": [
+            "system/init",
+            "assistant",
+            "assistant",
+            "user",
+            "user",
+            "assistant",
+            "tool_use_summary",
+            "user",
+            "assistant",
+            "tool_use_summary",
+            "result/success"
+          ],
+          "records": [
+            {
+              "type": "tool_use_summary",
+              "summary": "ok",
+              "preceding_tool_use_ids": [
+                "toolu_a1",
+                "toolu_b2"
+              ],
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            },
+            {
+              "type": "tool_use_summary",
+              "summary": "ok",
+              "preceding_tool_use_ids": [
+                "toolu_c3"
+              ],
+              "uuid": "{uuid}",
+              "session_id": "{sessionId}",
+              "written_at": "{isoTime}"
+            }
+          ],
+          "requests": [
+            {
+              "model": "claude-opus-5-5",
+              "kind": "main"
+            },
+            {
+              "model": "claude-haiku-5-5",
+              "kind": "helper",
+              "tools": [
+                {
+                  "name": "Read",
+                  "input": {
+                    "file_path": "{workspace}\\alpha.txt"
+                  }
+                },
+                {
+                  "name": "Read",
+                  "input": {
+                    "file_path": "{workspace}\\beta.txt"
+                  }
+                }
+              ],
+              "outputsAreTheToolResults": [
+                true,
+                true
+              ],
+              "lastAssistantText": null,
+              "toolsOffered": 0
+            },
+            {
+              "model": "claude-opus-5-5",
+              "kind": "main"
+            },
+            {
+              "model": "claude-haiku-5-5",
+              "kind": "helper",
+              "tools": [
+                {
+                  "name": "Read",
+                  "input": {
+                    "file_path": "{workspace}\\alpha.txt"
+                  }
+                }
+              ],
+              "outputsAreTheToolResults": [
+                true
+              ],
+              "lastAssistantText": null,
+              "toolsOffered": 0
+            },
+            {
+              "model": "claude-opus-5-5",
+              "kind": "main"
+            }
+          ],
+          "result": {
+            "subtype": "success",
+            "is_error": false,
+            "stop_reason": "end_turn",
+            "num_turns": 4,
+            "result": "Both notes read."
+          },
+          "modelUsageKeys": [
+            "claude-opus-5-5",
+            "claude-haiku-5-5"
+          ],
+          "sessionFileHasToolUseSummary": false
+        },
+        "note": "Each batch has its own helper request and record. The first batch's record follows the second reply's assistant record and precedes that reply's tool result; the second's follows the final text."
+      }
+    ]
+  },
+  "normalizations": [
+    "{uuid} is a fresh UUID v4 of the run, {sessionId} the run's session id and {isoTime} the time a record was written (YYYY-MM-DDTHH:MM:SS.mmmZ). {workspace} is the run's working folder.",
+    "requests lists the /v1/messages requests in order. A main request is the conversation's, on claude-opus-5-5; a helper request is any other. For a helper request it gives the facts it carries: each call's tool name and input in call order, whether each call's output there is the tool_result content the next main request sent back for that call, the last assistant text (null when none is carried) and the number of tools offered. Its wording, system prompt and limits are the comparator's own and not compared (ADR 0025, ADR 0079).",
+    "stdoutKinds is type, or type/subtype, of each stdout record in order. The comparator runs the two Read calls at once, so the order of their two user records varied between runs; the kinds did not.",
+    "The helper model is the comparator's built-in claude-haiku-5-5. Ryuzi has no built-in helper (ADR 0042): a run of Ryuzi that names claude-haiku-5-5 as its helper sets ANTHROPIC_SMALL_FAST_MODEL."
+  ],
+  "coverage": "Five cases, twice each in fresh profiles; the two runs agreed on exit status, stderr, the stdout record kinds, the tool_use_summary records after the normalizations, every request's model and facts, the result with its modelUsage keys and the session file, except for the order of the two concurrent Read results. The session file holds no tool_use_summary entry. Not covered: a failed or interrupted helper request, a batch with a refused call, a sub-agent's batch (chunk-7pst6nva.js writes none for a sub-agent), text and json output, an interactive session, and the prompt_suggestion, auth_status, transcript_mirror and update_environment_variables records, which other tickets record."
+}

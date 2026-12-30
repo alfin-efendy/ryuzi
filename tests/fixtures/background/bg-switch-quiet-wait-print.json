@@ -1,0 +1,597 @@
+{
+  "case": "bg-switch-quiet-wait-print",
+  "family": "F12",
+  "status": "characterized",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "recording": {
+    "caseFile": "stock/f12-13/driver/f12_13_switches.py",
+    "command": "pwsh -NoProfile -File <orchestrator>/tmp/stock-run.ps1 -Dir <orchestrator>/stock/f12-13 -File driver/f12_13_switches.py -Case <case>",
+    "smokePin": "22c67de30d21ccd5",
+    "runsPerCase": 1,
+    "date": "2026-12-21"
+  },
+  "conditions": [
+    "Offline harness: fresh home, profile, app data and temporary directories; loopback mock Provider (pymock.py, target Model claude-haiku-5-5, every other request answered 'ok'); proxy variables name a dead loopback port; no sign-in; one launch at a time.",
+    "Profile .claude.json trusts {ws}. {profile}\\settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}. {ws}\\.claude\\settings.local.json allows Bash, TaskStop and Read.",
+    "The case's env is set under the reference's names (CLAUDE_CODE_*, CLAUDE_*); Ryuzi reads them under their RYUZI_ names (ADR 0004)."
+  ],
+  "summary": "CLAUDE_CODE_DISABLE_QUIET_BACKGROUND_WAIT=1: a run that waits for a background command after its last Turn gives the same requests, notification Turn and stdout records as the run without it, after masking the run-dependent values.",
+  "coverage": "Recorded: print mode with a prompt argument (input closed), stream-json. By the source (chunk-jweyq8hm.js) the switch makes the wait poll instead of sleeping quietly, which only a run with open input can tell apart and which leaves no trace in requests or records. Not recorded: stream-json input that stays open.",
+  "normalizations": [
+    "{home}, {ws}, {profile} and {temp} stand for the run's folders (the records used the drive-letter spelling with backslashes), {hex16} for the workspace key folder, {sessionId}, {taskId}, {agentId} and {runId} for the run's identifiers.",
+    "Volatile record members (uuid, session_id, written_at, timestamp) are left out; times, durations and costs are as recorded and are not compared.",
+    "Prose the reference sends the Model (tool descriptions, result guidance, notification preambles) is kept as its length and the facts it carries, never as text (ADR 0025 as amended by ADR 0079)."
+  ],
+  "cases": [
+    {
+      "name": "quiet-base",
+      "argv": [
+        "-p",
+        "Start the background command and wait for it.",
+        "--model",
+        "claude-haiku-5-5",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {},
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "tu_qwb_1",
+            "name": "Bash",
+            "input": {
+              "command": "echo REP_START; sleep 3; echo REP_END",
+              "description": "REP_BG",
+              "run_in_background": true
+            }
+          }
+        },
+        {
+          "text": "Started."
+        },
+        {
+          "text": "Ack 1."
+        },
+        {
+          "text": "Ack 2."
+        }
+      ],
+      "seeded": {
+        "{ws}\\.claude\\settings.local.json": {
+          "permissions": {
+            "allow": [
+              "Bash",
+              "TaskStop",
+              "Read"
+            ]
+          }
+        }
+      },
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "expect": {
+        "run": {
+          "exitCode": 0,
+          "timedOut": false,
+          "seconds": 4.23,
+          "stderrUtf8": "",
+          "processesLeft": [],
+          "nonLoopback": []
+        },
+        "providerRequests": 3,
+        "requestTimesMs": [
+          0,
+          530,
+          3625
+        ],
+        "offer": {
+          "tools": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "Bash": {
+            "properties": [
+              "command",
+              "timeout",
+              "description",
+              "run_in_background",
+              "dangerouslyDisableSandbox"
+            ],
+            "required": [
+              "command"
+            ],
+            "descriptionLength": 2741,
+            "descriptionMentionsRunInBackground": true,
+            "timeoutDescription": "Optional timeout in milliseconds (max 600000 for a foreground command)"
+          },
+          "Agent": {
+            "properties": [
+              "description",
+              "prompt",
+              "subagent_type",
+              "model",
+              "effort",
+              "run_in_background",
+              "isolation"
+            ],
+            "required": [
+              "description",
+              "prompt"
+            ],
+            "descriptionLength": 3225,
+            "descriptionMentionsRunInBackground": true
+          }
+        },
+        "toolResults": [
+          {
+            "firstSeenRequest": 2,
+            "message": 3,
+            "block": 0,
+            "keys": [
+              "tool_use_id",
+              "type",
+              "content",
+              "is_error"
+            ],
+            "tool_use_id": "tu_qwb_1",
+            "is_error": false,
+            "content": "Command running in background with ID: {taskId}. Output is being written to: {temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output. You will be notified when it completes. To check interim output, use Read on that file path."
+          }
+        ],
+        "stdout": {
+          "recordCount": 13,
+          "sequence": [
+            "system/init",
+            "assistant",
+            "system/background_tasks_changed",
+            "system/task_started",
+            "user",
+            "assistant",
+            "result/success",
+            "system/task_updated",
+            "system/task_notification",
+            "system/background_tasks_changed",
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "systemRecords": [
+            {
+              "index": 3,
+              "record": {
+                "type": "system",
+                "subtype": "background_tasks_changed",
+                "tasks": [
+                  {
+                    "task_id": "{taskId}",
+                    "run_id": "{runId}",
+                    "task_type": "local_bash",
+                    "description": "REP_BG",
+                    "start_time": 1797866113134
+                  }
+                ]
+              }
+            },
+            {
+              "index": 4,
+              "record": {
+                "type": "system",
+                "subtype": "task_started",
+                "task_id": "{taskId}",
+                "run_id": "{runId}",
+                "tool_use_id": "tu_qwb_1",
+                "description": "REP_BG",
+                "is_backgrounded": true,
+                "task_type": "local_bash"
+              }
+            },
+            {
+              "index": 8,
+              "record": {
+                "type": "system",
+                "subtype": "task_updated",
+                "task_id": "{taskId}",
+                "run_id": "{runId}",
+                "patch": {
+                  "status": "completed",
+                  "end_time": 1797866116231
+                }
+              }
+            },
+            {
+              "index": 9,
+              "record": {
+                "type": "system",
+                "subtype": "task_notification",
+                "task_id": "{taskId}",
+                "run_id": "{runId}",
+                "tool_use_id": "tu_qwb_1",
+                "status": "completed",
+                "output_file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+                "summary": "Background command \"REP_BG\" completed (exit code 0)",
+                "duration_ms": 3103
+              }
+            },
+            {
+              "index": 10,
+              "record": {
+                "type": "system",
+                "subtype": "background_tasks_changed",
+                "tasks": []
+              }
+            }
+          ],
+          "userRecords": [
+            {
+              "index": 5,
+              "tool_use_id": "tu_qwb_1",
+              "is_error": false,
+              "tool_use_result": {
+                "stdout": "",
+                "stderr": "",
+                "interrupted": false,
+                "isImage": false,
+                "noOutputExpected": false,
+                "backgroundTaskId": "{taskId}",
+                "backgroundOutputPath": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output"
+              },
+              "tool_result_meta": [
+                {
+                  "id": "tu_qwb_1",
+                  "permission_decision": {
+                    "decision": "accept",
+                    "source": "user_permanent",
+                    "reason_type": "rule"
+                  }
+                }
+              ]
+            }
+          ],
+          "resultRecords": [
+            {
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 2,
+              "result": "Started.",
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "permission_denials": [],
+              "result_index": 0
+            },
+            {
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "result": "Ack 1.",
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "permission_denials": [],
+              "result_index": 1,
+              "origin": {
+                "kind": "task-notification",
+                "producer": "session-task",
+                "runId": "{runId}"
+              }
+            }
+          ]
+        },
+        "notificationTurn": {
+          "request": 3,
+          "role": "user",
+          "characters": 916,
+          "taskNotification": "<task-notification>\n<task-id>{taskId}</task-id>\n<tool-use-id>tu_qwb_1</tool-use-id>\n<output-file>{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output</output-file>\n<status>completed</status>\n<summary>Background command \"REP_BG\" completed (exit code 0)</summary>\n</task-notification>",
+          "preambleCharacters": 512,
+          "prose": "the preamble before <task-notification> is the reference's own wording, not copied",
+          "wrappedInSystemReminder": true
+        },
+        "outputFile": {
+          "path": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+          "text": "REP_START\nREP_END\n\n[exited with code 0]\n"
+        }
+      }
+    },
+    {
+      "name": "quiet",
+      "argv": [
+        "-p",
+        "Start the background command and wait for it.",
+        "--model",
+        "claude-haiku-5-5",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "env": {
+        "CLAUDE_CODE_DISABLE_QUIET_BACKGROUND_WAIT": "1"
+      },
+      "queue": [
+        {
+          "queuedToolUse": {
+            "id": "tu_qw_1",
+            "name": "Bash",
+            "input": {
+              "command": "echo REP_START; sleep 3; echo REP_END",
+              "description": "REP_BG",
+              "run_in_background": true
+            }
+          }
+        },
+        {
+          "text": "Started."
+        },
+        {
+          "text": "Ack 1."
+        },
+        {
+          "text": "Ack 2."
+        }
+      ],
+      "seeded": {
+        "{ws}\\.claude\\settings.local.json": {
+          "permissions": {
+            "allow": [
+              "Bash",
+              "TaskStop",
+              "Read"
+            ]
+          }
+        }
+      },
+      "userSettings": {
+        "theme": "auto",
+        "disableAutoMode": "disable"
+      },
+      "expect": {
+        "run": {
+          "exitCode": 0,
+          "timedOut": false,
+          "seconds": 4.07,
+          "stderrUtf8": "",
+          "processesLeft": [],
+          "nonLoopback": []
+        },
+        "providerRequests": 3,
+        "requestTimesMs": [
+          0,
+          465,
+          3563
+        ],
+        "offer": {
+          "tools": [
+            "Agent",
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "ListAgents",
+            "Read",
+            "ReportFindings",
+            "ScheduleWakeup",
+            "Skill",
+            "ToolSearch",
+            "Workflow",
+            "DeferredToolPlaceholder",
+            "Write"
+          ],
+          "Bash": {
+            "properties": [
+              "command",
+              "timeout",
+              "description",
+              "run_in_background",
+              "dangerouslyDisableSandbox"
+            ],
+            "required": [
+              "command"
+            ],
+            "descriptionLength": 2741,
+            "descriptionMentionsRunInBackground": true,
+            "timeoutDescription": "Optional timeout in milliseconds (max 600000 for a foreground command)"
+          },
+          "Agent": {
+            "properties": [
+              "description",
+              "prompt",
+              "subagent_type",
+              "model",
+              "effort",
+              "run_in_background",
+              "isolation"
+            ],
+            "required": [
+              "description",
+              "prompt"
+            ],
+            "descriptionLength": 3225,
+            "descriptionMentionsRunInBackground": true
+          }
+        },
+        "toolResults": [
+          {
+            "firstSeenRequest": 2,
+            "message": 3,
+            "block": 0,
+            "keys": [
+              "tool_use_id",
+              "type",
+              "content",
+              "is_error"
+            ],
+            "tool_use_id": "tu_qw_1",
+            "is_error": false,
+            "content": "Command running in background with ID: {taskId}. Output is being written to: {temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output. You will be notified when it completes. To check interim output, use Read on that file path."
+          }
+        ],
+        "stdout": {
+          "recordCount": 13,
+          "sequence": [
+            "system/init",
+            "assistant",
+            "system/background_tasks_changed",
+            "system/task_started",
+            "user",
+            "assistant",
+            "result/success",
+            "system/task_updated",
+            "system/task_notification",
+            "system/background_tasks_changed",
+            "system/init",
+            "assistant",
+            "result/success"
+          ],
+          "systemRecords": [
+            {
+              "index": 3,
+              "record": {
+                "type": "system",
+                "subtype": "background_tasks_changed",
+                "tasks": [
+                  {
+                    "task_id": "{taskId}",
+                    "run_id": "{runId}",
+                    "task_type": "local_bash",
+                    "description": "REP_BG",
+                    "start_time": 1797866106947
+                  }
+                ]
+              }
+            },
+            {
+              "index": 4,
+              "record": {
+                "type": "system",
+                "subtype": "task_started",
+                "task_id": "{taskId}",
+                "run_id": "{runId}",
+                "tool_use_id": "tu_qw_1",
+                "description": "REP_BG",
+                "is_backgrounded": true,
+                "task_type": "local_bash"
+              }
+            },
+            {
+              "index": 8,
+              "record": {
+                "type": "system",
+                "subtype": "task_updated",
+                "task_id": "{taskId}",
+                "run_id": "{runId}",
+                "patch": {
+                  "status": "completed",
+                  "end_time": 1797866110035
+                }
+              }
+            },
+            {
+              "index": 9,
+              "record": {
+                "type": "system",
+                "subtype": "task_notification",
+                "task_id": "{taskId}",
+                "run_id": "{runId}",
+                "tool_use_id": "tu_qw_1",
+                "status": "completed",
+                "output_file": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+                "summary": "Background command \"REP_BG\" completed (exit code 0)",
+                "duration_ms": 3094
+              }
+            },
+            {
+              "index": 10,
+              "record": {
+                "type": "system",
+                "subtype": "background_tasks_changed",
+                "tasks": []
+              }
+            }
+          ],
+          "userRecords": [
+            {
+              "index": 5,
+              "tool_use_id": "tu_qw_1",
+              "is_error": false,
+              "tool_use_result": {
+                "stdout": "",
+                "stderr": "",
+                "interrupted": false,
+                "isImage": false,
+                "noOutputExpected": false,
+                "backgroundTaskId": "{taskId}",
+                "backgroundOutputPath": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output"
+              },
+              "tool_result_meta": [
+                {
+                  "id": "tu_qw_1",
+                  "permission_decision": {
+                    "decision": "accept",
+                    "source": "user_permanent",
+                    "reason_type": "rule"
+                  }
+                }
+              ]
+            }
+          ],
+          "resultRecords": [
+            {
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 2,
+              "result": "Started.",
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "permission_denials": [],
+              "result_index": 0
+            },
+            {
+              "subtype": "success",
+              "is_error": false,
+              "num_turns": 1,
+              "result": "Ack 1.",
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "permission_denials": [],
+              "result_index": 1,
+              "origin": {
+                "kind": "task-notification",
+                "producer": "session-task",
+                "runId": "{runId}"
+              }
+            }
+          ]
+        },
+        "notificationTurn": {
+          "request": 3,
+          "role": "user",
+          "characters": 910,
+          "taskNotification": "<task-notification>\n<task-id>{taskId}</task-id>\n<tool-use-id>tu_qw_1</tool-use-id>\n<output-file>{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output</output-file>\n<status>completed</status>\n<summary>Background command \"REP_BG\" completed (exit code 0)</summary>\n</task-notification>",
+          "preambleCharacters": 512,
+          "prose": "the preamble before <task-notification> is the reference's own wording, not copied",
+          "wrappedInSystemReminder": true
+        },
+        "outputFile": {
+          "path": "{temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output",
+          "text": "REP_START\nREP_END\n\n[exited with code 0]\n"
+        },
+        "sameRequestsAs": "quiet-base",
+        "sameRecordsAs": "quiet-base"
+      }
+    }
+  ]
+}

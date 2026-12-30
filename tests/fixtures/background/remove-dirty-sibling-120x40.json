@@ -1,0 +1,390 @@
+{
+  "case": "remove-dirty-sibling-120x40",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "c7312a3f-4eeb-45a7-b89d-e479063b7a0e",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set for the interactive list. Other commands use empty piped stdin and separate stdout and stderr pipes with CREATE_NO_WINDOW.",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Inside a command sandbox with a fresh home, profile, AppData and temporary directory per run. Piped commands share one Windows job per run. The interactive list launches separately. Both use the same loopback mock.",
+    "Working directory {ws} unless specified. The seed in {profile}\\.claude.json has hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, one approved 20-character dummy key suffix and hasTrustDialogAccepted true for {ws}. User settings are in {profile}\\settings.json.",
+    "PATH contains Windows system directories, Wbem and Windows PowerShell plus Git for Windows' cmd directory. Both proxies point to the same dead loopback endpoint. No non-loopback connection recorded.",
+    "Run 3. Initialize {ws} on main, configure a local Git author and commit base.txt containing BG_BASE followed by LF. Start drop-probe and keep-probe in that order. Wait for both to report idle in agents --json --all.",
+    "Stop {drop}, list again, then write dirty.txt containing DROP_DIRTY followed by LF in {wtDrop} and sibling.txt containing SIBLING_KEEP followed by LF in {wtKeep}. Run rm {drop} with empty piped stdin. Open agents --all from {ws} with inheritEnv [].",
+    "After the two Ctrl+X presses and exit, list the jobs, worktrees and branches and check files before either resume attempt. Resume by full session ID, first from {ws}, then from {wtKeep}.",
+    "Both background launches exit 0. Their stdout and stderr follow fixtures/background/bg-launch-piped.json expected.launches[0] and [1] respectively."
+  ],
+  "provider": {
+    "tool": "bg_mock.py",
+    "targetModel": "claude-opus-5-5",
+    "reply": "ok",
+    "queue": "One queue per run in file order. @match selects a script by substring in user text on a target request. Each request number identifies the request answered by that script. Other requests receive the fixed reply.",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"],
+    "queueEvents": [
+      {
+        "id": "msg_rds_1",
+        "match": "BG_DROP",
+        "text": "DROP_IDLE",
+        "request": 1
+      },
+      {
+        "id": "msg_rds_2",
+        "match": "BG_KEEP",
+        "text": "KEEP_IDLE",
+        "request": 5
+      }
+    ]
+  },
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{temp}",
+    "TMP": "{temp}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "WT_SESSION": "{dummyGuid}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1"
+  },
+  "userSettings": { "theme": "auto", "disableAutoMode": "disable" },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["agents", "--all"],
+  "stdinUtf8": null,
+  "summary": "Piped rm kept the stopped session with uncommitted changes. Confirming removal on that entry deleted its worktree and branch. The sibling stayed idle with its files. The removed conversation resumed in the main workspace.",
+  "steps": [
+    {
+      "label": "rm-refused-list",
+      "input": [
+        {
+          "waitFor": ["describe a task for a new session", "for shortcuts"],
+          "timeoutMs": 15000,
+          "required": false
+        },
+        {
+          "sleepMs": 500
+        }
+      ],
+      "buffer": "alternate",
+      "title": "claude agents",
+      "rows": {
+        "3": " ▝▝   ▝▝   1 working · 1 completed",
+        "6": "❯ ✻ BG_KEEP       KEEP_IDLE                                                                                          15s",
+        "9": "  ∙ ok            stopped                                                                                            14s"
+      },
+      "note": "Row 5 is Working, row 8 Completed and row 39 the open hint."
+    },
+    {
+      "label": "selected-drop",
+      "input": [
+        {
+          "keys": ["Down"]
+        },
+        {
+          "keys": ["Down"]
+        },
+        {
+          "sleepMs": 500
+        }
+      ],
+      "rows": {
+        "6": "  ✻ BG_KEEP       KEEP_IDLE                                                                                          18s",
+        "9": "❯ ∙ ok            stopped                                                                                            14s",
+        "39": "  enter to resume · space to reply · ctrl+x to remove · ? for shortcuts"
+      },
+      "note": "The first Down selected row 8, ❯ Completed. The second selected {drop}."
+    },
+    {
+      "label": "remove-choice",
+      "input": [
+        {
+          "keys": ["Ctrl+X"]
+        },
+        {
+          "sleepMs": 1000
+        }
+      ],
+      "rows": {
+        "9": "❯ ∙ ok            ctrl+x again to remove                                                                             14s",
+        "39": "  ctrl+x to confirm"
+      }
+    },
+    {
+      "label": "after-remove",
+      "input": [
+        {
+          "keys": ["Ctrl+X"]
+        },
+        {
+          "sleepMs": 1500
+        }
+      ],
+      "rows": {
+        "3": " ▝▝   ▝▝   1 working",
+        "6": "❯ ✻ BG_KEEP       KEEP_IDLE                                                                                          20s"
+      },
+      "note": "Rows 8 and 9 are blank. Row 39 returns to the open hint. No separate removal notice appears in this snapshot."
+    },
+    {
+      "label": "exit-1",
+      "input": {
+        "keys": ["Ctrl+C"]
+      },
+      "rows": {
+        "39": "  Press Ctrl-C again to exit · 1 agent will keep running"
+      }
+    },
+    {
+      "label": "exit-2",
+      "input": [
+        {
+          "keys": ["Ctrl+C"]
+        },
+        {
+          "waitExit": true,
+          "timeoutMs": 10000,
+          "required": false
+        }
+      ],
+      "buffer": "main",
+      "exitCode": 0,
+      "terminatedByHarness": false
+    }
+  ],
+  "expected": {
+    "background": [
+      {
+        "argv": ["--model", "claude-opus-5-5", "--bg", "-w", "drop-probe", "BG_DROP"],
+        "cwd": "{ws}",
+        "id": "{drop}",
+        "sessionId": "{dropS}",
+        "exitCode": 0
+      },
+      {
+        "argv": ["--model", "claude-opus-5-5", "--bg", "-w", "keep-probe", "BG_KEEP"],
+        "cwd": "{ws}",
+        "id": "{keep}",
+        "sessionId": "{keepS}",
+        "exitCode": 0
+      }
+    ],
+    "stopDrop": {
+      "argv": ["stop", "{drop}"],
+      "exitCode": 0,
+      "output": "fixtures/background/bg-worktree-permission.json expected.stopWaiting.stdoutUtf8 and stderrUtf8 with {drop} and {wtDrop}. The worktree remains. The branch markers in requests 1 and 5 are worktree-drop-probe and worktree-keep-probe."
+    },
+    "rmRefused": {
+      "argv": ["rm", "{drop}"],
+      "exitCode": 1,
+      "output": "fixtures/background/bg-worktree-permission.json expected.rmDirty.stdoutUtf8 and stderrUtf8 with {drop} and {wtDrop}. The stopped entry remains alongside {keep}. Row 6 is {keep}, row 9 is {drop} in rm-refused-list."
+    },
+    "agentsJsonAll": {
+      "argv": ["agents", "--json", "--all"],
+      "format": "fixtures/background/agents-list-piped.json expected.format, expected.running.duringTurn, expected.running.afterTurn and expected.stopped.withAll. Selected fields below identify the entries in listing order. Stopped entries omit pid and status.",
+      "idle": [
+        {
+          "pid": "{dropPid}",
+          "id": "{drop}",
+          "cwd": "{wtDrop}",
+          "name": "ok",
+          "status": "idle",
+          "state": "working"
+        },
+        {
+          "pid": "{keepPid}",
+          "id": "{keep}",
+          "cwd": "{wtKeep}",
+          "name": "BG_KEEP",
+          "status": "idle",
+          "state": "working"
+        }
+      ],
+      "afterStop": [
+        {
+          "id": "{drop}",
+          "cwd": "fixtures/background/bg-worktree-permission.json expected.stopWaiting.agentsJsonAll[0].cwd",
+          "name": "ok",
+          "state": "stopped"
+        },
+        {
+          "pid": "{keepPid}",
+          "id": "{keep}",
+          "cwd": "{wtKeep}",
+          "name": "BG_KEEP",
+          "status": "idle",
+          "state": "working"
+        }
+      ],
+      "afterRemove": [
+        {
+          "pid": "{keepPid}",
+          "id": "{keep}",
+          "cwd": "{wtKeep}",
+          "name": "BG_KEEP",
+          "status": "idle",
+          "state": "working"
+        }
+      ]
+    },
+    "afterRemove": {
+      "worktrees": {
+        "argv": ["git", "worktree", "list", "--porcelain"],
+        "exitCode": 0,
+        "lines": [
+          "worktree {wsFwd}",
+          "HEAD {sha}",
+          "branch refs/heads/main",
+          "",
+          "worktree {wsFwd}/.claude/worktrees/keep-probe",
+          "HEAD {sha}",
+          "branch refs/heads/worktree-keep-probe",
+          "locked claude session keep-probe (pid {keepPid})"
+        ],
+        "stderrUtf8": ""
+      },
+      "branches": {
+        "argv": ["git", "branch", "--list"],
+        "exitCode": 0,
+        "lines": ["* main", "+ worktree-keep-probe"],
+        "stderrUtf8": ""
+      },
+      "files": {
+        "wtDropExists": false,
+        "dirtyTxtExists": false,
+        "wtKeepExists": true,
+        "siblingTxtExists": true,
+        "keepBaseTxtExists": true
+      },
+      "note": "Git lists main and worktree-keep-probe at the same commit. Neither {wtDrop} nor worktree-drop-probe appears."
+    },
+    "resumeDrop": {
+      "argv": ["--model", "claude-opus-5-5", "-p", "RESUME_DROP", "--resume", "{dropS}", "--output-format", "json"],
+      "cwd": "{ws}",
+      "exitCode": 0,
+      "stdoutJson": {
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "num_turns": 1,
+        "result": "ok",
+        "session_id": "{dropS}",
+        "permission_denials": []
+      },
+      "stderrUtf8": "Notice: the worktree {wtDrop} for this session no longer exists; continuing in the current directory without worktree isolation. The worktree binding has been cleared.\n"
+    },
+    "resumeKeep": {
+      "argv": ["--model", "claude-opus-5-5", "-p", "RESUME_KEEP", "--resume", "{keepS}", "--output-format", "json"],
+      "cwd": "{wtKeep}",
+      "exitCode": 1,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Error: That session is running in the background ({keep}). Run `claude attach {keep}` to open it, or `claude stop {keep}` first to resume it here. Add --fork-session to branch off a copy instead.\n"
+    },
+    "providerRequests": 11,
+    "requests": {
+      "order": "Run 3. Requests 1–4 are for {dropS} and 5–10 for {keepS}, all x-app cli-bg. No title request. The two initial Turns and request 11 (x-app cli) stream claude-opus-5-5. All other requests use claude-haiku-5-5 without streaming. Requests 2–3 and 6–7 are classifications. Requests 4 and 8–10 ask for labels. The keep resume produced no request.",
+      "request 1": {
+        "systemChars": [70, 57, 9415],
+        "system2Markers": ["claude-opus-5-5"],
+        "messages[0].content[0]": {
+          "chars": 607,
+          "markers": ["worktree-drop-probe"]
+        },
+        "messages[0].content[1]": "fixtures/background/subagent-background-120x40.json launches[0].requests[5].messages[0].blocks[0]",
+        "messages[0].content[2].text": "BG_DROP",
+        "messages[1].content[0]": {
+          "chars": 11115,
+          "markers": ["claude-opus-5-5", "drop-probe"]
+        }
+      },
+      "requests 2, 3, 4": {
+        "reference": "fixtures/background/bg-launch-piped.json expected.requests[3..4] for classifications and label respectively. System lengths in fixtures/background/subagent-background-120x40.json launches[0].requests[6..7].systemChars for classifications and launches[0].requests[8].systemChars for labels.",
+        "messages[0].content": {
+          "chars": [231, 319, 457],
+          "markers": ["BG_DROP", "DROP_IDLE"]
+        }
+      },
+      "request 5": {
+        "systemChars": [70, 57, 9415],
+        "system2Markers": ["claude-opus-5-5"],
+        "messages[0].content[0]": {
+          "chars": 607,
+          "markers": ["worktree-keep-probe"]
+        },
+        "messages[0].content[1]": "fixtures/background/subagent-background-120x40.json launches[0].requests[5].messages[0].blocks[0]",
+        "messages[0].content[2].text": "BG_KEEP",
+        "messages[1].content[0]": {
+          "chars": 11115,
+          "markers": ["claude-opus-5-5", "keep-probe"]
+        }
+      },
+      "requests 6, 7": {
+        "reference": "fixtures/background/bg-launch-piped.json expected.requests[3..4] for classifications and label respectively. System lengths in fixtures/background/subagent-background-120x40.json launches[0].requests[6..7].systemChars for classifications and launches[0].requests[8].systemChars for labels.",
+        "messages[0].content": {
+          "chars": [231, 319],
+          "markers": ["BG_KEEP", "KEEP_IDLE"]
+        }
+      },
+      "requests 8, 9, 10": {
+        "reference": "fixtures/background/subagent-background-120x40.json launches[0].requests[8].systemChars",
+        "messages[0].content": {
+          "chars": [490, 490, 490],
+          "markers": ["BG_KEEP", "KEEP_IDLE"]
+        }
+      },
+      "request 11": {
+        "systemChars": [74, 57, 9415],
+        "system2Markers": ["claude-opus-5-5"],
+        "messages[0]": "Same three text blocks as request 1.",
+        "messages[1].content": "String with the length and markers of request 1 messages[1].content[0].",
+        "messages[2].content[0]": {
+          "type": "text",
+          "text": "DROP_IDLE"
+        },
+        "messages[3].content": "RESUME_DROP",
+        "messages[4].content[0]": {
+          "chars": 798,
+          "markers": ["drop-probe"]
+        },
+        "note": "Reply 1 reappears as the assistant block in request 11. Both queue scripts have been consumed. Reply 11 is ok."
+      },
+      "run 2": "Request 11 messages[4].content[0] has 501 characters without the worktree marker. Request 12 is the keep resume with the system lengths of request 11, message 0 as in request 5 and message 1 as a string with the length and markers from request 5. Reply 5 is KEEP_IDLE at messages[2].content[0].text, messages[3].content is RESUME_KEEP and messages[4].content[0] has 798 characters including keep-probe. Reply 12 is ok.",
+      "toolsOffered": "Requests 1, 5, 11 and, in run 2, 12. Tool order as in fixtures/background/subagent-background-120x40.json launches[0].requests[5].toolsOffered. Input keys, types and description lengths as in fixtures/background/shell-no-output-and-stop-120x40.json expected.tools, with EnterWorktree at index 4 as in fixtures/background/subagent-background-120x40.json expected.toolDefinitions.EnterWorktree. The remaining requests omit tools or have an empty list."
+    },
+    "cleanup": "stop {keep} exits 0 with the worktree message as in expected.stopDrop. Delete sibling.txt, then rm {keep} as in fixtures/background/bg-worktree-permission.json expected.rmClean. The last agents --json --all matches fixtures/background/rm-piped.json expected.afterRemoval.agentsJsonAll",
+    "files": {
+      "workspaceAfterExit": [".claude/", ".claude/worktrees/", ".git/", "base.txt"],
+      "journals": "Both conversations remain. The drop journal also contains RESUME_DROP and ok. The keep journal has only BG_KEEP and KEEP_IDLE as user and assistant text."
+    }
+  },
+  "identity": {
+    "undecided": {
+      "product": "Claude Code in the comparator name and referenced header, Opus 5.5 in row 2.",
+      "provider": "The model identifiers, Claude and Anthropic in the request context, CLAUDE_ and ANTHROPIC_ environment names and .claude.json are captured identifiers.",
+      "commands": "claude agents in the title, claude in the launch, stop and refusal output, lock line and resume error. The worktree paths contain .claude."
+    }
+  },
+  "normalizations": [
+    "{home} is the run root, {ws} its ws directory, {profile} its profile and {temp} its temporary directory. {dummyKey} is the disposable credential, {dummyGuid} the WT_SESSION value, {mockPort} and {proxyPort} the loopback ports and {sshStub} the Git SSH command.",
+    "Requests start at 1 including any titles. Messages, blocks, tools, journal entries and rows start at 0. systemChars gives the lengths of system[i].text in order. Other length arrays follow the indicated request order. Character counts are Unicode code points before substitution. Durations, ages and lengths are observations.",
+    "{drop}, {keep} are the short IDs, {dropS}, {keepS} the matching full session IDs and {dropPid}, {keepPid} the original process IDs. Replace {short} and {wt2} in referenced command output with the selected ID and worktree.",
+    "{wtDrop} and {wtKeep} are {ws}\\.claude\\worktrees\\drop-probe and {ws}\\.claude\\worktrees\\keep-probe. {wsFwd} uses forward slashes. {sha} is the base commit. Git lines omit the final newline. Only the listed print result fields are compared.",
+    "Snapshots use the alternate buffer. Rows 1, 2 and 36–38 match fixtures/background/subagent-background-120x40.json launches[0].steps[10].rows[1,2,36,37,38]. The unselected Working and Completed headings match rows 11 and 14 there. The open hint at row 39 matches fixtures/background/subagent-background-120x40.json launches[0].steps[20].rows[39]. Spaces are retained. Subsequent steps show selected changes."
+  ],
+  "coverage": "Three runs of remove-dirty-sibling. All agree on the two launch scripts, idle listings, stop of {drop} and interactive exit 0. Only run 3 selected the stopped entry for removal. In run 1 dirty.txt was in {ws}. Piped rm succeeded, three Down presses selected Working and {keep} stayed listed. After stop, rm --force {keep} rejected the option and plain rm refused the dirty sibling. Both exited 1 and left {keep} stopped. In run 2 piped rm refused as in run 3. Three Down presses selected Working and the two Ctrl+X presses removed {keep}. The drop worktree and dirty.txt remained, both resumes from {ws} exited 0 and stop and rm of {keep} each exited 1. The final list contained only the stopped {drop}. Runs 1 and 3 recorded 11 requests and the same resume outcomes. Run 2 recorded 12. No unpushed commit or forced worktree removal covered."
+}

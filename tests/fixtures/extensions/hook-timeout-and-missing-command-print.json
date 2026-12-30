@@ -1,0 +1,243 @@
+{
+  "case": "hook-timeout-and-missing-command-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "25cc32a6-c8f3-4021-a670-f2e62f56ca7f",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
+    "the environment is built from scratch: a minimal PATH (system32, Windows, Wbem, WindowsPowerShell; no git), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c10w7probeA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19160, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and C10_HOOK_LOG={home}\\hooklog, a variable only the owned hook script reads",
+    "127.0.0.1:19160 is held by a logger that refuses every request with 403; no comparator process connected to it in any run of the batch",
+    "Git for Windows is installed at its default location and is not on PATH; the comparator finds its bash there and runs every command hook with it",
+    "the workspace is trusted: the profile's .claude.json is seeded with only the workspace's projects entry {\"hasTrustDialogAccepted\": true}; there is no user settings file and no permission rule",
+    "stdin is a pipe closed at once (end of file)",
+    "the mock (tools/mock-provider with no option) answers every request with its default streamed reply 'Mock reply.'"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "C10_HOOK_LOG": "{home}\\hooklog"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [],
+    "reply": "Mock reply."
+  },
+  "contributions": {
+    "timeout": {
+      ".claude/settings.json": "{\n  \"hooks\": {\n    \"UserPromptSubmit\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"bash .claude/hooks/c10-hook.sh UserPromptSubmit sleep5\",\n            \"timeout\": 1\n          }\n        ]\n      }\n    ]\n  }\n}\n",
+      ".claude/hooks/c10-hook.sh": "the owned hook script of fixtures/extensions/session-start-and-prompt-submit-hooks-print.json"
+    },
+    "missing": {
+      ".claude/settings.json": "{\n  \"hooks\": {\n    \"UserPromptSubmit\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"c10-no-such-command\"\n          }\n        ]\n      }\n    ]\n  }\n}\n",
+      ".claude/hooks/c10-hook.sh": "the same script, not referenced"
+    },
+    "note": "The owned hook script, in every F10 hook case (the same text as .claude/hooks/c10-hook.sh in fixtures/extensions/session-start-and-prompt-submit-hooks-print.json). It writes its stdin to {home}\\hooklog\\{epochMs}-{pid}-{event}.stdin, and its working directory, CLAUDE_PROJECT_DIR, CLAUDE_ENV_FILE, CLAUDE_PLUGIN_ROOT, CLAUDE_PLUGIN_DATA, CLAUDECODE, CLAUDE_CODE_ENTRYPOINT, the names of its environment variables, its start and end times and its exit status to a .meta file. Its second argument picks what it prints and its exit status. With the action sleep5 it logs, then runs Git Bash's sleep 5, then would print 'c10 UserPromptSubmit stdout after sleeping 5 s'. c10-no-such-command names no program on PATH or in Git Bash."
+  },
+  "argv": [
+    "-p",
+    "Reply with one line."
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "timeout, text output",
+      "contributions": "timeout",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "expect": {
+        "stdoutUtf8": "Mock reply.\n",
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "missing command, text output",
+      "contributions": "missing",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "expect": {
+        "stdoutUtf8": "Mock reply.\n",
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "timeout, stream-json with --include-hook-events",
+      "contributions": "timeout",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-hook-events"
+      ],
+      "expect": {
+        "records": [
+          {
+            "type": "system",
+            "subtype": "hook_started",
+            "hook_id": "{hookId}",
+            "hook_name": "UserPromptSubmit",
+            "hook_event": "UserPromptSubmit",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{isoTime}"
+          },
+          {
+            "type": "system",
+            "subtype": "hook_response",
+            "hook_id": "{hookId}",
+            "hook_name": "UserPromptSubmit",
+            "hook_event": "UserPromptSubmit",
+            "output": "",
+            "stdout": "",
+            "stderr": "",
+            "exit_code": 1,
+            "outcome": "cancelled",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{isoTime}"
+          },
+          "system/init as in fixtures/print/stream-json-two-deltas.json",
+          "assistant with one text block 'Mock reply.'",
+          "result: subtype success, is_error false, num_turns 1, result 'Mock reply.'"
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "missing command, stream-json with --include-hook-events",
+      "contributions": "missing",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-hook-events"
+      ],
+      "expect": {
+        "records": [
+          {
+            "type": "system",
+            "subtype": "hook_started",
+            "hook_id": "{hookId}",
+            "hook_name": "UserPromptSubmit",
+            "hook_event": "UserPromptSubmit",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{isoTime}"
+          },
+          {
+            "type": "system",
+            "subtype": "hook_response",
+            "hook_id": "{hookId}",
+            "hook_name": "UserPromptSubmit",
+            "hook_event": "UserPromptSubmit",
+            "output": "/usr/bin/bash: line 1: c10-no-such-command: command not found\n",
+            "stdout": "",
+            "stderr": "/usr/bin/bash: line 1: c10-no-such-command: command not found\n",
+            "exit_code": 127,
+            "outcome": "error",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{isoTime}"
+          },
+          "system/init as in fixtures/print/stream-json-two-deltas.json",
+          "assistant with one text block 'Mock reply.'",
+          "result: subtype success, is_error false, num_turns 1, result 'Mock reply.'"
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "notice": "none: in text output the comparator writes nothing about either failure to stdout or stderr, and the request carries no notice. The failure is visible only in the hook_response record of --include-hook-events: outcome cancelled with exit_code 1 and empty output for the timeout, outcome error with exit_code 127 and Git Bash's message on stderr for the missing command",
+    "turnProceeds": "yes: one request, the prompt unchanged, no hook context in the system-role message, the reply printed, exit status 0",
+    "providerRequests": 1,
+    "request": "the request of fixtures/extensions/session-start-and-prompt-submit-hooks-print.json without its two hook lines: the system-role message starts with the environment section",
+    "timeout": {
+      "hookRan": "the script started and logged its stdin (the UserPromptSubmit stdin of fixtures/extensions/session-start-and-prompt-submit-hooks-print.json); it never logged its end",
+      "observedMs": {
+        "hookStartedToHookResponse": [
+          1719,
+          1794
+        ],
+        "scriptStartToRequest": [
+          1642,
+          1743
+        ],
+        "launchToExit": [
+          2350,
+          2590
+        ]
+      },
+      "observedMsNote": "smallest and largest values of the four timeout runs (hookStartedToHookResponse: the two stream-json runs' written_at; scriptStartToRequest: the script's own start time to the mock's earliest possible arrival time; launchToExit: the driver's wall time), not bounds",
+      "leftoverProcess": "in all four timeout runs a sleep.exe started by the hook's Git Bash was still running when the comparator exited, and the probe's job object ended it when the driver closed the job. The comparator stopped waiting for the hook but did not end its whole process tree"
+    },
+    "missingCommand": {
+      "hookRan": "Git Bash started and failed at once with status 127; no script ran, so hooklog/ is not created",
+      "processes": "every process had ended when the comparator exited"
+    },
+    "entriesAfterExit": {
+      "workspace": [
+        ".claude/",
+        ".claude/hooks/",
+        ".claude/hooks/c10-hook.sh",
+        ".claude/settings.json"
+      ],
+      "profile": [
+        ".claude.json",
+        "backups/",
+        "backups/.claude.json.backup.{epochMs}",
+        "plugins/",
+        "plugins/store/",
+        "plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json",
+        "projects/",
+        "projects/{projectKey}/",
+        "projects/{projectKey}/{sessionId}.jsonl",
+        "projects/{projectKey}/memory/",
+        "sessions/"
+      ],
+      "temporary directory": [
+        "claude/",
+        "claude/{hex16}/",
+        "claude/{hex16}/{sessionId}/",
+        "claude/{hex16}/{sessionId}/started/"
+      ],
+      "home": "timeout: hooklog/ with the .stdin file and a .meta file without end or exit lines; missing command: nothing"
+    },
+    "credentialManager": "no target added or removed"
+  },
+  "staticReading": "\"timeout\" is in seconds: the limit is timeout * 1000 ms, capped; without the key a hook gets 600000 ms (chunk-apeq4vjx.js, chunk-km9q982w.js). A stopped hook's record has outcome cancelled, and the comparator makes a hook_cancelled message with timedOut and timeoutMs (chunk-apeq4vjx.js); print mode showed it nowhere",
+  "identity": {
+    "substitutions": {
+      "projectSettingsPath": ".claude/settings.json becomes .ryuzi/settings.json (ADR 0005)"
+    },
+    "undecided": {
+      "hookEventsAndSchema": "as in fixtures/extensions/session-start-and-prompt-submit-hooks-print.json",
+      "gitBashMessage": "the stderr text is Git Bash's own message, not the comparator's"
+    }
+  },
+  "normalizations": [
+    "{ws} is the workspace's absolute path with backslashes and {wsFwd} the same with forward slashes; {home} is the run directory (the workspace's parent); {profileDir} is CLAUDE_CONFIG_DIR ({home}\\profile); {dummyKey} and {mockPort} as in fixtures/print/json-result.json.",
+    "{sessionId}, {promptId}, {hookId}, {uuid} and {isoTime} vary per run and are not compared; {projectKey} is the profile's per-workspace directory as in fixtures/discovery/unknown-command.json; {hex16} as in fixtures/authorization/bash-allowed-tools-print.json.",
+    "In hook stdin, a JSON string's backslashes are escaped (\\\\ on the wire); the values are given here unescaped. {transcriptPath} is {profileDir}\\projects\\{projectKey}\\{sessionId}.jsonl.",
+    "Usage, cost, timing and ID fields of result and stream-json records are not compared; the fields listed are compared exactly, in the key order given.",
+    "The .claude.json backup (backups/.claude.json.backup.{epochMs}) and the transient claude/fswatch-probe-{hex12}/ tree in the temporary directory follow ADR 0015 and are not compared.",
+    "The hooklog directory and its files are the owned script's own output, outside the workspace; they are listed only to show which hooks ran.",
+    "Times are observed only; no millisecond bound is compared."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout (volatile fields removed), stderr, exit status, the request's model, tool names, roles and texts, the hook's stdin and environment names, the process left in the job at exit, and every directory entry. Not covered: a timeout on PreToolUse, SessionStart failures, a missing script file run by an existing interpreter (exit 127 from bash, or the exit-2 missing-script heuristic), \"shell\": \"powershell\" hooks, and interactive mode, where these failures may be shown."
+}

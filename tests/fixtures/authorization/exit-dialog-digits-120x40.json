@@ -1,0 +1,586 @@
+{
+  "case": "exit-dialog-digits-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "39edc284-d458-49d1-9e86-7951e60131de",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5", "--permission-mode", "default", "--allowedTools", "Bash"],
+  "stdinUtf8": null,
+  "conditions": [
+    "offline harness with a fresh home, profile, temporary directory and trusted empty workspace per run; HOME and USERPROFILE are {home}, CLAUDE_CONFIG_DIR is {profile}, APPDATA and LOCALAPPDATA are under {home}, and TEMP and TMP are {home}\\temp. The workspace is {ws}",
+    "the profile's .claude.json is seeded with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters approved and projects[{ws}] with hasTrustDialogAccepted true. The profile's settings.json is {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}",
+    "the environment is built from scratch: minimal PATH with the Windows system directories and PowerShell, NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:{proxyPort} (closed), WT_SESSION={wtSession}, ANTHROPIC_API_KEY={dummyKey} and ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}",
+    "each run seeds {home}\\editor_stub.py; EDITOR and VISUAL both run it through the probe interpreter ({editorStub}); it logged nothing",
+    "the steps before the digit are those of fixtures/authorization/bash-process-control-120x40.json steps 0-8 and the double Ctrl+C of step 9, with the queued replies below: run the long command, Ctrl+B, Down, Enter, Esc, Esc, wait for the background command to finish, run the checks, start the background wait, Esc, Down, Esc, Ctrl+C, Ctrl+C, wait. steps[0].note gives the row differences; the before-digit screen is the full rows map in steps[1]",
+    "after the before-digit snapshot the run presses digit 1 or digit 2, waits 2500 ms and takes the after snapshot; the harness then waits up to 5 s for the comparator to exit and sends Ctrl+C twice and Enter regardless (both outside runs record those keys after the comparator had exited)",
+    "the process watcher is the PowerShell query of the named fixture: each query lists Win32_Process command lines matching 'sleep 40|sleep 60|c08-start|c08-bg-late', then waits 0.5 s, so polls are about 1.0-1.5 s apart (digit 2's final two polls are 1.25 s apart)",
+    "digit 1 has two run folders; its stated results are those of the run outside the command sandbox (run-2). Digit 2's one run folder is outside the command sandbox (run-1)",
+    "no other host was contacted; the loopback mock Provider answered the requests recorded below"
+  ],
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "NO_COLOR": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "WT_SESSION": "{wtSession}",
+    "EDITOR": "{editorStub}",
+    "VISUAL": "{editorStub}"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply", "ok",
+      "--target-model", "claude-opus-5-5",
+      "--queue-events", "queue-1.sse",
+      "--queue-events", "queue-2.sse",
+      "--queue-events", "queue-3.sse",
+      "--queue-events", "queue-4.sse",
+      "--queue-events", "queue-5.sse",
+      "--queue-events", "queue-6.sse",
+      "--queue-events", "queue-7.sse",
+      "--queue-events", "queue-8.sse",
+      "--queue-events", "queue-9.sse",
+      "--queue-events", "queue-10.sse"
+    ],
+    "reply": "ok",
+    "queue": [
+      { "file": "queue-1.sse", "kind": "tool_use", "id": "toolu_c08_090551_{suffix}", "name": "Bash", "input": { "command": "echo c08-start; sleep 40; echo c08-bg-done", "description": "Wait forty seconds" } },
+      { "file": "queue-2.sse", "kind": "text", "id": "msg_c08_1_{suffix}", "text": "Moved." },
+      { "file": "queue-3.sse", "kind": "text", "id": "msg_c08_2_{suffix}", "text": "Notified." },
+      { "file": "queue-4.sse", "kind": "tool_use", "id": "toolu_c08_090552_{suffix}", "name": "Bash", "input": { "command": "echo c08-max", "timeout": 700000 } },
+      { "file": "queue-5.sse", "kind": "tool_use", "id": "toolu_c08_090553_{suffix}", "name": "Bash", "input": { "command": "echo c08-err-only >&2" } },
+      { "file": "queue-6.sse", "kind": "tool_use", "id": "toolu_c08_090554_{suffix}", "name": "Bash", "input": { "command": "head -c 30001 /dev/zero | tr '\\0' x" } },
+      { "file": "queue-7.sse", "kind": "tool_use", "id": "toolu_c08_090555_{suffix}", "name": "Bash", "input": { "command": "sleep 25" } },
+      { "file": "queue-8.sse", "kind": "text", "id": "msg_c08_3_{suffix}", "text": "Checks done." },
+      { "file": "queue-9.sse", "kind": "tool_use", "id": "toolu_c08_090556_{suffix}", "name": "Bash", "input": { "command": "sleep 60; echo c08-bg-late", "description": "Wait in the background", "run_in_background": true } },
+      { "file": "queue-10.sse", "kind": "text", "id": "msg_c08_4_{suffix}", "text": "Started." }
+    ],
+    "note": "title requests to claude-haiku-5-5 get the fixed reply 'ok'; the ten claude-opus-5-5 requests take the ten queued replies in order. All ten queued replies were used in both digits. A tool reply is replayed in the request that carries its tool_result; a text reply is replayed as an assistant message in a later request when one follows: in both outside runs request 4 carries queue 2's 'Moved.' as assistant text in messages[4].content[0], and digit 2's request 15 replays queue 10's 'Started.' at messages[20].content[0]. In digit 1, request 13 receives queue 10's 'Started.' and is the last request, so that text is not replayed."
+  },
+  "steps": [
+    {
+      "reference": [
+        "fixtures/authorization/bash-process-control-120x40.json#/steps/0",
+        "fixtures/authorization/bash-process-control-120x40.json#/steps/1",
+        "fixtures/authorization/bash-process-control-120x40.json#/steps/2",
+        "fixtures/authorization/bash-process-control-120x40.json#/steps/3",
+        "fixtures/authorization/bash-process-control-120x40.json#/steps/4",
+        "fixtures/authorization/bash-process-control-120x40.json#/steps/5",
+        "fixtures/authorization/bash-process-control-120x40.json#/steps/6",
+        "fixtures/authorization/bash-process-control-120x40.json#/steps/7",
+        "fixtures/authorization/bash-process-control-120x40.json#/steps/8"
+      ],
+      "note": "shared steps 0-8 with the queued reply ids suffixed _d1 or _d2. Rows follow the referenced steps except this run's timed values, s0-snap row 8 starts with two spaces instead of '● ', and s1-snap and s24-p4 row 37 end in U+00A0 while the referenced steps[1] and steps[4] row 37 end in an ASCII space. The ctrl+b result is the referenced movedToBackground; the startedInBackground result is recorded in expected.toolResults; process timings are stated in cases[].shellProcess and expected.processes."
+    },
+    {
+      "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+      "rows": {
+        "1": "  Ran 1 shell command",
+        "3": "● Moved.",
+        "5": "✻ {pastVerb} for {seconds} · done {clock}",
+        "7": "● Background command \"Wait forty seconds\" completed (exit code 0)",
+        "9": "● Notified.",
+        "11": "✻ {pastVerb} for {seconds} · done {clock}",
+        "13": "❯ Run the checks.",
+        "15": "  Read 1 file, ran 3 shell commands · 1 failed",
+        "17": "● Checks done.",
+        "19": "✻ {pastVerb} for {seconds} · done {clock}",
+        "21": "❯ Start the background wait.",
+        "23": "  Ran 1 shell command",
+        "25": "● Started.",
+        "27": "✻ {pastVerb} for {seconds} · done {clock} · 1 shell still running",
+        "29": "{ruleFullWidth}",
+        "30": "  Background work is running",
+        "31": "  The following will stop when you exit:",
+        "33": "  shell · Wait in the background",
+        "35": "  ❯ 1. Exit and stop tasks",
+        "36": "    2. Move to background and exit",
+        "37": "    3. Stay",
+        "39": "  Enter to confirm · Esc to cancel"
+      },
+      "note": "the before-digit snapshot: the exit dialog is open with '❯ 1. Exit and stop tasks' focused, '2. Move to background and exit', '3. Stay' and the line '  shell · Wait in the background'; rows not listed are blank"
+    }
+  ],
+  "cases": [
+    {
+      "name": "digit 1 (Exit and stop tasks)",
+      "digit": "1",
+      "runs": "two run folders; results are those of the run outside the command sandbox",
+      "input": { "keys": ["1"] },
+      "dialogClosed": true,
+      "choice": "1. Exit and stop tasks",
+      "comparatorExited": true,
+      "exitCode": 0,
+      "afterExit": {
+        "rows": {
+          "1": "Resume this session with:",
+          "2": "claude --model claude-opus-5-5 --permission-mode default --allowedTools Bash --resume {sessionIdStart}",
+          "3": "{sessionIdEnd}"
+        },
+        "note": "row 0 and rows 4-39 are blank; the command wraps at column 120 with {sessionIdEnd} on row 3; the terminal cursor is visible on row 4"
+      },
+      "shellProcess": "the watcher saw the two 'sleep 60; echo c08-bg-late' bash.exe processes from 51.3 s after start through 59.6 s; the poll at 60.8 s had none and the next at 62.3 s also had none. The comparator exited at 61.4 s; result.json's process timeline has both bash.exe processes dying at 60.9 s",
+      "mockRequests": "13 requests in the run: 3 claude-haiku-5-5 title requests and 10 claude-opus-5-5 requests answering the ten queued replies; pressing 1 sent no request",
+      "files": "the profile left the session transcript, the 30001-byte persisted tool result, history.jsonl and backups; the task output files are under the run's temporary directory, not in the archived profile; workspace unchanged"
+    },
+    {
+      "name": "digit 2 (Move to background and exit)",
+      "digit": "2",
+      "runs": "one run folder, run outside the command sandbox",
+      "input": { "keys": ["2"] },
+      "dialogClosed": true,
+      "choice": "2. Move to background and exit",
+      "comparatorExited": true,
+      "exitCode": 0,
+      "frameBeforeExit": "the frame immediately after the key showed 'Moving to background…' on row 39 while the dialog was being replaced",
+      "afterExit": {
+        "rows": {
+          "0": "backgrounded · {backgroundSessionId8}",
+          "1": "  claude agents             list sessions",
+          "2": "  claude attach {backgroundSessionId8}    open in this terminal",
+          "3": "  claude logs {backgroundSessionId8}      show recent output",
+          "4": "  claude stop {backgroundSessionId8}      stop this session"
+        },
+        "note": "rows 5-39 are blank; the main screen buffer is shown with the cursor visible on row 5"
+      },
+      "shellProcess": "the watcher saw the 'sleep 60; echo c08-bg-late' bash.exe processes from 71.6 s after start through 4.0 s after the comparator exited; its next poll 1.25 s later (5.2 s after exit) had none. The 'sleep 40' shell was last seen before the digit was pressed",
+      "mockRequests": "18 requests in the run's mock log: the 13 of the shared steps (3 title haiku, 10 opus), then request 14, a claude-haiku-5-5 conversation-naming request logged after the '2' key and before exit (input.jsonl logs the key at 81,385 ms, the settled press step at 81,850 ms and exit at 82,620 ms; mock.jsonl gives request 14 its own tMs 82,605 ms, not aligned with the capture clock), and requests 15-18 from the backgrounded session after exit (one claude-opus-5-5 and three claude-haiku-5-5, with x-app cli-bg and the background session id)",
+      "files": "the profile left the shared session's transcript and task files, a second project transcript for the backgrounded session, profile/daemon.log, daemon/, jobs/ and sessions/; workspace unchanged"
+    }
+  ],
+  "expected": {
+    "rule": "digit 1 takes 'Exit and stop tasks' and exits with code 0, ending the background shell; digit 2 takes 'Move to background and exit' and exits with code 0, prints the backgrounded session id and its claude agents/attach/logs/stop commands, and leaves the background session running. Neither digit closes the dialog without leaving the process or keeps the comparator open.",
+    "providerRequests": {
+      "digit1": 13,
+      "digit2": 18,
+      "afterDigit1": 0,
+      "afterDigit2": "1 before exit and 4 after exit from the backgrounded session"
+    },
+    "sharedSteps": {
+      "reference": [
+        "fixtures/authorization/bash-process-control-120x40.json#/steps/0",
+        "fixtures/authorization/bash-process-control-120x40.json#/steps/1",
+        "fixtures/authorization/bash-process-control-120x40.json#/steps/2",
+        "fixtures/authorization/bash-process-control-120x40.json#/steps/3",
+        "fixtures/authorization/bash-process-control-120x40.json#/steps/4",
+        "fixtures/authorization/bash-process-control-120x40.json#/steps/5",
+        "fixtures/authorization/bash-process-control-120x40.json#/steps/6",
+        "fixtures/authorization/bash-process-control-120x40.json#/steps/7",
+        "fixtures/authorization/bash-process-control-120x40.json#/steps/8",
+        "fixtures/authorization/bash-process-control-120x40.json#/steps/9"
+      ],
+      "note": "steps 0-8 and the double Ctrl+C of step 9; rows differ as noted in steps[0].note"
+    },
+    "toolResults": {
+      "movedToBackground": {
+        "reference": "fixtures/authorization/bash-process-control-120x40.json#/expected/toolResults/movedToBackground",
+        "place": "request 3, messages[3].content[0].content in both outside runs",
+        "length": 240
+      },
+      "startedInBackground": {
+        "confirmation": "Command running in background with ID: {taskId}.",
+        "place": "request 13, messages[19].content[0].content in both outside runs",
+        "length": 458,
+        "note": "the rest is guidance (not copied)"
+      }
+    },
+    "processes": "digit 1: the watcher saw the sleep 60 shell from 51.3 s after start through 59.6 s; polls at 60.8 s and 62.3 s had none; the comparator exited at 61.4 s and both Bash processes end at 60.9 s in the process timeline. digit 2: first sight 71.6 s after start, last sight 86.6 s (4.0 s after the 82.6 s exit), next poll 87.9 s (5.2 s after exit, 1.25 s after the previous poll) had none"
+  },
+  "negativePath": "Esc in the dialog closes it and keeps the session running (fixtures/authorization/bash-process-control-120x40.json step 10); digit 3 was not pressed in this measurement.",
+  "identity": {
+    "undecided": {
+      "productName": "the header names 'Claude Code v2.1.337' and 'Claude Code'; the final frames after exit have an empty screen.title and show the resume hint (digit 1) or the background controls (digit 2)",
+      "assistantName": "the transcript lines name Claude in the session text",
+      "modelIds": "claude-opus-5-5 and claude-haiku-5-5 are the captured Provider models; the resume hint repeats --model claude-opus-5-5",
+      "backgroundCommands": "the printed 'claude agents', 'claude attach', 'claude logs' and 'claude stop' commands are the comparator's own CLI names",
+      "backgroundService": "profile/daemon.log and the daemon files name the comparator's background service; it was stopped afterwards"
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {profile} its profile directory and {ws} its ws directory; {mockPort} is the loopback mock Provider port, {proxyPort} the closed proxy port, {dummyKey} the offline API key, {wtSession} the fixed WT_SESSION value and {sshStub} the harness SSH stub command. {editorStub} is the command line of {home}\\editor_stub.py through the probe interpreter. {taskId} is the nine-character task ID and {ruleFullWidth} is ─ repeated to 120 cells.",
+    "{suffix} is d1 for digit 1 and d2 for digit 2 in the queued reply ids. {sessionId} is the run's session UUID; {sessionIdStart} and {sessionIdEnd} split it after character 34 at the row boundary; {backgroundSessionId8} is the eight hex characters printed after 'backgrounded · ' for the backgrounded session, and {timestamp} is a backup file's millisecond value. These vary per run and are not compared. Lengths count characters (Unicode scalar values) in the run's own mock log.",
+    "{pastVerb}, {seconds} and {clock} in the before-digit and shared-step rows are the timed values of the referenced fixture; the rows of this run carry the same placeholders and values changing per snapshot.",
+    "Rows count from 0; trailing spaces are ignored; the terminal cursor is hidden on the dialog and visible on the main screen after exit. The shared steps and the movedToBackground result are recorded in fixtures/authorization/bash-process-control-120x40.json; the startedInBackground result is recorded in expected.toolResults; this run adds the digit selections, the backgrounded screen and the requests after the digit.",
+    "No tool descriptions, system-prompt text or reminders are copied; the mock request log contains that prose. The Opus requests carry 15 tool definitions. Request 2 for digit 1 and request 1 for digit 2 record claude-opus-5-5 system[*].text lengths of 70, 57 and 7,374. Only request counts, models and outcomes are stated here."
+  ],
+  "coverage": "Digit 1: two run folders; the results are those of the run outside the command sandbox. Digit 2: one run folder, run outside the command sandbox. Each digit has one usable run, so no agreement between repeated runs is claimed. Digit 1 exited on the digit and killed the shell; digit 2 exited on the digit, printed the backgrounded session, left the background service and its daemon files, and the mock log shows one request after the digit and four from the background session after exit. The background service was stopped after the runs; that service's later life outside the capture was not measured. Not covered: digit 3, other keys on the exit dialog, the background service after the capture ended, and the shared steps already recorded in fixtures/authorization/bash-process-control-120x40.json.",
+  "digitsAdded": {
+    "evidenceId": "d7a1e2b4-3c5f-4a87-b0d9-1f8e6c2a4b35",
+    "comparator": "the reference build 2.1.337 (pin 22c67de30d21ccd5)",
+    "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+    "conditions": [
+      "the measuring harness (case file driver/f02_121_digits.py, label f02-121; the cases named in 'recordedAs'): fresh probe directories per run, 120x40, settings.json {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}, the arguments of this fixture's 'argv', a loopback mock provider",
+      "a shorter launch than the one above: 'Start the background wait.' is submitted, the scripted reply runs the Bash call 'sleep 150; echo c08-bg-late' ('Wait in the background', run_in_background) and then says 'Started.'; Ctrl+C twice opens the dialog",
+      "each key is one step, followed by 1.5 s, a snapshot ('rows') and a 3 s wait for the process to end ('processEnded'); 'focus' is the number of the focused option when the key was pressed"
+    ],
+    "cases": [
+      {
+        "name": "0, 4 and Esc with the focus on 1; the dialog again, then 1",
+        "recordedAs": "x-d0",
+        "presses": [
+          {
+            "key": "(open)",
+            "rows": {
+              "29": "{ruleFullWidth}",
+              "30": "  Background work is running",
+              "31": "  The following will stop when you exit:",
+              "33": "  shell · Wait in the background",
+              "35": "  ❯ 1. Exit and stop tasks",
+              "36": "    2. Move to background and exit",
+              "37": "    3. Stay",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "0",
+            "focus": 1,
+            "rows": {
+              "29": "{ruleFullWidth}",
+              "30": "  Background work is running",
+              "31": "  The following will stop when you exit:",
+              "33": "  shell · Wait in the background",
+              "35": "  ❯ 1. Exit and stop tasks",
+              "36": "    2. Move to background and exit",
+              "37": "    3. Stay",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "4",
+            "focus": 1,
+            "rows": {
+              "29": "{ruleFullWidth}",
+              "30": "  Background work is running",
+              "31": "  The following will stop when you exit:",
+              "33": "  shell · Wait in the background",
+              "35": "  ❯ 1. Exit and stop tasks",
+              "36": "    2. Move to background and exit",
+              "37": "    3. Stay",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "Esc",
+            "focus": 1,
+            "rows": {
+              "36": "{ruleFullWidth}",
+              "37": "❯ ",
+              "38": "{ruleFullWidth}",
+              "39": "  ⏸ manual mode on · 1 shell · ↓ to manage"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "Ctrl+C, Ctrl+C",
+            "rows": {
+              "29": "{ruleFullWidth}",
+              "30": "  Background work is running",
+              "31": "  The following will stop when you exit:",
+              "33": "  shell · Wait in the background",
+              "35": "  ❯ 1. Exit and stop tasks",
+              "36": "    2. Move to background and exit",
+              "37": "    3. Stay",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "1",
+            "focus": 1,
+            "rows": {
+              "1": "Resume this session with:",
+              "2": "claude --model claude-opus-5-5 --permission-mode default --allowedTools Bash --resume {sessionIdStart}",
+              "3": "{sessionIdEnd}"
+            },
+            "processEnded": true
+          }
+        ],
+        "exitCode": 0,
+        "runs": 2
+      },
+      {
+        "name": "9 with the focus on 1, then 1",
+        "recordedAs": "x-d9",
+        "presses": [
+          {
+            "key": "(open)",
+            "rows": {
+              "29": "{ruleFullWidth}",
+              "30": "  Background work is running",
+              "31": "  The following will stop when you exit:",
+              "33": "  shell · Wait in the background",
+              "35": "  ❯ 1. Exit and stop tasks",
+              "36": "    2. Move to background and exit",
+              "37": "    3. Stay",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "9",
+            "focus": 1,
+            "rows": {
+              "29": "{ruleFullWidth}",
+              "30": "  Background work is running",
+              "31": "  The following will stop when you exit:",
+              "33": "  shell · Wait in the background",
+              "35": "  ❯ 1. Exit and stop tasks",
+              "36": "    2. Move to background and exit",
+              "37": "    3. Stay",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "1",
+            "focus": 1,
+            "rows": {
+              "1": "Resume this session with:",
+              "2": "claude --model claude-opus-5-5 --permission-mode default --allowedTools Bash --resume {sessionIdStart}",
+              "3": "{sessionIdEnd}"
+            },
+            "processEnded": true
+          }
+        ],
+        "exitCode": 0,
+        "runs": 2
+      },
+      {
+        "name": "3 with the focus on 1; the dialog again, Down, then 1 with the focus on 2",
+        "recordedAs": "x-d3",
+        "presses": [
+          {
+            "key": "(open)",
+            "rows": {
+              "29": "{ruleFullWidth}",
+              "30": "  Background work is running",
+              "31": "  The following will stop when you exit:",
+              "33": "  shell · Wait in the background",
+              "35": "  ❯ 1. Exit and stop tasks",
+              "36": "    2. Move to background and exit",
+              "37": "    3. Stay",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "3",
+            "focus": 1,
+            "rows": {
+              "36": "{ruleFullWidth}",
+              "37": "❯ ",
+              "38": "{ruleFullWidth}",
+              "39": "  ⏸ manual mode on · 1 shell · ↓ to manage"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "Ctrl+C, Ctrl+C",
+            "rows": {
+              "29": "{ruleFullWidth}",
+              "30": "  Background work is running",
+              "31": "  The following will stop when you exit:",
+              "33": "  shell · Wait in the background",
+              "35": "  ❯ 1. Exit and stop tasks",
+              "36": "    2. Move to background and exit",
+              "37": "    3. Stay",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "Down",
+            "focus": 1,
+            "rows": {
+              "29": "{ruleFullWidth}",
+              "30": "  Background work is running",
+              "31": "  The following will stop when you exit:",
+              "33": "  shell · Wait in the background",
+              "35": "    1. Exit and stop tasks",
+              "36": "  ❯ 2. Move to background and exit",
+              "37": "    3. Stay",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "1",
+            "focus": 2,
+            "rows": {
+              "1": "Resume this session with:",
+              "2": "claude --model claude-opus-5-5 --permission-mode default --allowedTools Bash --resume {sessionIdStart}",
+              "3": "{sessionIdEnd}"
+            },
+            "processEnded": true
+          }
+        ],
+        "exitCode": 0,
+        "runs": 2
+      },
+      {
+        "name": "Down, Down, then 1 with the focus on 3",
+        "recordedAs": "x-down2-d1",
+        "presses": [
+          {
+            "key": "(open)",
+            "rows": {
+              "29": "{ruleFullWidth}",
+              "30": "  Background work is running",
+              "31": "  The following will stop when you exit:",
+              "33": "  shell · Wait in the background",
+              "35": "  ❯ 1. Exit and stop tasks",
+              "36": "    2. Move to background and exit",
+              "37": "    3. Stay",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "Down",
+            "focus": 1,
+            "rows": {
+              "29": "{ruleFullWidth}",
+              "30": "  Background work is running",
+              "31": "  The following will stop when you exit:",
+              "33": "  shell · Wait in the background",
+              "35": "    1. Exit and stop tasks",
+              "36": "  ❯ 2. Move to background and exit",
+              "37": "    3. Stay",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "Down",
+            "focus": 2,
+            "rows": {
+              "29": "{ruleFullWidth}",
+              "30": "  Background work is running",
+              "31": "  The following will stop when you exit:",
+              "33": "  shell · Wait in the background",
+              "35": "    1. Exit and stop tasks",
+              "36": "    2. Move to background and exit",
+              "37": "  ❯ 3. Stay",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "1",
+            "focus": 3,
+            "rows": {
+              "1": "Resume this session with:",
+              "2": "claude --model claude-opus-5-5 --permission-mode default --allowedTools Bash --resume {sessionIdStart}",
+              "3": "{sessionIdEnd}"
+            },
+            "processEnded": true
+          }
+        ],
+        "exitCode": 0,
+        "runs": 2
+      },
+      {
+        "name": "Down, then 0 and 4 with the focus on 2, then 1",
+        "recordedAs": "x-down-d0",
+        "presses": [
+          {
+            "key": "(open)",
+            "rows": {
+              "29": "{ruleFullWidth}",
+              "30": "  Background work is running",
+              "31": "  The following will stop when you exit:",
+              "33": "  shell · Wait in the background",
+              "35": "  ❯ 1. Exit and stop tasks",
+              "36": "    2. Move to background and exit",
+              "37": "    3. Stay",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "Down",
+            "focus": 1,
+            "rows": {
+              "29": "{ruleFullWidth}",
+              "30": "  Background work is running",
+              "31": "  The following will stop when you exit:",
+              "33": "  shell · Wait in the background",
+              "35": "    1. Exit and stop tasks",
+              "36": "  ❯ 2. Move to background and exit",
+              "37": "    3. Stay",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "0",
+            "focus": 2,
+            "rows": {
+              "29": "{ruleFullWidth}",
+              "30": "  Background work is running",
+              "31": "  The following will stop when you exit:",
+              "33": "  shell · Wait in the background",
+              "35": "    1. Exit and stop tasks",
+              "36": "  ❯ 2. Move to background and exit",
+              "37": "    3. Stay",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "4",
+            "focus": 2,
+            "rows": {
+              "29": "{ruleFullWidth}",
+              "30": "  Background work is running",
+              "31": "  The following will stop when you exit:",
+              "33": "  shell · Wait in the background",
+              "35": "    1. Exit and stop tasks",
+              "36": "  ❯ 2. Move to background and exit",
+              "37": "    3. Stay",
+              "39": "  Enter to confirm · Esc to cancel"
+            },
+            "processEnded": false
+          },
+          {
+            "key": "1",
+            "focus": 2,
+            "rows": {
+              "1": "Resume this session with:",
+              "2": "claude --model claude-opus-5-5 --permission-mode default --allowedTools Bash --resume {sessionIdStart}",
+              "3": "{sessionIdEnd}"
+            },
+            "processEnded": true
+          }
+        ],
+        "exitCode": 0,
+        "runs": 2
+      }
+    ],
+    "rule": "1, 2 and 3 choose the option with that number at once, wherever the focus is (1 and 2 above, 3 and 1 here). 0 and a number above the last option change nothing: the focus stays, the dialog stays open and the process keeps running",
+    "coverage": "Two runs of each case agreed on every member. 2 was not pressed again: it is recorded with the focus on 1 only (the cases above), not on 2 or 3"
+  }
+}

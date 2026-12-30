@@ -1,0 +1,925 @@
+{
+  "case": "no-content-block-120x40",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "c9dedb36-18fe-49fb-ab58-fe0488373cee",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every run)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root of its own, on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor (checked before each run); the home directory is the workspace's parent and also holds the profile, app data and temporary directories; instruction-file discovery is left on",
+    "the environment is built from scratch: SystemRoot, SystemDrive, windir, ComSpec, PATHEXT, OS, PROCESSOR_ARCHITECTURE, NUMBER_OF_PROCESSORS, a minimal PATH (system32, Windows, Wbem, WindowsPowerShell; no git), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c05w8AA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_MODEL, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19100, WT_SESSION and NODE_EXTRA_CA_CERTS at a copy of the probe CA in the run's directories and NO_COLOR=1; ProgramFiles is not set",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND at a probe stub that logs its arguments and exits 255 are set in every run; the stub logged nothing",
+    "127.0.0.1:19100 is owned by the probe for the whole session: during a first launch it answers the two reachability checks under a probe CA (NODE_EXTRA_CA_CERTS) and refuses every other CONNECT; during every measured relaunch it refuses every connection, and it logged none",
+    "conpty-capture (main's sources at 36a5cc9) at 120x40 with 2000 lines of scrollback; a first launch completes onboarding (theme, custom key, security notes, trust) and exits by two Ctrl+C; the relaunch in the same directories is measured. 'Say hello.' is typed 12.5 s after the composer's first frame and Enter follows; snapshots are taken every 100 ms for 5 s, then once after 2.5 s more, then two Ctrl+C",
+    "times are ms from the composer's first frame of the relaunch on the capture clock; mock times are aligned by a sync tick",
+    "the loopback mock is tools/mock-provider as on this branch (00c547b), built outside the repository, writing one event every 300 ms (--tick-ms 300); the targeted requests (claude-opus-5-5) get the queued scripts in order, then the default stream of 'Follow-up reply.'; the session-title request to claude-haiku-5-5 gets the default stream"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": "the variant's providerArgs, with {script:NAME} for the path of the script NAME below"
+  },
+  "scripts": {
+    "noblock": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_c05w8_empty\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"{{model}}\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":12,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":1}}}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":5}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n"
+  },
+  "variants": [
+    {
+      "variant": "once",
+      "runs": [
+        "tty-nb1-1",
+        "tty-nb1-2"
+      ],
+      "providerArgs": [
+        "--reply",
+        "Follow-up reply.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--tick-ms",
+        "300",
+        "--queue-events",
+        "{script:noblock}"
+      ],
+      "steps": [
+        {
+          "labels": [
+            "sync"
+          ],
+          "rows": {},
+          "title": "",
+          "buffer": "main",
+          "observedMs": {
+            "tty-nb1-1": [
+              -501,
+              -501
+            ],
+            "tty-nb1-2": [
+              -513,
+              -513
+            ]
+          }
+        },
+        {
+          "labels": [
+            "ready"
+          ],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\workspace",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-nb1-1": [
+              534,
+              534
+            ],
+            "tty-nb1-2": [
+              551,
+              551
+            ]
+          }
+        },
+        {
+          "labels": [
+            "idle-wait",
+            "idle"
+          ],
+          "rows": {
+            "35": "",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-nb1-1": [
+              13045,
+              13459
+            ],
+            "tty-nb1-2": [
+              13063,
+              13475
+            ]
+          }
+        },
+        {
+          "labels": [
+            "submit-typed",
+            "submit-enter"
+          ],
+          "rows": {
+            "37": "❯ Say hello."
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 12
+          },
+          "observedMs": {
+            "tty-nb1-1": [
+              13876,
+              13954
+            ],
+            "tty-nb1-2": [
+              13894,
+              13971
+            ]
+          }
+        },
+        {
+          "labels": [
+            "w-gap0",
+            "w-7"
+          ],
+          "rows": {
+            "6": "❯ Say hello.",
+            "34": "{spinner} {verb}…",
+            "37": "❯",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-nb1-1": [
+              14062,
+              14830
+            ],
+            "tty-nb1-2": [
+              14079,
+              14985
+            ]
+          }
+        },
+        {
+          "labels": [
+            "w-gap8",
+            "w-21"
+          ],
+          "rows": {
+            "34": "{spinner} {verb}… ({seconds}s · ↓ {tokens} tokens)"
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-nb1-1": [
+              14934,
+              16354
+            ],
+            "tty-nb1-2": [
+              15089,
+              16401
+            ]
+          }
+        },
+        {
+          "labels": [
+            "w-gap22",
+            "w-27"
+          ],
+          "rows": {
+            "8": "● Follow-up reply."
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-nb1-1": [
+              16459,
+              17018
+            ],
+            "tty-nb1-2": [
+              16507,
+              17051
+            ]
+          }
+        },
+        {
+          "labels": [
+            "w-gap28",
+            "settled"
+          ],
+          "rows": {
+            "10": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "34": "",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-nb1-1": [
+              17123,
+              22031
+            ],
+            "tty-nb1-2": [
+              17156,
+              22017
+            ]
+          }
+        },
+        {
+          "labels": [
+            "ctrl-c-1"
+          ],
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-nb1-1": [
+              22505,
+              22505
+            ],
+            "tty-nb1-2": [
+              22492,
+              22492
+            ]
+          }
+        },
+        {
+          "labels": [
+            "ctrl-c-2",
+            "after-console-close"
+          ],
+          "rows": {
+            "1": "Resume this session with:",
+            "2": "claude --resume {sessionId}",
+            "3": "",
+            "6": "",
+            "8": "",
+            "10": "",
+            "36": "",
+            "37": "",
+            "38": "",
+            "39": ""
+          },
+          "title": "",
+          "buffer": "main",
+          "observedMs": {
+            "tty-nb1-1": [
+              22998,
+              23928
+            ],
+            "tty-nb1-2": [
+              22984,
+              23913
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "requests": [
+          {
+            "model": "claude-haiku-5-5",
+            "response": {
+              "status": 200,
+              "eventsWritten": 7,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello."
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello.\n"
+                  },
+                  {
+                    "type": "text",
+                    "text": "<system-reminder>\n[Your previous response had no visible output. Please continue and produce a user-visible response.]\n</system-reminder>"
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 7,
+              "completed": true
+            }
+          }
+        ],
+        "sessionFile": {
+          "recordTypes": [
+            "file-history-snapshot",
+            "user",
+            "attachment:environment",
+            "attachment:model",
+            "attachment:deferred_tools_delta",
+            "attachment:agent_listing_delta",
+            "attachment:skill_listing",
+            "attachment:auto_mode",
+            "attachment:session_context",
+            "attachment:date",
+            "attachment:remote_session_change",
+            "attachment:prompt_snapshot",
+            "api-request-shape",
+            "api-request-blob",
+            "api-request-blob",
+            "api-request",
+            "attachment:prompt_snapshot",
+            "user",
+            "api-request-blob",
+            "api-request",
+            "assistant",
+            "system:turn_duration"
+          ],
+          "metadataTypes": [
+            "api-request-route",
+            "atis-latch",
+            "cost-state",
+            "last-prompt",
+            "mode",
+            "permission-mode"
+          ],
+          "conversation": [
+            {
+              "parentUuid": null,
+              "promptId": "{uuid1}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Say hello."
+              },
+              "uuid": "{uuid2}",
+              "origin": {
+                "kind": "human"
+              },
+              "turnPromptId": "{uuid1}"
+            },
+            {
+              "parentUuid": "{uuid3}",
+              "promptId": "{uuid1}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "[Your previous response had no visible output. Please continue and produce a user-visible response.]"
+              },
+              "isMeta": true,
+              "turnCompanion": true,
+              "ownNote": true,
+              "uuid": "{uuid4}",
+              "session_id": "{sessionId}"
+            },
+            {
+              "parentUuid": "{uuid4}",
+              "message": {
+                "id": "msg_mock_000003",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Follow-up reply."
+                  }
+                ],
+                "stop_reason": "end_turn",
+                "stop_sequence": null,
+                "usage": {
+                  "input_tokens": 12,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0,
+                  "output_tokens": 5,
+                  "output_tokens_details": {
+                    "thinking_tokens": 0
+                  },
+                  "server_tool_use": {
+                    "web_search_requests": 0,
+                    "web_fetch_requests": 0
+                  },
+                  "service_tier": "standard",
+                  "cache_creation": {
+                    "ephemeral_1h_input_tokens": 0,
+                    "ephemeral_5m_input_tokens": 0
+                  },
+                  "inference_geo": "",
+                  "iterations": [],
+                  "speed": "standard",
+                  "fallback_credit": null
+                },
+                "stop_details": null
+              },
+              "serverClassifierRequest": "{uuid5}",
+              "apiBlockIndex": 0,
+              "requestId": "req_mock_000003",
+              "requestRef": "{uuid6}",
+              "requestedModel": "claude-opus-5-5",
+              "promptCacheRequested": "5m",
+              "type": "assistant",
+              "uuid": "{uuid7}",
+              "effort": "medium",
+              "perTurnEffort": "medium",
+              "madeBy": "model",
+              "session_id": "{sessionId}"
+            },
+            {
+              "parentUuid": "{uuid7}",
+              "type": "system",
+              "subtype": "turn_duration",
+              "durationMs": "{ms}",
+              "messageCount": 14,
+              "uuid": "{uuid8}",
+              "isMeta": false
+            }
+          ]
+        },
+        "mainScreenAfterExit": [
+          "Resume this session with:",
+          "claude --resume {sessionId}"
+        ],
+        "exitCode": 0,
+        "observedEnterMs": [
+          13954,
+          13971
+        ],
+        "observedRequestMs": [
+          [
+            13985,
+            13985,
+            14909
+          ],
+          [
+            14004,
+            14004,
+            14926
+          ]
+        ]
+      }
+    },
+    {
+      "variant": "repeated",
+      "runs": [
+        "tty-nb3-1",
+        "tty-nb3-2"
+      ],
+      "providerArgs": [
+        "--reply",
+        "Follow-up reply.",
+        "--target-model",
+        "claude-opus-5-5",
+        "--tick-ms",
+        "300",
+        "--queue-events",
+        "{script:noblock}",
+        "--queue-events",
+        "{script:noblock}",
+        "--queue-events",
+        "{script:noblock}"
+      ],
+      "steps": [
+        {
+          "labels": [
+            "sync"
+          ],
+          "rows": {},
+          "title": "",
+          "buffer": "main",
+          "observedMs": {
+            "tty-nb3-1": [
+              -491,
+              -491
+            ],
+            "tty-nb3-2": [
+              -493,
+              -493
+            ]
+          }
+        },
+        {
+          "labels": [
+            "ready"
+          ],
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\workspace",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "36": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯",
+            "38": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-nb3-1": [
+              552,
+              552
+            ],
+            "tty-nb3-2": [
+              551,
+              551
+            ]
+          }
+        },
+        {
+          "labels": [
+            "idle-wait",
+            "idle"
+          ],
+          "rows": {
+            "35": "",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-nb3-1": [
+              13079,
+              13491
+            ],
+            "tty-nb3-2": [
+              13078,
+              13490
+            ]
+          }
+        },
+        {
+          "labels": [
+            "submit-typed",
+            "submit-enter"
+          ],
+          "rows": {
+            "37": "❯ Say hello."
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 12
+          },
+          "observedMs": {
+            "tty-nb3-1": [
+              13910,
+              13987
+            ],
+            "tty-nb3-2": [
+              13908,
+              13986
+            ]
+          }
+        },
+        {
+          "labels": [
+            "w-gap0",
+            "w-8"
+          ],
+          "rows": {
+            "6": "❯ Say hello.",
+            "34": "{spinner} {verb}…",
+            "37": "❯",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-nb3-1": [
+              14096,
+              15001
+            ],
+            "tty-nb3-2": [
+              14094,
+              15016
+            ]
+          }
+        },
+        {
+          "labels": [
+            "w-gap9",
+            "w-16"
+          ],
+          "rows": {
+            "34": "{spinner} {verb}… ({seconds}s · ↓ {tokens} tokens)"
+          },
+          "title": "{titleSpinner} Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-nb3-1": [
+              15105,
+              15895
+            ],
+            "tty-nb3-2": [
+              15119,
+              15876
+            ]
+          }
+        },
+        {
+          "labels": [
+            "w-gap17",
+            "settled"
+          ],
+          "rows": {
+            "8": "✻ {pastVerb} for {seconds}s · done {clock}",
+            "34": "",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-nb3-1": [
+              16012,
+              22157
+            ],
+            "tty-nb3-2": [
+              15980,
+              22017
+            ]
+          }
+        },
+        {
+          "labels": [
+            "ctrl-c-1"
+          ],
+          "rows": {
+            "39": "  Press Ctrl-C again to exit"
+          },
+          "title": "✳ Claude Code",
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "observedMs": {
+            "tty-nb3-1": [
+              22632,
+              22632
+            ],
+            "tty-nb3-2": [
+              22491,
+              22491
+            ]
+          }
+        },
+        {
+          "labels": [
+            "ctrl-c-2",
+            "after-console-close"
+          ],
+          "rows": {
+            "1": "Resume this session with:",
+            "2": "claude --resume {sessionId}",
+            "3": "",
+            "6": "",
+            "8": "",
+            "36": "",
+            "37": "",
+            "38": "",
+            "39": ""
+          },
+          "title": "",
+          "buffer": "main",
+          "observedMs": {
+            "tty-nb3-1": [
+              23109,
+              24037
+            ],
+            "tty-nb3-2": [
+              22968,
+              23896
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "requests": [
+          {
+            "model": "claude-haiku-5-5",
+            "response": {
+              "status": 200,
+              "eventsWritten": 7,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello."
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": true
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  "{attributionReminder}",
+                  {
+                    "type": "text",
+                    "text": "Say hello.\n"
+                  },
+                  {
+                    "type": "text",
+                    "text": "<system-reminder>\n[Your previous response had no visible output. Please continue and produce a user-visible response.]\n</system-reminder>"
+                  }
+                ]
+              },
+              "{environmentMessage}"
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": true
+            }
+          }
+        ],
+        "sessionFile": {
+          "recordTypes": [
+            "file-history-snapshot",
+            "user",
+            "attachment:environment",
+            "attachment:model",
+            "attachment:deferred_tools_delta",
+            "attachment:agent_listing_delta",
+            "attachment:skill_listing",
+            "attachment:auto_mode",
+            "attachment:session_context",
+            "attachment:date",
+            "attachment:remote_session_change",
+            "attachment:prompt_snapshot",
+            "api-request-shape",
+            "api-request-blob",
+            "api-request-blob",
+            "api-request",
+            "attachment:prompt_snapshot",
+            "user",
+            "api-request-blob",
+            "api-request",
+            "system:turn_duration"
+          ],
+          "metadataTypes": [
+            "api-request-route",
+            "atis-latch",
+            "cost-state",
+            "last-prompt",
+            "mode",
+            "permission-mode"
+          ],
+          "conversation": [
+            {
+              "parentUuid": null,
+              "promptId": "{uuid1}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "Say hello."
+              },
+              "uuid": "{uuid2}",
+              "origin": {
+                "kind": "human"
+              },
+              "turnPromptId": "{uuid1}"
+            },
+            {
+              "parentUuid": "{uuid3}",
+              "promptId": "{uuid1}",
+              "type": "user",
+              "message": {
+                "role": "user",
+                "content": "[Your previous response had no visible output. Please continue and produce a user-visible response.]"
+              },
+              "isMeta": true,
+              "turnCompanion": true,
+              "ownNote": true,
+              "uuid": "{uuid4}",
+              "session_id": "{sessionId}"
+            },
+            {
+              "parentUuid": "{uuid4}",
+              "type": "system",
+              "subtype": "turn_duration",
+              "durationMs": "{ms}",
+              "messageCount": 13,
+              "uuid": "{uuid5}",
+              "isMeta": false
+            }
+          ]
+        },
+        "mainScreenAfterExit": [
+          "Resume this session with:",
+          "claude --resume {sessionId}"
+        ],
+        "exitCode": 0,
+        "observedEnterMs": [
+          13987,
+          13986
+        ],
+        "observedRequestMs": [
+          [
+            14046,
+            14046,
+            14970
+          ],
+          [
+            14049,
+            14049,
+            14972
+          ]
+        ]
+      }
+    }
+  ],
+  "expected": {
+    "summary": "A reply with no content block (message_start, message_delta end_turn, message_stop) draws nothing for that reply. The spinner row stays ('{spinner} {verb}…', then with '({seconds}s · ↓ {tokens} tokens)') and the client sends one follow-up main request in the same Turn; no row shows the nudge. When the follow-up has text, '● Follow-up reply.' is drawn on row 8 and the completion row '✻ {pastVerb} for {seconds}s · done {clock}' on row 10. When the follow-up is empty too, no third request is sent and no reply row or error is drawn: the completion row appears on row 8 right under the prompt row. Two Ctrl+C exit 0 and the main screen holds only the resume hint.",
+    "followUpRequest": "the second main request's user message is the first one with the prompt block changed from 'Say hello.' to 'Say hello.\\n' and the block '<system-reminder>\\n[Your previous response had no visible output. Please continue and produce a user-visible response.]\\n</system-reminder>' appended; the empty assistant message is not sent; the environment message follows unchanged",
+    "transcript": "the session file stores the nudge as a user record with the bare text, isMeta, turnCompanion and ownNote true and the Turn's promptId; no assistant record for an empty reply; the Turn ends with system/turn_duration",
+    "files": "as in terminal/three-prompts-120x40.json; not compared here"
+  },
+  "normalizations": [
+    "Placeholders as in terminal/stream-two-chunks-120x40.json: {spinner}, {titleSpinner}, {verb}, {pastVerb}, {seconds}, {tokens}, {clock} and {sessionId}.",
+    "A step lists the rows that changed since the previous step; the first step lists its non-blank rows. Trailing spaces are ignored. labels give the first and last driver step at which the state was seen in the first run. drawnCursor is the one inverse cell (NO_COLOR leaves no other attribute); the terminal's own cursor is hidden and not compared.",
+    "observedMs gives, per run, the first and last capture times at which the step's state was seen; observedEnterMs and observedRequestMs (mock arrival of each request, in order) are per run; observed values are not compared.",
+    "requests lists every request of the relaunch in order; for claude-opus-5-5 the messages are given as in print/no-content-block-follow-up.json ({attributionReminder}, {environmentMessage}); the session-title request to claude-haiku-5-5 and the first main request are sent together and their relative order is not compared.",
+    "Session-file records are normalized as in print/no-content-block-follow-up.json, and mode and permission-mode records are left out of sessionFile.recordTypes and listed in sessionFile.metadataTypes as well: the comparator writes them only in its session-metadata batch, together with last-prompt and atis-latch, and appends that batch again asynchronously once enough bytes have been written since the last one (chunk-apeq4vjx.js), so records written meanwhile can come before it; their number and position vary with timing and are not compared. See terminal/queued-input-during-529-wait-120x40.json for a run in which the batch moved."
+  ],
+  "coverage": "Each variant ran twice: a first launch for onboarding, then the measured relaunch; both runs agreed on every distinct screen state in order (rows, title, buffer), the requests and their histories, the session file's record types and conversation records, the main screen after exit and exit status 0. Not covered: Windows Terminal itself, the classic renderer, 80x24, color, and a nudge after tool use."
+}

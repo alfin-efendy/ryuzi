@@ -1,0 +1,343 @@
+{
+  "case": "filter-and-help",
+  "family": "F03",
+  "status": "characterized",
+  "evidenceId": "a475890d-ad6b-4d24-8bcb-c71bcbbffd06",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the environment of fixtures/terminal/first-run-120x40.json: fresh profile, home, app data, temporary and workspace directories for each run, all under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; a dummy API key; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok'); a loopback responder on the mandated proxy address that answers only the two startup reachability checks",
+    "every measured launch is a relaunch in a profile and workspace prepared by a first launch that completed onboarding (theme Auto, key approved) and trusted the workspace",
+    "API key profile without a claude.ai account; default model and effort; default fullscreen renderer; only built-in commands and bundled skills",
+    "keys are win32-input-mode records; typed text is sent in one write",
+    "minimal PATH without git; the workspace is not a git repository",
+    "one relaunch per run; nothing was submitted before the first step"
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "Filtering the command menu, Tab versus Enter on the selected entry, and the help panel",
+  "steps": [
+    {
+      "input": {
+        "text": "/he"
+      },
+      "rows": {
+        "31": "  ❯ /help                       Show help and available commands",
+        "32": "    /theme                      Change the theme",
+        "33": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+        "34": "                                {bundledSkillDescription '/doctor' line 2}",
+        "35": "    /rewind                     Restore earlier code, conversation, or both",
+        "37": "❯ /he",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 5
+      },
+      "note": "the menu filters as the draft changes. Matches keep the five-row window, the description column 32 and the window rule of slash-menu-120x40.json; the first match is selected"
+    },
+    {
+      "input": {
+        "keys": [
+          "Down"
+        ],
+        "repeat": 10
+      },
+      "selected": [
+        "/theme",
+        "/doctor",
+        "/rewind",
+        "/tasks",
+        "/dataviz",
+        "/debug",
+        "/fork",
+        "/subtask",
+        "/team-onboarding",
+        "/help"
+      ],
+      "rowsAfterThirdPress": {
+        "rowRange": [
+          31,
+          35
+        ],
+        "31": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+        "32": "                                {bundledSkillDescription '/doctor' line 2}",
+        "33": "  ❯ /rewind                     Restore earlier code, conversation, or both",
+        "34": "    /tasks                      View and manage this session's background work",
+        "35": "    /dataviz                    {bundledSkillDescription '/dataviz'}"
+      },
+      "note": "each press selects the next match; the tenth wraps to /help. The ten matches are listed in filteredEntries"
+    },
+    {
+      "input": {
+        "keys": [
+          "Backspace"
+        ],
+        "repeat": 3
+      },
+      "rows": {
+        "37": "❯ ",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "files": {
+        "profile": []
+      },
+      "note": "deleting the whole draft closes the menu; nothing runs and no history entry is written"
+    },
+    {
+      "input": {
+        "text": "/he"
+      },
+      "rows": {
+        "31": "  ❯ /help                       Show help and available commands",
+        "32": "    /theme                      Change the theme",
+        "33": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+        "34": "                                {bundledSkillDescription '/doctor' line 2}",
+        "35": "    /rewind                     Restore earlier code, conversation, or both",
+        "37": "❯ /he",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 5
+      },
+      "note": "the same menu as step 0: the draft is '/he' again and /help is selected"
+    },
+    {
+      "input": {
+        "keys": [
+          "Tab"
+        ]
+      },
+      "rows": {
+        "37": "❯ /help  [command]",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 8
+      },
+      "note": "Tab completes the selected name and one space ('/help '), closes the menu and runs nothing. The argument hint '[command]' starts one cell after the drawn cursor and is not part of the draft"
+    },
+    {
+      "input": {
+        "keys": [
+          "Enter"
+        ]
+      },
+      "rows": {
+        "complete": true,
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} {workspace}",
+        "24": "{overlineFullWidth}",
+        "25": "  Help  General   Commands   Custom commands",
+        "27": "  {assistantName} understands your codebase, makes edits with your permission, and runs commands — right from your terminal.",
+        "29": "  Shortcuts",
+        "30": "  ! for shell mode        esc esc to clear input             ctrl+shift+_ to undo",
+        "31": "  / for commands          shift+tab to cycle modes           alt+v to paste images",
+        "32": "  @ for file paths        ctrl+o to see full transcript      alt+p to switch model",
+        "33": "  /btw for side question  ctrl+t to toggle tasks             ctrl+s to stash prompt",
+        "34": "                          backslash (\\) then enter for       ctrl+g to edit in $EDITOR",
+        "35": "                          newline                            /keybindings to customize",
+        "37": "  For more help: {docsOverviewUrl}",
+        "39": "  ←/→ to switch · Esc to close"
+      },
+      "drawnCursor": "none; ' General ' (row 25, cells 7-15) is the only inverse span",
+      "files": {
+        "profile": [
+          "added history.jsonl"
+        ]
+      },
+      "timedFiles": [
+        "modified sessions/{pid}.json"
+      ],
+      "note": "Enter on '/help ' runs it. The help panel replaces the menu and the composer: an overline on row 24, the tab row, the description and the shortcut table. The General tab is selected. Running it writes one history entry '/help' and no session transcript"
+    },
+    {
+      "input": {
+        "keys": [
+          "Right"
+        ]
+      },
+      "rows": {
+        "complete": true,
+        "0": "{logo} {workspace}",
+        "2": "{overlineFullWidth}",
+        "3": "  Help  General   Commands   Custom commands",
+        "5": "  ⌕ type to search",
+        "7": "  ❯ /add-dir                    Add a working directory",
+        "8": "    /auto-mode-setup            Teach auto mode about your environment",
+        "9": "    /autocompact                Set how full the context gets before auto-summarizing",
+        "10": "    /background                 Send this session to the background and free the terminal",
+        "11": "    /batch                      {bundledSkillDescription '/batch'}",
+        "12": "    /branch                     Create a branch of the current conversation at this point",
+        "13": "    /btw                        Ask a side question without interrupting {assistantName}",
+        "14": "    /bug                        Report a bug or share your session",
+        "15": "    /cd                         Move this session to a new working directory",
+        "16": "    /claude-api                 {bundledSkillDescription '/claude-api'}",
+        "17": "    /clear                      Start a new session with empty context; loops carry over, and the old one stays in …",
+        "18": "    /code-review                {bundledSkillDescription '/code-review'}",
+        "19": "    /color                      Set the prompt bar color for this session",
+        "20": "    /compact                    Free up context by summarizing the conversation so far",
+        "21": "    /config                     Open settings",
+        "22": "    /context                    Show what fills the context",
+        "23": "    /copy                       Copy the last response to clipboard (/copy 2 for the one before)",
+        "24": "    /dataviz                    {bundledSkillDescription '/dataviz'}",
+        "25": "    /debug                      {bundledSkillDescription '/debug'}",
+        "26": "    /deep-research              {bundledSkillDescription '/deep-research' cut}",
+        "27": "    /diff                       Toggle the diff panel showing uncommitted changes",
+        "28": "    /doctor                     {bundledSkillDescription '/doctor' cut}",
+        "29": "    /effort                     Set the model's effort level",
+        "30": "    /exit                       Exit the CLI",
+        "31": "    /export                     Export this session to a file or clipboard",
+        "32": "    /fast                       Toggle fast mode ({activeModelLabel})",
+        "33": "    /feedback                   Send feedback to Anthropic or report a bug",
+        "34": "    /fewer-permission-prompts   {bundledSkillDescription '/fewer-permission-prompts'}",
+        "35": "    ↓ 51 more",
+        "37": "  For more help: {docsOverviewUrl}",
+        "39": "  ↓ to navigate · ←/→ to switch · Esc to close"
+      },
+      "drawnCursor": "none; ' Commands ' (row 3, cells 17-26) is the only inverse span",
+      "note": "the Commands tab grows the panel to the full screen; row 0 shows the last header row. It lists all 79 commands of slash-menu-120x40.json in one alphabetical list, built-in and prompt commands together, with a search field. Descriptions start at column 32; a description longer than the row is cut to end with '…' at cell 115 instead of wrapping. 28 rows are shown, then '↓ 51 more'"
+    },
+    {
+      "input": {
+        "keys": [
+          "Esc"
+        ]
+      },
+      "rows": {
+        "37": "❯ ",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 2
+      },
+      "note": "Esc closes the panel from any tab. The composer is empty and focused; the transcript area is unchanged (no record of /help)"
+    },
+    {
+      "input": {
+        "text": "/he"
+      },
+      "rows": {
+        "31": "  ❯ /help                       Show help and available commands",
+        "32": "    /theme                      Change the theme",
+        "33": "    /doctor                     {bundledSkillDescription '/doctor' line 1}",
+        "34": "                                {bundledSkillDescription '/doctor' line 2}",
+        "35": "    /rewind                     Restore earlier code, conversation, or both",
+        "37": "❯ /he",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 5
+      },
+      "note": "the same menu as step 0 after the help panel closed: /help is selected and the transcript area is still blank"
+    },
+    {
+      "input": {
+        "keys": [
+          "Enter"
+        ]
+      },
+      "rows": {
+        "complete": true,
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} {workspace}",
+        "24": "{overlineFullWidth}",
+        "25": "  Help  General   Commands   Custom commands",
+        "27": "  {assistantName} understands your codebase, makes edits with your permission, and runs commands — right from your terminal.",
+        "29": "  Shortcuts",
+        "30": "  ! for shell mode        esc esc to clear input             ctrl+shift+_ to undo",
+        "31": "  / for commands          shift+tab to cycle modes           alt+v to paste images",
+        "32": "  @ for file paths        ctrl+o to see full transcript      alt+p to switch model",
+        "33": "  /btw for side question  ctrl+t to toggle tasks             ctrl+s to stash prompt",
+        "34": "                          backslash (\\) then enter for       ctrl+g to edit in $EDITOR",
+        "35": "                          newline                            /keybindings to customize",
+        "37": "  For more help: {docsOverviewUrl}",
+        "39": "  ←/→ to switch · Esc to close"
+      },
+      "files": {
+        "profile": []
+      },
+      "timedFiles": [
+        "modified sessions/{pid}.json"
+      ],
+      "note": "Enter on the selected match runs it at once; no Tab is needed and the typed text need not be complete. The panel opens on the General tab again. No second history line was written"
+    },
+    {
+      "input": {
+        "keys": [
+          "Esc"
+        ]
+      },
+      "rows": {
+        "37": "❯ ",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      }
+    },
+    {
+      "input": {
+        "keys": [
+          "Ctrl+C",
+          "Ctrl+C"
+        ]
+      },
+      "exitCode": 0,
+      "files": {
+        "profile": [
+          "modified .claude.json"
+        ]
+      },
+      "timedFiles": [
+        "removed sessions/{pid}.json",
+        "removed sessions/{pid}.{hash}.key"
+      ]
+    }
+  ],
+  "filteredEntries": {
+    "query": "/he",
+    "order": [
+      "/help",
+      "/theme",
+      "/doctor",
+      "/rewind",
+      "/tasks",
+      "/dataviz",
+      "/debug",
+      "/fork",
+      "/subtask",
+      "/team-onboarding"
+    ],
+    "rule": "observed order only. The bundle ranks exact name matches, then exact alias matches, then name or alias prefixes (shorter first), then fuzzy matches of name, alias and name parts, then words in descriptions; that reading explains /help first but was not measured for other queries"
+  },
+  "tabVersusEnter": {
+    "Tab": "completes '/name ' and shows the argument hint; nothing runs",
+    "Enter": "runs the selected command immediately, whatever part of its name was typed"
+  },
+  "mockRequests": [],
+  "normalizations": [
+    "Placeholders as in fixtures/terminal/first-run-120x40.json and fixtures/discovery/slash-menu-120x40.json ({productName}, {assistantName}, {activeModelLabel}, {instructionsFile}, {command}, {workspace}, {ruleFullWidth}, {padTo118}). Command menu rows not listed follow fixtures/discovery/slash-menu-120x40.json.",
+    "{logo}, {version} and {billingLabel} follow fixtures/terminal/relaunch-trusted-workspace.json. {verb}, {seconds} and {clock} in completion lines, {sessionId}, {projectKey} (the profile's per-workspace directory), {pid}, {hash} and {timestamp} vary and are not compared. sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid}, {hash} and {timestamp} in a backup name.",
+    "A step without rows describes only the fields it lists. Trailing spaces are ignored. The hidden terminal cursor is not compared; drawnCursor is the inverse cell.",
+    "Byte sequences, repaint order and timing are not compared.",
+    "Rows are keyed by screen row. A plain rows object lists every non-blank row except the header rows 1-3 and the composer rules on rows 36 and 38, which keep the layout of fixtures/terminal/relaunch-trusted-workspace.json unless listed ('' means blank); unlisted rows are blank. With rowRange [a, b] only rows a to b are described: unlisted rows in the range are blank and rows outside it are as in the previous step. With complete: true every non-blank row of the screen is listed.",
+    "{overlineFullWidth} is ▔ repeated to the full width. {docsOverviewUrl} is the product's documentation overview link.",
+    "Row 35, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time. They follow timedEffects in fixtures/discovery/slash-menu-120x40.json and are not compared per step. Row 35 is listed only when a menu row, a 'No commands match' row or 'esc again to clear' holds it; otherwise it holds the effort notice or nothing. Footer rows are listed without the suffix. File lists leave out the boot write, backups and the transient .claude.json.lock and .claude.json.tmp.* files of a write.",
+    "{bundledSkillDescription '/name'} stands for the menu description of a bundled skill or workflow (the prompt commands that are not in plans/compatibility-register.md). Its text is not copied: bundled skills are assets Ryuzi does not ship, and the raw text stays in the evidence. 'line k' marks the k-th row of a description that wraps; leading spaces give the continuation column. 'cut' marks a description cut to end with '…'.",
+    "The shortcut table names the comparator's keys as shown; whether Ryuzi binds the same keys is decided by the composer fixtures, not here.",
+    "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch or step added, modified or removed. They are timed effects, observed but not compared (ADR 0015), and stay out of files. sessionFiles in fixtures/discovery/slash-menu-120x40.json gives their timeline: in the fullscreen renderer the key file is written before the first screen (the composer in a relaunch, the theme picker in a first launch), sessions/{pid}.json is created without a status before the composer's first frame, in first launches too, and rewritten with status idle shortly after that frame and again when the status, the name or the session ID changes, and both are removed at exit. The times sessionFiles gives are the smallest and largest values observed, not bounds. Whether a step's snapshot shows a rewrite depends on when the snapshot is taken. Each launch also adds, rewrites and removes the file-watch probe claude/fswatch-probe-{hex12}/probe in the temporary directory within the first second after the composer's first frame, before the first step, so no step lists it (sessionFiles.fswatchProbe in fixtures/discovery/slash-menu-120x40.json gives the times observed). It is observed but not compared (ADR 0015)."
+  ],
+  "coverage": "Two runs in fresh directories under a probe root outside the account's home directory (run-filter-1 of this evidence, first input 1.4 s after the composer was first seen, and run-filter-2, first input 12.4 s after, once the timed effects had expired) agreed on every captured screen, drawn cursor, file change and on zero requests to the mock and the proxy, after the timed normalizations. Earlier evidence (440adba8-d330-4314-8cc3-b95d8f69f2c0, and the first measurement 4d5288bb-5fec-43cf-88d9-2d5cf7fb6a23) kept the profile, home and temporary directories under the account's home directory, outside the probe discipline; it is superseded, and the account name has been redacted from it. Unverified: the Custom commands tab, typing in the search field, the Commands tab's scrolling, colors and other sizes."
+}

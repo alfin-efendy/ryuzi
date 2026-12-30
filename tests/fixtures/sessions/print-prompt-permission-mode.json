@@ -1,0 +1,27 @@
+{
+  "case": "print-prompt-permission-mode",
+  "family": "F06",
+  "status": "characterized",
+  "platform": "Windows",
+  "comparator": "Claude Code 2.1.337 (SHA-256 prefix 22c67de30d21ccd5)",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "Fresh trusted synthetic profile and workspace for each run; dummy key and loopback mock Provider.",
+    "One scripted text reply: Hello. All three runs exited 0 with empty stderr, one Provider request, no leftover processes and no non-loopback traffic."
+  ],
+  "steps": [
+    {
+      "argv": ["-p", "hello", "--output-format", "json"],
+      "expected": { "journalCount": 1, "promptCount": 1, "permissionMode": "default" }
+    },
+    {
+      "argv": ["-p", "hello", "--output-format", "json", "--permission-mode", "acceptEdits"],
+      "expected": { "journalCount": 1, "promptCount": 1, "permissionMode": "acceptEdits" }
+    },
+    {
+      "argv": ["-p", "hello", "--output-format", "json", "--no-session-persistence"],
+      "expected": { "journalCount": 0, "promptCount": 0 }
+    }
+  ],
+  "coverage": "One run per case. The presence of permissionMode also appears in print-torn-record-variants.json (recordKeys.nextUser)."
+}

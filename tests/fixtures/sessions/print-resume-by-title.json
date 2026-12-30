@@ -1,0 +1,141 @@
+{
+  "case": "print-resume-by-title",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "aaba3111-b519-44a3-ad03-3ff3d01d572e",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "the conditions of print-resume.json: one profile, workspaces ws-a and ws-b, twelve steps one after another, each with its own mock answering that step's reply",
+    "the sessions are named with --name in print mode: S1 'Alpha title'; S2 and S3 both 'Shared title', S3 created after S2",
+    "no session-title request is made in print mode; no AI title exists in these sessions"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["--resume", "Alpha title", "-p", "Fourth prompt.", "--output-format", "json"],
+  "stdinUtf8": "",
+  "steps": [
+    {
+      "n": 1,
+      "workingDirectory": "ws-a",
+      "argv": ["-p", "First prompt.", "--name", "Alpha title", "--output-format", "json"],
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "sessionId": "S1 (new)",
+        "sessionFile": "28 records: custom-title {customTitle 'Alpha title'} and agent-name {agentName 'Alpha title'} first, then the 24 records of print-create.json with the same two records again between last-prompt and the closing atis-latch",
+        "requests": 1
+      }
+    },
+    {
+      "n": 2,
+      "workingDirectory": "ws-a",
+      "argv": ["-p", "Second prompt.", "--name", "Shared title", "--output-format", "json"],
+      "expected": "as step 1: S2, 28 records with custom-title and agent-name 'Shared title'"
+    },
+    {
+      "n": 3,
+      "workingDirectory": "ws-a",
+      "argv": ["-p", "Third prompt.", "--name", "Shared title", "--output-format", "json"],
+      "expected": "as step 1: S3, 28 records with custom-title and agent-name 'Shared title'"
+    },
+    {
+      "n": 4,
+      "workingDirectory": "ws-a",
+      "argv": ["--resume", "Alpha title", "-p", "Fourth prompt.", "--output-format", "json"],
+      "expected": {
+        "exitCode": 0,
+        "stderrUtf8": "",
+        "sessionId": "S1",
+        "result": "'Reply four.', total_cost_usd 0.00029600000000000004",
+        "requestMessages": "S1's full history, then [user: 'Fourth prompt.'], as print-resume.json step 2",
+        "sessionFile": "S1.jsonl gains 10 records, the mode record included, as print-resume.json step 2; no new custom-title record; S2 and S3 unchanged"
+      }
+    },
+    {
+      "n": 5,
+      "workingDirectory": "ws-a",
+      "argv": ["--resume", "ALPHA title", "-p", "Fifth prompt.", "--output-format", "json"],
+      "expected": "as step 4: S1 is resumed ('Reply five.', 9 records appended); the match ignores case. total_cost_usd 0.00044400000000000006"
+    },
+    {
+      "n": 6,
+      "workingDirectory": "ws-a",
+      "argv": ["--resume", "  Alpha title  ", "-p", "Sixth prompt.", "--output-format", "json"],
+      "expected": "as step 4: S1 is resumed ('Reply six.', 9 records appended); leading and trailing spaces are ignored. total_cost_usd 0.0005920000000000001"
+    },
+    {
+      "n": 7,
+      "workingDirectory": "ws-a",
+      "argv": ["--resume", "Alpha", "-p", "Seventh prompt."],
+      "expected": {
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "Error: --resume requires a valid session ID or session title when used with --print. Usage: claude -p --resume <session-id|title>. Provided value \"Alpha\" is not a UUID and does not match any session title.\n",
+        "providerRequests": 0,
+        "files": "no session file changes",
+        "note": "a part of a title does not match: the title must match whole"
+      }
+    },
+    {
+      "n": 8,
+      "workingDirectory": "ws-a",
+      "argv": ["--resume", "Shared title", "-p", "Seventh prompt."],
+      "expected": {
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8Template": "Error: --resume \"Shared title\" matches 2 sessions. Pass one of these session IDs to disambiguate:\n  {S3}  (modified {S3modifiedIso})\n  {S2}  (modified {S2modifiedIso})\n",
+        "providerRequests": 0,
+        "files": "no session file changes",
+        "note": "the matches are listed newest first, each with its ID, two spaces and its modification time in ISO 8601 UTC with milliseconds"
+      }
+    },
+    {
+      "n": 9,
+      "workingDirectory": "ws-a",
+      "argv": ["--resume", "Shared title", "-p", "Seventh prompt.", "--output-format", "json"],
+      "expected": "as step 8: the same stderr, empty stdout, exit 1; no JSON result"
+    },
+    {
+      "n": 10,
+      "workingDirectory": "ws-a",
+      "argv": ["-p", "Eighth prompt.", "--resume"],
+      "expected": {
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "Error: --resume requires a valid session ID or session title when used with --print. Usage: claude -p --resume <session-id|title>\n",
+        "providerRequests": 0,
+        "files": "no change at all"
+      }
+    },
+    {
+      "n": 11,
+      "workingDirectory": "ws-a",
+      "argv": ["--resume", "-p", "Ninth prompt."],
+      "expected": "as step 10: --resume takes no value when the next argument is an option"
+    },
+    {
+      "n": 12,
+      "workingDirectory": "ws-b",
+      "argv": ["--resume", "Alpha title", "-p", "Tenth prompt."],
+      "expected": {
+        "exitCode": 1,
+        "stdoutUtf8": "",
+        "stderrUtf8": "Error: --resume requires a valid session ID or session title when used with --print. Usage: claude -p --resume <session-id|title>. Provided value \"Alpha title\" is not a UUID and does not match any session title.\n",
+        "providerRequests": 0,
+        "files": "no change",
+        "note": "titles are matched only in the working directory's project, while an ID is found from any workspace (print-resume.json step 7)"
+      }
+    }
+  ],
+  "static": "chunk-jweyq8hm.js: a --resume value that is not a UUID is matched exactly, trimmed and ignoring case, against each session's custom title or, failing that, its AI title, in the current project only; several matches give the disambiguation error. --resume with no value in print mode gives the usage error without the 'Provided value' sentence.",
+  "normalizations": [
+    "Substitute {S1}, {S2}, {S3}, their modification times, {profile}, {mockPort} and the dummy key. `claude` in the usage text is the comparator's command name.",
+    "Temporary file-watch probes under {temp}/claude/ are observed, not compared."
+  ],
+  "coverage": "Two runs agreed on every compared value. A title set in an interactive session (/rename), an AI title from a session-title request (title-reply-json-120x40.json), a title that equals another session's ID, and --resume by title together with --fork-session are not covered here."
+}

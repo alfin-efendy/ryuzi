@@ -1,0 +1,69 @@
+{
+  "case": "git-ignore-write-before-input-errors-print",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "8c15e0cd-2980-4dd9-959f-9f8e2ba8a423",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped; stdin is written as stated, then closed",
+  "summary": "With a valid local settings file in a trusted workspace, the comparator appends its git ignore rule to the home directory's excludes file before it reports the no-input, whitespace-only and stream-json --verbose errors, although the run then exits 1 without a request. The earlier --input-format=stream-json check and a parser error stop the run before the write. Without a local file, with an untrusted workspace or with an invalid local file, nothing is written.",
+  "conditions": [
+    "each run has a fresh probe root under a dedicated probe directory outside the account's home directory, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any directory between it and the drive root. HOME and USERPROFILE are the probe root; the workspace is {home}\\ws, not inside a git repository; CLAUDE_CONFIG_DIR, APPDATA, LOCALAPPDATA, TEMP and TMP are inside the probe root",
+    "the environment is built from scratch: PATH holds only the System32 and Windows directories (git is not on PATH), NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost",
+    "HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19140, the loopback port assigned to this runner, which nothing bound: no listener was seen before each run or at any poll during it",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a stub (Git for Windows' sh running a one-line script) that logs its arguments in the runner's probe directory and exits 255. The stub logged nothing",
+    "the dummy key has the form sk-ant-api03-… (68 characters); ANTHROPIC_BASE_URL names the loopback recording mock (tools/mock-provider), which answers with 'Mock reply.'",
+    "trusted cases: the profile's .claude.json holds only projects[{workspaceFwd}].hasTrustDialogAccepted true. Untrusted cases start with no .claude.json",
+    "the valid local file is {workspace}\\.claude\\settings.local.json holding {\"model\": \"claude-haiku-4-5\"}; the invalid one holds '{\"model\": \"claude-haiku-4-5\",' and LF (a syntax error). No user or project settings file exists",
+    "the home directory has no .config directory before the run"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "messages": {
+    "noInput": "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+    "whitespaceOnly": "Error: Input contained only whitespace. Provide a prompt with text through stdin or as a prompt argument when using --print\n",
+    "streamJsonNeedsVerbose": "Error: When using --print, --output-format=stream-json requires --verbose\n",
+    "inputFormatNeedsOutputFormat": "Error: --input-format=stream-json requires output-format=stream-json.\n",
+    "parserMissingValue": "error: option '--output-format <format>' argument missing\n"
+  },
+  "homeRule": "{home}\\.config\\git\\ignore created holding exactly '**/.claude/settings.local.json' and LF",
+  "cases": [
+    { "name": "valid local file, trusted, no input (stdin at end of file)", "localFile": "valid", "trusted": true, "argv": ["-p"], "stdinUtf8": "", "stderr": "noInput", "exitCode": 1, "homeWrite": true },
+    { "name": "valid local file, trusted, empty prompt argument", "localFile": "valid", "trusted": true, "argv": ["-p", ""], "stdinUtf8": "", "stderr": "noInput", "exitCode": 1, "homeWrite": true },
+    { "name": "valid local file, trusted, whitespace-only stdin", "localFile": "valid", "trusted": true, "argv": ["-p"], "stdinUtf8": " \n", "stderr": "whitespaceOnly", "exitCode": 1, "homeWrite": true },
+    { "name": "valid local file, trusted, stream-json output without --verbose", "localFile": "valid", "trusted": true, "argv": ["-p", "--output-format", "stream-json"], "stdinUtf8": "Reply with one line.\n", "stderr": "streamJsonNeedsVerbose", "exitCode": 1, "homeWrite": true },
+    { "name": "valid local file, trusted, stream-json input without stream-json output", "localFile": "valid", "trusted": true, "argv": ["-p", "--input-format", "stream-json"], "stdinUtf8": "Reply with one line.\n", "stderr": "inputFormatNeedsOutputFormat", "exitCode": 1, "homeWrite": false, "note": "checked during start-up before the session is set up (print/input-and-value-errors.json): the profile gains only backups/ and its backup, and the home directory is unchanged" },
+    { "name": "valid local file, trusted, parser error", "localFile": "valid", "trusted": true, "argv": ["-p", "--output-format"], "stdinUtf8": "Reply with one line.\n", "stderr": "parserMissingValue", "exitCode": 1, "homeWrite": false, "note": "nothing is added anywhere in the probe root" },
+    { "name": "valid local file, trusted, reply (control)", "localFile": "valid", "trusted": true, "argv": ["-p"], "stdinUtf8": "Reply with one line.\n", "stdoutUtf8": "Mock reply.\n", "stderr": "", "exitCode": 0, "providerRequests": "1, model claude-haiku-4-5", "homeWrite": true },
+    { "name": "no local file, trusted, no input", "localFile": "none", "trusted": true, "argv": ["-p"], "stdinUtf8": "", "stderr": "noInput", "exitCode": 1, "homeWrite": false },
+    { "name": "no local file, trusted, stream-json output without --verbose", "localFile": "none", "trusted": true, "argv": ["-p", "--output-format", "stream-json"], "stdinUtf8": "Reply with one line.\n", "stderr": "streamJsonNeedsVerbose", "exitCode": 1, "homeWrite": false },
+    { "name": "valid local file, untrusted, no input", "localFile": "valid", "trusted": false, "argv": ["-p"], "stdinUtf8": "", "stderr": "noInput", "exitCode": 1, "homeWrite": false },
+    { "name": "valid local file, untrusted, stream-json output without --verbose", "localFile": "valid", "trusted": false, "argv": ["-p", "--output-format", "stream-json"], "stdinUtf8": "Reply with one line.\n", "stderr": "streamJsonNeedsVerbose", "exitCode": 1, "homeWrite": false },
+    { "name": "invalid local file, trusted, no input", "localFile": "invalid", "trusted": true, "argv": ["-p"], "stdinUtf8": "", "stderrUtf8": "These settings did not load, so nothing in them is in effect, including hooks, permission rules and sandbox settings, though environment variables they already set can stay:\n  {workspace}\\.claude\\settings.local.json: Invalid or malformed JSON\nFix each problem listed, then start Claude Code again. For settings sent with applyFlagSettings, shown as SDK inline settings, send them again instead.\nError: Input must be provided either through stdin or as a prompt argument when using --print\n", "exitCode": 1, "homeWrite": false, "note": "the settings notice of invalid-local-settings-print.json comes first, then the input error" },
+    { "name": "invalid local file, trusted, stream-json output without --verbose", "localFile": "invalid", "trusted": true, "argv": ["-p", "--output-format", "stream-json"], "stdinUtf8": "Reply with one line.\n", "stderr": "streamJsonNeedsVerbose", "exitCode": 1, "homeWrite": false, "note": "no settings notice: the notice is written for text output only (settings-schema-errors-print.json)" }
+  ],
+  "expected": {
+    "stdoutUtf8": "empty in every error case",
+    "providerRequests": "0 in every error case; the mock received nothing",
+    "stderr": "exactly the named message of each case",
+    "homeAfterExit": "homeRule where homeWrite is true; otherwise no .config entry in the home directory",
+    "profileAfterExit": "error cases after the input checks (no input, empty argument, whitespace-only, stream-json without --verbose): backups/, backups/.claude.json.backup.{epochMs} and sessions/ are added, as in print/no-input.json; the trusted runs rewrite the seeded .claude.json and the untrusted runs create it. The --input-format case adds only backups/ and its backup and rewrites .claude.json; the parser error adds and changes nothing",
+    "temporaryDirectoryAfterExit": "claude/ for the error cases after the input checks; nothing for the --input-format case and the parser error",
+    "settingsFiles": "the local file is unchanged byte for byte in every case",
+    "workspace": "unchanged",
+    "processes": "one process; none left running at exit"
+  },
+  "negativePath": "The cases with homeWrite false: no local file, an untrusted workspace, an invalid local file, the start-up --input-format check and a parser error. In each the home directory is unchanged.",
+  "identity": {
+    "decided": "Ryuzi's rule is '**/.ryuzi/settings.local.json' for its own local file (ADR 0004, ADR 0005).",
+    "undecided": "Whether Ryuzi writes its rule before reporting an input error (as the comparator does here) or not at all on such a run: Ryuzi writes nothing at present (an earlier ticket's differential d4fb661c-0cc5-4c22-a7cc-e4520c67f8ff, parity check a4dd3062-908e-4752-aa4f-54f938542bc1, cases I1 and I2). This fixture records the comparator so that the decision can follow.",
+    "settingsNotice": "the invalid-file notice names the comparator ('start Claude Code again'); Ryuzi substitutes its own name"
+  },
+  "normalizations": [
+    "{home} is the probe root, {workspace} and {workspaceFwd} the workspace with backslashes and forward slashes.",
+    "{epochMs} in the backup name is a millisecond timestamp. The temporary directory's claude/fswatch-probe-{hex12}/ is transient (ADR 0015) and is compared out; claude/ itself is compared as Ryuzi's ryuzi/ (ADR 0019)."
+  ],
+  "coverage": "Thirteen cases, two runs each in fresh probe roots; the runs agreed on stdout, stderr, exit status, request count, the home excludes file and every directory entry added (file-watch probe excluded). Not measured: git on PATH (local-settings-git-ignore-write.json measures it for a reply), interactive start-up errors, --input-format stream-json with stream-json output and no --verbose, other print errors after start-up (an invalid --max-turns value, --resume of a missing session), and an existing excludes file."
+}

@@ -1,0 +1,631 @@
+{
+ "case": "classic-list-padding-60x20",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "a0920dbf-753d-4c1a-88e9-9ffa6f41bf00",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "fresh profile, home, app data, temporary and workspace directories for each run, all in one run directory under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH (System32, Windows, Wbem, WindowsPowerShell) without git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; NO_PROXY=127.0.0.1,localhost; HTTPS_PROXY and HTTP_PROXY at a refusing loopback logger on the node's assigned proxy port (measured: 127.0.0.1:19150), which answers every connection with 403; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok')",
+  "git egress guard in every launch, although git is not on PATH: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a stub that logs its arguments in the run directory and exits 255; the stub logged nothing in any run",
+  "seeded onboarding: before launch 1 the probe wrote the profile's .claude.json (hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters in customApiKeyResponses.approved, and hasTrustDialogAccepted true for the workspace, keyed by the path with forward slashes) and settings.json ({\"theme\": \"auto\"}, \"tui\": \"default\"). No onboarding screen or trust dialog was shown",
+  "launch 1 of every run is the seeded profile's first start: the composer, 8 s idle, then Ctrl+C twice. In it the comparator tried the official plugin marketplace through the proxy (CONNECT downloads.claude.ai:443), which the logger refused; git is not on PATH, so it recorded the attempt in .claude.json with fail reason git_unavailable and a next retry 7,200,000 ms after it. The measured launches are relaunches into that profile within that time; none opened a proxy connection (fixtures/discovery/warmup-marketplace-record-120x40.json gives the precondition)",
+  "API key profile without a claude.ai account; default model and effort; ANTHROPIC_API_KEY held a dummy key beginning 'sk-ant-api03-', sent as x-api-key with no Authorization header; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset",
+  "keys are win32-input-mode records; typed text is sent in one write",
+  "a probe watcher polled the profile's top level, sessions/ and backups/ and the temporary directory's claude/ tree about once a millisecond in every launch (as in evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc); a load monitor sampled CPU use, and other probe nodes ran on the machine at the same time",
+  "the workspace is not a git repository and holds README.md, notes.txt, alpha.txt, alpine/one.txt and docs/guide.md",
+  "the mock answers every request with a streamed 'ok'",
+  "the terminal is 60x20 from launch 1 on; the classic renderer (settings.json tui \"default\") in every launch"
+ ],
+ "size": {"columns": 60, "rows": 20},
+ "argv": [],
+ "stdinUtf8": null,
+ "contributions": {},
+ "summary": "the classic renderer's list padding where the frame meets the bottom of the screen: eight unknown commands submitted so that the composer moves down, then the full menu, a short filtered menu, the ten /he matches, the no-match row and the bare @ list opened there, each closed with Esc and cleared",
+ "observed": {
+  "padding": "the no-match row and a list shorter than the list's size are followed by blank rows up to that size. When the frame reaches the screen's bottom, opening even the one-row no-match row scrolls the screen so that the composer sits on the row given by padding; composerRowBefore in listViews shows it moving up. Blank rows cannot be told apart in one reading; the scrolling shows them",
+  "afterEsc": "Esc closes the list and keeps the draft. The frame shrinks to the composer and the footer; the composer does not move down, and the rows the list held stay blank",
+  "afterSubmit": "after each Enter that submits an unknown command, while the header, the transcript and the frame fit on the screen, the screen shows them again from its top row, header included; once they no longer fit, the new notice and frame follow the earlier ones and the header is not drawn again (the steps' rows)",
+  "unknownCommand": "each unknown command adds '∷ Unknown command: /nosuchN' and a blank row; no request"
+ },
+ "launches": [
+  {
+   "name": "launch 2",
+   "steps": [
+    {
+     "label": "u01",
+     "input": {"text": "/nosuch1", "readAfterMs": 300},
+     "rows": {
+      "rowRange": [0, 19],
+      "0": "{logo} {productName} v{version}",
+      "1": "{logo} {activeModelLabel} · {billingLabel}",
+      "2": "{logo} {workspace}",
+      "5": "{ruleFullWidth}",
+      "6": "❯ /nosuch1",
+      "7": "{ruleFullWidth}",
+      "8": "  No commands match \"/nosuch1\""
+     },
+     "drawnCursor": {"row": 6, "column": 10}
+    },
+    {
+     "label": "u01s",
+     "input": {"keys": ["Enter"]},
+     "rows": {
+      "rowRange": [0, 19],
+      "0": "{logo} {productName} v{version}",
+      "1": "{logo} {activeModelLabel} · {billingLabel}",
+      "2": "{logo} {workspace}",
+      "5": "∷ Unknown command: /nosuch1",
+      "7": "{ruleFullWidth}",
+      "8": "❯",
+      "9": "{ruleFullWidth}",
+      "10": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 8, "column": 2}
+    },
+    {
+     "label": "u02",
+     "input": {"text": "/nosuch2", "readAfterMs": 300},
+     "rows": {
+      "rowRange": [0, 19],
+      "0": "{logo} {activeModelLabel} · {billingLabel}",
+      "1": "{logo} {workspace}",
+      "4": "∷ Unknown command: /nosuch1",
+      "6": "{ruleFullWidth}",
+      "7": "❯ /nosuch2",
+      "8": "{ruleFullWidth}",
+      "9": "  No commands match \"/nosuch2\""
+     },
+     "drawnCursor": {"row": 7, "column": 10}
+    },
+    {
+     "label": "u02s",
+     "input": {"keys": ["Enter"]},
+     "rows": {
+      "rowRange": [0, 19],
+      "0": "{logo} {productName} v{version}",
+      "1": "{logo} {activeModelLabel} · {billingLabel}",
+      "2": "{logo} {workspace}",
+      "5": "∷ Unknown command: /nosuch1",
+      "7": "∷ Unknown command: /nosuch2",
+      "9": "{ruleFullWidth}",
+      "10": "❯",
+      "11": "{ruleFullWidth}",
+      "12": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 10, "column": 2}
+    },
+    {
+     "label": "u03",
+     "input": {"text": "/nosuch3", "readAfterMs": 300},
+     "rows": {
+      "rowRange": [0, 19],
+      "2": "∷ Unknown command: /nosuch1",
+      "4": "∷ Unknown command: /nosuch2",
+      "6": "{ruleFullWidth}",
+      "7": "❯ /nosuch3",
+      "8": "{ruleFullWidth}",
+      "9": "  No commands match \"/nosuch3\""
+     },
+     "drawnCursor": {"row": 7, "column": 10}
+    },
+    {
+     "label": "u03s",
+     "input": {"keys": ["Enter"]},
+     "rows": {
+      "rowRange": [0, 19],
+      "0": "{logo} {productName} v{version}",
+      "1": "{logo} {activeModelLabel} · {billingLabel}",
+      "2": "{logo} {workspace}",
+      "5": "∷ Unknown command: /nosuch1",
+      "7": "∷ Unknown command: /nosuch2",
+      "9": "∷ Unknown command: /nosuch3",
+      "11": "{ruleFullWidth}",
+      "12": "❯",
+      "13": "{ruleFullWidth}",
+      "14": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 12, "column": 2}
+    },
+    {
+     "label": "u04",
+     "input": {"text": "/nosuch4", "readAfterMs": 300},
+     "rows": {
+      "rowRange": [0, 19],
+      "0": "∷ Unknown command: /nosuch1",
+      "2": "∷ Unknown command: /nosuch2",
+      "4": "∷ Unknown command: /nosuch3",
+      "6": "{ruleFullWidth}",
+      "7": "❯ /nosuch4",
+      "8": "{ruleFullWidth}",
+      "9": "  No commands match \"/nosuch4\""
+     },
+     "drawnCursor": {"row": 7, "column": 10}
+    },
+    {
+     "label": "u04s",
+     "input": {"keys": ["Enter"]},
+     "rows": {
+      "rowRange": [0, 19],
+      "0": "{logo} {productName} v{version}",
+      "1": "{logo} {activeModelLabel} · {billingLabel}",
+      "2": "{logo} {workspace}",
+      "5": "∷ Unknown command: /nosuch1",
+      "7": "∷ Unknown command: /nosuch2",
+      "9": "∷ Unknown command: /nosuch3",
+      "11": "∷ Unknown command: /nosuch4",
+      "13": "{ruleFullWidth}",
+      "14": "❯",
+      "15": "{ruleFullWidth}",
+      "16": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 14, "column": 2}
+    },
+    {
+     "label": "u05",
+     "input": {"text": "/nosuch5", "readAfterMs": 300},
+     "rows": {
+      "rowRange": [0, 19],
+      "0": "∷ Unknown command: /nosuch2",
+      "2": "∷ Unknown command: /nosuch3",
+      "4": "∷ Unknown command: /nosuch4",
+      "6": "{ruleFullWidth}",
+      "7": "❯ /nosuch5",
+      "8": "{ruleFullWidth}",
+      "9": "  No commands match \"/nosuch5\""
+     },
+     "drawnCursor": {"row": 7, "column": 10}
+    },
+    {
+     "label": "u05s",
+     "input": {"keys": ["Enter"]},
+     "rows": {
+      "rowRange": [0, 19],
+      "0": "{logo} {productName} v{version}",
+      "1": "{logo} {activeModelLabel} · {billingLabel}",
+      "2": "{logo} {workspace}",
+      "5": "∷ Unknown command: /nosuch1",
+      "7": "∷ Unknown command: /nosuch2",
+      "9": "∷ Unknown command: /nosuch3",
+      "11": "∷ Unknown command: /nosuch4",
+      "13": "∷ Unknown command: /nosuch5",
+      "15": "{ruleFullWidth}",
+      "16": "❯",
+      "17": "{ruleFullWidth}",
+      "18": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 16, "column": 2}
+    },
+    {
+     "label": "u06",
+     "input": {"text": "/nosuch6", "readAfterMs": 300},
+     "rows": {
+      "rowRange": [0, 19],
+      "0": "∷ Unknown command: /nosuch3",
+      "2": "∷ Unknown command: /nosuch4",
+      "4": "∷ Unknown command: /nosuch5",
+      "6": "{ruleFullWidth}",
+      "7": "❯ /nosuch6",
+      "8": "{ruleFullWidth}",
+      "9": "  No commands match \"/nosuch6\""
+     },
+     "drawnCursor": {"row": 7, "column": 10}
+    },
+    {
+     "label": "u06s",
+     "input": {"keys": ["Enter"]},
+     "rows": {
+      "rowRange": [0, 19],
+      "0": "∷ Unknown command: /nosuch3",
+      "2": "∷ Unknown command: /nosuch4",
+      "4": "∷ Unknown command: /nosuch5",
+      "6": "∷ Unknown command: /nosuch6",
+      "8": "{ruleFullWidth}",
+      "9": "❯",
+      "10": "{ruleFullWidth}",
+      "11": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 9, "column": 2}
+    },
+    {
+     "label": "u07",
+     "input": {"text": "/nosuch7", "readAfterMs": 300},
+     "rows": {
+      "rowRange": [0, 19],
+      "0": "∷ Unknown command: /nosuch4",
+      "2": "∷ Unknown command: /nosuch5",
+      "4": "∷ Unknown command: /nosuch6",
+      "6": "{ruleFullWidth}",
+      "7": "❯ /nosuch7",
+      "8": "{ruleFullWidth}",
+      "9": "  No commands match \"/nosuch7\""
+     },
+     "drawnCursor": {"row": 7, "column": 10}
+    },
+    {
+     "label": "u07s",
+     "input": {"keys": ["Enter"]},
+     "rows": {
+      "rowRange": [0, 19],
+      "0": "∷ Unknown command: /nosuch4",
+      "2": "∷ Unknown command: /nosuch5",
+      "4": "∷ Unknown command: /nosuch6",
+      "6": "∷ Unknown command: /nosuch7",
+      "8": "{ruleFullWidth}",
+      "9": "❯",
+      "10": "{ruleFullWidth}",
+      "11": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 9, "column": 2}
+    },
+    {
+     "label": "u08",
+     "input": {"text": "/nosuch8", "readAfterMs": 300},
+     "rows": {
+      "rowRange": [0, 19],
+      "0": "∷ Unknown command: /nosuch5",
+      "2": "∷ Unknown command: /nosuch6",
+      "4": "∷ Unknown command: /nosuch7",
+      "6": "{ruleFullWidth}",
+      "7": "❯ /nosuch8",
+      "8": "{ruleFullWidth}",
+      "9": "  No commands match \"/nosuch8\""
+     },
+     "drawnCursor": {"row": 7, "column": 10}
+    },
+    {
+     "label": "u08s",
+     "input": {"keys": ["Enter"]},
+     "rows": {
+      "rowRange": [0, 19],
+      "0": "∷ Unknown command: /nosuch5",
+      "2": "∷ Unknown command: /nosuch6",
+      "4": "∷ Unknown command: /nosuch7",
+      "6": "∷ Unknown command: /nosuch8",
+      "8": "{ruleFullWidth}",
+      "9": "❯",
+      "10": "{ruleFullWidth}",
+      "11": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 9, "column": 2}
+    },
+    {
+     "label": "b0",
+     "input": {"readAfterMs": 800},
+     "rows": {
+      "rowRange": [0, 19],
+      "0": "∷ Unknown command: /nosuch5",
+      "2": "∷ Unknown command: /nosuch6",
+      "4": "∷ Unknown command: /nosuch7",
+      "6": "∷ Unknown command: /nosuch8",
+      "8": "{ruleFullWidth}",
+      "9": "❯",
+      "10": "{ruleFullWidth}",
+      "11": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 9, "column": 2}
+    },
+    {
+     "label": "m1",
+     "input": {"text": "/", "readAfterMs": 1200},
+     "rows": {
+      "rowRange": [0, 19],
+      "0": "∷ Unknown command: /nosuch6",
+      "2": "∷ Unknown command: /nosuch7",
+      "4": "∷ Unknown command: /nosuch8",
+      "6": "{ruleFullWidth}",
+      "7": "❯ /",
+      "8": "{ruleFullWidth}",
+      "9": "  ❯ /add-dir                Add a working directory",
+      "10": "    /auto-mode-setup        Teach auto mode about your en…",
+      "11": "    /autocompact            Set how full the context gets…",
+      "12": "    /background             Send this session to the back…",
+      "13": "    /branch                 Create a branch of the curren…",
+      "14": "    /btw                    Ask a side question without i…",
+      "15": "    /bug                    Report a bug or share your se…",
+      "16": "    /cd                     Move this session to a new wo…",
+      "17": "    /clear                  Start a new session with empt…",
+      "18": "    ↓ 69 more"
+     },
+     "drawnCursor": {"row": 7, "column": 3}
+    },
+    {
+     "label": "m2",
+     "input": {"keys": ["Esc"], "readAfterMs": 1000},
+     "rows": {
+      "rowRange": [0, 19],
+      "0": "∷ Unknown command: /nosuch6",
+      "2": "∷ Unknown command: /nosuch7",
+      "4": "∷ Unknown command: /nosuch8",
+      "6": "{ruleFullWidth}",
+      "7": "❯ /",
+      "8": "{ruleFullWidth}",
+      "9": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 7, "column": 3}
+    },
+    {
+     "label": "m4",
+     "input": {"clearDraft": true, "readAfterMs": 800},
+     "rows": {
+      "rowRange": [0, 19],
+      "0": "∷ Unknown command: /nosuch6",
+      "2": "∷ Unknown command: /nosuch7",
+      "4": "∷ Unknown command: /nosuch8",
+      "6": "{ruleFullWidth}",
+      "7": "❯",
+      "8": "{ruleFullWidth}",
+      "9": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 7, "column": 2}
+    },
+    {
+     "label": "p1",
+     "input": {"text": "/hel", "readAfterMs": 1200},
+     "rows": {
+      "rowRange": [0, 19],
+      "0": "∷ Unknown command: /nosuch6",
+      "2": "∷ Unknown command: /nosuch7",
+      "4": "∷ Unknown command: /nosuch8",
+      "6": "{ruleFullWidth}",
+      "7": "❯ /hel",
+      "8": "{ruleFullWidth}",
+      "9": "  ❯ /help                   Show help and available",
+      "10": "                            commands",
+      "11": "    /debug                  {bundledSkillDescription '/debug' line 1}",
+      "12": "                            {bundledSkillDescription '/debug' line 2}",
+      "13": "    /team-onboarding        Help teammates ramp on {assistantName}",
+      "14": "                            Code with a guide from your u…"
+     },
+     "drawnCursor": {"row": 7, "column": 6}
+    },
+    {
+     "label": "p2",
+     "input": {"keys": ["Esc"], "readAfterMs": 1000},
+     "rows": {
+      "rowRange": [0, 19],
+      "0": "∷ Unknown command: /nosuch6",
+      "2": "∷ Unknown command: /nosuch7",
+      "4": "∷ Unknown command: /nosuch8",
+      "6": "{ruleFullWidth}",
+      "7": "❯ /hel",
+      "8": "{ruleFullWidth}",
+      "9": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 7, "column": 6}
+    },
+    {
+     "label": "p4",
+     "input": {"clearDraft": true, "readAfterMs": 800},
+     "rows": {
+      "rowRange": [0, 19],
+      "0": "∷ Unknown command: /nosuch6",
+      "2": "∷ Unknown command: /nosuch7",
+      "4": "∷ Unknown command: /nosuch8",
+      "6": "{ruleFullWidth}",
+      "7": "❯",
+      "8": "{ruleFullWidth}",
+      "9": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 7, "column": 2}
+    },
+    {
+     "label": "h1",
+     "input": {"text": "/he", "readAfterMs": 1200},
+     "rows": {
+      "rowRange": [0, 19],
+      "0": "∷ Unknown command: /nosuch6",
+      "2": "∷ Unknown command: /nosuch7",
+      "4": "∷ Unknown command: /nosuch8",
+      "6": "{ruleFullWidth}",
+      "7": "❯ /he",
+      "8": "{ruleFullWidth}",
+      "9": "  ❯ /help                   Show help and available comma…",
+      "10": "    /theme                  Change the theme",
+      "11": "    /doctor                 {bundledSkillDescription '/doctor' line 1 cut}",
+      "12": "    /rewind                 Restore earlier code, convers…",
+      "13": "    /tasks                  View and manage this session'…",
+      "14": "    /dataviz                {bundledSkillDescription '/dataviz' line 1 cut}",
+      "15": "    /debug                  {bundledSkillDescription '/debug' line 1 cut}",
+      "16": "    /fork                   Copy this conversation into a…",
+      "17": "    /subtask                Send a subagent off with your…",
+      "18": "    /team-onboarding        Help teammates ramp on {assistantName}…"
+     },
+     "drawnCursor": {"row": 7, "column": 5}
+    },
+    {
+     "label": "h2",
+     "input": {"keys": ["Esc"], "readAfterMs": 1000},
+     "rows": {
+      "rowRange": [0, 19],
+      "0": "∷ Unknown command: /nosuch6",
+      "2": "∷ Unknown command: /nosuch7",
+      "4": "∷ Unknown command: /nosuch8",
+      "6": "{ruleFullWidth}",
+      "7": "❯ /he",
+      "8": "{ruleFullWidth}",
+      "9": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 7, "column": 5}
+    },
+    {
+     "label": "h4",
+     "input": {"clearDraft": true, "readAfterMs": 800},
+     "rows": {
+      "rowRange": [0, 19],
+      "0": "∷ Unknown command: /nosuch6",
+      "2": "∷ Unknown command: /nosuch7",
+      "4": "∷ Unknown command: /nosuch8",
+      "6": "{ruleFullWidth}",
+      "7": "❯",
+      "8": "{ruleFullWidth}",
+      "9": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 7, "column": 2}
+    },
+    {
+     "label": "z1",
+     "input": {"text": "/zzq", "readAfterMs": 1200},
+     "rows": {
+      "rowRange": [0, 19],
+      "0": "∷ Unknown command: /nosuch6",
+      "2": "∷ Unknown command: /nosuch7",
+      "4": "∷ Unknown command: /nosuch8",
+      "6": "{ruleFullWidth}",
+      "7": "❯ /zzq",
+      "8": "{ruleFullWidth}",
+      "9": "  No commands match \"/zzq\""
+     },
+     "drawnCursor": {"row": 7, "column": 6}
+    },
+    {
+     "label": "z2",
+     "input": {"keys": ["Esc"], "readAfterMs": 1000},
+     "rows": {
+      "rowRange": [0, 19],
+      "0": "∷ Unknown command: /nosuch6",
+      "2": "∷ Unknown command: /nosuch7",
+      "4": "∷ Unknown command: /nosuch8",
+      "6": "{ruleFullWidth}",
+      "7": "❯ /zzq",
+      "8": "{ruleFullWidth}",
+      "9": "  No commands match \"/zzq\""
+     },
+     "drawnCursor": {"row": 7, "column": 6}
+    },
+    {
+     "label": "z4",
+     "input": {"clearDraft": true, "readAfterMs": 800},
+     "rows": {
+      "rowRange": [0, 19],
+      "0": "∷ Unknown command: /nosuch6",
+      "2": "∷ Unknown command: /nosuch7",
+      "4": "∷ Unknown command: /nosuch8",
+      "6": "{ruleFullWidth}",
+      "7": "❯",
+      "8": "{ruleFullWidth}",
+      "9": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 7, "column": 2}
+    },
+    {
+     "label": "t1",
+     "input": {"text": "@", "readAfterMs": 1200},
+     "rows": {
+      "rowRange": [0, 19],
+      "0": "∷ Unknown command: /nosuch6",
+      "2": "∷ Unknown command: /nosuch7",
+      "4": "∷ Unknown command: /nosuch8",
+      "6": "{ruleFullWidth}",
+      "7": "❯ @",
+      "8": "{ruleFullWidth}",
+      "9": "    + alpha.txt",
+      "10": "    + alpine\\",
+      "11": "    + docs\\",
+      "12": "    + notes.txt",
+      "13": "    + README.md",
+      "14": "{agentRow 'claude'}",
+      "15": "{agentRow 'claude-code-guide'}",
+      "16": "{agentRow 'Explore'}",
+      "17": "{agentRow 'general-purpose'}",
+      "18": "    ↓ 2 more"
+     },
+     "drawnCursor": {"row": 7, "column": 3}
+    },
+    {
+     "label": "t2",
+     "input": {"keys": ["Esc"], "readAfterMs": 1000},
+     "rows": {
+      "rowRange": [0, 19],
+      "0": "∷ Unknown command: /nosuch6",
+      "2": "∷ Unknown command: /nosuch7",
+      "4": "∷ Unknown command: /nosuch8",
+      "6": "{ruleFullWidth}",
+      "7": "❯ @",
+      "8": "{ruleFullWidth}",
+      "9": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 7, "column": 3}
+    },
+    {
+     "label": "t4",
+     "input": {"clearDraft": true, "readAfterMs": 800},
+     "rows": {
+      "rowRange": [0, 19],
+      "0": "∷ Unknown command: /nosuch6",
+      "2": "∷ Unknown command: /nosuch7",
+      "4": "∷ Unknown command: /nosuch8",
+      "6": "{ruleFullWidth}",
+      "7": "❯",
+      "8": "{ruleFullWidth}",
+      "9": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+     },
+     "drawnCursor": {"row": 7, "column": 2}
+    }
+   ],
+   "files": {
+    "profile": [
+     "added history.jsonl",
+     "added projects",
+     "added projects/{projectKey}",
+     "added projects/{projectKey}/{sessionId}.jsonl",
+     "modified history.jsonl",
+     "modified projects/{projectKey}/{sessionId}.jsonl"
+    ]
+   },
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": ["/nosuch1", "/nosuch2", "/nosuch3", "/nosuch4", "/nosuch5", "/nosuch6", "/nosuch7", "/nosuch8"],
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  }
+ ],
+ "listViews": {
+  "u01": {"composerRow": 6, "lastNonBlankRow": 8, "composerRowBefore": 6},
+  "u02": {"composerRow": 7, "lastNonBlankRow": 9, "composerRowBefore": 8},
+  "u03": {"composerRow": 7, "lastNonBlankRow": 9, "composerRowBefore": 10},
+  "u04": {"composerRow": 7, "lastNonBlankRow": 9, "composerRowBefore": 12},
+  "u05": {"composerRow": 7, "lastNonBlankRow": 9, "composerRowBefore": 14},
+  "u06": {"composerRow": 7, "lastNonBlankRow": 9, "composerRowBefore": 16},
+  "u07": {"composerRow": 7, "lastNonBlankRow": 9, "composerRowBefore": 9},
+  "u08": {"composerRow": 7, "lastNonBlankRow": 9, "composerRowBefore": 9},
+  "m1": {"composerRow": 7, "lastNonBlankRow": 18, "composerRowBefore": 9},
+  "p1": {"composerRow": 7, "lastNonBlankRow": 14, "composerRowBefore": 7},
+  "h1": {"composerRow": 7, "lastNonBlankRow": 18, "composerRowBefore": 7},
+  "z1": {"composerRow": 7, "lastNonBlankRow": 9, "composerRowBefore": 7},
+  "t1": {"composerRow": 7, "lastNonBlankRow": 18, "composerRowBefore": 7}
+ },
+ "padding": {
+  "listSize": 10,
+  "lowestComposerRowWithAList": 7,
+  "rule": "with a list open, the frame is the rule above the composer, the composer, the rule below it and 10 list rows, whatever the list holds; the row after the frame stays blank. A frame that does not fit scrolls the screen, so with a list open the composer is never below row 7 (20 rows - 3 - 10). The no-match row and a short list are followed by blank rows up to the list's size",
+  "heldInEveryView": true
+ },
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/slash-menu-120x40.json: in built-in descriptions {productName} stands for the product name, {assistantName} for the assistant's name, {activeModelLabel} for the active model's label and {instructionsFile} for the instructions file's name (ADR 0001); in this fixture every occurrence of the assistant's name in a description is {assistantName}, as in fixtures/discovery/menu-and-mention-list-40x20.json, and 'Anthropic' is recorded as shown. {productName[0:k]}… is the product name cut after k characters with '…'. {bundledSkillDescription '/name' line k} stands for the k-th row of a bundled skill's description and ' cut' marks a row that ends with '…'; that text is not copied. {ruleFullWidth} is a rule of '─' across the whole width. {workspace} is the launch folder and {runDir} the run directory, both with backslashes; {workspace[0:n]}… is the launch folder cut after n characters with '…', as in fixtures/terminal/classic-header-path.json. {logo}, {version}, {activeModelLabel} and {billingLabel} in header rows follow fixtures/terminal/relaunch-trusted-workspace.json.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), as in fixtures/terminal/composer-editing-120x40.json; prompt echoes in the transcript use an ordinary space. drawnCursor is the single inverse cell the comparator draws as its cursor.",
+  "Step inputs: text is typed in one write at the cursor. afterDraft \"\" means the driver first deleted the draft that the previous step left with Backspace presses (two more than its length) and typed the text into the empty composer. keys are sent in order; repeat n sends the key n times, one press at a time once the screen has settled (200 ms of quiet). Rows are read about 500 ms after the output that followed the input settled (400 ms of quiet), unless readAfterMs says otherwise.",
+  "afterDraft \"\" means the driver first deleted the previous draft with Backspace presses (at least two more than its length; the cursor was at the draft's end) and checked that the composer was empty in both runs before typing.",
+  "An Enter that submits waits for 1500 ms of quiet, then readAfterMs; waitMs gives a reading taken that long after the previous one with no input between.",
+  "The effort notice, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json; the effort notice row is listed only when a list row or notice holds it, and footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch added, modified or removed, read from the step snapshots and the watcher; timedTemp lists the file-watch probe claude/fswatch-probe-{hex12}/ and its file probe. Both are timed effects, observed but not compared (ADR 0015); sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid}, {hash} and {hex12} and gives the order of the writes.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
+  "proxyEvents lists the connections the refusing logger received during the launch; empty means none. They depend on launch 1 having recorded the marketplace attempt (conditions).",
+  "historyAfterLaunch gives the display field of every line of the profile's history.jsonl after the launch, oldest first, read from the copies conpty-capture keeps; null means the file did not exist.",
+  "listViews gives, for each reading with a list or the no-match row open, the composer's row, the last row that is not blank, and the composer's row in the reading before the list opened (the launch's first composer for u01)."
+ ],
+ "coverage": "Two runs, each in its own fresh run directory (clsb60-1 and clsb60-2 of this evidence), agreed on every listed row, drawn cursor, history line, exit status, file change, mock request and proxy event of every listed launch after the normalizations. Unverified: screens shorter than 20 rows."
+}

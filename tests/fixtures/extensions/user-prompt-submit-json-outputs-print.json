@@ -1,0 +1,851 @@
+{
+  "case": "user-prompt-submit-json-outputs-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "fe71fe8f-660a-432c-ad32-dd6822346d04",
+  "platform": "Windows",
+  "host": "none: print mode with stdout and stderr captured separately, conhost.exe in the process log",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Two run folders per case; the results are those of the run outside the command sandbox.",
+    "Each run has its own home, trusted workspace, profile, app data and temporary directory. PATH contains only system32, Windows, Wbem and WindowsPowerShell. The mock Provider is on loopback and both proxies point at a dead loopback port. The harness reports no non-loopback endpoint or leftover process.",
+    "The profile's .claude.json is seeded with only the workspace's projects entry with hasTrustDialogAccepted true. User settings set disableAutoMode to disable. The prompt is passed with -p. stdinUtf8 denotes no scripted input.",
+    "Command hooks come from {profileDir}\\settings.json. The helper at {home}\\hook.py prints the case's configured output and logs the hook record to {home}\\hook-log.jsonl; its stdin is one JSON object.",
+    "Each run seeds out\\queue-1.sse for tools/mock-provider. Cases with no provider request from their own session left the queued reply unused. The out\\mock.jsonl in run 2 of hp-block-text holds the requests of another measurement's case, hs-json-context, and the one in run 2 of hp-continue-false those of another measurement's case, hs-env-file, both of which ran at the same moment; the two cases themselves sent no request. Both journals have no api-request record. result.json launches[0].requestSeqs is [] in hp-continue-false and [1] in hp-block-text."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitSh}' '{sshStub}'",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--queue-events",
+      "queue-1.sse"
+    ],
+    "scripts": {
+      "hp-block-text": "queue-1 (msg_hp_bt_1) text 'One line reply.'",
+      "hp-block-json": "queue-1 (msg_hp_bj_1) text 'One line reply.'",
+      "hp-block-stream": "queue-1 (msg_hp_bs_1) text 'One line reply.'",
+      "hp-continue-false": "queue-1 (msg_hp_cf_1) text 'One line reply.'",
+      "hp-system-message": "queue-1 (msg_hp_sm_1) text 'One line reply.'",
+      "hp-block-with-context": "queue-1 (msg_hp_bwc_1) text 'One line reply.'",
+      "hp-not-json": "queue-1 (msg_hp_nj_1) text 'One line reply.'",
+      "hp-two-hooks": "queue-1 (msg_hp_th_1) text 'One line reply.'"
+    },
+    "note": "The args replay the captured queue files with tools/mock-provider; the launcher argv was not recorded. queue-1.sse is seeded in every run, including cases with no provider request in that run, where the reply was never used. In run 2 only hp-system-message and hp-not-json received a request and replayed their reply. The log in run 2 of hp-block-text holds the requests of another measurement's case, hs-json-context, and the one in run 2 of hp-continue-false those of another measurement's case, hs-env-file, both of which ran at the same moment; these two cases themselves sent no request."
+  },
+  "contributions": {
+    "workspace": {},
+    "home": {
+      "hook.py": "Seeded in every run at {home}\\hook.py. Args: <run_root> <hook_label> <mode>. It reads the stdin JSON object, writes OUTPUTS[mode] plus a line ending (CRLF in the captured stdout) to stdout, appends one JSON line to {home}\\hook-log.jsonl with keys hook, mode, start_time, end_time, pid, stdin_keys, stdin, stdout, exit_code, and exits 0. stdin_keys is the sorted list of top-level stdin keys; stdin is the parsed object with the run root replaced by <run>. OUTPUTS: block = {\"decision\":\"block\",\"reason\":\"HP_BLOCK_REASON\"}; continue-false = {\"continue\":false,\"stopReason\":\"HP_STOP_REASON\"}; system-message = {\"systemMessage\":\"HP_SYSTEM_MESSAGE\"}; block-with-context = {\"decision\":\"block\",\"reason\":\"HP_BLOCK_REASON\",\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"HP_CONTEXT\"}}; not-json = {HP_NOT_JSON; second-plain = HP_SECOND_RAN."
+    },
+    "profile": {
+      "note": "Each case seeds {profileDir}\\settings.json with the JSON string in its contributions and {profileDir}\\.claude.json with only the workspace's projects entry with hasTrustDialogAccepted true; no workspace files are seeded. Every run's profile/backups/.claude.json.backup.{epochMs} preserves that seeded .claude.json."
+    }
+  },
+  "argv": [
+    "-p",
+    "Reply with one line.",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "hp-block-text",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"UserPromptSubmit\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} UserPromptSubmit:block block\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+        }
+      },
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "expect": {
+        "hookRuns": [
+          {
+            "event": "UserPromptSubmit",
+            "command": "{python} -I {homeFwd}/hook.py {homeFwd} UserPromptSubmit:block block",
+            "stdinJson": "fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[0].expect.hookRuns[0].stdinJson with prompt 'Reply with one line.' in the same key order and with the same placeholders.",
+            "exitCode": 0
+          }
+        ],
+        "providerRequests": 0,
+        "stdoutUtf8": "UserPromptSubmit operation blocked by hook:\nHP_BLOCK_REASON\n\nOriginal prompt: Reply with one line.\n",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "marker": "HP_BLOCK_REASON appears in stdoutUtf8 and in journal line 3 content and promptSubmitEnding.ending.reason; it is absent from provider requests. hook-log.jsonl holds the hook's raw stdout {\"decision\":\"block\",\"reason\":\"HP_BLOCK_REASON\"}.",
+        "journal": {
+          "count": 5,
+          "recordTypes": [
+            "queue-operation",
+            "queue-operation",
+            "system:informational",
+            "last-prompt",
+            "cost-state"
+          ],
+          "informational": {
+            "keys": "As fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[1].expect.journal.keys.",
+            "type": "system",
+            "subtype": "informational",
+            "isMeta": false,
+            "level": "warning",
+            "preventContinuation": true,
+            "promptSubmitEnding": {
+              "ending": {
+                "kind": "blocked_by_hook",
+                "reason": "HP_BLOCK_REASON"
+              },
+              "promptKept": false
+            },
+            "content": "UserPromptSubmit operation blocked by hook:\nHP_BLOCK_REASON\n\nOriginal prompt: Reply with one line."
+          }
+        }
+      }
+    },
+    {
+      "name": "hp-block-json",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"UserPromptSubmit\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} UserPromptSubmit:block block\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+        }
+      },
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ],
+      "expect": {
+        "hookRuns": [
+          {
+            "event": "UserPromptSubmit",
+            "command": "{python} -I {homeFwd}/hook.py {homeFwd} UserPromptSubmit:block block",
+            "stdinJson": "fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[0].expect.hookRuns[0].stdinJson with prompt 'Reply with one line.' in the same key order and with the same placeholders.",
+            "exitCode": 0
+          }
+        ],
+        "providerRequests": "As fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[1].expect.providerRequests.",
+        "stdoutJson": "As fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[1].expect.stdoutJson, with result equal to hp-block-text's stdoutUtf8 without its final newline and the keys in captured order.",
+        "stdoutKeys": "As fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[1].expect.stdoutKeys, in that order; the blocked result has duration_api_ms and duration_ms and no terminal_reason or api_error_status.",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "marker": "HP_BLOCK_REASON appears in stdoutJson.result and in journal line 3 content and promptSubmitEnding.ending.reason; it is absent from provider requests. hook-log.jsonl holds the hook's raw stdout {\"decision\":\"block\",\"reason\":\"HP_BLOCK_REASON\"}.",
+        "journal": {
+          "count": 5,
+          "recordTypes": [
+            "queue-operation",
+            "queue-operation",
+            "system:informational",
+            "last-prompt",
+            "cost-state"
+          ],
+          "informational": "As fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[1].expect.journal, with ending.reason HP_BLOCK_REASON and content equal to that result."
+        }
+      }
+    },
+    {
+      "name": "hp-block-stream",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"UserPromptSubmit\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} UserPromptSubmit:block block\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+        }
+      },
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "expect": {
+        "hookRuns": [
+          {
+            "event": "UserPromptSubmit",
+            "command": "{python} -I {homeFwd}/hook.py {homeFwd} UserPromptSubmit:block block",
+            "stdinJson": "fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[0].expect.hookRuns[0].stdinJson with prompt 'Reply with one line.' in the same key order and with the same placeholders.",
+            "exitCode": 0
+          }
+        ],
+        "providerRequests": 0,
+        "records": [
+          "system/init as in fixtures/print/stream-json-two-deltas.json, its plugins the four built-in ones and no plugin_errors member",
+          {
+            "type": "system",
+            "subtype": "informational",
+            "content": "UserPromptSubmit operation blocked by hook:\nHP_BLOCK_REASON\n\nOriginal prompt: Reply with one line.",
+            "level": "warning",
+            "prevent_continuation": true,
+            "prompt_submit_outcome": {
+              "kind": "blocked_by_hook",
+              "prompt_kept": false,
+              "reason": "HP_BLOCK_REASON"
+            }
+          },
+          {
+            "is_error": false,
+            "num_turns": 0,
+            "stop_reason": null,
+            "permission_denials": [],
+            "subtype": "success",
+            "result": "UserPromptSubmit operation blocked by hook:\nHP_BLOCK_REASON\n\nOriginal prompt: Reply with one line.",
+            "type": "result"
+          }
+        ],
+        "recordsNote": "One compact JSON object per line, LF-terminated, in this order. The informational and result records also carry uuid, session_id and written_at; the result record also carries model_usage_since_last_result {} before written_at, and has the blocked result fields of hp-block-json in the same order.",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "marker": "HP_BLOCK_REASON appears in record 2 content and prompt_submit_outcome.reason and in record 3 result, and in journal line 3 content and promptSubmitEnding.ending.reason; it is absent from provider requests. hook-log.jsonl holds the hook's raw stdout {\"decision\":\"block\",\"reason\":\"HP_BLOCK_REASON\"}.",
+        "journal": {
+          "count": 5,
+          "recordTypes": [
+            "queue-operation",
+            "queue-operation",
+            "system:informational",
+            "last-prompt",
+            "cost-state"
+          ],
+          "informational": {
+            "keys": "As fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[1].expect.journal.keys.",
+            "type": "system",
+            "subtype": "informational",
+            "isMeta": false,
+            "level": "warning",
+            "preventContinuation": true,
+            "promptSubmitEnding": {
+              "ending": {
+                "kind": "blocked_by_hook",
+                "reason": "HP_BLOCK_REASON"
+              },
+              "promptKept": false
+            },
+            "content": "UserPromptSubmit operation blocked by hook:\nHP_BLOCK_REASON\n\nOriginal prompt: Reply with one line."
+          }
+        }
+      }
+    },
+    {
+      "name": "hp-continue-false",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"UserPromptSubmit\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} UserPromptSubmit:continue-false continue-false\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+        }
+      },
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ],
+      "expect": {
+        "hookRuns": [
+          {
+            "event": "UserPromptSubmit",
+            "command": "{python} -I {homeFwd}/hook.py {homeFwd} UserPromptSubmit:continue-false continue-false",
+            "stdinJson": "fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[0].expect.hookRuns[0].stdinJson with prompt 'Reply with one line.' in the same key order and with the same placeholders.",
+            "exitCode": 0
+          }
+        ],
+        "providerRequests": 0,
+        "stdoutJson": {
+          "is_error": false,
+          "num_turns": 0,
+          "stop_reason": null,
+          "permission_denials": [],
+          "subtype": "success",
+          "result": "Operation stopped by hook: HP_STOP_REASON",
+          "type": "result"
+        },
+        "stdoutKeys": "As fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[1].expect.stdoutKeys, in that order; the result has duration_api_ms and duration_ms and no terminal_reason or api_error_status.",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "marker": "HP_STOP_REASON appears in stdoutJson.result, in journal line 10 message.content and in line 11 content and promptSubmitEnding.ending.reason; it is absent from provider requests (the run sent none). hook-log.jsonl holds the hook's raw stdout {\"continue\":false,\"stopReason\":\"HP_STOP_REASON\"}.",
+        "journal": {
+          "count": 14,
+          "recordTypes": [
+            "api-request-route",
+            "queue-operation",
+            "queue-operation",
+            "user",
+            "attachment:environment",
+            "attachment:model",
+            "attachment:deferred_tools_delta",
+            "attachment:agent_listing_delta",
+            "attachment:skill_listing",
+            "user",
+            "system:informational",
+            "last-prompt",
+            "api-request-route",
+            "cost-state"
+          ],
+          "stoppedMessage": {
+            "keys": [
+              "parentUuid",
+              "isSidechain",
+              "promptId",
+              "type",
+              "message",
+              "isMeta",
+              "rowSource",
+              "hookText",
+              "hookTextLead",
+              "uuid",
+              "timestamp",
+              "userType",
+              "entrypoint",
+              "cwd",
+              "sessionId",
+              "version",
+              "gitBranch"
+            ],
+            "type": "user",
+            "message": {
+              "role": "user",
+              "content": "Operation stopped by hook: HP_STOP_REASON"
+            },
+            "isMeta": true,
+            "rowSource": "hook",
+            "hookText": true,
+            "hookTextLead": "The text below is the output of a hook, not a message from the user."
+          },
+          "informational": {
+            "keys": "As fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[1].expect.journal.keys.",
+            "type": "system",
+            "subtype": "informational",
+            "content": "Operation stopped by hook: HP_STOP_REASON",
+            "isMeta": false,
+            "level": "warning",
+            "preventContinuation": true,
+            "promptSubmitEnding": {
+              "ending": {
+                "kind": "stopped_by_hook",
+                "reason": "HP_STOP_REASON"
+              },
+              "promptKept": true
+            }
+          },
+          "note": "No hook_success attachment and no api-request record; result.json requestSeqs is empty. The log holds the requests of another measurement's case, hs-env-file, which ran at the same moment; this case sent no request."
+        }
+      }
+    },
+    {
+      "name": "hp-system-message",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"UserPromptSubmit\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} UserPromptSubmit:system-message system-message\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+        }
+      },
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ],
+      "expect": {
+        "hookRuns": [
+          {
+            "event": "UserPromptSubmit",
+            "command": "{python} -I {homeFwd}/hook.py {homeFwd} UserPromptSubmit:system-message system-message",
+            "stdinJson": "fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[0].expect.hookRuns[0].stdinJson with prompt 'Reply with one line.' in the same key order and with the same placeholders.",
+            "exitCode": 0
+          }
+        ],
+        "providerRequests": 1,
+        "request": {
+          "model": "claude-opus-5-5",
+          "system": [
+            74,
+            62,
+            7127
+          ],
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                "text: attribution reminder, 580 characters",
+                {
+                  "type": "text",
+                  "text": "Reply with one line."
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "content": [
+                "text: environment, 9267 characters, with cache_control; bundled prose, not copied; no case marker occurs in request 1"
+              ]
+            }
+          ],
+          "requestForm": "Headers, body key order, model claude-opus-5-5 and tools as fixtures/print/json-result.json expected.request and fixtures/extensions/user-prompt-submit-block-and-startup-print.json expected.toolsOffered; top-level system blocks are the lengths in this request. Bundled prose is not copied."
+        },
+        "stdoutJson": {
+          "stop_reason": "end_turn",
+          "permission_denials": [],
+          "terminal_reason": "completed",
+          "is_error": false,
+          "num_turns": 1,
+          "subtype": "success",
+          "result": "One line reply.",
+          "type": "result"
+        },
+        "stdoutNote": "As fixtures/print/json-result.json expected.stdoutJsonTemplate, with result 'One line reply.', session_id {sessionId}, uuid {uuid} and timing fields {ms}; top-level keys identical in order.",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "marker": "HP_SYSTEM_MESSAGE appears only in journal line 10 attachment.content and in hook-log.jsonl stdout {\"systemMessage\":\"HP_SYSTEM_MESSAGE\"}; it is absent from stdout, stderr and request 1.",
+        "journal": {
+          "count": 28,
+          "recordTypes": [
+            "api-request-route",
+            "queue-operation",
+            "queue-operation",
+            "user",
+            "attachment:environment",
+            "attachment:model",
+            "attachment:deferred_tools_delta",
+            "attachment:agent_listing_delta",
+            "attachment:skill_listing",
+            "attachment:hook_system_message",
+            "atis-latch",
+            "attachment:session_context",
+            "attachment:date",
+            "attachment:remote_session_change",
+            "attachment:prompt_snapshot",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "api-request-shape",
+            "api-request-blob",
+            "api-request-blob",
+            "api-request",
+            "assistant",
+            "attachment:prompt_snapshot",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "cost-state"
+          ],
+          "hookAttachment": {
+            "keys": [
+              "parentUuid",
+              "isSidechain",
+              "attachment",
+              "type",
+              "uuid",
+              "timestamp",
+              "userType",
+              "entrypoint",
+              "cwd",
+              "sessionId",
+              "version",
+              "gitBranch"
+            ],
+            "attachmentKeys": [
+              "type",
+              "content",
+              "hookName",
+              "toolUseID",
+              "hookEvent"
+            ],
+            "type": "hook_system_message",
+            "content": "HP_SYSTEM_MESSAGE",
+            "hookName": "UserPromptSubmit",
+            "hookEvent": "UserPromptSubmit"
+          },
+          "note": "No hook_success attachment."
+        }
+      }
+    },
+    {
+      "name": "hp-block-with-context",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"UserPromptSubmit\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} UserPromptSubmit:block-with-context block-with-context\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+        }
+      },
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ],
+      "expect": {
+        "hookRuns": [
+          {
+            "event": "UserPromptSubmit",
+            "command": "{python} -I {homeFwd}/hook.py {homeFwd} UserPromptSubmit:block-with-context block-with-context",
+            "stdinJson": "fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[0].expect.hookRuns[0].stdinJson with prompt 'Reply with one line.' in the same key order and with the same placeholders.",
+            "exitCode": 0
+          }
+        ],
+        "providerRequests": 0,
+        "stdoutJson": {
+          "is_error": false,
+          "num_turns": 0,
+          "stop_reason": null,
+          "permission_denials": [],
+          "subtype": "success",
+          "result": "UserPromptSubmit operation blocked by hook:\nHP_BLOCK_REASON\n\nOriginal prompt: Reply with one line.",
+          "type": "result"
+        },
+        "stdoutKeys": "As fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[1].expect.stdoutKeys, in that order; the blocked result has duration_api_ms and duration_ms and no terminal_reason or api_error_status.",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "marker": "HP_BLOCK_REASON appears in stdoutJson.result and journal line 3 content and promptSubmitEnding.ending.reason. HP_CONTEXT appears only in the hook's raw stdout in hook-log.jsonl: {\"decision\":\"block\",\"reason\":\"HP_BLOCK_REASON\",\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"HP_CONTEXT\"}}. It is absent from stdout, stderr, the journal and provider requests.",
+        "journal": {
+          "count": 5,
+          "recordTypes": [
+            "queue-operation",
+            "queue-operation",
+            "system:informational",
+            "last-prompt",
+            "cost-state"
+          ],
+          "informational": {
+            "keys": "As fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[1].expect.journal.keys.",
+            "type": "system",
+            "subtype": "informational",
+            "isMeta": false,
+            "level": "warning",
+            "preventContinuation": true,
+            "promptSubmitEnding": {
+              "ending": {
+                "kind": "blocked_by_hook",
+                "reason": "HP_BLOCK_REASON"
+              },
+              "promptKept": false
+            },
+            "content": "UserPromptSubmit operation blocked by hook:\nHP_BLOCK_REASON\n\nOriginal prompt: Reply with one line."
+          },
+          "note": "No additionalContext attachment or record."
+        }
+      }
+    },
+    {
+      "name": "hp-not-json",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"UserPromptSubmit\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} UserPromptSubmit:not-json not-json\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+        }
+      },
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ],
+      "expect": {
+        "hookRuns": [
+          {
+            "event": "UserPromptSubmit",
+            "command": "{python} -I {homeFwd}/hook.py {homeFwd} UserPromptSubmit:not-json not-json",
+            "stdinJson": "fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[0].expect.hookRuns[0].stdinJson with prompt 'Reply with one line.' in the same key order and with the same placeholders.",
+            "exitCode": 0
+          }
+        ],
+        "providerRequests": 1,
+        "request": {
+          "model": "claude-opus-5-5",
+          "system": [
+            74,
+            62,
+            7115
+          ],
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                "text: attribution reminder, 580 characters",
+                {
+                  "type": "text",
+                  "text": "Reply with one line."
+                }
+              ]
+            },
+            {
+              "role": "system",
+              "content": [
+                "text: environment, 9306 characters, with cache_control, HP_NOT_JSON once at character offset 9266 (zero-based); the UserPromptSubmit hook-success line placement is as in fixtures/extensions/user-and-flag-hooks-untrusted-120x40-and-print.json print.expected.requests, here carrying the malformed output {HP_NOT_JSON."
+              ]
+            }
+          ],
+          "markerHit": {
+            "part": "req=1 msg=1(system) blk=0(text.text)",
+            "pos": 9266
+          },
+          "requestForm": "Headers, body key order, model claude-opus-5-5 and tools as fixtures/print/json-result.json expected.request and fixtures/extensions/user-prompt-submit-block-and-startup-print.json expected.toolsOffered; top-level system blocks are the lengths in this request. Bundled prose is not copied.",
+          "note": "The invalid JSON text is not dropped or reported on stdout or stderr; it reaches the model as a plain UserPromptSubmit hook success line in the system-role message."
+        },
+        "stdoutJson": {
+          "stop_reason": "end_turn",
+          "permission_denials": [],
+          "terminal_reason": "completed",
+          "is_error": false,
+          "num_turns": 1,
+          "subtype": "success",
+          "result": "One line reply.",
+          "type": "result"
+        },
+        "stdoutNote": "As fixtures/print/json-result.json expected.stdoutJsonTemplate, with result 'One line reply.', session_id {sessionId}, uuid {uuid} and timing fields {ms}; top-level keys identical in order.",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "marker": "HP_NOT_JSON appears in request 1 messages[1].content[0].text, in journal line 10 attachment content and stdout and rendered[0].content, and in journal line 21 message.content[0].text, and in hook-log.jsonl stdout {HP_NOT_JSON; it is absent from stdout and stderr.",
+        "journal": {
+          "count": 28,
+          "recordTypes": [
+            "api-request-route",
+            "queue-operation",
+            "queue-operation",
+            "user",
+            "attachment:environment",
+            "attachment:model",
+            "attachment:deferred_tools_delta",
+            "attachment:agent_listing_delta",
+            "attachment:skill_listing",
+            "attachment:hook_success",
+            "atis-latch",
+            "attachment:session_context",
+            "attachment:date",
+            "attachment:remote_session_change",
+            "attachment:prompt_snapshot",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "api-request-shape",
+            "api-request-blob",
+            "api-request-blob",
+            "api-request",
+            "assistant",
+            "attachment:prompt_snapshot",
+            "last-prompt",
+            "atis-latch",
+            "api-request-route",
+            "cost-state"
+          ],
+          "hookAttachment": {
+            "keys": "As fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[0].expect.journal.keys.",
+            "attachmentKeys": "As fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[0].expect.journal.attachmentKeys.",
+            "type": "hook_success",
+            "hookName": "UserPromptSubmit",
+            "hookEvent": "UserPromptSubmit",
+            "content": "{HP_NOT_JSON",
+            "stdout": "{HP_NOT_JSON\r\n",
+            "stderr": "",
+            "exitCode": 0,
+            "command": "{python} -I {homeFwd}/hook.py {homeFwd} UserPromptSubmit:not-json not-json",
+            "durationMs": "{durationMs}",
+            "rendered": [
+              {
+                "content": "<system-reminder>\nUserPromptSubmit hook success: {HP_NOT_JSON\n</system-reminder>"
+              }
+            ],
+            "renderedRole": "system"
+          },
+          "apiRequestBlob": {
+            "keys": [
+              "type",
+              "sessionId",
+              "hash",
+              "message"
+            ],
+            "type": "api-request-blob",
+            "markerField": "message.content[0].text"
+          }
+        }
+      }
+    },
+    {
+      "name": "hp-two-hooks",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"UserPromptSubmit\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} UserPromptSubmit:first-block block\"\n          }\n        ]\n      },\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} UserPromptSubmit:second-plain second-plain\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+        }
+      },
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ],
+      "expect": {
+        "hookRuns": [
+          {
+            "event": "UserPromptSubmit",
+            "command": "{python} -I {homeFwd}/hook.py {homeFwd} UserPromptSubmit:first-block block",
+            "stdinJson": "fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[0].expect.hookRuns[0].stdinJson with prompt 'Reply with one line.' in the same key order and with the same placeholders.",
+            "exitCode": 0
+          },
+          {
+            "event": "UserPromptSubmit",
+            "command": "{python} -I {homeFwd}/hook.py {homeFwd} UserPromptSubmit:second-plain second-plain",
+            "stdinJson": "Same as the first hook, with the same session_id and prompt_id; hook-log.jsonl has both entries, second after first.",
+            "exitCode": 0
+          }
+        ],
+        "providerRequests": 0,
+        "stdoutJson": {
+          "is_error": false,
+          "num_turns": 0,
+          "stop_reason": null,
+          "permission_denials": [],
+          "subtype": "success",
+          "result": "UserPromptSubmit operation blocked by hook:\nHP_BLOCK_REASON\n\nOriginal prompt: Reply with one line.",
+          "type": "result"
+        },
+        "stdoutKeys": "As fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[1].expect.stdoutKeys, in that order; the blocked result has duration_api_ms and duration_ms and no terminal_reason or api_error_status.",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "marker": "HP_BLOCK_REASON appears in stdoutJson.result and journal line 3 content and promptSubmitEnding.ending.reason. HP_SECOND_RAN appears only in the second hook's raw stdout in hook-log.jsonl; it is absent from stdout, stderr, the journal and provider requests. Both hooks ran and exited 0.",
+        "journal": {
+          "count": 5,
+          "recordTypes": [
+            "queue-operation",
+            "queue-operation",
+            "system:informational",
+            "last-prompt",
+            "cost-state"
+          ],
+          "informational": {
+            "keys": "As fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[1].expect.journal.keys.",
+            "type": "system",
+            "subtype": "informational",
+            "isMeta": false,
+            "level": "warning",
+            "preventContinuation": true,
+            "promptSubmitEnding": {
+              "ending": {
+                "kind": "blocked_by_hook",
+                "reason": "HP_BLOCK_REASON"
+              },
+              "promptKept": false
+            },
+            "content": "UserPromptSubmit operation blocked by hook:\nHP_BLOCK_REASON\n\nOriginal prompt: Reply with one line."
+          },
+          "note": "No hook_success attachment for either hook."
+        }
+      }
+    }
+  ],
+  "expected": {
+    "hookInput": {
+      "stdinKeys": [
+        "cwd",
+        "hook_event_name",
+        "permission_mode",
+        "prompt",
+        "prompt_id",
+        "session_id",
+        "transcript_path"
+      ],
+      "stdinJson": "As fixtures/extensions/session-start-and-prompt-submit-hooks-print.json expected.hookRuns[1].stdinJson.",
+      "note": "stdinJson keys are in the order of the referenced fixture; stdin_keys in hook-log.jsonl is the sorted list. The helper replaced the run path with <run> before logging stdin."
+    },
+    "hookLog": {
+      "keys": [
+        "hook",
+        "mode",
+        "start_time",
+        "end_time",
+        "pid",
+        "stdin_keys",
+        "stdin",
+        "stdout",
+        "exit_code"
+      ],
+      "note": "One JSON line per hook run, with start_time, end_time and pid varying. The hook label and mode are those in each case's command."
+    },
+    "stdoutJson": {
+      "blockedResult": "For hp-block-json, hp-continue-false, hp-block-with-context and hp-two-hooks the result object uses the 20 keys of fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[1].expect.stdoutKeys in order, with num_turns 0, stop_reason null, is_error false, subtype success, permission_denials [] and the case result string; volatile ids and timings are not compared.",
+      "successfulResult": "For hp-system-message and hp-not-json the result object has the keys and order of fixtures/print/json-result.json expected.stdoutJsonTemplate, with result 'One line reply.', session_id {sessionId}, uuid {uuid} and timing fields {ms}; usage, cost and model usage are not repeated here."
+    },
+    "requestForm": "The run-2 requests have the headers, body key order and model claude-opus-5-5 of fixtures/print/json-result.json expected.request, and the tools and tool descriptions of fixtures/extensions/user-prompt-submit-block-and-startup-print.json expected.toolsOffered; their top-level system text blocks are in the lengths given in each case's request.system. Bundled prose is not copied. Requests are numbered from 1; message, block and tool indexes from 0.",
+    "journal": {
+      "note": "journal line numbers count from 1. The record types listed in each case are in file order. Record bodies other than the hook, marker and promptSubmitEnding fields listed are not repeated. The ordinary request sequence in hp-system-message and hp-not-json is api-request-route, api-request-shape, api-request-blob, api-request-blob, api-request, assistant in rows 18-23."
+    },
+    "entriesAfterExit": {
+      "workspace": [],
+      "profile": [
+        ".claude.json",
+        "backups/",
+        "backups/.claude.json.backup.{epochMs}",
+        "plugins/",
+        "plugins/store/",
+        "plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json",
+        "projects/",
+        "projects/{projectKey}/",
+        "projects/{projectKey}/memory/",
+        "projects/{projectKey}/{sessionId}.jsonl",
+        "sessions/",
+        "settings.json"
+      ],
+      "temporary directory": [
+        "claude/",
+        "claude/fswatch-probe-{hex12}/",
+        "claude/fswatch-probe-{hex12}/probe",
+        "claude/{hex16}/",
+        "claude/{hex16}/{sessionId}/",
+        "claude/{hex16}/{sessionId}/started/"
+      ],
+      "home": [
+        "hook.py",
+        "hook-log.jsonl"
+      ],
+      "note": "Run 2 leaves the workspace empty and the profile's sessions/ empty. hook-log.jsonl has one line per hook run (two in hp-two-hooks). The harness copy out/left contains workspace/ and profile/ only. The claude/fswatch-probe-{hex12}/ tree is present in run 2 of hp-block-json, hp-block-stream, hp-block-with-context and hp-two-hooks."
+    }
+  },
+  "identity": {
+    "substitutions": {
+      "productName": "Claude Code in the comparator version.",
+      "profileDirectory": ".claude.json and the profile paths follow ADR 0004.",
+      "variables": "CLAUDE_CONFIG_DIR and the other CLAUDE-prefixed environment names follow ADR 0004 and ADR 0046.",
+      "model": "claude-opus-5-5 in argv and requests is a Provider value."
+    },
+    "undecided": {
+      "hookText": "The UserPromptSubmit block notice, stop notice, hook success line, hook system message, hook stdin member names, hook output keys and journal field names are recorded as captured; Ryuzi's wording and hook vocabulary are not decided (ADR 0046).",
+      "hookTextLead": "The hook message lead 'The text below is the output of a hook, not a message from the user.' is recorded as captured."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory and {homeFwd} its forward-slash form. {ws} is {home}\\ws and {profileDir} is {home}\\profile. {python} is the absolute forward-slash path of the helper's Python executable.",
+    "{dummyKey} masks the dummy API key. {mockPort} and {proxyPort} are the mock and dead proxy ports. {gitSh} and {sshStub} are the shell and guard script paths in GIT_SSH_COMMAND.",
+    "{sessionId} and {promptId} stand for the session and prompt identifiers within a run. {projectKey} is the workspace directory name under projects. {transcriptPath} is {profileDir}\\projects\\{projectKey}\\{sessionId}.jsonl. {durationMs} masks the numeric durationMs field of the hook_success journal attachment; {ms} masks numeric millisecond timing fields in result records; {epochMs}, {hex16}, {hex12}, {uuid} and {isoTime} are volatile identifiers or times and are not compared.",
+    "The hook helper replaced the run path with <run> before logging stdin. Its start_time, end_time and pid vary and are not compared.",
+    "Usage, cost, timing and ID fields of result and stream-json records are not compared; the fields listed are compared exactly, in captured key order. Character offsets and lengths describe this capture before path substitution."
+  ],
+  "coverage": "Two run folders per case; the results are those of the run outside the command sandbox. There is one outside run per case, no repeat for agreement outside. The run outside exited 0, timed out false, left no process and reported no non-loopback endpoint, and its out/stderr.bin is empty in all eight cases; row 1 of both runs' out/stdout.bin agrees on result, num_turns, stop_reason, type, subtype, is_error and permission_denials in hp-system-message and hp-not-json; that is all that agreed. Run 2 of hp-block-text has an out/mock.jsonl holding the requests of another measurement's case, hs-json-context, and run 2 of hp-continue-false has one holding those of another measurement's case, hs-env-file, both of which ran at the same moment; the two cases themselves sent no request, as their own journal and stdout show, so the request count 0 is taken from the run's own journal and stdout; result.json launches[0].requestSeqs is [] for hp-continue-false and [1] for hp-block-text (from that stale file); the outside inspect files counted that stale file as one request. In hp-two-hooks the second hook ran but its stdout is absent from stdout, journal and requests. Not covered: interactive mode, project or local settings hooks or plugins, matchers, timeouts, non-command hooks, a standalone plain-text hook answer (the plain-text HP_SECOND_RAN answer is only the second hook after a block in hp-two-hooks), typed additionalContext without decision, exit status 2 or other non-zero exits, JSON fields other than decision/reason/continue/stopReason/systemMessage/hookSpecificOutput, --include-hook-events stream records, a decision other than block with continue false, and any effect of HP_CONTEXT after a block."
+}

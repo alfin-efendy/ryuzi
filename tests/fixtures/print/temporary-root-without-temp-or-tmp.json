@@ -1,0 +1,121 @@
+{
+  "case": "print-temporary-root-without-temp-or-tmp",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "09c4fbb8-7b62-4387-b3e0-884107ebd033",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "fresh profile, workspace and home per run under a probe root on another drive than the account's home; the home directory is the workspace's parent and also holds the profile, app data and the directories {sysroot} and {windir}, both created empty for the run. No directory from the probe root up to the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git",
+    "project instruction-file discovery disabled so no directory above the probe root can contribute",
+    "dummy API key; provider base URL at the loopback recording mock (tools/mock-provider), running in every case and answering every Messages request with a streamed one-line reply; ANTHROPIC_MODEL=claude-opus-5-5",
+    "environment built from scratch: a minimal PATH (the Windows directory and its System32, unchanged), SystemDrive and ComSpec as on the machine; telemetry, nonessential traffic and updates disabled. TEMP and TMP are absent unless a case sets them",
+    "stated run condition (ADR 0031): SystemRoot and windir do not name the Windows directory. Each case sets them to the per-run directories it lists, or leaves them unset. This changes how the runtime opens sockets (see the cases), so the case is measured as stated, not on a machine whose SystemRoot is the Windows directory",
+    "HTTPS_PROXY and HTTP_PROXY at a refusing logger on the node's assigned loopback port; NO_PROXY=127.0.0.1,localhost. The logger recorded no connection in any run",
+    "color disabled",
+    "piped stdin, stdout and stderr; stdin holds the prompt and LF, then EOF",
+    "the process shares the harness's console: no creation flag gives it a console of its own",
+    "the process starts suspended inside a job object, so every process that joins its job is counted",
+    "the machine-wide temp directory under the real Windows directory held no claude/ before or after any run"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "ANTHROPIC_MODEL": "claude-opus-5-5",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "reply": "Mock reply.",
+    "usage": { "input_tokens": 12, "output_tokens": 5 }
+  },
+  "argv": ["-p"],
+  "stdinUtf8": "Reply with one line.\n",
+  "cases": [
+    {
+      "name": "SystemRoot and windir set to different directories",
+      "environment": { "SystemRoot": "{sysroot}", "windir": "{windir}", "TEMP": "absent", "TMP": "absent" },
+      "temporaryRoot": "{sysroot}\\temp",
+      "claudeDirectoryUnder": "{sysroot}\\temp",
+      "missingTempCreated": true,
+      "emptyAfterExit": ["{windir}", "workspace"],
+      "expect": {
+        "stdoutUtf8": "API Error: Can't reach the API server — check your internet or DNS (FailedToOpenSocket)\n",
+        "stderrUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "loopbackRequestSent": false,
+        "attempts": "11 api-request records and 10 system/api_error records (code FailedToOpenSocket, isNetworkDown true) in the session file, then a synthetic assistant message holding the stdout text",
+        "temporaryDirectory": ["temp/", "temp/claude/"]
+      },
+      "note": "The temporary root follows SystemRoot: {sysroot} had no temp/ before the run, and the run created temp/ and claude/ in it. With SystemRoot naming a directory that is not the Windows directory, every socket the runtime opens fails inside the client (FailedToOpenSocket): no request reached the mock and no connection the logger. Each attempt is retried with the backoff rule of fixtures/print/connection-error-before-response.json, and after the 11th the turn's result goes to stdout. The six runs of the three cases that set SystemRoot lasted 179983-187060 ms (not compared). The file-watch probe was gone by exit, as in other runs that outlast its 1500 ms budget, and the profile gained .last-cleanup, a timing effect (ADR 0015)"
+    },
+    {
+      "name": "SystemRoot and windir set, temp already present under SystemRoot",
+      "environment": { "SystemRoot": "{sysroot}", "windir": "{windir}", "TEMP": "absent", "TMP": "absent" },
+      "precondition": "{sysroot}\\temp exists and is empty",
+      "claudeDirectoryUnder": "{sysroot}\\temp",
+      "emptyAfterExit": ["{windir}", "workspace"],
+      "expect": "the bytes, status, attempts and effects of the first case",
+      "note": "a control: an existing temp/ is used as it is"
+    },
+    {
+      "name": "TEMP and TMP set to empty values",
+      "environment": { "SystemRoot": "{sysroot}", "windir": "{windir}", "TEMP": "", "TMP": "" },
+      "claudeDirectoryUnder": "{sysroot}\\temp",
+      "missingTempCreated": true,
+      "emptyAfterExit": ["{windir}", "workspace", "the run's own temp directory, which TEMP and TMP no longer name"],
+      "expect": "the bytes, status, attempts and effects of the first case",
+      "note": "an empty TEMP or TMP counts as unset (static reading step 1, now measured)"
+    },
+    {
+      "name": "windir alone",
+      "environment": { "SystemRoot": "absent", "windir": "{windir}", "TEMP": "absent", "TMP": "absent" },
+      "temporaryRoot": "{windir}\\temp",
+      "claudeDirectoryUnder": "{windir}\\temp",
+      "missingTempCreated": true,
+      "emptyAfterExit": ["{sysroot}", "workspace"],
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "error: The %SystemRoot% environment variable is not set. Bun needs this set in order for network requests to work.\n",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "loopbackRequestSent": false,
+        "temporaryDirectory": ["temp/", "temp/claude/"],
+        "transient": ["temp/claude/fswatch-probe-{hex12}/", "temp/claude/fswatch-probe-{hex12}/probe"]
+      },
+      "note": "The temporary root falls back to windir. The runtime refuses the first network request because SystemRoot is unset and ends the process with exit 1 at once (the message sits in the runtime's native code next to its HTTP client thread's start-up failure, by a string search of the executable); the session file holds only its api-request-route record, and no attempt is retried. The runs ended after 417-501 ms (not compared), before the file-watch probe settled. In one run the process ended during a configuration write and left .claude.json.lock/ and a .claude.json.tmp.{pid}.{hex12} file in the profile, a timing effect"
+    },
+    {
+      "name": "neither SystemRoot nor windir",
+      "environment": { "SystemRoot": "absent", "windir": "absent", "TEMP": "absent", "TMP": "absent" },
+      "temporaryRoot": "undefined\\temp, relative to the working directory",
+      "claudeDirectoryUnder": "workspace\\undefined\\temp",
+      "emptyAfterExit": ["{sysroot}", "{windir}"],
+      "expect": {
+        "stdoutUtf8": "",
+        "stderrUtf8": "error: The %SystemRoot% environment variable is not set. Bun needs this set in order for network requests to work.\n",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "loopbackRequestSent": false,
+        "workspace": ["undefined/", "undefined/temp/", "undefined/temp/claude/"],
+        "transient": ["undefined/temp/claude/fswatch-probe-{hex12}/", "undefined/temp/claude/fswatch-probe-{hex12}/probe"]
+      },
+      "note": "The static reading's relative path undefined\\temp is confirmed: the directories undefined/, temp/ and claude/ are created in the workspace (the working directory). The rest is as for windir alone; the runs ended after 441-569 ms (not compared)"
+    }
+  ],
+  "expected": {
+    "profile": "the entries of fixtures/print/stdin-text.json expected.entriesAfterExit.profile: .claude.json, backups/ with one backup, plugins/store/ with the built-in plugin's file, projects/{projectKey}/ with the session file and memory/, and sessions/. sessions/{pid}.json and its key file are transient (ADR 0015). The long runs add .last-cleanup",
+    "stillEmptyAfterExit": ["home (excluding the probe directories inside it)", "local app data", "roaming app data", "every per-run directory a case does not name as the temporary root"],
+    "processes": { "created": 1, "runningAfterExit": 0 },
+    "credentialStore": "no Windows Credential Manager target added or removed"
+  },
+  "staticReading": "The bundle's temporary root is CLAUDE_CODE_TMPDIR when set, otherwise the runtime's os.tmpdir(). Its Windows rule (embedded runtime module, evidence 66118c2d-87cd-4144-91c5-97712b3e6677): TEMP, then TMP, an empty value counting as unset; otherwise SystemRoot, else windir, followed by \\temp; with neither, the relative undefined\\temp. claude/ is created with its missing parents. Every case agrees with it.",
+  "identity": "The windir-alone and neither cases end in a message of the comparator's runtime (it names Bun), not of the comparator's own code: the runtime needs SystemRoot to open sockets. No recorded decision says whether Ryuzi, whose runtime has no such check, reproduces that refusal; ADR 0031 decides only where ryuzi/ goes. 'API Error: Can't reach the API server — check your internet or DNS (FailedToOpenSocket)' names no product.",
+  "normalizations": [
+    "{sysroot}, {windir}, {mockPort}, {dummyKey}, {pid}, {projectKey} and {hex12} are per run. The em dash in the stdout text is U+2014, encoded as UTF-8 E2 80 94.",
+    "The file-watch probe and the configuration lock and temporary file left by a process that ended mid-write are transient (ADR 0015); compare the persistent claude/ only. Under ADR 0019 Ryuzi's counterpart is an empty ryuzi/ in the same place; ADR 0031 has Ryuzi create none where the comparator uses undefined\\temp.",
+    "Exit times are observations, not compared."
+  ],
+  "coverage": "Five arrangements of SystemRoot, windir, TEMP and TMP, twice each, with print mode and a prompt on stdin. The three cases that set SystemRoot ran concurrently within each round, each with its own mock and directories. Not covered: SystemRoot naming the real Windows directory with TEMP and TMP unset (it would write to the machine-wide temp directory), SystemRoot set and windir unset, relative or non-existent SystemRoot values, and a working directory that cannot be written."
+}

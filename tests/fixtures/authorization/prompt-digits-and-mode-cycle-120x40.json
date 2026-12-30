@@ -1,0 +1,194 @@
+{
+  "case": "prompt-digits-and-mode-cycle-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "9da37c51-a8cf-4315-964a-1e1b84435c67",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["--permission-mode", "default"],
+  "stdinUtf8": null,
+  "conditions": [
+    "the conditions of authorization/bash-prompt-amend-120x40.json (fresh directories, environment, git egress guard, refusing logger on 127.0.0.1:19110, seeded onboarding and trust, settings.json {\"theme\": \"auto\"}, no permission rule, the mock with --reply ok --target-model claude-opus-5-5 and one --queue-events script per queued turn)",
+    "Edit cases: the workspace holds target.txt 'alpha\\nbeta\\ngamma\\n' (LF) before the run",
+    "a typed digit is one key record with no Enter after it; the scenario snapshots 0.5 s after a digit that runs a call and 2.5 s after one that denies it"
+  ],
+  "cases": [
+    {
+      "name": "digits in the Bash prompt",
+      "provider": {
+        "tool": "tools/mock-provider",
+        "scripts": "seven queued turns: Bash tool_use toolu_c08_081001 'mkdir m4'; toolu_c08_081002 'mkdir m1'; text 'Done 1.'; toolu_c08_081003 'mkdir m2'; text 'Done 2.'; toolu_c08_081004 'mkdir m3'; text 'Done 3.' (each description 'Create directory m{n}')"
+      },
+      "scenario": "submit 'First.', type 4 at the prompt; submit 'Second.', type 1; submit 'Third.', type 2; submit 'Fourth.', type 3. Each prompt shows the four choices of authorization/bash-prompt-deny-120x40.json for its command",
+      "expect": {
+        "digit4": "acts as '4. No' at once: rows '  Did not run 1 call', '  ⎿  $ mkdir m4', '  ⎿  Interrupted · What should Claude do instead?'; nothing runs and no request is sent until the next prompt, which carries the STOP denial of authorization/bash-prompt-deny-120x40.json, '[Request interrupted by user for tool use]\\n' and 'Second.'",
+        "digit1": "acts as '1. Yes': m1/ is created and the result request goes out at once; the transcript records permissionDecision {\"decision\": \"accept\", \"source\": \"user_temporary\", \"grantScope\": \"once\", \"reasonCode\": \"unknown\"}",
+        "digit2": "acts as '2. Yes, and always allow access to {ws} from this project': m2/ is created; the decision is recorded with grantScope \"session\". No settings file is written (the workspace gains no .claude/, the profile's settings.json is unchanged, and the .claude.json project entry gains no rule), and the next call, mkdir m3, is prompted again",
+        "digit3": "acts as '3. Yes, and switch to auto mode': m3/ is created, the decision is recorded with grantScope \"session\", the transcript records a permission-mode entry 'auto', the result request (the seventh) carries the safeguards member with permission_mode \"auto\", and the screen gains the auto-mode notice (rows 30 to 34 below) and the footer '  ⏵⏵ auto mode on (shift+tab to cycle)'",
+        "rowsAfterDigit3": {
+          "22": "❯ Fourth.",
+          "24": "  Ran 1 shell command",
+          "26": "● Done 3.",
+          "28": "✻ {pastVerb} for {seconds}s · done {clock}",
+          "30": "∷ Auto mode lets Claude handle permission prompts automatically — Claude checks each tool call for risky actions",
+          "31": "  and prompt injection before executing. Actions Claude identifies as safe are executed, while actions Claude",
+          "32": "  identifies as risky are blocked and Claude may try a different approach. Ideal for long-running tasks.",
+          "33": "  Sessions are slightly more expensive. Claude can make mistakes that allow harmful commands to run, it's",
+          "34": "  recommended to only use in isolated environments. Shift+Tab to change mode.",
+          "36": "{ruleFullWidth}",
+          "37": "❯ ",
+          "38": "{ruleFullWidth}",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle){agentsSuffix}"
+        },
+        "workspaceAfterExit": ["m1/", "m2/", "m3/"],
+        "providerRequests": "seven, all to claude-opus-5-5 (no title request in this case); only the seventh carries a safeguards member"
+      }
+    },
+    {
+      "name": "digits in the Edit prompt",
+      "provider": {
+        "tool": "tools/mock-provider",
+        "scripts": "eight queued turns: Read target.txt (toolu_c08_081011); Edit 'beta'→'BETA' (toolu_c08_081012); Edit 'beta'→'BETA' (toolu_c08_081013); text 'Done 1.'; Edit 'gamma'→'GAMMA' (toolu_c08_081014); text 'Done 2.'; Edit 'alpha'→'ALPHA' (toolu_c08_081015); text 'Done 3.'"
+      },
+      "scenario": "submit 'First.' (the Read runs without a prompt, then the Edit prompts), type 3; submit 'Second.', type 1; submit 'Third.', type 2; submit 'Fourth.'",
+      "promptRows": {
+        "8": "  Read 1 file",
+        "10": "● Update(target.txt)",
+        "23": "{ruleFullWidth}",
+        "24": " Edit file",
+        "25": " target.txt",
+        "27": "{dashedRuleFullWidth}",
+        "28": " 1  alpha",
+        "29": " 2 -beta",
+        "30": " 2 +BETA",
+        "31": " 3  gamma",
+        "32": "{dashedRuleFullWidth}",
+        "34": " Do you want to make this edit to target.txt?",
+        "35": " ❯ 1. Yes",
+        "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+        "37": "   3. No",
+        "39": " Esc to cancel · Tab to amend"
+      },
+      "expect": {
+        "digit3": "acts as No: rows '  ⎿  Rejected update to target.txt' and the four diff rows indented by six spaces; the file is unchanged and no request is sent",
+        "digit1": "acts as Yes: '  ⎿  Added 1 line, removed 1 line' and the diff; the result is 'The file {ws}\\target.txt has been updated successfully. (file state is current in your context — no need to Read it back)'",
+        "digit2": "applies the edit and switches the session to accept edits: the footer becomes '  ⏵⏵ accept edits on (shift+tab to cycle){agentsSuffix}', and the fourth prompt's Edit runs with no prompt",
+        "fileAfterExit": "ALPHA\\nBETA\\nGAMMA\\n",
+        "providerRequests": "eight, all to claude-opus-5-5; none carries a safeguards member"
+      }
+    },
+    {
+      "name": "Shift+Tab inside the Bash and Edit prompts",
+      "provider": {
+        "tool": "tools/mock-provider",
+        "scripts": "the Bash tool_use toolu_c08_080901 (mkdir marker); Read target.txt (toolu_c08_081021); Edit 'beta'→'BETA' (toolu_c08_081022); text 'Edit done.'"
+      },
+      "scenario": "submit 'First.', Shift+Tab at the Bash prompt, then Esc; submit 'Second.', Shift+Tab at the Edit prompt",
+      "expect": {
+        "bashPrompt": "Shift+Tab does what Tab does on the focused '1. Yes': row 34 becomes ' ❯ 1. Yes, and tell Claude what to do next', the hint row ' Esc to cancel', drawn cursor at row 34, column 11. The mode does not change. Esc then denies the call ('  Did not run 1 call', '  ⎿  Interrupted · What should Claude do instead?') and closes the prompt; no request is sent",
+        "editPrompt": "Shift+Tab selects choice 2 at once: the edit is applied ('  ⎿  Added 1 line, removed 1 line'), 'Edit done.' follows, and the footer becomes '  ⏵⏵ accept edits on (shift+tab to cycle){agentsSuffix}'",
+        "fileAfterExit": "alpha\\nBETA\\ngamma\\n",
+        "workspaceAfterExit": ["target.txt"]
+      }
+    },
+    {
+      "name": "Shift+Tab in the composer, started in default mode",
+      "provider": {
+        "tool": "tools/mock-provider",
+        "scripts": "none; no request is sent"
+      },
+      "scenario": "at the idle composer press Shift+Tab six times, 1.5 s apart",
+      "footers": [
+        "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}",
+        "  ⏵⏵ accept edits on (shift+tab to cycle){agentsSuffix}",
+        "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}",
+        "  ⏵⏵ auto mode on (shift+tab to cycle){agentsSuffix}",
+        "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}",
+        "  ⏵⏵ accept edits on (shift+tab to cycle){agentsSuffix}",
+        "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}"
+      ],
+      "row35": "{effortNotice} in every frame of this case",
+      "footersNote": "row 39 at start and after each press. Both timed rows follow the timed rows rule of authorization/bash-prompt-amend-120x40.json, whatever the mode: a footer drawn before the window ends ends with ' · ← for agents', and row 35 shows the effort notice until the suffix ends. Counted from the composer's first frame in the raw output, as authorization/bash-prompt-amend-120x40.json's timedRowsWindow does (evidence 978bd883-de51-42c3-bddd-9c972dd8e666 and f5eb8c91-a1fc-43ab-a6f8-1be46391e579, w9-e8-cycle and fx-cycle, three runs each): Shift+Tab went out 1.22–2.21 s and 7.88–8.85 s after that frame, then every 6.63–7.06 s. The switches to accept edits and to plan mode kept both rows, and in plan mode the notice was erased 9.952–9.975 s and the suffix 9.991–10.011 s after that frame (observed minimum–maximum, not compared). No switch clears either, the switch to auto included: in wave 8's fast runs (56714b98-0768-4aa0-b010-97d372698ba8, f10-mode-cycle, two runs) the switch to auto came 5.34–5.48 s after that frame and kept both rows, and so did the switches back to default and to accept edits, until the notice was erased 9.973–9.975 s and the suffix 9.996 s after it. Which footers fall before that time depends on the pace (timedRows). The first switch to auto mode also draws the auto-mode notice of the digit case on rows 6 to 10; the notice stays",
+      "expect": "the cycle is default → acceptEdits → plan → auto → default; dontAsk and bypassPermissions are not in it. The profile gains no settings change"
+    },
+    {
+      "name": "the same with --allow-dangerously-skip-permissions",
+      "argv": ["--permission-mode", "default", "--allow-dangerously-skip-permissions"],
+      "provider": {
+        "tool": "tools/mock-provider",
+        "scripts": "none; no request is sent"
+      },
+      "warningRows": {
+        "1": "{ruleFullWidth}",
+        "2": "  WARNING: Claude Code running in Bypass Permissions mode",
+        "4": "  In Bypass Permissions mode, Claude Code will not ask for your approval before running potentially dangerous",
+        "5": "  commands.",
+        "6": "  This mode should only be used in a sandboxed container/VM that has restricted internet access and can easily be",
+        "7": "  restored if damaged.",
+        "9": "  By proceeding, you accept all responsibility for actions taken while running in Bypass Permissions mode.",
+        "11": "  https://code.claude.com/docs/en/security",
+        "13": "  ❯ No, exit",
+        "14": "    Yes, I accept",
+        "16": "  Enter to confirm · Esc to cancel"
+      },
+      "warningTitle": "claude",
+      "scenario": "wait for the warning, Down (focus moves to '  ❯ Yes, I accept'), Enter; then at the composer press Shift+Tab seven times",
+      "footers": [
+        "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}",
+        "  ⏵⏵ accept edits on (shift+tab to cycle){agentsSuffix}",
+        "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}",
+        "  ⏵⏵ bypass permissions on (shift+tab to cycle){agentsSuffix}",
+        "  ⏵⏵ auto mode on (shift+tab to cycle){agentsSuffix}",
+        "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}",
+        "  ⏵⏵ accept edits on (shift+tab to cycle){agentsSuffix}",
+        "  ⏸ plan mode on (shift+tab to cycle){agentsSuffix}"
+      ],
+      "row35": "{effortNotice} in every frame after the warning",
+      "footersNote": "as in the case above: the timed rows follow the rule of authorization/bash-prompt-amend-120x40.json, counted from the composer's first frame after the warning, and no switch clears them (timedRows)",
+      "planNotice": {
+        "6": "∷ Session was started with bypass permissions, so plan mode won't ask before most edits or commands. Start a new",
+        "7": "  session without bypass permissions for prompts in plan mode."
+      },
+      "expect": "the flag opens the warning before the composer even though the session starts in default mode; its default choice is 'No, exit'. Accepting writes \"skipDangerousModePermissionPrompt\": true into the profile's settings.json. The cycle gains bypassPermissions between plan and auto; the first switch to plan draws the notice above (rows 6 and 7) and the switch to auto the auto-mode notice (rows 9 to 13)"
+    }
+  ],
+  "expected": {
+    "rule": "A digit picks the numbered choice at once, with no Enter. Choice 2 for this Bash command grants the session only and saves no rule. Choice 3 turns on auto mode, which needs the vendor's server-side check. In the Edit prompt Shift+Tab is choice 2's shortcut; in the Bash prompt it opens the feedback input like Tab. In the composer Shift+Tab cycles default, acceptEdits, plan and auto, with bypassPermissions only when the session was started with --allow-dangerously-skip-permissions",
+    "files": {
+      "credentialManager": "no target added or removed"
+    },
+    "processesLeft": "none: 1 s after the comparator exited, no process of its Windows process tree was running (entries whose process ID had been reused by an unrelated process are excluded)",
+    "staticReading": "chunk-kjvk014p.js maps the modes to titles: default 'default (ask each time)', acceptEdits 'accept edits (auto-approve file edits and common file commands)', auto 'auto (no routine prompts; a reviewer model screens actions)', dontAsk 'don't ask (auto-deny anything that would prompt)', plan 'plan mode (research and propose changes without making them)' and bypassPermissions 'BYPASS PERMISSIONS (no further prompts)'; the footer labels above are separate strings"
+  },
+  "identity": {
+    "undecided": {
+      "autoMode": "choice 3, the auto-mode notice and auto in the cycle depend on the comparator's server-side safety check; ADR 0025 says Ryuzi has no auto mode, so its cycle is not this one",
+      "footerVocabulary": "'manual mode on' is the comparator's label for default mode; Ryuzi's labels are not decided",
+      "bypassWarning": "the warning names the comparator's product and links the vendor's security page; Ryuzi's text is its own (ADR 0003)"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in authorization/bash-prompt-amend-120x40.json, with its timed rows rule for {effortNotice} and {agentsSuffix}: the pace is not part of this fixture, so {agentsSuffix} is written on every composer footer, and a row 35 after a prompt is blank.",
+    "Rows not listed are blank or unchanged. The terminal cursor stays hidden in the alternate buffer; the composer's drawn cursor is at row 37, column 2.",
+    "Frames are compared after the screen settled."
+  ],
+  "timedRows": {
+    "evidenceId": "56714b98-0768-4aa0-b010-97d372698ba8",
+    "conditions": [
+      "the conditions above, except that HTTPS_PROXY and HTTP_PROXY pointed at 127.0.0.1:19111 (the re-measuring node's assigned port, held by a logger that refuses every request; nothing connected to it) and the runs used another probe root on the same drive",
+      "the two composer cases at the fast pace: the capture settles each step after 250 ms of quiet (at most 800 ms); the first Shift+Tab goes out as soon as the composer's step settled, each press is followed by 1.5 s and a snapshot (2.09–2.34 s from one press to the next in timedRows.evidenceId's runs of the two cases, from their input records; 2.10–2.34 s in f10-mode-cycle alone), and in the bypass case Down and Enter go out on the warning as soon as each step settled"
+    ],
+    "observed": [
+      "e10-mode-cycle, two runs (f10-mode-cycle): every footer, the auto-mode notice on rows 6 to 10 and the profile agreed with the case. Footers [0] to [4] came 0.28–8.88 s after the composer's first frame (footer [3], auto mode, 6.62–6.78 s; footer [4] 8.73–8.88 s), each with ' · ← for agents' and the effort notice on row 35, the auto-mode footer and notice included. Footers [5] and [6] came 10.85–13.34 s after it, with neither",
+      "e10-mode-cycle-bypass, two runs (f10-mode-cycle-bypass): the warning, its focus move, the footers, both notices (rows 6 and 7, rows 9 to 13) and skipDangerousModePermissionPrompt agreed with the case. Footers [0] to [4] came 0.68–9.14 s after the composer's first frame with the suffix and the effort notice, the bypass and auto footers included; [5] to [7] came 11.28–15.53 s after it, with neither",
+      "the verifier's runs (evidence 265b3998-1556-40ef-8b4f-caed01e58494, t-e10-mode-cycle and t-e10-mode-cycle-bypass, with times counted from the composer) agree: the suffix and the effort notice on footers [0] to [4], none from [5]. In evidenceId's runs the presses came 2.39–2.78 s apart: footers [0] to [2] had both timed rows, and from footer [3] (9.15–10.49 s) neither, which the earlier footersNote misread as the switch to auto mode clearing row 35"
+    ],
+    "timing": "seconds on the harness clock from the first step record that showed the composer, which follows the composer's first frame by up to one settle; observed minimum–maximum values, not compared"
+  },
+  "coverage": "Two runs each of e10-bash-digits, e10-edit-digits, e10-shift-tab-prompts, e10-mode-cycle and e10-mode-cycle-bypass, in separate fresh profiles, agreed on every settled frame, exit status, every request's model, tool names, roles and tool_results, and every directory entry. Two more runs of each mode cycle at the fast pace (timedRows) agreed with them apart from the timed rows. Not covered: digits outside a prompt's range, a digit typed into an open feedback input, Shift+Tab inside Write or Read prompts, Shift+Tab while a turn is running, a session started in plan, acceptEdits or bypassPermissions mode, and the Esc choice on the bypass warning."
+}

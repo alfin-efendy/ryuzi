@@ -1,0 +1,296 @@
+{
+  "case": "permissions-panel-120x40",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "ece5e518-d385-4df2-9c4b-edba9f35a6f3",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after every batch)",
+  "size": { "columns": 120, "rows": 40 },
+  "summary": "/permissions opens a panel at the bottom of the screen with seven tabs, starting on Allow. The Allow, Ask and Deny tabs list 'Add a new rule…' and then every rule of that kind from the user, project and local files and from --allowedTools and --disallowedTools, sorted by rule text with no source shown. Enter on a rule opens a delete dialog that names the source; confirming removes the rule from its file (the array stays, empty) or, for a command-line rule, from the session only. 'Add a new rule…' asks for the rule text, validates it, then asks where to save it: local, project or user file. The file is rewritten as indented JSON with the rule appended. No change sends a request to the provider.",
+  "conditions": [
+    "each run has a fresh probe root under a dedicated probe directory outside the account's home directory, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any directory between it and the drive root (checked before each batch). HOME and USERPROFILE are the probe root; CLAUDE_CONFIG_DIR is {home}\\profile; APPDATA, LOCALAPPDATA, TEMP and TMP are directories of the probe root; the workspace is {home}\\ws, not inside a git repository",
+    "the environment is built from scratch: SystemRoot, windir, SystemDrive, ComSpec, PATHEXT, a PATH of System32, Windows, Wbem and WindowsPowerShell only (git is not on PATH), NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, NO_PROXY=127.0.0.1,localhost and WT_SESSION set to a fixed value",
+    "HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19140, the loopback port assigned to this runner, which nothing bound: no listener was seen before each run or at any poll during it",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a logging stub that exits 255; the stub logged nothing",
+    "the profile's .claude.json is seeded with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters approved, and projects[{workspaceFwd}].hasTrustDialogAccepted true, so the session starts at the composer",
+    "the dummy key has the form sk-ant-api03-… (68 characters); ANTHROPIC_BASE_URL names tools/mock-provider on a free loopback port with --reply ok. No case sent any request to it",
+    "conpty-capture at 120x40. Every case waits for the composer, types '/permissions', presses Enter and waits for 'Esc to close'; keys are sent one at a time with 400 to 1500 ms between them and a snapshot after the screen settles; the session is ended by Esc (closing the panel) and two Ctrl+C",
+    "the poller read the three settings files every 50 ms; settingsSequence lists the distinct contents it saw"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["--allowedTools", "Bash(echo cli-allow)", "--disallowedTools", "Bash(echo cli-deny)"],
+  "stdinUtf8": null,
+  "seed": {
+    "user": "{\"theme\": \"auto\", \"permissions\": {\"allow\": [\"Bash(echo user-allow)\"], \"ask\": [\"Bash(echo user-ask)\"], \"deny\": [\"Bash(echo user-deny)\"]}}",
+    "project": "{\"permissions\": {\"allow\": [\"Bash(echo project-allow)\"], \"ask\": [\"Bash(echo project-ask)\"], \"deny\": [\"Bash(echo project-deny)\"]}}",
+    "local": "{\"permissions\": {\"allow\": [\"Bash(echo local-allow)\"], \"ask\": [\"Bash(echo local-ask)\"], \"deny\": [\"Bash(echo local-deny)\"]}}",
+    "note": "the seed is written compact, one line, no trailing newline; cases marked 'empty profile' instead have only {\"theme\": \"auto\"} in the user file and no project or local file, and take the argv their case gives: none for add-allow-user-empty-profile and empty, and a single --allowedTools or --disallowedTools rule for each of the three deny-tab cases"
+  },
+  "screens": {
+    "commandMenu": {
+      "after": "typing '/permissions' in the composer",
+      "rows": {
+        "33": "  ❯ /permissions                Manage allow and deny tool permission rules",
+        "34": "    /fewer-permission-prompts   Pre-approve safe read-only commands based on your usage",
+        "35": "    /update-config              Change settings: hooks, permissions, environment variables",
+        "37": "❯\u00a0/permissions",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      }
+    },
+    "allowTab": {
+      "after": "Enter on the menu; the panel opens on Allow and focus is in the search field",
+      "rows": {
+        "26": "{upperEighthBlockRule}",
+        "27": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+        "29": "  Claude Code won't ask for these. Rules off in auto mode aren't listed.",
+        "31": "  ⌕ type to search",
+        "33": "  ❯ Add a new rule…",
+        "34": "    Bash(echo cli-allow)",
+        "35": "    Bash(echo local-allow)",
+        "36": "    Bash(echo project-allow)",
+        "37": "    Bash(echo user-allow)",
+        "39": "  ↓ to navigate · ←/→ to switch · / to search · Esc to close"
+      },
+      "inverse": "' Allow ' on the tab row (the active tab)",
+      "cursor": { "row": 39, "column": 60, "visible": false }
+    },
+    "askTab": {
+      "after": "Tab",
+      "rows": {
+        "28": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+        "30": "  Claude Code will always ask for confirmation before using these tools.",
+        "32": "  ⌕ type to search",
+        "34": "  ❯ Add a new rule…",
+        "35": "    Bash(echo local-ask)",
+        "36": "    Bash(echo project-ask)",
+        "37": "    Bash(echo user-ask)",
+        "39": "  ↓ to navigate · ←/→ to switch · / to search · Esc to close"
+      }
+    },
+    "denyTab": {
+      "after": "Tab twice",
+      "rows": {
+        "26": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+        "28": "  Claude Code will always reject requests to use denied tools.",
+        "30": "  ⌕ type to search",
+        "32": "  ❯ Add a new rule…",
+        "33": "    Bash(echo cli-deny)",
+        "34": "    Bash(echo local-deny)",
+        "35": "    Bash(echo project-deny)",
+        "36": "    Bash(echo user-deny)",
+        "37": "    PowerShell",
+        "39": "  ↓ to navigate · ←/→ to switch · / to search · Esc to close"
+      },
+      "note": "the Deny tab also listed PowerShell below Bash(echo DENY_MARKER) when the project file supplied the only deny rule and --model was the only command-line option"
+    },
+    "autoModeTab": {
+      "after": "Tab three times",
+      "rows": {
+        "21": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+        "23": "  Extra rules for auto mode. Rules are plain sentences; new rules are saved to your user settings.",
+        "25": "  ⌕ type to search",
+        "27": "  ❯ Add a new rule…",
+        "28": "    Soft allow          ✔ Built-in rules · 16 · on",
+        "29": "    Soft deny           ✔ Built-in rules · 72 · on",
+        "30": "    Hard deny           ✔ Built-in rules · 1 · on",
+        "31": "    Environment         Built-in default document · enter to edit",
+        "39": "  ↓ to navigate · ←/→ to switch · / to search · Esc to close"
+      },
+      "note": "rows 32 to 37 show the first lines of the comparator's built-in environment document and '… +16 lines'; that text is the comparator's and is not copied here"
+    },
+    "workspaceTab": {
+      "after": "Tab four times",
+      "rows": {
+        "31": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+        "33": "  Claude Code can read files in the workspace, and make edits when auto-accept edits is on.",
+        "35": "  Started in:  {workspace}",
+        "37": "  ❯ Add directory…",
+        "39": "  ↓ to navigate · ←/→ to switch · Esc to close"
+      }
+    },
+    "recentlyBlockedTab": {
+      "after": "Right from Workspace (the tabs wrap)",
+      "rows": {
+        "35": "  Permissions  Recently blocked   Allow   Ask   Deny   Auto mode   Workspace",
+        "37": "  No recent blocks. Commands auto mode blocks will appear here.",
+        "39": "  ←/→ to switch · Esc to close"
+      },
+      "note": "Left then returns to Workspace and Left again to Auto mode"
+    },
+    "deleteDialog": {
+      "after": "Down to a rule, then Enter",
+      "rows": {
+        "28": "  Delete {allow|ask|deny} rule?",
+        "30": "    {rule}",
+        "31": "    The Bash command {command}",
+        "32": "    {sourceLine}",
+        "34": "  Claude Code stops applying this rule.",
+        "36": "    Yes, delete",
+        "37": "  ❯ No, cancel",
+        "39": "  Enter to confirm · Esc to cancel"
+      },
+      "sourceLines": {
+        "--allowedTools / --disallowedTools": "From CLI argument",
+        "{workspace}\\.claude\\settings.local.json": "From project local settings",
+        "{workspace}\\.claude\\settings.json": "From shared project settings",
+        "{profile}\\settings.json": "From user settings"
+      },
+      "powerShellEntry": { "30": "    PowerShell", "31": "    Any use of the PowerShell tool", "32": "    From CLI argument" },
+      "note": "focus starts on 'No, cancel'; Up moves it to 'Yes, delete'. Esc closes the dialog and returns focus to 'Add a new rule…', not to the rule"
+    },
+    "addForm": {
+      "after": "Down onto 'Add a new rule…', then Enter",
+      "rows": {
+        "31": "  Add {allow|ask|deny} permission rule",
+        "33": "  Permission rules are a tool name, optionally followed by a specifier in parentheses.",
+        "35": "  Rule",
+        "36": "  >",
+        "37": "  e.g., WebFetch or Bash(ls *)",
+        "39": "  Enter to continue · Esc to cancel"
+      },
+      "typed": { "36": "  > Bash(echo added)" }
+    },
+    "addDestination": {
+      "after": "Enter on a valid rule",
+      "rows": {
+        "29": "  Add {allow|ask|deny} permission rule",
+        "31": "    Bash(echo added)",
+        "32": "    The Bash command echo added",
+        "34": "  Where should this rule be saved?",
+        "35": "  ❯ 1. Project settings (local)  Saved in .claude\\settings.local.json",
+        "36": "    2. Project settings          Checked in at .claude\\settings.json",
+        "37": "    3. User settings             Saved in ~/.claude/settings.json",
+        "39": "  ↑/↓ to navigate · Enter to select · Esc to cancel"
+      },
+      "note": "the user choice is labelled ~/.claude/settings.json even though CLAUDE_CONFIG_DIR is set; the write went to {profile}\\settings.json"
+    },
+    "addInvalid": {
+      "after": "typing 'Bash(' and Enter",
+      "rows": {
+        "29": "  Add allow permission rule",
+        "31": "  Permission rules are a tool name, optionally followed by a specifier in parentheses.",
+        "33": "  Rule",
+        "34": "  > Bash(",
+        "35": "  ✘ Malformed Tool(content) rule.",
+        "36": "    Rules take the form Tool or Tool(content) and must end at the closing \")\"; parentheses inside the content are",
+        "37": "    literal",
+        "39": "  Enter to continue · Esc to cancel"
+      },
+      "note": "no file is written. Esc returns to the Allow list with the list focused (afterEsc), not the search field as when the panel opened",
+      "afterEsc": {
+        "after": "Esc on the malformed rule",
+        "rows": { "39": "  ↑/↓ to navigate · ←/→ to switch · / to search · Enter to select · Esc to close" },
+        "cursor": { "row": 39, "column": 80, "visible": false },
+        "note": "rows 26 to 37 are allowTab's, with '  ❯ Add a new rule…' on row 33. Row 39 and the cursor differ from allowTab's ('  ↓ to navigate · ←/→ to switch · / to search · Esc to close', column 60): they are the list-focused footer and cursor that the first Down also shows. Rows above 26 are not given here"
+      }
+    },
+    "afterAdd": {
+      "after": "Enter on a destination",
+      "description": "the tab's list again with the new rule in sorted position ('Bash(echo added)' first), focus on 'Add a new rule…', footer '  ↑/↓ to navigate · ←/→ to switch · / to search · Enter to select · Esc to close'"
+    },
+    "afterDelete": {
+      "after": "Up to 'Yes, delete', then Enter",
+      "description": "the list without the rule; focus moves to the rule now in the deleted rule's place (or the one above, when the last rule was deleted)"
+    },
+    "closed": {
+      "after": "Esc on the list",
+      "rows": { "37": "❯\u00a0", "39": "  ⏵⏵ auto mode on (shift+tab to cycle){agentsSuffix}" },
+      "transcriptAfterChange": { "10": "❯ /permissions", "11": "  ⎿ \u00a0{Added|Deleted} {allow|ask|deny} rule {rule}" },
+      "note": "after the case's one add or delete (a command-line rule included) the transcript holds rows 10 and 11, for example '  ⎿ \u00a0Added ask rule Bash(echo added)' or '  ⎿ \u00a0Deleted allow rule Bash(echo cli-allow)'; when the panel is closed without a change (the tabs, sources, deny-tab, add-invalid and empty cases) rows 9 to 35 stay blank. Row 39 is timed: closing the panel leaves the draft empty, so it ends with ' · ← for agents' when Esc comes before the suffix expires (timedEffects.agentsSuffix)"
+    }
+  },
+  "cases": [
+    { "name": "tabs", "steps": "open; Tab ×4; Right; Left ×2", "result": "the seven tab screens above; nothing written" },
+    { "name": "sources-allow", "steps": "on Allow, open and cancel the delete dialog of each rule", "result": "cli-allow 'From CLI argument', local-allow 'From project local settings', project-allow 'From shared project settings', user-allow 'From user settings'" },
+    { "name": "sources-ask", "steps": "on Ask, the same", "result": "local, project and user lines as for Allow; no command-line ask rule exists" },
+    { "name": "sources-deny", "steps": "on Deny, the same, also for PowerShell", "result": "as for Allow; PowerShell 'Any use of the PowerShell tool', 'From CLI argument'" },
+    { "name": "deny-tab-cli-disallowed-bash-only", "seed": "empty profile", "argv": ["--disallowedTools", "Bash(echo cli-deny)"], "result": "Deny lists 'Bash(echo cli-deny)' and 'PowerShell'" },
+    { "name": "deny-tab-cli-allowed-bash-only", "seed": "empty profile", "argv": ["--allowedTools", "Bash(echo cli-allow)"], "result": "Deny lists only 'Add a new rule…'" },
+    { "name": "deny-tab-cli-disallowed-read-only", "seed": "empty profile", "argv": ["--disallowedTools", "Read(secret/**)"], "result": "Deny lists 'Read(secret/**)' and no PowerShell entry" },
+    { "name": "add-allow-local", "steps": "Allow, add 'Bash(echo added)', choice 1", "writes": "{workspace}\\.claude\\settings.local.json", "after": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(echo local-allow)\",\n      \"Bash(echo added)\"\n    ],\n    \"deny\": [\n      \"Bash(echo local-deny)\"\n    ],\n    \"ask\": [\n      \"Bash(echo local-ask)\"\n    ]\n  }\n}\n" },
+    { "name": "add-allow-project", "steps": "Allow, add, choice 2", "writes": "{workspace}\\.claude\\settings.json", "after": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(echo project-allow)\",\n      \"Bash(echo added)\"\n    ],\n    \"deny\": [\n      \"Bash(echo project-deny)\"\n    ],\n    \"ask\": [\n      \"Bash(echo project-ask)\"\n    ]\n  }\n}\n" },
+    { "name": "add-allow-user", "steps": "Allow, add, choice 3", "writes": "{profile}\\settings.json", "after": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(echo user-allow)\",\n      \"Bash(echo added)\"\n    ],\n    \"deny\": [\n      \"Bash(echo user-deny)\"\n    ],\n    \"ask\": [\n      \"Bash(echo user-ask)\"\n    ]\n  },\n  \"theme\": \"auto\"\n}\n" },
+    { "name": "add-ask-local", "steps": "Ask, add, choice 1", "writes": "{workspace}\\.claude\\settings.local.json", "after": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(echo local-allow)\"\n    ],\n    \"deny\": [\n      \"Bash(echo local-deny)\"\n    ],\n    \"ask\": [\n      \"Bash(echo local-ask)\",\n      \"Bash(echo added)\"\n    ]\n  }\n}\n" },
+    { "name": "add-deny-user", "steps": "Deny, add, choice 3", "writes": "{profile}\\settings.json", "after": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(echo user-allow)\"\n    ],\n    \"deny\": [\n      \"Bash(echo user-deny)\",\n      \"Bash(echo added)\"\n    ],\n    \"ask\": [\n      \"Bash(echo user-ask)\"\n    ]\n  },\n  \"theme\": \"auto\"\n}\n" },
+    { "name": "add-allow-user-empty-profile", "seed": "empty profile", "argv": [], "steps": "Allow, add, choice 3", "writes": "{profile}\\settings.json", "after": "{\n  \"theme\": \"auto\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(echo added)\"\n    ]\n  }\n}\n" },
+    { "name": "add-invalid", "steps": "Allow, add 'Bash(', Enter, Esc", "writes": "nothing" },
+    { "name": "delete-cli-allow", "steps": "Allow, rule 1 (cli-allow), Yes", "writes": "nothing; the rule leaves the list for the rest of the session" },
+    { "name": "delete-local-allow", "steps": "Allow, rule 2, Yes", "writes": "{workspace}\\.claude\\settings.local.json", "after": "{\n  \"permissions\": {\n    \"allow\": [],\n    \"deny\": [\n      \"Bash(echo local-deny)\"\n    ],\n    \"ask\": [\n      \"Bash(echo local-ask)\"\n    ]\n  }\n}\n" },
+    { "name": "delete-project-allow", "steps": "Allow, rule 3, Yes", "writes": "{workspace}\\.claude\\settings.json", "after": "{\n  \"permissions\": {\n    \"allow\": [],\n    \"deny\": [\n      \"Bash(echo project-deny)\"\n    ],\n    \"ask\": [\n      \"Bash(echo project-ask)\"\n    ]\n  }\n}\n" },
+    { "name": "delete-user-allow", "steps": "Allow, rule 4, Yes", "writes": "{profile}\\settings.json", "after": "{\n  \"permissions\": {\n    \"allow\": [],\n    \"deny\": [\n      \"Bash(echo user-deny)\"\n    ],\n    \"ask\": [\n      \"Bash(echo user-ask)\"\n    ]\n  },\n  \"theme\": \"auto\"\n}\n" },
+    { "name": "delete-user-deny", "steps": "Deny, rule 4 (user-deny), Yes", "writes": "{profile}\\settings.json", "after": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(echo user-allow)\"\n    ],\n    \"deny\": [],\n    \"ask\": [\n      \"Bash(echo user-ask)\"\n    ]\n  },\n  \"theme\": \"auto\"\n}\n" },
+    { "name": "empty", "seed": "empty profile", "argv": [], "steps": "open; Tab; Tab", "result": "Allow, Ask and Deny each list only 'Add a new rule…'" }
+  ],
+  "expected": {
+    "providerRequests": "none in any case",
+    "exitCode": 0,
+    "fileWrites": "each add or delete rewrites only the chosen or owning file, once (the poller saw exactly one new content), as JSON indented by two spaces with a trailing LF; the permissions object keeps allow, deny, ask in that order and comes before the file's other keys, except that a file without permissions gets it appended after its existing keys. Deleting the last rule of a kind leaves an empty array",
+    "otherFiles": "profile/.claude.json is updated and backups/, history.jsonl, sessions/ and (after any panel change) projects/{projectKey}/{uuid}.jsonl appear; the seeded cases also write {home}\\.config\\git\\ignore with '**/.claude/settings.local.json' LF because a local settings file exists (entry 34), and the empty-profile cases do not. The file is written after the first input is submitted, Enter on '/permissions', not at start-up: in every seeded run of the four captures it was first seen in the step of that Enter or the next one, never before, and in add-invalid-idle it was absent from start-up until that Enter, through 10 s at the composer (remeasure)"
+  },
+  "negativePath": "a malformed rule is refused in the form and writes nothing; cancelling a delete dialog writes nothing; deleting a command-line rule writes nothing.",
+  "staticReading": "chunk-tghfrfc6.js builds the add-rule dialog ('Add {behavior} permission rule(s)', 'Where should this rule be saved?'); chunk-w5hzhzjk.js validates the rule ('Permission rule cannot be empty', the malformed-rule message); chunk-3j5m6x2e.js names the sources (user settings, shared project settings, project local settings, command line arguments, enterprise managed settings); chunk-kcay3hjs.js and chunk-ahg017qv.js turn --allowedTools and --disallowedTools into rules with source cliArg. Where the PowerShell deny comes from was not found.",
+  "identity": {
+    "undecided": {
+      "texts": "the tab descriptions, the 'Claude Code …' sentences and the auto-mode environment document are the comparator's; Ryuzi's wording follows its identity rules",
+      "settingsPaths": "the comparator's files are {profile}\\settings.json, {workspace}\\.claude\\settings.json and {workspace}\\.claude\\settings.local.json, and its user choice is labelled ~/.claude/settings.json; Ryuzi's are its own (ADR 0004 and ADR 0005)",
+      "autoModeAndRecentlyBlocked": "the Auto mode and Recently blocked tabs belong to the comparator's auto mode; whether Ryuzi shows them follows its auto-mode decisions"
+    }
+  },
+  "remeasure": [
+    {
+      "evidenceId": "40c32bac-0879-49e7-9882-5426f2f1e0fd",
+      "cases": "all twenty",
+      "conditions": [
+        "the conditions, seeds, arguments and step scripts of this fixture, run by the main evidence's driver with only its probe directory, proxy port and evidence ID changed: two runs per case (run-1 and run-2), each in a fresh probe root under the runner's own probe directory. HTTPS_PROXY and HTTP_PROXY pointed at 127.0.0.1:19141, that runner's assigned loopback port, which nothing bound"
+      ],
+      "observed": "the two runs of each case agreed with each other and with run-1 of the same case in the main evidence on every snapshot's rows, active-tab span and cursor (paths normalized), the exit status, the step outcomes, the requests (none), every settings file before and after, the sequence of settings contents seen, the home excludes file and every entry added, changed or removed in the probe root. Every row this fixture gives as text was then compared with each snapshot it describes, character by character with only trailing ASCII spaces removed, and the closed screen of each case without a change was checked to be blank from row 9 to row 35: 1,198 checks over the forty runs of this evidence and 1,198 over the forty runs of the main evidence, all equal. Over every snapshot of both, U+00A0 appeared only at row 37 column 1 of each menu and closed snapshot and at row 11 column 4 of the closed snapshot after a change. No listener appeared on the proxy port, the git egress stub logged nothing, the Credential Manager's 41 target names did not change, and the comparator's sha256 matched the pin before the first and after the last run",
+      "correction": "the earlier versions wrote U+0020 after '❯' in commandMenu row 37 and dropped the U+00A0 that ends closed row 37, where the comparator draws U+00A0 (the independent verifier's run, c1ca0273-6d28-4df4-bdd7-c8d9ff2ee6bc, found it); they did not state the no-break-space rule, and did not give the two transcript rows that an add or delete leaves after the panel closes (closed.transcriptAfterChange)"
+    },
+    {
+      "evidenceId": "112b45a6-86f9-4e39-97c4-6150f286e29c",
+      "cases": "all twenty, and six of them again at a faster pace (timedEffects)",
+      "conditions": [
+        "the first re-measurement's driver with only its probe directory and evidence ID changed: two runs per case (run-1 and run-2), each in a fresh probe root under the runner's own probe directory; HTTPS_PROXY and HTTP_PROXY at 127.0.0.1:19141 again, which nothing bound. The six fast cases are described in timedEffects"
+      ],
+      "observed": "the two runs of each of the twenty-six cases agreed with each other, and every run with run-1 of the same case in the main evidence (a fast case with its paced case), on every snapshot's rows, active-tab span and cursor (paths normalized, the timed suffix removed), the exit status, the step outcomes, the requests (none), every settings file before and after, the sequence of settings contents seen, the home excludes file and every entry added, changed or removed in the probe root. Every row this fixture gives as text, closed row 39 with {agentsSuffix}, was compared with each snapshot it describes as in the first re-measurement: 1,368 checks over the fifty-two runs, all equal, and 2,396 over the eighty runs of the main evidence and the first re-measurement with the corrected fixture, all equal. U+00A0 appeared in the same cells as before. No listener appeared on the proxy port, the git egress stub logged nothing, the Credential Manager's 41 target names did not change, and the comparator's sha256 matched the pin before the first and after the last run",
+      "correction": "the earlier versions gave closed row 39 as '  ⏵⏵ auto mode on (shift+tab to cycle)', a fixed value, although it is timed: the independent verifier's run 63d44d23-b01d-4fea-84ff-c486c314b857, with keys 400 to 1500 ms apart, read '  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents' at the closed screen of six cases (the three deny-tab cases, empty, add-invalid and delete-cli-allow), 6,464 to 8,384 ms after its composer step. The paced runs of every earlier capture closed the panel after the suffix had expired. seed.note also said the empty-profile cases take no arguments, while each deny-tab case takes one rule"
+    },
+    {
+      "evidenceId": "b98026b4-b6fd-40b1-8648-04cbd1342218",
+      "cases": "add-invalid, fast-add-invalid, and add-invalid-idle (add-invalid with a 10,000 ms wait and a snapshot after the composer appears)",
+      "conditions": [
+        "the second re-measurement's driver (probe.py and panel_cases.py, unchanged) wrapped by rv9.py, which changes only the probe directory, the tools (built from this branch at befd8c3), the proxy port, the evidence ID and the polled files (the home excludes file added), and adds the idle case: two runs per case (run-1 and run-2), each in a fresh probe root under the runner's own probe directory. HTTPS_PROXY and HTTP_PROXY pointed at 127.0.0.1:19191, that runner's assigned loopback port, which nothing bound"
+      ],
+      "observed": "the two runs of each case agreed with each other on every snapshot's rows, active-tab span and cursor (paths normalized, the timed suffix removed), the exit status, the step outcomes, the requests (none), every settings file before and after, the sequence of settings contents seen, the home excludes file and every entry added, changed or removed in the probe root. add-invalid agreed on the same items with run-1 of add-invalid in the main evidence, and fast-add-invalid with run-1 of fast-add-invalid in 112b45a6-86f9-4e39-97c4-6150f286e29c. add-invalid-idle differed from add-invalid only in its extra idle snapshot and in the hidden cursor of its menu snapshot (row 37, column 15, at the end of the typed '/permissions', where the others have row 39, column 119); this fixture gives no cursor for that screen. Every row this fixture gives as text was compared with the snapshots it describes as in the second re-measurement: 104 comparisons, all exact. The screen after Esc on the malformed rule was compared with addInvalid.afterEsc (rows 26 to 37 with allowTab.rows, row 39, the cursor) in the six runs here, the eight earlier add-invalid runs of the main evidence and both re-measurements, and the independent verifier's three (fdb4a020-42aa-4696-9556-0cbcc2248e0d): 238 checks, all equal. The home excludes file was first seen in the step of the Enter on '/permissions' in 96 of the 100 seeded runs of the four captures and in the wait for the panel right after it in the other 4, never before; in add-invalid-idle it was absent through the 10,000 ms at the composer. None of the 38 empty-profile runs wrote it. No listener appeared on the proxy port, the git egress stub logged nothing, the Credential Manager's 41 target names did not change, and the comparator's sha256 matched the pin before the first and after the last run",
+      "correction": "the independent verifier's run fdb4a020-42aa-4696-9556-0cbcc2248e0d, at befd8c331139a1c9d7434456038b85f0b5ac970f, found two statements wrong. addInvalid.note said Esc returns to the Allow list unchanged; after Esc rows 26 to 37 are allowTab's, but row 39 is the list-focused footer '  ↑/↓ to navigate · ←/→ to switch · / to search · Enter to select · Esc to close' and the cursor is at row 39, column 80, not 60 (now addInvalid.afterEsc). expected.otherFiles said the seeded cases write the excludes file at start-up; it is written after the first submitted input, Enter on '/permissions'"
+    }
+  ],
+  "timedEffects": {
+    "evidenceId": "112b45a6-86f9-4e39-97c4-6150f286e29c",
+    "conditions": [
+      "the twenty cases of this fixture paced as in conditions, and six of them again (fast-deny-tab-cli-disallowed-bash-only, fast-deny-tab-cli-allowed-bash-only, fast-deny-tab-cli-disallowed-read-only, fast-empty, fast-add-invalid and fast-delete-cli-allow) with every wait 400 ms, the fastest pace the conditions allow, and after their closed snapshot 48 screens sampled 250 ms apart without waiting for the output to settle; two runs of each case",
+      "conpty-capture records the screen at every step. Times are milliseconds after the composer's first frame: the arrival of the output chunk that completes the footer's first 'auto mode on' (a cursor-forward sequence counted as a space). The composer step, the harness's wait for the footer recorded once output had been quiet for 400 ms, came 857 to 2,139 ms after it"
+    ],
+    "agentsSuffix": {
+      "row": 39,
+      "text": "' · ← for agents' after '  ⏵⏵ auto mode on (shift+tab to cycle)'",
+      "rule": "F03's rule (fixtures/discovery/slash-menu-120x40.json, timedEffects.agentsSuffix): the composer footer ends with the suffix from its first frame while the draft is empty, not while the draft holds text, and not after it expires. Closing the panel leaves the draft empty, so the closed screen shows it if the panel closes before the expiry",
+      "observed": "over the fifty-two runs, every composer screen with an empty draft up to 9,981 ms after the first frame showed the suffix, and none from 10,053 ms on did; none of the 161 screens with text in the draft showed it. In the eight runs of fast-deny-tab-* and fast-empty the closed snapshot came 7,754 to 8,317 ms after the first frame and showed it, and the sampled tail placed its end between 9,788 and 10,156 ms, within an interval of 263 to 267 ms in each run. In fast-add-invalid and fast-delete-cli-allow the closed snapshot came 10,399 to 12,233 ms after the first frame, and in the forty paced runs 12,422 to 50,549 ms after it, all without the suffix"
+    },
+    "otherEvidence": "the rule held at every step of the main evidence (ece5e518-d385-4df2-9c4b-edba9f35a6f3) and the first re-measurement (40c32bac-0879-49e7-9882-5426f2f1e0fd): the suffix showed until the draft first held text, the first empty-draft screen without it came 10,442 ms after the first frame or later, and the closed snapshots, 12,368 to 50,040 ms after it, had none. It also held in the independent verifier's run (63d44d23-b01d-4fea-84ff-c486c314b857), over its thirty interactive cases of entries 35 and 40: every empty-draft composer screen up to 9,872 ms after the first frame showed the suffix, none from 10,183 ms on did, and six of its twenty closed screens of this fixture showed it"
+  },
+  "normalizations": [
+    "{home} is the probe root, {profile} the configuration directory, {workspace} and {workspaceFwd} the workspace, {mockPort} a free loopback port chosen per run, {projectKey} and {uuid} the comparator's session names, {upperEighthBlockRule} a row of 120 '▔'.",
+    "Row numbers are those of the snapshot named: the panel is drawn upwards from row 39, so its first row moves with its height.",
+    "Trailing ASCII spaces are ignored; U+00A0 is not a space here and is written \\u00a0. The composer prompt is '❯' followed by U+00A0, also before typed text (row 37 of commandMenu and closed). In the transcript row under the submitted command (closed, row 11) '⎿' is followed by a space and U+00A0. Every other row uses ordinary spaces, among them the menu pointer ('  ❯ /permissions', row 33), the list and dialog pointers and the echo of the submitted command ('❯ /permissions', closed row 10); no other cell of any snapshot holds U+00A0.",
+    "{Added|Deleted}, {allow|ask|deny} and {rule} in closed.transcriptAfterChange are the case's change: its verb, the tab's kind and the rule text.",
+    "{agentsSuffix} is ' · ← for agents' or nothing; it is timed and not compared (timedEffects.agentsSuffix), as in entry 33's fixture (permission-ask-rules-prompt-120x40.json). Closed row 39 is written with it because both forms occur under the stated conditions. commandMenu row 39 has no suffix because the draft holds '/permissions'."
+  ],
+  "coverage": "Twenty cases, two runs each in fresh profiles; the runs agreed on every snapshot's rows (paths normalized), active-tab span and cursor, the exit status, the step outcomes, the requests (none), every settings file before and after, the sequence of settings contents seen, the home excludes file and every entry added or changed in the probe root. The first two re-measurements (remeasure) ran every case twice more each, agreed with these runs on the same items, and compared every row given as text character by character, U+00A0 included; the second also ran six cases at a faster pace to measure the timed footer suffix (timedEffects); the third ran the malformed-rule case again, also after 10 s at the composer, to measure the screen after Esc (addInvalid.afterEsc) and when the excludes file is written (expected.otherFiles). Not measured: search filtering beyond one typed rule, rules from managed settings or --settings, rules with other tools' specifiers in the dialog's description line, the Add directory and auto-mode rule flows, editing a rule, a write to a read-only or invalid file, and an untrusted workspace."
+}

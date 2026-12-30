@@ -1,0 +1,144 @@
+{
+  "case": "system-prompt-options-print",
+  "family": "F07",
+  "status": "characterized",
+  "evidenceId": "1ca9249a-c38f-4cc4-bb57-7115dfd1577a",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "directories, environment, proxy guard and mock as in prompt-sources-print.json; stdin at end of file",
+    "the option files lie outside the workspace, in {home}\\prompts, and are named by absolute path"
+  ],
+  "provider": { "tool": "tools/mock-provider", "reply": "Mock reply." },
+  "layout": {
+    "{profile}\\CLAUDE.md": "marker(user-CLAUDE.md)",
+    "{ws}\\CLAUDE.md": "marker(ws-CLAUDE.md)",
+    "{home}\\prompts\\sp.txt": "C07 probe system prompt file text.\n (only where a case names it)",
+    "{home}\\prompts\\asp.txt": "C07 probe appended system prompt file text.\n (only where a case names it)"
+  },
+  "probeText": {
+    "{spText}": "C07 probe system prompt text.",
+    "{aspText}": "C07 probe appended system prompt text.",
+    "{spFile}": "C07 probe system prompt file text.\n",
+    "{aspFile}": "C07 probe appended system prompt file text.\n"
+  },
+  "systemField": {
+    "shape": "a list of three text blocks in every successful case",
+    "system[0]": "the billing header line 'x-anthropic-billing-header: cc_version={version}; cc_entrypoint=sdk-cli;', no cache_control",
+    "system[1]": "a one-line bundled identity text with cache_control ephemeral: {identityDefault} (62 characters) without an append option, {identityAppend} (94 characters) when --append-system-prompt or --append-system-prompt-file is given; not recorded",
+    "system[2]": "the main system prompt with cache_control ephemeral: {bundledPrompt} by default; the case gives it otherwise",
+    "{bundledPrompt}": "the bundled main system prompt (about 7 KB); not recorded. Its text is the same in every case that does not replace it"
+  },
+  "cases": [
+    {
+      "name": "no option (baseline)",
+      "argv": ["-p", "Reply with one line."],
+      "system[1]": "{identityDefault}",
+      "system[2]": "{bundledPrompt}"
+    },
+    {
+      "name": "--system-prompt",
+      "argv": ["-p", "Reply with one line.", "--system-prompt", "C07 probe system prompt text."],
+      "system[1]": "{identityDefault}",
+      "system[2]": "C07 probe system prompt text.",
+      "profileDifference": "projects/{projectKey}/memory/ is not created"
+    },
+    {
+      "name": "--system-prompt-file",
+      "argv": ["-p", "Reply with one line.", "--system-prompt-file", "{home}\\prompts\\sp.txt"],
+      "system[1]": "{identityDefault}",
+      "system[2]": "C07 probe system prompt file text.\n",
+      "note": "the file's text is used as it is, its final LF kept",
+      "profileDifference": "projects/{projectKey}/memory/ is not created"
+    },
+    {
+      "name": "--system-prompt and --system-prompt-file",
+      "argv": ["-p", "Reply with one line.", "--system-prompt", "C07 probe system prompt text.", "--system-prompt-file", "{home}\\prompts\\sp.txt"],
+      "system[1]": "{identityDefault}",
+      "system[2]": "C07 probe system prompt file text.\n\nC07 probe system prompt text.",
+      "note": "not an error: the file's text with one final LF removed, a blank line, then the option's text",
+      "profileDifference": "projects/{projectKey}/memory/ is not created"
+    },
+    {
+      "name": "--append-system-prompt",
+      "argv": ["-p", "Reply with one line.", "--append-system-prompt", "C07 probe appended system prompt text."],
+      "system[1]": "{identityAppend}",
+      "system[2]": "{bundledPrompt} + '\\n\\n' + 'C07 probe appended system prompt text.'"
+    },
+    {
+      "name": "--append-system-prompt-file",
+      "argv": ["-p", "Reply with one line.", "--append-system-prompt-file", "{home}\\prompts\\asp.txt"],
+      "system[1]": "{identityAppend}",
+      "system[2]": "{bundledPrompt} + '\\n\\n' + 'C07 probe appended system prompt file text.\\n'"
+    },
+    {
+      "name": "--append-system-prompt and --append-system-prompt-file",
+      "argv": ["-p", "Reply with one line.", "--append-system-prompt", "C07 probe appended system prompt text.", "--append-system-prompt-file", "{home}\\prompts\\asp.txt"],
+      "system[1]": "{identityAppend}",
+      "system[2]": "{bundledPrompt} + '\\n\\n' + 'C07 probe appended system prompt file text.' + '\\n\\n' + 'C07 probe appended system prompt text.'",
+      "note": "not an error outside a Remote Control session: the file's text with one final LF removed, a blank line, then the option's text, appended as one part"
+    },
+    {
+      "name": "--system-prompt and --append-system-prompt",
+      "argv": ["-p", "Reply with one line.", "--system-prompt", "C07 probe system prompt text.", "--append-system-prompt", "C07 probe appended system prompt text."],
+      "system[1]": "{identityAppend}",
+      "system[2]": "C07 probe system prompt text.\n\nC07 probe appended system prompt text.",
+      "profileDifference": "projects/{projectKey}/memory/ is not created"
+    },
+    {
+      "name": "negative: --system-prompt-file names a missing file",
+      "argv": ["-p", "Reply with one line.", "--system-prompt-file", "{home}\\prompts\\nosuch.txt"],
+      "providerRequests": 0,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Error: System prompt file not found: {home}\\prompts\\nosuch.txt\n",
+      "exitCode": 1,
+      "profileAfterExit": [".claude.json", "backups/", "backups/.claude.json.backup.{epochMs}"],
+      "temporaryDirectoryAfterExit": []
+    },
+    {
+      "name": "negative: --append-system-prompt-file names a missing file",
+      "argv": ["-p", "Reply with one line.", "--append-system-prompt-file", "{home}\\prompts\\nosuch.txt"],
+      "providerRequests": 0,
+      "stdoutUtf8": "",
+      "stderrUtf8": "Error: Append system prompt file not found: {home}\\prompts\\nosuch.txt\n",
+      "exitCode": 1,
+      "profileAfterExit": [".claude.json", "backups/", "backups/.claude.json.backup.{epochMs}"],
+      "temporaryDirectoryAfterExit": []
+    }
+  ],
+  "expected": {
+    "everySuccessfulCase": {
+      "providerRequests": 1,
+      "requestPath": "/v1/messages?beta=true",
+      "model": "claude-opus-5-5",
+      "tools": 14,
+      "messageRoles": ["user", "system"],
+      "messages[0]": ["{instructionsReminder} with {profile}\\CLAUDE.md (user) then {ws}\\CLAUDE.md (project)", "{attributionReminder}", "the prompt 'Reply with one line.'"],
+      "messages[1]": "the system-role environment message with cache_control ephemeral, its text the same in every case (environmentLines 'Primary working directory: {ws}' and 'Is a git repository: false')",
+      "instructionsReminder": "unchanged by every option: the same block, preamble, sources and place as without an option; no instruction text moves into the system field and no option text moves into the messages",
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "workspaceAfterExit": "unchanged",
+      "profileAfterExit": "the entries of instruction-files-print.json, except where a case's profileDifference says otherwise",
+      "temporaryDirectoryAfterExit": ["claude/"]
+    },
+    "optionFiles": "neither file is changed; the absolute path in the error is the path as given"
+  },
+  "negativePath": "A missing --system-prompt-file or --append-system-prompt-file exits 1 before any request, with one stderr line naming the path; the profile gains only .claude.json and its backup. --system-prompt replaces only the main system prompt block: the identity block, the environment message and the instructions reminder stay.",
+  "staticReading": "The options are read before the session starts: a file option's text, with one final LF removed when the other form is also given, is joined to the text option as file, blank line, text. Giving --append-system-prompt together with --append-system-prompt-file is refused only in a Remote Control session (not measured). Unreadable files other than a missing one give 'Error reading system prompt file: …' (not measured).",
+  "ryuziDifference": {
+    "adr": "docs/adr/0001-parity-contract.md and docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md",
+    "decided": [
+      "The option names, their joins, the error lines and the exit status are the comparison (ADR 0001). The billing header, the identity texts and the bundled main prompt are bundled text sent to the Provider; Ryuzi sends its own system text (ADR 0025), so only the place of the user's option text (replacing or after the main prompt, with a blank line) and the unchanged instructions reminder are compared."
+    ],
+    "undecided": [
+      "Whether Ryuzi sends a separate identity block that changes with an append option, as the comparator's system[1] does, or folds its identity into its main prompt. No ADR covers the system field's block structure; the shape is recorded here for that decision."
+    ]
+  },
+  "normalizations": [
+    "{home}, {ws}, {profile}, {projectKey}, {epochMs} and {hex12} as in instruction-files-print.json; the billing header's cc_version suffix varies per run.",
+    "Bundled text (identity lines, main prompt, reminders, environment text) is compared by hash between the runs and not recorded."
+  ],
+  "coverage": "Two runs per case (run-1 and run-2), each in a fresh home under its own probe directory, agreed on stdout, stderr, exit status, request count, every system block (by hash, length and cache_control), message roles, every block's kind and order, every instruction source and the directory entries added. The bundled main prompt was byte-identical between the baseline and the append cases once the appended part is removed. No listener appeared on the proxy port, the Credential Manager target names did not change, and the comparator's sha256 matched the pin before the first and after the last run. Not measured: an empty option value, a file option naming a directory or an unreadable file, CRLF or a BOM in the files, a relative file path, the options in interactive mode, a Remote Control session, and the settings or environment sources the comparator also merges."
+}

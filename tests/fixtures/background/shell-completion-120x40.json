@@ -1,0 +1,191 @@
+{
+  "case": "shell-completion-120x40",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "d30904e5-fd27-4a82-88f8-d2516693582e",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "conditions": [
+    "The comparator is Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5.",
+    "Run 1 inside a command sandbox. Run 2 outside it with the same offline harness, loopback mock Provider and dead proxy. Steps, requests and files below are from run 2.",
+    "Fresh home, profile, app data and temporary directories per run. The launch sets inheritEnv to []. PATH contains only Windows system directories. The working directory is {ws}.",
+    "In {profile} the .claude.json file sets hasCompletedOnboarding to true, lastOnboardingVersion to 2.1.337, the last 20 key characters approved and hasTrustDialogAccepted true for {ws}. User settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The workspace starts with .claude/settings.local.json holding {\"permissions\":{\"allow\":[\"Bash(*)\"]}}.",
+    "Wait up to 90000 ms for “for shortcuts”, “/effort” or “shift+tab to cycle”, sleep 1500 ms and take the start snapshot (fixtures/context/tool-search-120x40.json cases[0].observed.launches[0].steps[0].rows, with the prompt spacing of fixtures/background/attach-120x40.json launches[0].steps[0].rows[37]).",
+    "Provider args describe the queue in fixture notation. Title requests get ok. Scripts are in numeric queue order. Each request number identifies the request assigned to the script. Null means unused."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "WT_SESSION": "{dummyGuid}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{temp}",
+    "TMP": "{temp}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "summary": "The next typed Turn retains the completion notice as a string at the same message index.",
+  "launches": [
+    {
+      "n": 1,
+      "label": "run-2",
+      "provider": {
+        "tool": "pymock.py",
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse",
+          "--queue-events",
+          "queue-3.sse",
+          "--queue-events",
+          "queue-4.sse"
+        ],
+        "scripts": [
+          {
+            "id": "msg_toolu_bg_fin_1",
+            "toolUse": {
+              "id": "toolu_bg_fin_1",
+              "name": "Bash",
+              "input": {
+                "command": "\"{pythonFwd}\" -I -c \"import time; time.sleep(3); print('BG_OUT_OMEGA', flush=True)\"",
+                "description": "Print BG_OUT_OMEGA after 3s",
+                "run_in_background": true
+              }
+            },
+            "request": 2
+          },
+          { "id": "msg_bg_fin_2", "text": "BG_FIN_LAUNCHED", "request": 3 },
+          { "id": "msg_bg_fin_3", "text": "BG_FIN_AFTER", "request": 4 },
+          { "id": "msg_bg_fin_4", "text": "BG_FIN_EXTRA", "request": 6 }
+        ]
+      },
+      "steps": [
+        {
+          "label": "turn1",
+          "input": [
+            { "text": "Start background print." },
+            { "keys": ["Enter"] },
+            { "waitFor": "BG_FIN_LAUNCHED", "timeoutMs": 20000, "required": false },
+            { "sleepMs": 1500 }
+          ],
+          "rows": { "6": "❯ Start background print.", "10": "● BG_FIN_LAUNCHED" },
+          "note": "Rows 8 and 12 as in fixtures/authorization/bash-process-control-120x40.json steps[1].rows. Row 39 as in fixtures/background/shell-turn-footer-120x40.json launches[0].steps[0].rows[39]."
+        },
+        {
+          "label": "after-ended",
+          "input": { "sleepMs": 5000 },
+          "rows": {
+            "12": "✻ Cogitated for 0s · done {clock}",
+            "14": "● Background command \"Print BG_OUT_OMEGA after 3s\" completed (exit code 0)",
+            "16": "● BG_FIN_AFTER",
+            "18": "✻ Brewed for 0s · done {clock}"
+          },
+          "note": "Row 39 as in fixtures/authorization/mode-cycle-no-auto-120x40.json steps[7].rows[39]."
+        },
+        {
+          "label": "turn2",
+          "input": [
+            { "text": "Check what happened." },
+            { "keys": ["Enter"] },
+            { "waitFor": ["BG_FIN_AFTER", "BG_FIN_EXTRA"], "timeoutMs": 20000, "required": false },
+            { "sleepMs": 1500 }
+          ],
+          "rows": { "20": "❯ Check what happened.", "22": "● BG_FIN_EXTRA", "24": "✻ Sautéed for 0s · done {clock}" }
+        },
+        {
+          "label": "exit",
+          "input": [
+            { "keys": ["Ctrl+C"] },
+            { "keys": ["Ctrl+C"] },
+            { "waitExit": true, "timeoutMs": 20000 }
+          ],
+          "exitCode": 0
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "requests": {
+      "titles": "Request 1 (224 characters) and request 5 (221 characters) follow fixtures/background/bg-launch-piped.json expected.requests[1], with the corresponding submitted prompt in messages[0].content[0] and system[0..2] lengths 70, 57, 3059.",
+      "main": "Every non-title request streams claude-opus-5-5. The main tool order follows fixtures/authorization/plan-mode-questions-120x40.json provider.tools.",
+      "prose": {
+        "main": "The lengths of system[0..2] are 70, 57, 7382. messages[1] has 10365 characters.",
+        "initial": "All non-title requests have a 580-character reminder at messages[0].content[0]. The system message at index 1 has one text block on first use and string content in later requests for that conversation.",
+        "descriptions": "fixtures/background/nested-agents-120x40.json expected.descriptionLengths for each offered tool."
+      },
+      "order": "1 title, 2 main with the prompt at message 0 block 1, 3 main with the calls from reply 2 at message 2 and their results in matching block order at message 3. Request 4 follows fixtures/authorization/bash-process-control-120x40.json $.steps[5].note with BG_FIN_LAUNCHED at messages[4].content[0] and the notification at messages[5].content[0]. Request 5 is the title for “Check what happened.” Request 6 is main with BG_FIN_AFTER at message 6 block 0 and “Check what happened.” at message 7 block 0."
+    },
+    "toolResults": [
+      {
+        "request": 3,
+        "message": 3,
+        "block": 0,
+        "tool_use_id": "toolu_bg_fin_1",
+        "type": "tool_result",
+        "content": {
+          "reference": "fixtures/authorization/bash-process-control-120x40.json expected.toolResults.startedInBackground",
+          "length": 462,
+          "guidanceLength": 229
+        },
+        "is_error": false
+      }
+    ],
+    "files": {
+      "workspace": "Only the seeded .claude/settings.local.json.",
+      "temp": "The task output path for each {taskId} is fixtures/authorization/bash-failures-120x40.json expected.files.temporaryDirectory[5].",
+      "output": "BG_OUT_OMEGA\r\n\n[exited with code 0]\n"
+    },
+    "notification": {
+      "request": 4,
+      "message": 5,
+      "block": 0,
+      "type": "text",
+      "length": 942,
+      "markers": [
+        "<system-reminder>",
+        "[SYSTEM NOTIFICATION - NOT USER INPUT]",
+        "<task-notification>",
+        "toolu_bg_fin_1",
+        "completed",
+        "Background command \"Print BG_OUT_OMEGA after 3s\" completed (exit code 0)"
+      ]
+    },
+    "history": "The notification shape is fixtures/authorization/bash-failures-print.json cases[3].expect.thirdRequest. Request 4 message 5 block 0 is repeated verbatim as messages[5].content (string) in request 6. BG_OUT_OMEGA occurs once there in the description in the summary. It also occurs in the command and description at message 2 block 0 of requests 3, 4 and 6. No separate stdout block appears.",
+    "bashInput": "fixtures/background/shell-turn-footer-120x40.json expected.bashInput",
+    "identity": {
+      "undecided": {
+        "product": "Claude Code in the launch conditions and in the referenced header at row 1. Row 2 shows Opus 5.5. The Model IDs are recorded as sent.",
+        "settings": ".claude in the local settings path"
+      }
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws subdirectory, {profile} its profile and {temp} its temp directory. {mockPort} and {proxyPort} are loopback ports, {dummyKey} the dummy credential, {dummyGuid} the WT_SESSION value and {sshStub} the Git SSH stub command.",
+    "Requests count from 1 including titles. Message, block and row numbers start at 0. Lengths count Unicode characters before substitutions. Tool results omit cache_control. Tool result locations give their first appearance. Later requests in the same conversation retain them at those indices.",
+    "Rows are selected from the snapshots with trailing ordinary spaces removed. U+00A0 is retained. {clock} replaces the displayed time. Durations, spinner glyphs and verbs are observations.",
+    "{pythonFwd} is the 51-character forward-slash path to the Python interpreter. {taskId} stands for each distinct shell ID."
+  ],
+  "coverage": "Two runs. Run 1 inside a command sandbox and run 2 outside it agree on settings, arguments and queued calls after path substitution. Only run 2 measures the shell behavior. One outside completion of bg-finished with exit code 0. Completion with a failing exit code was not measured."
+}

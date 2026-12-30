@@ -1,0 +1,103 @@
+{
+  "case": "custom-header-names-print",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "1a28aa11-6819-498f-8f73-0a506a1f02e7",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped, stdin at end of file",
+  "summary": "ANTHROPIC_CUSTOM_HEADERS lines with the same name keep the last value. Names differing only in case are distinct while parsed and numbered, but only one header is sent: the last spelling with the last value. The refusal message numbers distinct names in order of first appearance. Characters U+0080 to U+00FF are sent as one Latin-1 byte each; U+0100 and above stop the run before any request. A custom header spelled exactly like one of the comparator's own headers replaces its value; a case variant of an own name is dropped and the own value is kept.",
+  "conditions": [
+    "the conditions of custom-header-control-characters-print.json (fresh probe root, environment built from scratch with PATH of System32 and Windows only, dummy key of 68 characters, no settings file sets a model), with HTTPS_PROXY and HTTP_PROXY at 127.0.0.1:19130, a loopback port assigned to this runner that nothing bound (no listener seen before each run or at any poll during it)",
+    "ANTHROPIC_BASE_URL points at a raw TCP relay on 127.0.0.1 that forwards every byte to the loopback mock (tools/mock-provider) and records each request's head as received; the relay's bytes are the comparison",
+    "process cases: the variable is set in the comparator's process environment (a UTF-16 environment block, so U+0080 and above arrive as characters), with no project settings file and no .claude.json. The project case writes {\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"X-C09-Lat: a\\u00e9b\"}} to the project settings file of a trusted workspace",
+    "argv -p 'Reply with one line.', stdin at end of file"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{relayPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["-p", "Reply with one line."],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "repeated name",
+      "value": "X-C09-Rep: first\nX-C09-Rep: second",
+      "expect": { "exitCode": 0, "stdoutUtf8": "Mock reply.\n", "headerLinesReceived": ["X-C09-Rep: second"], "position": "after User-Agent, before X-Claude-Code-Session-Id" }
+    },
+    {
+      "name": "names differing only in case",
+      "value": "X-C09-Case: upper\nx-c09-case: lower",
+      "expect": { "exitCode": 0, "stdoutUtf8": "Mock reply.\n", "headerLinesReceived": ["x-c09-case: lower"], "position": "after x-app, where the lower-case spelling sorts; no X-C09-Case line" }
+    },
+    {
+      "name": "numbering: second of three distinct names refused",
+      "value": "X-C09-One: 1\nX-C09-Two: a\rb\nX-C09-Three: 3",
+      "expect": { "exitCode": 1, "providerRequests": 0, "stdoutUtf8": "Invalid ANTHROPIC_CUSTOM_HEADERS · Fix the environment variable · Invalid value for distinct header 2 of 3 parsed from ANTHROPIC_CUSTOM_HEADERS: it contains a line break at character 2 (3 characters on 2 lines).\n" }
+    },
+    {
+      "name": "numbering: a repeated name counts once, at its first place",
+      "value": "X-C09-Rep: 1\nX-C09-Rep: a\rb\nX-C09-Last: 3",
+      "expect": { "exitCode": 1, "providerRequests": 0, "stdoutUtf8": "… Invalid value for distinct header 1 of 2 parsed from ANTHROPIC_CUSTOM_HEADERS: it contains a line break at character 2 (3 characters on 2 lines).\n", "note": "the later value a\\rb replaced 1 and is the one checked" }
+    },
+    {
+      "name": "numbering: case variants count as two",
+      "value": "x-c09-case: 1\nX-C09-Case: a\rb",
+      "expect": { "exitCode": 1, "providerRequests": 0, "stdoutUtf8": "… Invalid value for distinct header 2 of 2 parsed from ANTHROPIC_CUSTOM_HEADERS: it contains a line break at character 2 (3 characters on 2 lines).\n" }
+    },
+    {
+      "name": "U+0080, U+00A0, U+00E9 and U+00FF",
+      "value": "X-C09-Lat: a{ch}b",
+      "sources": ["process", "project (U+00E9)"],
+      "expect": {
+        "headerLineHex": { "U+0080": "582d4330392d4c61743a20618062", "U+00A0": "582d4330392d4c61743a2061a062", "U+00E9": "582d4330392d4c61743a2061e962", "U+00FF": "582d4330392d4c61743a2061ff62" },
+        "encoding": "one Latin-1 byte per character (not UTF-8), as received on every connection",
+        "outcomeWithThisMock": "the mock reads header lines as UTF-8 and drops the connection at the Latin-1 byte, so no response arrives: the comparator opened 11 connections (the first attempt and 10 retries), then wrote 'API Error: Connection dropped (ECONNRESET). Check the gateway set in ANTHROPIC_BASE_URL, then try again.' and LF to stdout and exited 1, 177.27 to 189.62 s after the start (observed, not compared). This outcome is the harness's, not the comparator's answer to a server that accepts the byte (see fixtures/print/connection-reset-before-response.json for the reset path itself)"
+      }
+    },
+    {
+      "name": "U+0100",
+      "value": "X-C09-Lat: aĀb",
+      "expect": { "exitCode": 1, "providerRequests": 0, "connections": 0, "stdoutUtf8": "Invalid ANTHROPIC_CUSTOM_HEADERS · Fix the environment variable · Invalid value for distinct header 1 of 1 parsed from ANTHROPIC_CUSTOM_HEADERS: it contains a non-ASCII character at character 2 (3 characters).\n" }
+    },
+    {
+      "name": "own names, exact spelling",
+      "values": ["User-Agent: c09-agent", "anthropic-version: 2023-06-01-c09", "x-app: c09-app", "X-Claude-Code-Session-Id: c09-session"],
+      "expect": { "exitCode": 0, "stdoutUtf8": "Mock reply.\n", "headerLinesReceived": ["User-Agent: c09-agent", "anthropic-version: 2023-06-01-c09", "x-app: c09-app", "X-Claude-Code-Session-Id: c09-session"], "note": "each replaces the comparator's value in place; the header order of fixtures/print/json-result.json is unchanged and no second line with that name is sent" }
+    },
+    {
+      "name": "own name repeated",
+      "value": "x-app: c09-one\nx-app: c09-two",
+      "expect": { "exitCode": 0, "headerLinesReceived": ["x-app: c09-two"] }
+    },
+    {
+      "name": "own name in another case",
+      "value": "X-App: c09-upper",
+      "expect": { "exitCode": 0, "headerLinesReceived": ["x-app: cli"], "note": "the custom header is not sent at all; the comparator's own x-app value is kept" }
+    }
+  ],
+  "expected": {
+    "stderrUtf8": "",
+    "requestModel": "claude-opus-5-5, the built-in default, when a request is made",
+    "headerOrder": "the request's header names come in code-point order (upper-case names before lower-case ones), as in fixtures/print/json-result.json, then Connection, Host, Accept-Encoding and Content-Length; a custom name takes its place in that order",
+    "files": {
+      "profile": "the entries of fixtures/print/json-result.json, the refused cases included (they write the session transcript though no request is sent). The Latin-1 runs, which ended 177.27 to 189.62 s after the start (observed, not compared; 1a28aa11-6819-498f-8f73-0a506a1f02e7), also add .last-cleanup, and the file-watch probe is gone by their exit (both timed effects, ADR 0015)",
+      "workspace": "unchanged",
+      "home": "unchanged",
+      "settingsFile": "unchanged byte for byte"
+    }
+  },
+  "staticReading": "the variable is split at /\\r?\\n/ and each line at its first ':', name and value trimmed; the pairs become one object, so a later identical name replaces the earlier value and keeps the first one's place (the numbering cases agree). The object's entries are checked one by one ('distinct header {i} of {n}') with the HTTP runtime's header rules; that those rules accept code points up to U+00FF in a value and refuse U+0100 is observed here, not traced",
+  "negativePath": "A refused value (a line break, or a character above U+00FF) stops the run before any request, with exit 1 and the message on stdout. A case variant of an own header name is a silent loss: nothing is printed and the custom value is not sent.",
+  "identity": {
+    "undecided": {
+      "variable": "ANTHROPIC_CUSTOM_HEADERS is the comparator's variable; whether Ryuzi reads it for its own provider adapter is not decided here (ADR 0004)",
+      "ownHeaders": "User-Agent, x-app and X-Claude-Code-Session-Id carry the comparator's identity; Ryuzi's own header names and values are not decided here, so only the replacement rule is a parity candidate"
+    }
+  },
+  "normalizations": [
+    "{relayPort} is the relay's loopback port chosen per run. X-Claude-Code-Session-Id values other than the custom one are a UUID per run.",
+    "The relay's recorded bytes are the comparison for header lines; the mock's own parse is not."
+  ],
+  "coverage": "Two runs per case (17 cases), each in a fresh profile under a new probe directory, agreed on stdout, stderr, exit status, the request count and model, the raw bytes of every recorded X-C09 and own header line, the header name order, and every directory entry added. Not measured: a server that accepts Latin-1 header bytes (the mock drops them), U+0080 to U+00FF in a header name, an own name repeated with different case in one value, Authorization or x-api-key as custom names, an untrusted project's env, and interactive mode."
+}

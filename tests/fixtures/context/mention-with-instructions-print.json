@@ -1,0 +1,83 @@
+{
+  "case": "mention-with-instructions-print",
+  "family": "F07",
+  "status": "characterized",
+  "evidenceId": "d4263411-2028-4dc6-a948-13888481c85d",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "directories, environment, proxy guard and mock as in prompt-sources-print.json: a fresh per-run home {home} with {profile} = {home}\\profile as CLAUDE_CONFIG_DIR, TEMP and TMP in {home}\\temp, the workspace {ws} = {home}\\ws as the working directory, no .claude.json seeded (an untrusted workspace); stdin at end of file",
+    "HTTPS_PROXY and HTTP_PROXY name the node's assigned loopback port (19130 when measured), where nothing listened before or during any run",
+    "'outside a repository': PATH the Windows system directories only (git not on PATH). 'inside a repository': PATH adds the Git for Windows command directory, {ws} is a git repository (branch main, one commit 'c07 probe commit' of every file, repository-local user 'C07 Probe', no remote) and the git egress guard is set: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND naming a stub that logs its arguments and exits 255, and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1; the stub logged no line",
+    "the probe text marker(tag), {instructionsReminder} with its {sourceLabel} and {attributionReminder} as in instruction-files-print.json, {readCallReminder} and {readResultReminder} as in file-mentions-print.json, and {gitContextReminder} as in environment-git-add-dir-print.json; the bundled wording of these reminders is not recorded"
+  ],
+  "provider": { "tool": "tools/mock-provider", "reply": "Mock reply." },
+  "argv": ["-p", "Summarize @notes.txt please"],
+  "layout": {
+    "{ws}\\CLAUDE.md": "marker(ws-CLAUDE.md)",
+    "{ws}\\notes.txt": "note line 1\n"
+  },
+  "cases": [
+    {
+      "name": "outside a repository",
+      "providerRequests": 1,
+      "messageRoles": ["user", "user", "system"],
+      "messages[0]": { "content": "a string: {readCallReminder} with file_path {ws}\\notes.txt" },
+      "messages[1]": [
+        { "kind": "{readResultReminder}", "numberedText": "1\tnote line 1\n2\t\n" },
+        "{instructionsReminder}: one source, 'Contents of {ws}\\CLAUDE.md ({sourceLabel}):' with the label of kind project, a blank line and marker(ws-CLAUDE.md)",
+        "{attributionReminder}",
+        { "type": "text", "text": "Summarize @notes.txt please" }
+      ],
+      "messages[2]": "the system-role environment message, 'Is a git repository: false'; its one text block carries cache_control ephemeral (it is the request's last message)"
+    },
+    {
+      "name": "inside a repository",
+      "providerRequests": 1,
+      "messageRoles": ["user", "user", "system"],
+      "messages[0]": "as outside a repository",
+      "messages[1]": [
+        "the Read result block, as outside a repository",
+        "{instructionsReminder}, as outside a repository",
+        "{gitContextReminder}: current branch main, main branch main, git user C07 Probe, status '(clean)', the one commit",
+        "{attributionReminder}",
+        { "type": "text", "text": "Summarize @notes.txt please" }
+      ],
+      "messages[2]": "the environment message, 'Is a git repository: true', with cache_control ephemeral on its block"
+    }
+  ],
+  "expected": {
+    "everyCase": {
+      "requestPath": "/v1/messages?beta=true",
+      "model": "claude-opus-5-5",
+      "tools": 14,
+      "order": "the mention's Read call is its own first user message, a plain string; the second user message starts with the Read result, then the instructions reminder, then (in a repository only) the git status reminder, then the attribution reminder, then the prompt unchanged with its @ mention",
+      "cacheMarkers": "system[1], system[2] and the environment message's block; no user block carries cache_control",
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "workspaceAfterExit": "unchanged",
+      "profileAfterExit": "the entries of instruction-files-print.json: .claude.json and its backup, plugins/store/ with the built-in AGENTS.md plugin's store file, projects/{projectKey}/ with the session transcript and an empty memory/ folder, sessions/",
+      "temporaryDirectoryAfterExit": ["claude/"]
+    }
+  },
+  "negativePath": "Neither the instruction file nor the repository moves the mention: the Read call and its result come first, and the reminders follow the result inside the prompt's message. The instructions text appears only in its reminder (not in the system field or the environment message). The git status reminder is absent, not empty, outside a repository.",
+  "ryuziDifference": {
+    "adr": "docs/adr/0026-read-agents-md-where-the-comparator-reads-claude-md.md",
+    "decided": [
+      "Ryuzi reads AGENTS.md where the comparator reads CLAUDE.md (ADR 0026); with {ws}\\AGENTS.md in place of {ws}\\CLAUDE.md the placement, path form and probe text are the comparison.",
+      "The reminders' wording (the Read call and result reminders, the instructions, git status and attribution reminders) is Ryuzi's own (docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md); their order and the probe-owned values are the comparison, with Ryuzi's identity in the attribution (docs/adr/0003-substitute-identity-in-root-help.md)."
+    ]
+  },
+  "normalizations": [
+    "{home}, {ws} and {profile} as in instruction-files-print.json; inside {readCallReminder} the path is JSON-escaped ('\\\\' for each backslash).",
+    "The repository's commit is built with fixed author and committer dates, so {gitContextReminder} lists the same short hash (dc1dedd) in both runs; another tree gives another hash, compared as 7 hexadecimal characters. The date in the environment message is normalized."
+  ],
+  "coverage": "Two runs per case (run-1 and run-2), each in a fresh per-run home, agreed on stdout, stderr, exit status, the request count, every request body (after the normalizations and the per-profile device ID and per-run session ID in metadata.user_id) and the files the run added. No listener appeared on the proxy port, the Credential Manager target names did not change (41 before and after), the SSH stub logged nothing, and the comparator's sha256 matched the pin before the first and after the last run. In one of the four runs (inside a repository, run-2) one process of the driver's kill-on-close job was still running when the comparator exited; the job was closed at once, so whether it would have ended by itself was not observed. Not measured: a user or local instruction file with a mention, several mentions, a mention of a file in a child folder that holds its own CLAUDE.md, a mention in a stream-json record or in interactive mode, and a mention with --append-system-prompt.",
+  "recheck": {
+    "kind": "text only; no comparator run",
+    "evidenceIds": ["d4263411-2028-4dc6-a948-13888481c85d"],
+    "check": "in all four runs the first user message is a plain string holding {readCallReminder} with the JSON-escaped path of {ws}\\notes.txt, and the second message's first block is {readResultReminder} whose numbered text is exactly '1\\tnote line 1\\n2\\t\\n'; the instructions reminder lists the one source with its project label, and the repository runs carry the git context block between it and the attribution reminder",
+    "correction": "the earlier version quoted the bundled wording of the Read call and Read result reminders and of the source label, which this fixture does not record (ADR 0025); they are now the placeholders of file-mentions-print.json and instruction-files-print.json, and {gitStatusReminder} is renamed {gitContextReminder} as in environment-git-add-dir-print.json. The probe-owned values are unchanged"
+  }
+}

@@ -1,0 +1,1364 @@
+{
+  "case": "print-cut-thinking-or-tool",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "ff983944-77fb-4fa0-a892-effd605bcc98",
+  "platform": "Windows",
+  "host": "none: print with stdout and stderr captured separately",
+  "comparator": "Claude Code 2.1.337, pinned binary",
+  "conditions": [
+    "Print mode in the Antigravity command sandbox on Windows. Each run used a fresh home with its own profile, app data, temporary directory and trusted workspace. The prompt was an argument. No keys were sent.",
+    "The user settings in {profile}\\settings.json were {\"disableAutoMode\":\"disable\"}. The workspace contained {ws}\\.claude\\settings.local.json with {\"permissions\":{\"allow\":[\"Read\"]}} and probe.txt with \"CUT_FILE\\n\".",
+    "The offline harness used a dummy API key, a loopback Provider and a dead loopback proxy. GIT_SSH_COMMAND pointed to the harness stub. The environment omitted ANTHROPIC_AUTH_TOKEN and ANTHROPIC_MODEL.",
+    "The mock consumed one queued script per POST /v1/messages?beta=true for claude-opus-5-5 in order. No other model or title request was logged. The replay arguments set the title reply to ok as specified by the harness task."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0"
+  },
+  "argv": "see variants",
+  "stdinUtf8": "",
+  "provider": {
+    "tool": "MEASURED/spec/pymock_c05a.py",
+    "args": "the variant's providerArgs",
+    "scriptPlaceholder": "{script:NAME} is the path of the queue file with the contents given by scripts[NAME]."
+  },
+  "scripts": {
+    "cut-thinking-delta-1": "@reset\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_ctd_1\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"thinking\", \"thinking\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"thinking_delta\", \"thinking\": \"CUT_THOUGHT\"}}\n",
+    "cut-thinking-delta-2": "@text msg_ctd_2\nCUT_RECOVERED",
+    "cut-thinking-delta-3": "@text msg_ctd_3\nCUT_RECOVERED",
+    "cut-thinking-delta-4": "@text msg_ctd_4\nCUT_RECOVERED",
+    "cut-thinking-stop-1": "@reset\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_cts_1\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"thinking\", \"thinking\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"thinking_delta\", \"thinking\": \"CUT_THOUGHT\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n",
+    "cut-thinking-stop-2": "@text msg_cts_2\nCUT_RECOVERED",
+    "cut-thinking-stop-3": "@text msg_cts_3\nCUT_RECOVERED",
+    "cut-thinking-stop-4": "@text msg_cts_4\nCUT_RECOVERED",
+    "cut-tool-delta-1": "@reset\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_cut_td_1\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"tool_use\", \"id\": \"cut-read-1\", \"name\": \"Read\", \"input\": {}}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"input_json_delta\", \"partial_json\": \"{\\\"file_path\\\": \\\"{ws}\\\\\\\\probe.txt\\\"}\"}}\n",
+    "cut-tool-delta-2": "@text msg_cut_td_2\nCUT_RECOVERED",
+    "cut-tool-delta-3": "@text msg_cut_td_3\nCUT_RECOVERED",
+    "cut-tool-delta-4": "@text msg_cut_td_4\nCUT_RECOVERED",
+    "cut-tool-stop-1": "@reset\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg_cut_ts_1\", \"type\": \"message\", \"role\": \"assistant\", \"model\": \"{{model}}\", \"content\": [], \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 12, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"tool_use\", \"id\": \"cut-read-1\", \"name\": \"Read\", \"input\": {}}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"input_json_delta\", \"partial_json\": \"{\\\"file_path\\\": \\\"{ws}\\\\\\\\probe.txt\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n",
+    "cut-tool-stop-2": "@text msg_cut_ts_2\nCUT_RECOVERED",
+    "cut-tool-stop-3": "@text msg_cut_ts_3\nCUT_RECOVERED",
+    "cut-tool-stop-4": "@text msg_cut_ts_4\nCUT_RECOVERED"
+  },
+  "scriptFormat": "SSE events are separated by a blank line. The mock replaces {{model}} with the requested model. @reset requests a TCP reset after the last event and a 50 ms pause. @text gives the message ID and the following line gives its text. The mock sends six events for a streaming request and a JSON message otherwise.",
+  "expected": {
+    "summary": "Only cut-tool-stop sent new history on request 2. Both cuts just after a delta produced an api_retry. The closed thinking block appeared on stdout without a retry record or a thinking block in request 2.",
+    "tools": "Order as in fixtures/context/tool-search-switches-print.json cases[2].observed.launches[0].requests[0].tools.",
+    "toolDescriptionLengths": "as in fixtures/print/bad-request-output.json expected.toolDescriptionLengths",
+    "apiRetry": "Record keys as in fixtures/print/connection-dropped-mid-stream.json variants[1].expected.records[1].template. Each record here gives the values for one announcement.",
+    "toolUse": "Read input file_path is a string. The tool result and permission decision are at cut-tool-stop stdout record 9.",
+    "events": "The event names follow fixtures/print/stream-json-partial-thinking-and-tool.json variants[1].expected.records. A stop on stdout beyond the last queued event was absent from the Provider stream."
+  },
+  "variants": [
+    {
+      "variant": "cut-thinking-delta",
+      "argv": [
+        "-p",
+        "CUT_INPUT",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-partial-messages"
+      ],
+      "runs": [
+        "run-1"
+      ],
+      "expected": {
+        "stdoutFraming": "as in fixtures/print/stream-json-two-deltas.json expected.stdoutFraming",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "Record type as in fixtures/print/stream-json-two-deltas.json expected.records[0]"
+          },
+          {
+            "record": "system/status",
+            "template": {
+              "status": "requesting"
+            }
+          },
+          {
+            "record": "stream_event:message_start",
+            "template": {
+              "event": {
+                "message": {
+                  "id": "msg_ctd_1"
+                }
+              }
+            }
+          },
+          {
+            "record": "stream_event:content_block_start:thinking",
+            "template": {
+              "event": {
+                "index": 0,
+                "content_block": {
+                  "type": "thinking",
+                  "thinking": ""
+                }
+              }
+            }
+          },
+          {
+            "record": "system/thinking_tokens",
+            "template": {
+              "estimated_tokens": 3,
+              "estimated_tokens_delta": 3
+            }
+          },
+          {
+            "record": "stream_event:content_block_delta:thinking_delta",
+            "template": {
+              "event": {
+                "index": 0,
+                "delta": {
+                  "type": "thinking_delta",
+                  "thinking": "CUT_THOUGHT"
+                }
+              }
+            }
+          },
+          {
+            "record": "stream_event:content_block_stop",
+            "template": {
+              "event": {
+                "type": "content_block_stop",
+                "index": 0
+              }
+            }
+          },
+          {
+            "record": "stream_event:message_stop",
+            "template": {
+              "event": {
+                "type": "message_stop"
+              }
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "attempt": 1,
+              "max_retries": 10,
+              "retry_delay_ms": 586,
+              "error_status": null,
+              "error": "unknown"
+            }
+          },
+          {
+            "record": "stream_event:message_start",
+            "template": {
+              "event": {
+                "message": {
+                  "id": "msg_ctd_2"
+                }
+              }
+            }
+          },
+          {
+            "record": "stream_event:content_block_start:text",
+            "template": {
+              "event": {
+                "index": 0,
+                "content_block": {
+                  "type": "text",
+                  "text": ""
+                }
+              }
+            }
+          },
+          {
+            "record": "stream_event:content_block_delta:text_delta",
+            "template": {
+              "event": {
+                "index": 0,
+                "delta": {
+                  "type": "text_delta",
+                  "text": "CUT_RECOVERED"
+                }
+              }
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "message": {
+                "id": "msg_ctd_2",
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "CUT_RECOVERED"
+                  }
+                ],
+                "stop_reason": null
+              },
+              "request_id": "req_mock_000002"
+            }
+          },
+          {
+            "record": "stream_event:content_block_stop",
+            "template": {
+              "event": {
+                "type": "content_block_stop",
+                "index": 0
+              }
+            }
+          },
+          {
+            "record": "stream_event:message_delta",
+            "template": {
+              "event": {
+                "delta": {
+                  "stop_reason": "end_turn",
+                  "stop_sequence": null
+                }
+              }
+            }
+          },
+          {
+            "record": "stream_event:message_stop",
+            "template": {
+              "event": {
+                "type": "message_stop"
+              }
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "CUT_RECOVERED",
+              "begun_message_ids": [
+                "msg_ctd_1",
+                "msg_ctd_2"
+              ],
+              "resultLength": 13
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "unusedScripts": [
+          "{script:cut-thinking-delta-3}",
+          "{script:cut-thinking-delta-4}"
+        ],
+        "requests": [
+          {
+            "seq": 1,
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "maxTokens": 128000,
+            "system": [
+              74,
+              62,
+              7131
+            ],
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": {
+                      "length": 580
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": "CUT_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": {
+                      "length": 9269
+                    },
+                    "cache_control": {
+                      "type": "ephemeral"
+                    }
+                  }
+                ]
+              }
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": true,
+              "reset": true
+            }
+          },
+          {
+            "seq": 2,
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "maxTokens": 128000,
+            "messages": "as in request 1",
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true,
+              "reset": false
+            }
+          }
+        ],
+        "sessionFile": {
+          "recordTypes": [
+            "user",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "assistant"
+          ]
+        },
+        "secondRequest": "Body byte-identical to request 1. No thinking, tool_use or tool_result block was carried."
+      },
+      "providerArgs": [
+        "--port",
+        "{mockPort}",
+        "--log",
+        "{mockLog}",
+        "--reply",
+        "ok",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:cut-thinking-delta-1}",
+        "--queue-events",
+        "{script:cut-thinking-delta-2}",
+        "--queue-events",
+        "{script:cut-thinking-delta-3}",
+        "--queue-events",
+        "{script:cut-thinking-delta-4}"
+      ],
+      "stdinUtf8": ""
+    },
+    {
+      "variant": "cut-thinking-stop",
+      "argv": [
+        "-p",
+        "CUT_INPUT",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-partial-messages"
+      ],
+      "runs": [
+        "run-1"
+      ],
+      "expected": {
+        "stdoutFraming": "as in fixtures/print/stream-json-two-deltas.json expected.stdoutFraming",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "Record type as in fixtures/print/stream-json-two-deltas.json expected.records[0]"
+          },
+          {
+            "record": "system/status",
+            "template": {
+              "status": "requesting"
+            }
+          },
+          {
+            "record": "stream_event:message_start",
+            "template": {
+              "event": {
+                "message": {
+                  "id": "msg_cts_1"
+                }
+              }
+            }
+          },
+          {
+            "record": "stream_event:content_block_start:thinking",
+            "template": {
+              "event": {
+                "index": 0,
+                "content_block": {
+                  "type": "thinking",
+                  "thinking": ""
+                }
+              }
+            }
+          },
+          {
+            "record": "system/thinking_tokens",
+            "template": {
+              "estimated_tokens": 3,
+              "estimated_tokens_delta": 3
+            }
+          },
+          {
+            "record": "stream_event:content_block_delta:thinking_delta",
+            "template": {
+              "event": {
+                "index": 0,
+                "delta": {
+                  "type": "thinking_delta",
+                  "thinking": "CUT_THOUGHT"
+                }
+              }
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "message": {
+                "id": "msg_cts_1",
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "thinking",
+                    "thinking": "CUT_THOUGHT",
+                    "signature": ""
+                  }
+                ],
+                "stop_reason": null
+              },
+              "request_id": "req_mock_000001"
+            }
+          },
+          {
+            "record": "stream_event:content_block_stop",
+            "template": {
+              "event": {
+                "type": "content_block_stop",
+                "index": 0
+              }
+            }
+          },
+          {
+            "record": "stream_event:message_stop",
+            "template": {
+              "event": {
+                "type": "message_stop"
+              }
+            }
+          },
+          {
+            "record": "stream_event:message_start",
+            "template": {
+              "event": {
+                "message": {
+                  "id": "msg_cts_2"
+                }
+              }
+            }
+          },
+          {
+            "record": "stream_event:content_block_start:text",
+            "template": {
+              "event": {
+                "index": 0,
+                "content_block": {
+                  "type": "text",
+                  "text": ""
+                }
+              }
+            }
+          },
+          {
+            "record": "stream_event:content_block_delta:text_delta",
+            "template": {
+              "event": {
+                "index": 0,
+                "delta": {
+                  "type": "text_delta",
+                  "text": "CUT_RECOVERED"
+                }
+              }
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "message": {
+                "id": "msg_cts_2",
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "CUT_RECOVERED"
+                  }
+                ],
+                "stop_reason": null
+              },
+              "request_id": "req_mock_000002"
+            }
+          },
+          {
+            "record": "stream_event:content_block_stop",
+            "template": {
+              "event": {
+                "type": "content_block_stop",
+                "index": 0
+              }
+            }
+          },
+          {
+            "record": "stream_event:message_delta",
+            "template": {
+              "event": {
+                "delta": {
+                  "stop_reason": "end_turn",
+                  "stop_sequence": null
+                }
+              }
+            }
+          },
+          {
+            "record": "stream_event:message_stop",
+            "template": {
+              "event": {
+                "type": "message_stop"
+              }
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "CUT_RECOVERED",
+              "begun_message_ids": [
+                "msg_cts_1",
+                "msg_cts_2"
+              ],
+              "resultLength": 13
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "unusedScripts": [
+          "{script:cut-thinking-stop-3}",
+          "{script:cut-thinking-stop-4}"
+        ],
+        "requests": [
+          {
+            "seq": 1,
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "maxTokens": 128000,
+            "system": [
+              74,
+              62,
+              7129
+            ],
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": {
+                      "length": 580
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": "CUT_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": {
+                      "length": 9268
+                    },
+                    "cache_control": {
+                      "type": "ephemeral"
+                    }
+                  }
+                ]
+              }
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 4,
+              "completed": true,
+              "reset": true
+            }
+          },
+          {
+            "seq": 2,
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "maxTokens": 128000,
+            "messages": "as in request 1",
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true,
+              "reset": false
+            }
+          }
+        ],
+        "sessionFile": {
+          "recordTypes": [
+            "user",
+            "api-request",
+            "api-request",
+            "assistant",
+            "assistant"
+          ]
+        },
+        "secondRequest": "Body byte-identical to request 1. No thinking, tool_use or tool_result block was carried."
+      },
+      "providerArgs": [
+        "--port",
+        "{mockPort}",
+        "--log",
+        "{mockLog}",
+        "--reply",
+        "ok",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:cut-thinking-stop-1}",
+        "--queue-events",
+        "{script:cut-thinking-stop-2}",
+        "--queue-events",
+        "{script:cut-thinking-stop-3}",
+        "--queue-events",
+        "{script:cut-thinking-stop-4}"
+      ],
+      "stdinUtf8": ""
+    },
+    {
+      "variant": "cut-tool-delta",
+      "argv": [
+        "-p",
+        "CUT_INPUT",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-partial-messages"
+      ],
+      "runs": [
+        "run-1"
+      ],
+      "expected": {
+        "stdoutFraming": "as in fixtures/print/stream-json-two-deltas.json expected.stdoutFraming",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "Record type as in fixtures/print/stream-json-two-deltas.json expected.records[0]"
+          },
+          {
+            "record": "system/status",
+            "template": {
+              "status": "requesting"
+            }
+          },
+          {
+            "record": "stream_event:message_start",
+            "template": {
+              "event": {
+                "message": {
+                  "id": "msg_cut_td_1"
+                }
+              }
+            }
+          },
+          {
+            "record": "stream_event:content_block_start:tool_use",
+            "template": {
+              "event": {
+                "index": 0,
+                "content_block": {
+                  "type": "tool_use",
+                  "id": "cut-read-1",
+                  "name": "Read",
+                  "input": {}
+                }
+              }
+            }
+          },
+          {
+            "record": "stream_event:content_block_delta:input_json_delta",
+            "template": {
+              "event": {
+                "index": 0,
+                "delta": {
+                  "type": "input_json_delta",
+                  "partial_json": "{\"file_path\": \"{ws}\\\\probe.txt\"}"
+                }
+              }
+            }
+          },
+          {
+            "record": "stream_event:message_stop",
+            "template": {
+              "event": {
+                "type": "message_stop"
+              }
+            }
+          },
+          {
+            "record": "system/api_retry",
+            "template": {
+              "attempt": 1,
+              "max_retries": 10,
+              "retry_delay_ms": 522,
+              "error_status": null,
+              "error": "unknown"
+            }
+          },
+          {
+            "record": "stream_event:message_start",
+            "template": {
+              "event": {
+                "message": {
+                  "id": "msg_cut_td_2"
+                }
+              }
+            }
+          },
+          {
+            "record": "stream_event:content_block_start:text",
+            "template": {
+              "event": {
+                "index": 0,
+                "content_block": {
+                  "type": "text",
+                  "text": ""
+                }
+              }
+            }
+          },
+          {
+            "record": "stream_event:content_block_delta:text_delta",
+            "template": {
+              "event": {
+                "index": 0,
+                "delta": {
+                  "type": "text_delta",
+                  "text": "CUT_RECOVERED"
+                }
+              }
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "message": {
+                "id": "msg_cut_td_2",
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "CUT_RECOVERED"
+                  }
+                ],
+                "stop_reason": null
+              },
+              "request_id": "req_mock_000002"
+            }
+          },
+          {
+            "record": "stream_event:content_block_stop",
+            "template": {
+              "event": {
+                "type": "content_block_stop",
+                "index": 0
+              }
+            }
+          },
+          {
+            "record": "stream_event:message_delta",
+            "template": {
+              "event": {
+                "delta": {
+                  "stop_reason": "end_turn",
+                  "stop_sequence": null
+                }
+              }
+            }
+          },
+          {
+            "record": "stream_event:message_stop",
+            "template": {
+              "event": {
+                "type": "message_stop"
+              }
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "CUT_RECOVERED",
+              "begun_message_ids": [
+                "msg_cut_td_1",
+                "msg_cut_td_2"
+              ],
+              "resultLength": 13
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "unusedScripts": [
+          "{script:cut-tool-delta-3}",
+          "{script:cut-tool-delta-4}"
+        ],
+        "requests": [
+          {
+            "seq": 1,
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "maxTokens": 128000,
+            "system": [
+              74,
+              62,
+              7123
+            ],
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": {
+                      "length": 580
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": "CUT_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": {
+                      "length": 9265
+                    },
+                    "cache_control": {
+                      "type": "ephemeral"
+                    }
+                  }
+                ]
+              }
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 3,
+              "completed": true,
+              "reset": true
+            }
+          },
+          {
+            "seq": 2,
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "maxTokens": 128000,
+            "messages": "as in request 1",
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true,
+              "reset": false
+            }
+          }
+        ],
+        "sessionFile": {
+          "recordTypes": [
+            "user",
+            "api-request",
+            "system:api_error",
+            "api-request",
+            "assistant"
+          ]
+        },
+        "secondRequest": "Body byte-identical to request 1. No thinking, tool_use or tool_result block was carried."
+      },
+      "providerArgs": [
+        "--port",
+        "{mockPort}",
+        "--log",
+        "{mockLog}",
+        "--reply",
+        "ok",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:cut-tool-delta-1}",
+        "--queue-events",
+        "{script:cut-tool-delta-2}",
+        "--queue-events",
+        "{script:cut-tool-delta-3}",
+        "--queue-events",
+        "{script:cut-tool-delta-4}"
+      ],
+      "stdinUtf8": ""
+    },
+    {
+      "variant": "cut-tool-stop",
+      "argv": [
+        "-p",
+        "CUT_INPUT",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-partial-messages"
+      ],
+      "runs": [
+        "run-1"
+      ],
+      "expected": {
+        "stdoutFraming": "as in fixtures/print/stream-json-two-deltas.json expected.stdoutFraming",
+        "records": [
+          {
+            "record": "system/init",
+            "template": "Record type as in fixtures/print/stream-json-two-deltas.json expected.records[0]"
+          },
+          {
+            "record": "system/status",
+            "template": {
+              "status": "requesting"
+            }
+          },
+          {
+            "record": "stream_event:message_start",
+            "template": {
+              "event": {
+                "message": {
+                  "id": "msg_cut_ts_1"
+                }
+              }
+            }
+          },
+          {
+            "record": "stream_event:content_block_start:tool_use",
+            "template": {
+              "event": {
+                "index": 0,
+                "content_block": {
+                  "type": "tool_use",
+                  "id": "cut-read-1",
+                  "name": "Read",
+                  "input": {}
+                }
+              }
+            }
+          },
+          {
+            "record": "stream_event:content_block_delta:input_json_delta",
+            "template": {
+              "event": {
+                "index": 0,
+                "delta": {
+                  "type": "input_json_delta",
+                  "partial_json": "{\"file_path\": \"{ws}\\\\probe.txt\"}"
+                }
+              }
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "message": {
+                "id": "msg_cut_ts_1",
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "tool_use",
+                    "id": "cut-read-1",
+                    "name": "Read",
+                    "input": {
+                      "file_path": "{ws}\\probe.txt"
+                    }
+                  }
+                ],
+                "stop_reason": null
+              },
+              "request_id": "req_mock_000001"
+            }
+          },
+          {
+            "record": "stream_event:content_block_stop",
+            "template": {
+              "event": {
+                "type": "content_block_stop",
+                "index": 0
+              }
+            }
+          },
+          {
+            "record": "stream_event:message_stop",
+            "template": {
+              "event": {
+                "type": "message_stop"
+              }
+            }
+          },
+          {
+            "record": "assistant (synthetic)",
+            "template": {
+              "message": {
+                "role": "assistant",
+                "stop_reason": "tool_use",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "API Error: Connection lost mid-response. The response above may be incomplete."
+                  }
+                ]
+              },
+              "error": "server_error",
+              "is_api_error_message": true,
+              "api_error": "connection_failed",
+              "api_error_params": {
+                "stream_cut_line": "API Error: Connection lost mid-response. The response above may be incomplete."
+              }
+            }
+          },
+          {
+            "record": "user",
+            "template": {
+              "message": {
+                "role": "user",
+                "content": [
+                  {
+                    "tool_use_id": "cut-read-1",
+                    "type": "tool_result",
+                    "content": "1\tCUT_FILE\n2\t"
+                  }
+                ]
+              },
+              "tool_use_result": {
+                "type": "text",
+                "file": {
+                  "filePath": "{ws}\\probe.txt",
+                  "content": "CUT_FILE\n",
+                  "numLines": 2,
+                  "startLine": 1,
+                  "totalLines": 2
+                }
+              },
+              "tool_result_meta": "as in fixtures/print/stream-json-partial-thinking-and-tool.json variants[1].expected.records[9].template.tool_result_meta with id cut-read-1"
+            }
+          },
+          {
+            "record": "system/status",
+            "template": {
+              "status": "requesting"
+            }
+          },
+          {
+            "record": "stream_event:message_start",
+            "template": {
+              "event": {
+                "message": {
+                  "id": "msg_cut_ts_2"
+                }
+              }
+            }
+          },
+          {
+            "record": "stream_event:content_block_start:text",
+            "template": {
+              "event": {
+                "index": 0,
+                "content_block": {
+                  "type": "text",
+                  "text": ""
+                }
+              }
+            }
+          },
+          {
+            "record": "stream_event:content_block_delta:text_delta",
+            "template": {
+              "event": {
+                "index": 0,
+                "delta": {
+                  "type": "text_delta",
+                  "text": "CUT_RECOVERED"
+                }
+              }
+            }
+          },
+          {
+            "record": "assistant",
+            "template": {
+              "message": {
+                "id": "msg_cut_ts_2",
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "CUT_RECOVERED"
+                  }
+                ],
+                "stop_reason": null
+              },
+              "request_id": "req_mock_000002"
+            }
+          },
+          {
+            "record": "stream_event:content_block_stop",
+            "template": {
+              "event": {
+                "type": "content_block_stop",
+                "index": 0
+              }
+            }
+          },
+          {
+            "record": "stream_event:message_delta",
+            "template": {
+              "event": {
+                "delta": {
+                  "stop_reason": "end_turn",
+                  "stop_sequence": null
+                }
+              }
+            }
+          },
+          {
+            "record": "stream_event:message_stop",
+            "template": {
+              "event": {
+                "type": "message_stop"
+              }
+            }
+          },
+          {
+            "record": "result/success",
+            "template": {
+              "stop_reason": "end_turn",
+              "terminal_reason": "completed",
+              "is_error": false,
+              "num_turns": 2,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "CUT_RECOVERED",
+              "begun_message_ids": [
+                "msg_cut_ts_1",
+                "msg_cut_ts_2"
+              ],
+              "resultLength": 13
+            }
+          }
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "unusedScripts": [
+          "{script:cut-tool-stop-3}",
+          "{script:cut-tool-stop-4}"
+        ],
+        "requests": [
+          {
+            "seq": 1,
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "maxTokens": 128000,
+            "system": [
+              74,
+              62,
+              7121
+            ],
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": {
+                      "length": 580
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "text": "CUT_INPUT"
+                  }
+                ]
+              },
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": {
+                      "length": 9264
+                    },
+                    "cache_control": {
+                      "type": "ephemeral"
+                    }
+                  }
+                ]
+              }
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 4,
+              "completed": true,
+              "reset": true
+            }
+          },
+          {
+            "seq": 2,
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "maxTokens": 128000,
+            "messages": [
+              "as in request 1, messages[0]",
+              {
+                "role": "system",
+                "content": {
+                  "length": 9264
+                },
+                "note": "Request 1 messages[1].content[0].text as a string without cache_control"
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "tool_use",
+                    "id": "cut-read-1",
+                    "name": "Read",
+                    "input": {
+                      "file_path": "{ws}\\probe.txt"
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "tool_use_id": "cut-read-1",
+                    "type": "tool_result",
+                    "content": "1\tCUT_FILE\n2\t",
+                    "cache_control": {
+                      "type": "ephemeral"
+                    }
+                  }
+                ]
+              }
+            ],
+            "response": {
+              "status": 200,
+              "eventsWritten": 6,
+              "completed": true,
+              "reset": false
+            }
+          }
+        ],
+        "sessionFile": {
+          "recordTypes": [
+            "user",
+            "api-request",
+            "tools-used",
+            "assistant",
+            "assistant",
+            "user",
+            "api-request",
+            "assistant"
+          ]
+        },
+        "secondRequest": "Only the Read call and its result follow the two initial messages. The synthetic error at stdout record 8 is absent."
+      },
+      "providerArgs": [
+        "--port",
+        "{mockPort}",
+        "--log",
+        "{mockLog}",
+        "--reply",
+        "ok",
+        "--target-model",
+        "claude-opus-5-5",
+        "--queue-events",
+        "{script:cut-tool-stop-1}",
+        "--queue-events",
+        "{script:cut-tool-stop-2}",
+        "--queue-events",
+        "{script:cut-tool-stop-3}",
+        "--queue-events",
+        "{script:cut-tool-stop-4}"
+      ],
+      "stdinUtf8": ""
+    }
+  ],
+  "files": {
+    "workspace": {
+      "probe.txt": "CUT_FILE\n",
+      ".claude/settings.local.json": {
+        "permissions": {
+          "allow": [
+            "Read"
+          ]
+        }
+      }
+    },
+    "profile": "Entries as in fixtures/print/retry-before-stream.json variants[0].expected.entriesAfterExit.profile plus settings.json with the user settings."
+  },
+  "identity": {
+    "undecided": {
+      "comparator": "Claude Code is the measured product. The environment variable names and configuration paths belong to the comparator.",
+      "model": "claude-opus-5-5 is the model ID supplied to the comparator.",
+      "apiRetry": "The comparator assigns the recorded error categories."
+    }
+  },
+  "normalizations": [
+    "{home} is the fresh home directory and {profile} its configuration directory. {ws} is the workspace path, escaped for each surrounding level of JSON in the queued Read input.",
+    "{dummyKey} replaces the dummy credential. {mockPort} and {proxyPort} are the loopback Provider and dead proxy ports. {mockLog} is the request log path. {script:NAME} denotes the queue file named by NAME. {{model}} is the mock’s model substitution.",
+    "Requests are numbered from 1. Message, block, tool and stdout record indexes start at 0. Templates show selected fields in record order. The result fields describe the final stdout object.",
+    "Lengths count Unicode characters before substitutions. System and environment lengths can depend on the run paths. Request 1 system lists the lengths of system[].text in order. Text lengths in messages stand for omitted prose. The omitted prompts, reminders and tool descriptions contain no case markers. Later requests retain the same system blocks.",
+    "Tool description lengths follow the referenced tools array by index. Each properties entry gives the length of the description at that path under input_schema.properties.",
+    "Times, durations and retry_delay_ms are single observations in milliseconds. They vary between runs and are not compared exactly.",
+    "sessionFile.recordTypes includes only user, assistant, api-request, system and tools-used entries, in file order.",
+    "Message IDs beginning with msg_ come from the queue. The mock numbers req_mock_ request IDs from 1 with six digits."
+  ],
+  "coverage": "One run per variant in a separate fresh profile. No repeat runs for comparison. No other tool or cut point was covered. For cut-tool-delta there is no recorded tool result or carried tool use. The capture does not independently trace file access."
+}

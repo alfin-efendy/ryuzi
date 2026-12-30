@@ -1,0 +1,94 @@
+{
+  "case": "hint-cell-attributes-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "d9eba005-89a7-4135-9c10-2fb298e5d0bc",
+  "platform": "Windows",
+  "host": "conpty-capture 0.1.0 on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, SHA-256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Offline in a command sandbox. Each run has its own home, profile, app data, temporary directory and working directory {workspace}. inheritEnv is empty. PATH contains only Windows system directories. The mock Provider and the dead proxy use loopback. The workspace starts empty.",
+    "{profile}/.claude.json approves the last 20 characters of the dummy key in customApiKeyResponses.approved. hasCompletedOnboarding is true, lastOnboardingVersion is 2.1.337 and projects[{workspaceFwd}].hasTrustDialogAccepted is true.",
+    "{profile}/settings.json starts with {\"theme\":\"dark\",\"disableAutoMode\":\"disable\"}.",
+    "NO_COLOR was removed from the launch environment. Start with no arguments and submit one prompt at the composer.",
+    "Each queue file provides one six-event text reply ending in end_turn. Queue entries identify the request answered, starting at 1 for the run."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "WT_SESSION": "{wtSession}"
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "Both resume hint rows are dim across their entire text. The next row has the visible cursor in column 0.",
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse"],
+    "reply": "ok",
+    "queue": ["queue-1.sse (msg_c06b_hca1): text HINT_STYLE_REPLY, request 2"]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "HINT_STYLE_INPUT",
+        "keys": ["Enter"],
+        "waitFor": "HINT_STYLE_REPLY"
+      },
+      "label": "before-exit",
+      "buffer": "alternate",
+      "rows": { "6": "❯ HINT_STYLE_INPUT", "8": "● HINT_STYLE_REPLY" },
+      "requests": [
+        "Request 1 (claude-haiku-5-5), system[0..2] lengths 70, 57, 3059. Title as fixtures/sessions/resume-picker-and-continue-120x40.json launches[0].expected.requests[0]. messages[0].content[0] holds HINT_STYLE_INPUT in 217 characters. Default reply ok.",
+        "Request 2 (claude-opus-5-5), system[0..2] lengths 70, 57, 7394. messages[0] user, content[0] reminder 580 characters, content[1] HINT_STYLE_INPUT. messages[1] system, content[0] 10371 characters."
+      ]
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C", "Ctrl+C"],
+        "waitExit": true
+      },
+      "label": "after-exit",
+      "buffer": "main",
+      "title": "",
+      "cursor": { "row": 3, "col": 0, "visible": true },
+      "exitCode": 0,
+      "mainScreenRows": "as fixtures/sessions/resume-picker-and-continue-120x40.json launches[0].expected.mainScreenAfterExit with command claude and S1 = {sessionId}",
+      "styles": [
+        [1, 0, 25, "dim"],
+        [2, 0, 52, "dim"]
+      ],
+      "note": "Each entry is [row, first column, exclusive end, attributes]. Only dim is set. Neither foreground nor background has an override.",
+      "files": {
+        "added": ["{profile}/projects/{projectKey}/{sessionId}.jsonl"],
+        "sessionFile": "The hint names the sole transcript, with 29 records."
+      }
+    }
+  ],
+  "requestText": "Request 2 tools and description lengths as in fixtures/sessions/trusted-refusals-120x40.json requestText.",
+  "identity": {
+    "undecided": {
+      "command": "claude in the command on row 2 of the exit hint.",
+      "models": "claude-opus-5-5 and claude-haiku-5-5 in the mock and requests, and the captured model name where repeated in the hint."
+    }
+  },
+  "normalizations": [
+    "{workspace} and {profile} are the absolute workspace and configuration paths under the run’s home. {workspaceFwd} is {workspace} with forward slashes. {projectKey} is the workspace directory name under projects, as in fixtures/sessions/print-create.json expected.sessionFile.projectKey.",
+    "{dummyKey}, {mockPort}, {proxyPort} and {wtSession} replace the approved key, the mock and dead proxy ports and WT_SESSION. {sshStub} stands for the harness SSH stub command.",
+    "{sessionId} is local to each run and stands for the Session UUID in the hint and file name. The style spans measure the original 36-character UUID.",
+    "Rows and columns are zero-based. Request numbers start at 1 per run. Text lengths count Unicode characters before substitution. Array indexes in fixture references start at 0."
+  ],
+  "coverage": "One run of hint-cell-attributes. The exit hint and transcript filename agreed. No repeat or comparison across themes."
+}

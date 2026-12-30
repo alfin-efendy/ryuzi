@@ -1,0 +1,1038 @@
+{
+  "case": "mcp-stdio-tools-prompts-and-resources-print",
+  "family": "F11",
+  "status": "characterized",
+  "evidenceId": "b92a9a24-31e4-4e70-95ff-f4fc3a4a7b0d",
+  "platform": "Windows",
+  "host": "none: noninteractive process with captured stdout and stderr",
+  "comparator": "Claude Code 2.1.337, pinned binary (SHA-256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Measured in the Antigravity CLI command sandbox with the offline harness. Each run has its own home, profile, app data, temporary directory and trusted workspace. The working directory is {ws}. HOME and USERPROFILE are {root}, CLAUDE_CONFIG_DIR is {profile}, APPDATA and LOCALAPPDATA are {root}\\AppData\\Roaming and {root}\\AppData\\Local, and TEMP and TMP are {root}\\temp.",
+    "System PATH with Windows, System32, Wbem and Windows PowerShell. Git uses an SSH stub, GIT_ALLOW_PROTOCOL=file and GIT_TERMINAL_PROMPT=0. DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1. HTTP_PROXY and HTTPS_PROXY point to the dead proxy http://127.0.0.1:{proxyPort} with NO_PROXY=127.0.0.1,localhost.",
+    "The earliest .claude.json backup in the profile contains only projects with hasTrustDialogAccepted true for this workspace. The user file {profile}\\settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "{root}\\mcp_probe.py is the measurement's Python stdio server. It logs received and sent JSON-RPC messages to {root}\\out\\mcp_probe.log.",
+    "Each run uses JSON print output. The server config is in {ws}\\mcp-config.json except in mc-project-file, where the only workspace file is .mcp.json. In mc-fail-start the config points to a missing script although mcp_probe.py was copied.",
+    "In each mc-print-call-* case, queue-1.sse supplies tool_use in the reply to request 1. Request 2 replays that call at messages[2].content[0]. The final reply is 'Done.' in every case."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"],
+    "argsNote": "The mc-print-call-* cases use both files. Other cases use only queue-1.sse."
+  },
+  "peer": {
+    "tool": "{root}\\mcp_probe.py",
+    "config": {
+      "mcpServers": {
+        "probe": {
+          "command": "{python}",
+          "args": ["-I", "{root}\\mcp_probe.py", "{root}\\out\\mcp_probe.log"]
+        }
+      }
+    },
+    "configNote": "The workspace file is mcp-config.json unless the case specifies .mcp.json. A case config replaces the one above.",
+    "protocolVersion": "2025-11-25",
+    "capabilities": {
+      "tools": {},
+      "prompts": {},
+      "resources": {}
+    },
+    "serverInfo": {
+      "name": "probe",
+      "version": "1.0.0"
+    },
+    "instructions": "PROBE_INSTRUCTIONS_KAPPA"
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["-p", "Hello.", "--mcp-config", "mcp-config.json", "--model", "claude-opus-5-5", "--output-format", "json"],
+  "stdinUtf8": "",
+  "peerTranscript": {
+    "note": "The probe log for mc-print-config in order. Every other connected print case has this same exchange before any case-specific lines. In means received by the server. Out means sent by it. Lines encode the parsed JSON messages without the log timestamps.",
+    "lines": [
+      {
+        "dir": "in",
+        "line": "{\"jsonrpc\":\"2.0\",\"id\":\"server-discover-probe-1\",\"method\":\"server/discover\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"claude-code\",\"title\":\"Claude Code\",\"version\":\"2.1.337\",\"description\":\"{productDescription}\",\"websiteUrl\":\"{productUrl}\"},\"io.modelcontextprotocol/clientCapabilities\":{\"roots\":{\"listChanged\":true},\"elicitation\":{\"form\":{},\"url\":{}}}}}}"
+      },
+      {
+        "dir": "out",
+        "line": "{\"jsonrpc\":\"2.0\",\"id\":\"server-discover-probe-1\",\"error\":{\"code\":-32601,\"message\":\"Method not found: server/discover\"}}"
+      },
+      {
+        "dir": "in",
+        "line": "{\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"roots\":{\"listChanged\":true},\"elicitation\":{\"form\":{},\"url\":{}}},\"clientInfo\":{\"name\":\"claude-code\",\"title\":\"Claude Code\",\"version\":\"2.1.337\",\"description\":\"{productDescription}\",\"websiteUrl\":\"{productUrl}\"}},\"jsonrpc\":\"2.0\",\"id\":0}"
+      },
+      {
+        "dir": "out",
+        "line": "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"tools\":{},\"prompts\":{},\"resources\":{}},\"serverInfo\":{\"name\":\"probe\",\"version\":\"1.0.0\"},\"instructions\":\"PROBE_INSTRUCTIONS_KAPPA\"}}"
+      },
+      {
+        "dir": "in",
+        "line": "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"
+      },
+      {
+        "dir": "in",
+        "line": "{\"method\":\"tools/list\",\"jsonrpc\":\"2.0\",\"id\":1}"
+      },
+      {
+        "dir": "out",
+        "line": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":[{\"name\":\"echo\",\"description\":\"{echoDescription}\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}},{\"name\":\"fail\",\"description\":\"{failDescription}\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}]}}"
+      },
+      {
+        "dir": "in",
+        "line": "{\"method\":\"prompts/list\",\"jsonrpc\":\"2.0\",\"id\":2}"
+      },
+      {
+        "dir": "out",
+        "line": "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"prompts\":[{\"name\":\"hello\",\"description\":\"{helloDescription}\",\"arguments\":[{\"name\":\"name\",\"description\":\"{nameDescription}\",\"required\":true}]}]}}"
+      },
+      {
+        "dir": "in",
+        "line": "{\"method\":\"resources/list\",\"jsonrpc\":\"2.0\",\"id\":3}"
+      },
+      {
+        "dir": "out",
+        "line": "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"resources\":[{\"uri\":\"probe://note\",\"name\":\"note\",\"mimeType\":\"text/plain\"}]}}"
+      }
+    ],
+    "descriptionChars": {
+      "{echoDescription}": 19,
+      "{failDescription}": 19,
+      "{helloDescription}": 14,
+      "{nameDescription}": 13
+    }
+  },
+  "cases": [
+    {
+      "name": "mc-print-config",
+      "argv": ["-p", "Hello.", "--mcp-config", "mcp-config.json", "--model", "claude-opus-5-5", "--output-format", "json"],
+      "expect": {
+        "serverMethods": ["server/discover", "initialize", "notifications/initialized", "tools/list", "prompts/list", "resources/list"],
+        "providerRequests": 1,
+        "firstRequest": {
+          "request": 1,
+          "model": "claude-opus-5-5",
+          "systemChars": [74, 62, 7123],
+          "roles": ["user", "system"],
+          "reminder": {
+            "place": "messages[0].content[0].text",
+            "chars": 580
+          },
+          "user": {
+            "place": "messages[0].content[1]",
+            "content": [
+              {
+                "type": "text",
+                "text": "Hello."
+              }
+            ]
+          },
+          "systemMessage": {
+            "place": "messages[1].content[0].text",
+            "chars": 9521,
+            "deferredTools": [
+              "CronCreate",
+              "CronDelete",
+              "CronList",
+              "EnterWorktree",
+              "ExitWorktree",
+              "ListMcpResourcesTool",
+              "Monitor",
+              "NotebookEdit",
+              "ReadMcpResourceDirTool",
+              "ReadMcpResourceTool",
+              "SendMessage",
+              "TaskStop",
+              "WebFetch",
+              "WebSearch",
+              "mcp__probe__echo",
+              "mcp__probe__fail"
+            ],
+            "instructions": {
+              "heading": "## probe",
+              "marker": "PROBE_INSTRUCTIONS_KAPPA"
+            }
+          }
+        },
+        "result": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": [],
+          "terminal_reason": "completed"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "mc-print-call-denied",
+      "argv": ["-p", "Call echo.", "--mcp-config", "mcp-config.json", "--model", "claude-opus-5-5", "--output-format", "json"],
+      "expect": {
+        "serverMethods": ["server/discover", "initialize", "notifications/initialized", "tools/list", "prompts/list", "resources/list"],
+        "providerRequests": 2,
+        "firstRequest": {
+          "request": 1,
+          "model": "claude-opus-5-5",
+          "systemChars": [74, 62, 7133],
+          "roles": ["user", "system"],
+          "reminder": {
+            "place": "messages[0].content[0].text",
+            "chars": 580
+          },
+          "user": {
+            "place": "messages[0].content[1]",
+            "content": [
+              {
+                "type": "text",
+                "text": "Call echo."
+              }
+            ]
+          },
+          "systemMessage": {
+            "place": "messages[1].content[0].text",
+            "chars": 9526,
+            "deferredTools": [
+              "CronCreate",
+              "CronDelete",
+              "CronList",
+              "EnterWorktree",
+              "ExitWorktree",
+              "ListMcpResourcesTool",
+              "Monitor",
+              "NotebookEdit",
+              "ReadMcpResourceDirTool",
+              "ReadMcpResourceTool",
+              "SendMessage",
+              "TaskStop",
+              "WebFetch",
+              "WebSearch",
+              "mcp__probe__echo",
+              "mcp__probe__fail"
+            ],
+            "instructions": {
+              "heading": "## probe",
+              "marker": "PROBE_INSTRUCTIONS_KAPPA"
+            }
+          }
+        },
+        "secondRequest": {
+          "request": 2,
+          "model": "claude-opus-5-5",
+          "systemChars": [74, 62, 7133],
+          "roles": ["user", "system", "assistant", "user"],
+          "reminder": {
+            "place": "messages[0].content[0].text",
+            "chars": 580
+          },
+          "systemMessage": {
+            "place": "messages[1].content",
+            "chars": 9526,
+            "deferredTools": [
+              "CronCreate",
+              "CronDelete",
+              "CronList",
+              "EnterWorktree",
+              "ExitWorktree",
+              "ListMcpResourcesTool",
+              "Monitor",
+              "NotebookEdit",
+              "ReadMcpResourceDirTool",
+              "ReadMcpResourceTool",
+              "SendMessage",
+              "TaskStop",
+              "WebFetch",
+              "WebSearch",
+              "mcp__probe__echo",
+              "mcp__probe__fail"
+            ],
+            "instructions": {
+              "heading": "## probe",
+              "marker": "PROBE_INSTRUCTIONS_KAPPA"
+            }
+          },
+          "toolUse": {
+            "type": "tool_use",
+            "id": "toolu_mc_cd_1",
+            "name": "mcp__probe__echo",
+            "input": {
+              "text": "one"
+            }
+          },
+          "toolResultPlace": "messages[3].content[0]"
+        },
+        "secondRequestToolResult": {
+          "sameAs": "fixtures/protocols/mcp-client-lifecycle-print.json $.cases[1].expect.secondRequestToolResult",
+          "tool_use_id": "toolu_mc_cd_1",
+          "content": "Claude requested permissions to use mcp__probe__echo, but you haven't granted it yet.",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        },
+        "peer": "As in fixtures/protocols/mcp-client-lifecycle-print.json $.cases[1].expect.peer, ending here after resources/list.",
+        "result": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 2,
+          "permission_denials": [
+            {
+              "tool_name": "mcp__probe__echo",
+              "tool_use_id": "toolu_mc_cd_1",
+              "tool_input": {
+                "text": "one"
+              }
+            }
+          ],
+          "terminal_reason": "completed"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "mc-print-call-allowed",
+      "argv": [
+        "-p",
+        "Call echo.",
+        "--mcp-config",
+        "mcp-config.json",
+        "--allowedTools",
+        "mcp__probe__echo",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ],
+      "expect": {
+        "serverMethods": [
+          "server/discover",
+          "initialize",
+          "notifications/initialized",
+          "tools/list",
+          "prompts/list",
+          "resources/list",
+          "tools/call"
+        ],
+        "peer": "As in fixtures/protocols/mcp-client-lifecycle-print.json $.cases[0].expect.peer with arguments and claudecode/toolUseId from secondRequest.toolUse, JSON-RPC id and progressToken 4, and the text below.",
+        "providerRequests": 2,
+        "firstRequest": {
+          "request": 1,
+          "model": "claude-opus-5-5",
+          "systemChars": [74, 62, 7135],
+          "roles": ["user", "system"],
+          "reminder": {
+            "place": "messages[0].content[0].text",
+            "chars": 580
+          },
+          "user": {
+            "place": "messages[0].content[1]",
+            "content": [
+              {
+                "type": "text",
+                "text": "Call echo."
+              }
+            ]
+          },
+          "systemMessage": {
+            "place": "messages[1].content[0].text",
+            "chars": 9527,
+            "deferredTools": [
+              "CronCreate",
+              "CronDelete",
+              "CronList",
+              "EnterWorktree",
+              "ExitWorktree",
+              "ListMcpResourcesTool",
+              "Monitor",
+              "NotebookEdit",
+              "ReadMcpResourceDirTool",
+              "ReadMcpResourceTool",
+              "SendMessage",
+              "TaskStop",
+              "WebFetch",
+              "WebSearch",
+              "mcp__probe__echo",
+              "mcp__probe__fail"
+            ],
+            "instructions": {
+              "heading": "## probe",
+              "marker": "PROBE_INSTRUCTIONS_KAPPA"
+            }
+          }
+        },
+        "secondRequest": {
+          "request": 2,
+          "model": "claude-opus-5-5",
+          "systemChars": [74, 62, 7135],
+          "roles": ["user", "system", "assistant", "user"],
+          "reminder": {
+            "place": "messages[0].content[0].text",
+            "chars": 580
+          },
+          "systemMessage": {
+            "place": "messages[1].content",
+            "chars": 9527,
+            "deferredTools": [
+              "CronCreate",
+              "CronDelete",
+              "CronList",
+              "EnterWorktree",
+              "ExitWorktree",
+              "ListMcpResourcesTool",
+              "Monitor",
+              "NotebookEdit",
+              "ReadMcpResourceDirTool",
+              "ReadMcpResourceTool",
+              "SendMessage",
+              "TaskStop",
+              "WebFetch",
+              "WebSearch",
+              "mcp__probe__echo",
+              "mcp__probe__fail"
+            ],
+            "instructions": {
+              "heading": "## probe",
+              "marker": "PROBE_INSTRUCTIONS_KAPPA"
+            }
+          },
+          "toolUse": {
+            "type": "tool_use",
+            "id": "toolu_mc_ca_1",
+            "name": "mcp__probe__echo",
+            "input": {
+              "text": "one"
+            }
+          },
+          "toolResultPlace": "messages[3].content[0]"
+        },
+        "secondRequestToolResult": {
+          "sameAs": "fixtures/protocols/mcp-client-lifecycle-print.json $.cases[0].expect.secondRequestToolResult",
+          "tool_use_id": "toolu_mc_ca_1",
+          "content": [
+            {
+              "type": "text",
+              "text": "ECHO:one"
+            }
+          ],
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        },
+        "result": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 2,
+          "permission_denials": [],
+          "terminal_reason": "completed"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "mc-print-call-error",
+      "argv": [
+        "-p",
+        "Call fail.",
+        "--mcp-config",
+        "mcp-config.json",
+        "--allowedTools",
+        "mcp__probe__fail",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ],
+      "expect": {
+        "serverMethods": [
+          "server/discover",
+          "initialize",
+          "notifications/initialized",
+          "tools/list",
+          "prompts/list",
+          "resources/list",
+          "tools/call"
+        ],
+        "peer": [
+          {
+            "dir": "in",
+            "line": "{\"method\":\"tools/call\",\"params\":{\"name\":\"fail\",\"arguments\":{},\"_meta\":{\"claudecode/toolUseId\":\"toolu_mc_ce_1\",\"progressToken\":4}},\"jsonrpc\":\"2.0\",\"id\":4}"
+          },
+          {
+            "dir": "out",
+            "line": "{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"FAIL_LAMBDA\"}],\"isError\":true}}"
+          }
+        ],
+        "providerRequests": 2,
+        "firstRequest": {
+          "request": 1,
+          "model": "claude-opus-5-5",
+          "systemChars": [74, 62, 7131],
+          "roles": ["user", "system"],
+          "reminder": {
+            "place": "messages[0].content[0].text",
+            "chars": 580
+          },
+          "user": {
+            "place": "messages[0].content[1]",
+            "content": [
+              {
+                "type": "text",
+                "text": "Call fail."
+              }
+            ]
+          },
+          "systemMessage": {
+            "place": "messages[1].content[0].text",
+            "chars": 9525,
+            "deferredTools": [
+              "CronCreate",
+              "CronDelete",
+              "CronList",
+              "EnterWorktree",
+              "ExitWorktree",
+              "ListMcpResourcesTool",
+              "Monitor",
+              "NotebookEdit",
+              "ReadMcpResourceDirTool",
+              "ReadMcpResourceTool",
+              "SendMessage",
+              "TaskStop",
+              "WebFetch",
+              "WebSearch",
+              "mcp__probe__echo",
+              "mcp__probe__fail"
+            ],
+            "instructions": {
+              "heading": "## probe",
+              "marker": "PROBE_INSTRUCTIONS_KAPPA"
+            }
+          }
+        },
+        "secondRequest": {
+          "request": 2,
+          "model": "claude-opus-5-5",
+          "systemChars": [74, 62, 7131],
+          "roles": ["user", "system", "assistant", "user"],
+          "reminder": {
+            "place": "messages[0].content[0].text",
+            "chars": 580
+          },
+          "systemMessage": {
+            "place": "messages[1].content",
+            "chars": 9525,
+            "deferredTools": [
+              "CronCreate",
+              "CronDelete",
+              "CronList",
+              "EnterWorktree",
+              "ExitWorktree",
+              "ListMcpResourcesTool",
+              "Monitor",
+              "NotebookEdit",
+              "ReadMcpResourceDirTool",
+              "ReadMcpResourceTool",
+              "SendMessage",
+              "TaskStop",
+              "WebFetch",
+              "WebSearch",
+              "mcp__probe__echo",
+              "mcp__probe__fail"
+            ],
+            "instructions": {
+              "heading": "## probe",
+              "marker": "PROBE_INSTRUCTIONS_KAPPA"
+            }
+          },
+          "toolUse": {
+            "type": "tool_use",
+            "id": "toolu_mc_ce_1",
+            "name": "mcp__probe__fail",
+            "input": {}
+          },
+          "toolResultPlace": "messages[3].content[0]"
+        },
+        "secondRequestToolResult": {
+          "type": "tool_result",
+          "content": {
+            "type": "string",
+            "chars": 396,
+            "startsWith": "FAIL_LAMBDA\n\n",
+            "schemaHint": {
+              "chars": 383,
+              "inputSchema": {
+                "type": "object",
+                "properties": {}
+              },
+              "contains": ["ToolSearch", "select:mcp__probe__fail"]
+            }
+          },
+          "is_error": true,
+          "tool_use_id": "toolu_mc_ce_1",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        },
+        "note": "The server returned result.isError true. The comparator appended a hint after FAIL_LAMBDA and a blank line. It says the prompt lacked the schema and gives the schema and a ToolSearch query. No ToolSearch call preceded fail.",
+        "result": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 2,
+          "permission_denials": [],
+          "terminal_reason": "completed"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "mc-project-file",
+      "projectMcpJson": {
+        "mcpServers": {
+          "probe": {
+            "command": "{python}",
+            "args": ["-I", "{root}\\mcp_probe.py", "{root}\\out\\mcp_probe.log"]
+          }
+        }
+      },
+      "argv": ["-p", "Hello.", "--model", "claude-opus-5-5", "--output-format", "json"],
+      "expect": {
+        "serverMethods": "Project startup as in fixtures/protocols/mcp-strict-and-project-servers-print.json $.cases[3].expect.started with probe in place of proj. Method order matches $.cases[0].expect.serverMethods.",
+        "providerRequests": 1,
+        "firstRequest": {
+          "request": 1,
+          "model": "claude-opus-5-5",
+          "systemChars": [74, 62, 7123],
+          "roles": ["user", "system"],
+          "reminder": {
+            "place": "messages[0].content[0].text",
+            "chars": 580
+          },
+          "user": {
+            "place": "messages[0].content[1]",
+            "content": [
+              {
+                "type": "text",
+                "text": "Hello."
+              }
+            ]
+          },
+          "systemMessage": {
+            "place": "messages[1].content[0].text",
+            "chars": 9521,
+            "deferredTools": [
+              "CronCreate",
+              "CronDelete",
+              "CronList",
+              "EnterWorktree",
+              "ExitWorktree",
+              "ListMcpResourcesTool",
+              "Monitor",
+              "NotebookEdit",
+              "ReadMcpResourceDirTool",
+              "ReadMcpResourceTool",
+              "SendMessage",
+              "TaskStop",
+              "WebFetch",
+              "WebSearch",
+              "mcp__probe__echo",
+              "mcp__probe__fail"
+            ],
+            "instructions": {
+              "heading": "## probe",
+              "marker": "PROBE_INSTRUCTIONS_KAPPA"
+            }
+          }
+        },
+        "result": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": [],
+          "terminal_reason": "completed"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "mc-fail-start",
+      "config": {
+        "mcpServers": {
+          "probe": {
+            "command": "{python}",
+            "args": ["-I", "{root}\\does_not_exist_probe.py", "{root}\\out\\mcp_probe.log"]
+          }
+        }
+      },
+      "argv": ["-p", "Hello.", "--mcp-config", "mcp-config.json", "--model", "claude-opus-5-5", "--output-format", "json"],
+      "expect": {
+        "serverMethods": [],
+        "peer": "No probe log was created.",
+        "providerRequests": 1,
+        "firstRequest": {
+          "request": 1,
+          "model": "claude-opus-5-5",
+          "systemChars": [74, 62, 7119],
+          "roles": ["user", "system"],
+          "reminder": {
+            "place": "messages[0].content[0].text",
+            "chars": 580
+          },
+          "user": {
+            "place": "messages[0].content[1]",
+            "content": [
+              {
+                "type": "text",
+                "text": "Hello."
+              }
+            ]
+          },
+          "systemMessage": {
+            "place": "messages[1].content[0].text",
+            "chars": 9855,
+            "deferredTools": [
+              "CronCreate",
+              "CronDelete",
+              "CronList",
+              "EnterWorktree",
+              "ExitWorktree",
+              "Monitor",
+              "NotebookEdit",
+              "SendMessage",
+              "TaskStop",
+              "WebFetch",
+              "WebSearch"
+            ],
+            "failure": {
+              "sameAs": "fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json $.cases[4].expect.request with the missing script on server probe.",
+              "headingChars": 145,
+              "notice": "probe (CONNECTION_CLOSED): \"Connection closed\"",
+              "followingParagraphChars": 396
+            }
+          }
+        },
+        "result": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "Done.",
+          "num_turns": 1,
+          "permission_denials": [],
+          "terminal_reason": "completed"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "rule": "With all three capabilities the client lists tools, prompts and resources with ids 1, 2 and 3. The allowed calls have id and progressToken 4. For project startup see fixtures/protocols/mcp-strict-and-project-servers-print.json $.expected.rule.",
+    "toolsOffered": [
+      "Agent",
+      "Bash",
+      "Edit",
+      "Glob",
+      "Grep",
+      "ListAgents",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "Skill",
+      "ToolSearch",
+      "Workflow",
+      "DeferredToolPlaceholder",
+      "Write"
+    ],
+    "toolsOfferedNote": "All print requests have these 14 definitions. Only the connected cases announce the two probe tools and three resource tools in the deferred list. The server instructions follow the probe heading in the same message.",
+    "tools": [
+      {
+        "name": "Agent",
+        "descriptionChars": 3225,
+        "input": {
+          "description": "string",
+          "prompt": "string",
+          "subagent_type": "string",
+          "model": "string",
+          "effort": "string",
+          "run_in_background": "boolean",
+          "isolation": "string"
+        },
+        "inputDescriptionChars": {
+          "description": 42,
+          "prompt": 33,
+          "subagent_type": 50,
+          "model": 358,
+          "effort": 341,
+          "run_in_background": 286,
+          "isolation": 221
+        }
+      },
+      {
+        "name": "Bash",
+        "descriptionChars": 2741,
+        "input": {
+          "command": "string",
+          "timeout": "number",
+          "description": "string",
+          "run_in_background": "boolean",
+          "dangerouslyDisableSandbox": "boolean"
+        },
+        "inputDescriptionChars": {
+          "command": 22,
+          "timeout": 70,
+          "description": 926,
+          "run_in_background": 181,
+          "dangerouslyDisableSandbox": 90
+        }
+      },
+      {
+        "name": "Edit",
+        "descriptionChars": 360,
+        "input": {
+          "file_path": "string",
+          "old_string": "string",
+          "new_string": "string",
+          "replace_all": "boolean"
+        },
+        "inputDescriptionChars": {
+          "file_path": 39,
+          "old_string": 19,
+          "new_string": 63,
+          "replace_all": 53
+        }
+      },
+      {
+        "name": "Glob",
+        "descriptionChars": 140,
+        "input": {
+          "pattern": "string",
+          "path": "string"
+        },
+        "inputDescriptionChars": {
+          "pattern": 39,
+          "path": 268
+        }
+      },
+      {
+        "name": "Grep",
+        "descriptionChars": 477,
+        "input": {
+          "pattern": "string",
+          "path": "string",
+          "glob": "string",
+          "output_mode": "string",
+          "-B": "number",
+          "-A": "number",
+          "-C": "number",
+          "context": "number",
+          "-n": "boolean",
+          "-i": "boolean",
+          "-o": "boolean",
+          "type": "string",
+          "head_limit": "number",
+          "offset": "number",
+          "multiline": "boolean"
+        },
+        "inputDescriptionChars": {
+          "pattern": 61,
+          "path": 80,
+          "glob": 76,
+          "output_mode": 246,
+          "-B": 102,
+          "-A": 101,
+          "-C": 18,
+          "context": 112,
+          "-n": 106,
+          "-i": 31,
+          "-o": 187,
+          "type": 125,
+          "head_limit": 303,
+          "offset": 140,
+          "multiline": 118
+        }
+      },
+      {
+        "name": "ListAgents",
+        "descriptionChars": 1433,
+        "input": {
+          "channel": "string",
+          "q": "string",
+          "cursor": "string"
+        },
+        "inputDescriptionChars": {
+          "channel": 41,
+          "q": 41,
+          "cursor": 96
+        }
+      },
+      {
+        "name": "Read",
+        "descriptionChars": 790,
+        "input": {
+          "file_path": "string",
+          "offset": "integer",
+          "limit": "integer",
+          "pages": "string",
+          "allow_large": "boolean"
+        },
+        "inputDescriptionChars": {
+          "file_path": 37,
+          "offset": 92,
+          "limit": 83,
+          "pages": 113,
+          "allow_large": 281
+        }
+      },
+      {
+        "name": "ReportFindings",
+        "descriptionChars": 574,
+        "input": {
+          "level": "string",
+          "findings": "array",
+          "findings[].file": "string",
+          "findings[].line": "integer",
+          "findings[].summary": "string",
+          "findings[].short_summary": "string",
+          "findings[].failure_scenario": "string",
+          "findings[].category": "string",
+          "findings[].severity": "string",
+          "findings[].verdict": "string",
+          "findings[].outcome": "string"
+        },
+        "inputDescriptionChars": {
+          "level": 30,
+          "findings": 60,
+          "findings[].file": 48,
+          "findings[].line": 37,
+          "findings[].summary": 23,
+          "findings[].short_summary": 96,
+          "findings[].failure_scenario": 42,
+          "findings[].category": 110,
+          "findings[].severity": 166,
+          "findings[].verdict": 57,
+          "findings[].outcome": 78
+        }
+      },
+      {
+        "name": "ScheduleWakeup",
+        "descriptionChars": 3396,
+        "input": {
+          "delaySeconds": "number",
+          "reason": "string",
+          "prompt": "string",
+          "stop": "boolean",
+          "noop": "boolean"
+        },
+        "inputDescriptionChars": {
+          "delaySeconds": 98,
+          "reason": 136,
+          "prompt": 355,
+          "stop": 154,
+          "noop": 307
+        }
+      },
+      {
+        "name": "Skill",
+        "descriptionChars": 1417,
+        "input": {
+          "skill": "string",
+          "args": "string"
+        },
+        "inputDescriptionChars": {
+          "skill": 71,
+          "args": 32
+        }
+      },
+      {
+        "name": "ToolSearch",
+        "descriptionChars": 952,
+        "input": {
+          "query": "string",
+          "max_results": "number"
+        },
+        "inputDescriptionChars": {
+          "query": 99,
+          "max_results": 48
+        }
+      },
+      {
+        "name": "Workflow",
+        "descriptionChars": 3496,
+        "input": {
+          "script": "string",
+          "name": "string",
+          "description": "string",
+          "title": "string",
+          "args": null,
+          "scriptPath": "string",
+          "resumeFromRunId": "string"
+        },
+        "inputDescriptionChars": {
+          "script": 207,
+          "name": 105,
+          "description": 68,
+          "title": 62,
+          "args": 280,
+          "scriptPath": 329,
+          "resumeFromRunId": 568
+        }
+      },
+      {
+        "name": "DeferredToolPlaceholder",
+        "descriptionChars": 83,
+        "input": {},
+        "inputDescriptionChars": {}
+      },
+      {
+        "name": "Write",
+        "descriptionChars": 240,
+        "input": {
+          "file_path": "string",
+          "content": "string"
+        },
+        "inputDescriptionChars": {
+          "file_path": 71,
+          "content": 32
+        }
+      }
+    ],
+    "toolsNote": "In tools order. descriptionChars measures tools[i].description. input gives input_schema.properties by name and JSON type, with null for an absent type. Nested names follow properties, [] follows items and * follows additionalProperties. inputDescriptionChars measures the corresponding description fields.",
+    "workspaceAfterExit": "Only the seeded config file in each workspace."
+  },
+  "identity": {
+    "settled": {
+      "clientInfo": "The name, title, version, description and websiteUrl in server/discover and initialize identify Claude Code and Anthropic (ADR 0037).",
+      "serverDiscover": "ADR 0037 covers the server/discover probe.",
+      "metaKey": "claudecode/toolUseId in tools/call names the comparator (ADR 0037).",
+      "permissionText": "Claude in the denial names the assistant (ADR 0025).",
+      "projectFile": ".mcp.json is the project file in ADR 0037.",
+      "profile": "CLAUDE_CONFIG_DIR and the comparator's .claude.json identify its profile (ADRs 0004 and 0037).",
+      "environment": "CLAUDE_CODE_* names refer to the comparator. ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL name the Provider (ADR 0004)."
+    },
+    "undecided": {
+      "failedServerNotice": "The failed connection notice uses the comparator's wording."
+    }
+  },
+  "normalizations": [
+    "{root} is the run directory, {ws} its ws subdirectory and {profile} its profile subdirectory, with backslashes. {python} is the absolute path of the Python executable.",
+    "{dummyKey} replaces the API key. {mockPort} and {proxyPort} replace the mock and dead proxy ports.",
+    "{productDescription} and {productUrl} replace clientInfo.description and clientInfo.websiteUrl as in fixtures/protocols/mcp-client-lifecycle-print.json.",
+    "{echoDescription} and {failDescription} stand for tools/list result.tools[0] and [1] descriptions. {helloDescription} and {nameDescription} stand for prompts/list result.prompts[0].description and its arguments[0].description. descriptionChars records their lengths.",
+    "Character counts are Unicode code points in the captured strings before path substitutions. Requests start at 1. Message, block and tool indices start at 0. System lengths follow system[].text in order. Counts describe this capture only.",
+    "In mc-print-call-error, content describes the captured string. schemaHint counts the text after the two line feeds. The result fields select stable stdout JSON values. Session and run identifiers, usage, cost and timing are omitted."
+  ],
+  "coverage": "One run per case, six runs total with no repeats. The five connected cases agreed on every startup message through resources/list. This adds the combined capabilities, instructions, JSON output, server isError and failed script cases to mcp-client-lifecycle-print.json and mcp-strict-and-project-servers-print.json. The effect of loading the schema first was not measured. Not covered here: HTTP or SSE servers and sign-in, server requests for sampling, elicitation or roots, list-changed notifications, reconnecting, timeouts, result size limits or images, --strict-mcp-config, other mcp add scopes, variables in .mcp.json, permission choice 2 or project approval choice 2."
+}

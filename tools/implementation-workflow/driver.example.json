@@ -1,0 +1,73 @@
+{
+  "repo": "D:/ryuzi-probes/orchestrator/work/run",
+  "run": "order-export",
+  "skillDir": "C:/Users/alfin/agent-plugins-main/plugins/dev/skills/implementation",
+  "launchers": {
+    "codex": [
+      "pwsh",
+      "-NoProfile",
+      "-File",
+      "D:/ryuzi-probes/orchestrator/run-worker2.ps1"
+    ],
+    "ryuzi": [
+      "pwsh",
+      "-NoProfile",
+      "-File",
+      "D:/ryuzi-probes/orchestrator/run-ryuzi-worker2.ps1"
+    ],
+    "claude": [
+      "pwsh",
+      "-NoProfile",
+      "-File",
+      "D:/ryuzi-probes/orchestrator/run-claude-worker.ps1"
+    ]
+  },
+  "worktrees": "D:/ryuzi-probes/wt",
+  "testRoots": "D:/ryuzi-probes/rt",
+  "targets": "D:/ryuzi-probes/orchestrator/run-target",
+  "buildSeed": "D:/ryuzi-probes/orchestrator/run-target/run",
+  "stock": "D:/ryuzi-probes/orchestrator/stock",
+  "reference": "D:/Documents/repo/reference/claude-code-2.1.337",
+  "testCommand": "pwsh -NoProfile -File D:/ryuzi-probes/orchestrator/tmp/run-ticket-test.ps1 -Level ticket -Base {base}",
+  "ryuziAccount": "replace-with-label",
+  "forbidden": {
+    "git": [
+      "D:\\Documents\\repo\\project\\ryuzi"
+    ],
+    "read": [
+      "~/.claude*",
+      "~/.codex",
+      "~/.ryuzi",
+      "D:\\ryuzi-smoke"
+    ]
+  },
+  "cap": 8,
+  "writers": 3,
+  "minutes": {
+    "implementer": 60,
+    "verifier": 60,
+    "decider": 15
+  },
+  "passes": {
+    "high": {
+      "implementer": {
+        "model": "claude-opus-5-5",
+        "effort": "high"
+      }
+    }
+  },
+  "rowByTicket": {
+    "01": "medium"
+  },
+  "top": [
+    "03"
+  ],
+  "ui": [
+    "04"
+  ],
+  "standards": "Follow AGENTS.md, CONTRIBUTING.md and GLOSSARY.md. Keep rustfmt and clippy -D warnings clean.",
+  "onlyTickets": [
+    "01",
+    "02"
+  ]
+}

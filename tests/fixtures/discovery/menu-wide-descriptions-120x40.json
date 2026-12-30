@@ -1,0 +1,238 @@
+{
+ "case": "menu-wide-descriptions-120x40",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "b185daf8-22d1-4e10-8edc-468b3fb983dd",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "fresh profile, home, app data, temporary and workspace directories for each run, all in one run directory under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH (System32, Windows, Wbem, WindowsPowerShell) without git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; NO_PROXY=127.0.0.1,localhost; HTTPS_PROXY and HTTP_PROXY at a refusing loopback logger on the node's assigned proxy port (measured: 127.0.0.1:19120), which answers every connection with 403; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok')",
+  "git egress guard in every launch, although git is not on PATH: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a stub that logs its arguments in the run directory and exits 255; the stub logged nothing in any run",
+  "seeded onboarding: before launch 1 the probe wrote the profile's .claude.json (hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters in customApiKeyResponses.approved, and hasTrustDialogAccepted true for every workspace folder, keyed by the path with forward slashes) and settings.json ({\"theme\": \"auto\"}). No onboarding screen or trust dialog was shown",
+  "launch 1 of every run is the seeded profile's first start: the composer, 8 s idle, then Ctrl+C twice. In it the comparator tried the official plugin marketplace through the proxy (CONNECT downloads.claude.ai:443); git is not on PATH, so the fail reason recorded is git_unavailable, which the logger refused, and recorded the attempt in .claude.json with a retry time. The measured launches are relaunches into that profile within that time (fixtures/discovery/warmup-marketplace-record-120x40.json gives the precondition)",
+  "API key profile without a claude.ai account; default model and effort; ANTHROPIC_API_KEY held a dummy key beginning 'sk-ant-api03-', sent as x-api-key with no Authorization header; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset",
+  "keys are win32-input-mode records; typed text is sent in one write unless a step's input says otherwise",
+  "a probe watcher polled the profile's top level, sessions/ and backups/ and the temporary directory's claude/ tree about once a millisecond in every launch (as in evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc); a load monitor sampled CPU use, and other probe nodes ran on the machine at the same time",
+  "the mock answers every request with a streamed 'ok'",
+  "the terminal is 120x40 from launch 1 on; the default (fullscreen) renderer",
+  "the workspace is not a git repository and holds README.md, notes.txt, alpha.txt, alpine/one.txt and docs/guide.md, the files of fixtures/discovery/mention-keys-120x40.json",
+  "before launch 1 the probe wrote the user commands listed under 'contributions' into the profile; nothing else was contributed"
+ ],
+ "size": {"columns": 120, "rows": 40},
+ "argv": [],
+ "stdinUtf8": null,
+ "contributions": {
+  "profile": {
+   "commands/wide-cjk.md": "---\ndescription: 漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ\n---\nSay wide.\n",
+   "commands/wide-odd.md": "---\ndescription: x漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢\n---\nSay wide.\n",
+   "commands/wide-emoji.md": "---\ndescription: Emoji 👍 row ✨ Emoji 👍 row ✨ Emoji 👍 row ✨ Emoji 👍 row ✨ Emoji 👍 row ✨ Emoji 👍 row ✨ Emoji 👍 row ✨ Emoji 👍 row ✨ Emoji 👍 row ✨ Emoji 👍 row ✨ Emoji 👍 row ✨ Emoji 👍 row ✨ Emoji 👍 row ✨ Emoji 👍 row ✨ \n---\nSay wide.\n",
+   "commands/wide-zwj.md": "---\ndescription: Family 👨‍👩‍👧 flag 🇯🇵 tone 👍🏽 Family 👨‍👩‍👧 flag 🇯🇵 tone 👍🏽 Family 👨‍👩‍👧 flag 🇯🇵 tone 👍🏽 Family 👨‍👩‍👧 flag 🇯🇵 tone 👍🏽 Family 👨‍👩‍👧 flag 🇯🇵 tone 👍🏽 Family 👨‍👩‍👧 flag 🇯🇵 tone 👍🏽 Family 👨‍👩‍👧 flag 🇯🇵 tone 👍🏽 Family 👨‍👩‍👧 flag 🇯🇵 tone 👍🏽 \n---\nSay wide.\n",
+   "commands/wide-short.md": "---\ndescription: 短い説明 👍\n---\nSay wide.\n"
+  }
+ },
+ "summary": "user commands whose descriptions hold CJK characters, emoji, a ZWJ sequence, a flag and a skin-tone modifier, in the menu: whether the description is cut by cells or by characters",
+ "observed": {
+  "cut": "descriptions start at column 32 and each row holds at most 86 cells (32 to 117); the menu cuts by cells, not by characters: a CJK character takes two cells and is never split",
+  "cjk": "'漢字かなカナ' repeated (no spaces): the first row holds 43 characters (86 cells); the second holds 42 and '…' (85 cells), since one more character and '…' would not fit",
+  "odd": "'x' and a hundred '漢': the first row holds 'x' and 42 '漢' (85 cells), the next '漢' would end past cell 117; the second row holds 42 '漢' and '…'",
+  "emoji": "'Emoji 👍 row ✨ ' repeated: 👍 and ✨ each take two cells; the first row breaks at the last space that fits, and the second ends with '…' on cell 117",
+  "short": "'短い説明 👍' fits on one row, followed by ' (user)'",
+  "walk": "'/wide-' lists /wide-cjk, /wide-odd, /wide-zwj, /wide-emoji and /wide-short, each long one on two rows; Down moves through them as through other two-row entries, and the fifth Down returns to /wide-cjk",
+  "zwjNotMeasured": "the /wide-zwj rows (a family ZWJ sequence, a flag and a thumbs-up with a skin tone) are given as the inbox console host drew them: it keeps only the first code point of each such sequence ('👨', '🇯', '👍'), in its screen and in the raw output it sends (raw.vt), so they do not show what the comparator wrote or how it measured those sequences"
+ },
+ "staticReading": "chunk-1tzdr64q.js, the suggestion list: an entry takes two rows when its description, measured in terminal cells by se (imported from chunk-vwghavpk.js), is wider than the space after the name column (Tn). The first row is the description cut at that many cells by C2 (chunk-sgwgm3b0.js), then back to its last space when the cut falls inside a word (kt); the rest is cut to the same width with '…' (Ft, chunk-sgwgm3b0.js).",
+ "launches": [
+  {
+   "name": "launch 2: each '/wide-…', then '/wide-' and Down five times",
+   "startRows": {
+    "rowRange": [0, 39],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "36": "{ruleFullWidth}",
+    "37": "❯",
+    "38": "{ruleFullWidth}",
+    "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 37, "column": 2},
+   "steps": [
+    {
+     "label": "w-wide-cjk",
+     "input": {"text": "/wide-cjk", "readAfterMs": 1000},
+     "draft": "/wide-cjk",
+     "selected": "/wide-cjk",
+     "rowsChanged": {
+      "34": "  ❯ /wide-cjk                   漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢",
+      "35": "                                字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢…",
+      "37": "❯ /wide-cjk"
+     },
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "w-wide-odd",
+     "input": {"text": "/wide-odd", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/wide-odd",
+     "selected": "/wide-odd",
+     "rowsChanged": {
+      "34": "  ❯ /wide-odd                   x漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢",
+      "35": "                                漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢…",
+      "37": "❯ /wide-odd"
+     },
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "w-wide-emoji",
+     "input": {"text": "/wide-emoji", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/wide-emoji",
+     "selected": "/wide-emoji",
+     "rowsChanged": {
+      "34": "  ❯ /wide-emoji                 Emoji 👍 row ✨ Emoji 👍 row ✨ Emoji 👍 row ✨ Emoji 👍 row ✨ Emoji 👍 row ✨ Emoji",
+      "35": "                                👍 row ✨ Emoji 👍 row ✨ Emoji 👍 row ✨ Emoji 👍 row ✨ Emoji 👍 row ✨ Emoji 👍 ro…",
+      "37": "❯ /wide-emoji"
+     },
+     "drawnCursor": {"row": 37, "column": 13}
+    },
+    {
+     "label": "w-wide-zwj",
+     "input": {"text": "/wide-zwj", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/wide-zwj",
+     "selected": "/wide-zwj",
+     "rowsChanged": {
+      "32": "  ❯ /wide-zwj                   Family 👨 flag 🇯 tone 👍 Family 👨 flag 🇯 tone 👍 Family 👨 flag 🇯 tone 👍 Family",
+      "33": "                                👨 flag 🇯 tone 👍 Family 👨 flag 🇯 tone 👍 Family 👨 flag 🇯 tone 👍 Family 👨 flag…",
+      "34": "    /wide-cjk                   漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢",
+      "35": "                                字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢…",
+      "37": "❯ /wide-zwj"
+     },
+     "drawnCursor": {"row": 37, "column": 11}
+    },
+    {
+     "label": "w-wide-short",
+     "input": {"text": "/wide-short", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/wide-short",
+     "selected": "/wide-short",
+     "rowsChanged": {
+      "32": "",
+      "33": "",
+      "34": "",
+      "35": "  ❯ /wide-short                 短い説明 👍 (user)",
+      "37": "❯ /wide-short"
+     },
+     "drawnCursor": {"row": 37, "column": 13}
+    },
+    {
+     "label": "w-all",
+     "input": {"text": "/wide-", "afterDraft": "", "readAfterMs": 1000},
+     "draft": "/wide-",
+     "selected": "/wide-cjk",
+     "rowsChanged": {
+      "32": "  ❯ /wide-cjk                   漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢",
+      "33": "                                字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢…",
+      "34": "    /wide-odd                   x漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢",
+      "35": "                                漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢…",
+      "37": "❯ /wide-"
+     },
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "w-d1",
+     "input": {"keys": ["Down"]},
+     "draft": "/wide-",
+     "selected": "/wide-odd",
+     "rowsChanged": {
+      "32": "    /wide-cjk                   漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢",
+      "34": "  ❯ /wide-odd                   x漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢"
+     },
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "w-d2",
+     "input": {"keys": ["Down"]},
+     "draft": "/wide-",
+     "selected": "/wide-zwj",
+     "rowsChanged": {
+      "32": "    /wide-odd                   x漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢",
+      "33": "                                漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢…",
+      "34": "  ❯ /wide-zwj                   Family 👨 flag 🇯 tone 👍 Family 👨 flag 🇯 tone 👍 Family 👨 flag 🇯 tone 👍 Family",
+      "35": "                                👨 flag 🇯 tone 👍 Family 👨 flag 🇯 tone 👍 Family 👨 flag 🇯 tone 👍 Family 👨 flag…"
+     },
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "w-d3",
+     "input": {"keys": ["Down"]},
+     "draft": "/wide-",
+     "selected": "/wide-emoji",
+     "rowsChanged": {
+      "31": "    /wide-zwj                   Family 👨 flag 🇯 tone 👍 Family 👨 flag 🇯 tone 👍 Family 👨 flag 🇯 tone 👍 Family",
+      "32": "                                👨 flag 🇯 tone 👍 Family 👨 flag 🇯 tone 👍 Family 👨 flag 🇯 tone 👍 Family 👨 flag…",
+      "33": "  ❯ /wide-emoji                 Emoji 👍 row ✨ Emoji 👍 row ✨ Emoji 👍 row ✨ Emoji 👍 row ✨ Emoji 👍 row ✨ Emoji",
+      "34": "                                👍 row ✨ Emoji 👍 row ✨ Emoji 👍 row ✨ Emoji 👍 row ✨ Emoji 👍 row ✨ Emoji 👍 ro…",
+      "35": "    /wide-short                 短い説明 👍 (user)"
+     },
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "w-d4",
+     "input": {"keys": ["Down"]},
+     "draft": "/wide-",
+     "selected": "/wide-short",
+     "rowsChanged": {
+      "33": "    /wide-emoji                 Emoji 👍 row ✨ Emoji 👍 row ✨ Emoji 👍 row ✨ Emoji 👍 row ✨ Emoji 👍 row ✨ Emoji",
+      "35": "  ❯ /wide-short                 短い説明 👍 (user)"
+     },
+     "drawnCursor": {"row": 37, "column": 8}
+    },
+    {
+     "label": "w-d5",
+     "input": {"keys": ["Down"]},
+     "draft": "/wide-",
+     "selected": "/wide-cjk",
+     "rowsChanged": {
+      "31": "",
+      "32": "  ❯ /wide-cjk                   漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢",
+      "33": "                                字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢字かなカナ漢…",
+      "34": "    /wide-odd                   x漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢",
+      "35": "                                漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢…"
+     },
+     "drawnCursor": {"row": 37, "column": 8}
+    }
+   ],
+   "files": {},
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": null,
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  }
+ ],
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/slash-menu-120x40.json: in built-in descriptions {productName} stands for the product name, {assistantName} for the assistant's name, {activeModelLabel} for the active model's label and {instructionsFile} for the instructions file's name (ADR 0001); in this fixture every occurrence of the assistant's name in a description is {assistantName}, as in fixtures/discovery/menu-and-mention-list-40x20.json, and 'Anthropic' is recorded as shown. {productName[0:k]}… is the product name cut after k characters with '…'. {bundledSkillDescription '/name' line k} stands for the k-th row of a bundled skill's description and ' cut' marks a row that ends with '…'; that text is not copied. {ruleFullWidth} is a rule of '─' across the whole width. {workspace} is the launch folder and {runDir} the run directory, both with backslashes; {workspace[0:n]}… is the launch folder cut after n characters with '…', as in fixtures/terminal/classic-header-path.json. {logo}, {version}, {activeModelLabel} and {billingLabel} in header rows follow fixtures/terminal/relaunch-trusted-workspace.json.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), as in fixtures/terminal/composer-editing-120x40.json; prompt echoes in the transcript use an ordinary space. drawnCursor is the single inverse cell the comparator draws as its cursor.",
+  "Step inputs: text is typed in one write at the cursor; with charGapMs it is sent as one write per character, charGapMs ms apart. writes lists separate writes of typed text: the first, then each afterMs ms after the previous one was written, without waiting for output in between. paste is pasted text, sent in one write between ESC [200~ and ESC [201~ (the comparator had turned bracketed paste on). keys are sent in order, gapMs apart when given; repeat n sends the key n times, one press at a time once the screen has settled (200 ms of quiet). A reading is taken readAfterMs (500 when not given) after the output that followed the input settled: 400 ms of quiet, or 1500 ms for an Enter that submits. An input {} is a reading with no other input, readAfterMs after the previous reading.",
+  "afterDraft \"\" means the driver first deleted the previous draft with Backspace presses (at least two more than its length) and checked that the composer was empty in both runs before typing; clearDraft marks a reading after such a deletion with no other input.",
+  "startRows gives the whole screen at the composer before the launch's first step, with startDrawnCursor. Each step's rowsChanged lists the rows of the whole screen that differ from the previous reading (from startRows for the first step), after the substitutions; '' marks a row that became blank, and unlisted rows are unchanged. rowsChangedAfterEachPress does the same after each press of a repeat.",
+  "The effort notice, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json; the effort notice row is listed only when a list row or notice holds it, and footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch added, modified or removed, read from the step snapshots and the watcher; timedTemp lists the file-watch probe claude/fswatch-probe-{hex12}/ and its file probe. Both are timed effects, observed but not compared (ADR 0015); sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid}, {hash} and {hex12} and gives the order of the writes.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
+  "proxyEvents lists the connections the refusing logger received during the launch; empty means none. They depend on launch 1 having recorded the marketplace attempt (conditions).",
+  "historyAfterLaunch gives the display field of every line of the profile's history.jsonl after the launch, oldest first, read from the copies conpty-capture keeps; null means the file did not exist.",
+  "A step's draft and selected are read from its rows: draft is the text after the composer's prompt on its first row (null when no composer is drawn), including an argument hint drawn after the typed text (the drawn cursor marks where the typed text ends), selected the label of the list entry drawn with '  ❯ ' (null when none).",
+  "In this fixture the identity placeholders are used in every row, not only in menu rows: the product name is {productName}, the assistant's name {assistantName} and the active model's label {activeModelLabel}.",
+  "Rows are text: a CJK character, '👍' or '✨' is one character in a row and takes two cells on the screen (the host's wideCells list them), so cell positions in 'observed' count it twice."
+ ],
+ "coverage": "Two runs, each in its own fresh run directory (wide120-1 and wide120-2 of this evidence), agreed on every listed row, drawn cursor, history line, exit status, file change, mock request and proxy event of every listed launch after the normalizations."
+}

@@ -1,0 +1,206 @@
+{
+  "case": "clear-and-export-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "21d76a21-8107-424e-975e-250d78b5b560",
+  "relatedEvidence": {
+    "exportResultOneLine": "8e1f5cd3-6f23-480b-b960-f4aecc2c7550: the third independent check of this fixture, at commit cc5f0e3. Its run c5 used a 39-character workspace path, and the first export's result stayed one line in sub/conv.md (exportFiles.exportResultWrap). Read again in wave 6 without a new probe",
+    "exportResultTwoLines": "bb2b91f6-b1b0-44be-a6ac-3b323387bb30 (57 characters) and e4127bd2-4a05-43d0-aab9-8b72847802b7 (50 and 52 characters), the first and second independent checks; with the runs of this fixture's evidenceId, remeasure and timedEffects (49, 49 and 47 characters) they show the two-line form"
+  },
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the conditions of resume-picker-and-continue-120x40.json: fresh seeded profile, trusted empty workspace ws-a, loopback mock answering claude-opus-5-5 with 'Alpha reply.' then 'Bravo reply.' and any other request with 'Mock title.'",
+    "two launches in one profile: launch 1 with no arguments, launch 2 with --continue",
+    "keys are sent only after the screen named in each step has been drawn"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "/export <file> writes a plain-text rendering of the visible transcript to a new file resolved against the working directory, adding '.txt' when the name has no extension and creating missing parent folders; it refuses to replace an existing file. /clear empties the transcript and starts a new session: the next prompt gets a new session ID and file, the old file is kept, and --continue later opens the new session",
+  "launches": [
+    {
+      "n": 1,
+      "label": "clear-export",
+      "workingDirectory": "ws-a",
+      "argv": [],
+      "steps": [
+        {
+          "input": { "text": "Alpha topic.", "keys": ["Enter"], "waitFor": "Alpha reply." },
+          "rows": {
+            "1": "{logo} {productName} v{version}",
+            "2": "{logo} {activeModelLabel} · {billingLabel}",
+            "3": "{logo} ~\\ws-a",
+            "5-8": "the auto-mode notice of login-menu-cancel-120x40.json",
+            "10": "❯ Alpha topic.",
+            "12": "● Alpha reply.",
+            "14": "✻ {verb} for 0s · done {clock}"
+          },
+          "requests": ["claude-haiku-5-5 session-title request (as resume-picker-and-continue-120x40.json launch 1)", "claude-opus-5-5 with header S1: [user: reminder, 'Alpha topic.'], [system]"]
+        },
+        {
+          "input": { "text": "/export conv", "keys": ["Enter"] },
+          "rows": { "16": "❯ /export conv", "17": "  ⎿  Conversation exported to {workspace}\\conv.txt" },
+          "note": "on screen the result is one row: the line is the workspace path's length plus 39 cells, which fitted the 120 columns in every run of this fixture and of the three independent checks (78 to 96 cells, for workspace paths of 39 to 57 characters). Step 4's line is 3 cells longer (81 to 99 cells). A path long enough to pass 120 cells (more than 81 characters here, more than 78 in step 4) was not measured. The export file wraps the same line at 80 cells instead (exportFiles.exportResultWrap)",
+          "files": "ws-a/conv.txt added",
+          "requests": 0
+        },
+        {
+          "input": { "text": "/export conv.txt", "keys": ["Enter"] },
+          "rows": { "19": "❯ /export conv.txt", "20": "  ⎿  Couldn't export conversation: the file already exists · run /export to overwrite it" },
+          "files": "none; conv.txt keeps the first export",
+          "requests": 0
+        },
+        {
+          "input": { "text": "/export sub/conv.md", "keys": ["Enter"] },
+          "rows": { "22": "❯ /export sub/conv.md", "23": "  ⎿  Conversation exported to {workspace}\\sub\\conv.md" },
+          "files": "ws-a/sub/ and ws-a/sub/conv.md added; the name keeps its own extension and the separator is shown as '\\'",
+          "requests": 0
+        },
+        {
+          "input": { "text": "/clear", "keys": ["Enter"] },
+          "rows": {
+            "1": "{logo} {productName} v{version}",
+            "2": "{logo} {activeModelLabel} · {billingLabel}",
+            "3": "{logo} ~\\ws-a",
+            "5-8": "the auto-mode notice, still shown",
+            "10": "❯ /clear",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}"
+          },
+          "timedRows": {
+            "35": "'{padTo118}◐ medium · /effort' before the effort notice expires; blank after it",
+            "39": "'  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents' before the suffix expires; '  ⏵⏵ auto mode on (shift+tab to cycle)' after it"
+          },
+          "note": "the turn and the three /export rows are gone; no result row follows '/clear'. Rows 35 and 39 follow timedEffects: /clear neither restarts nor ends their timers, which expire 10 s after the composer's first frame (compared within the 9.5 to 10.5 s tolerance). In the four runs of this step's scenario (evidenceId and remeasure) the /clear Enter came 12751 to 13235 ms after the first frame, after the expiry; in the two timedEffects runs it came 3358 and 3440 ms after it, and the frame drawn after it still showed the effort notice and the suffix",
+          "requests": 0
+        },
+        {
+          "input": { "text": "Bravo topic.", "keys": ["Enter"], "waitFor": "Bravo reply." },
+          "rows": { "10": "❯ /clear", "12": "❯ Bravo topic.", "14": "● Bravo reply.", "16": "✻ {verb} for 0s · done {clock}" },
+          "requests": [
+            "claude-haiku-5-5 session-title request for 'Bravo topic.' under header S2",
+            "claude-opus-5-5 with header S2, a new session ID: [user: reminder, local-command caveat, '<command-name>/clear</command-name>' with empty args, an empty '<local-command-stdout>', 'Bravo topic.'], [system]. Nothing of S1's turn or exports is sent"
+          ]
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0,
+          "mainScreenAfterExit": { "1": "Resume this session with:", "2": "{command} --resume {S2}" }
+        }
+      ],
+      "files": {
+        "workspace": ["conv.txt", "sub/", "sub/conv.md"],
+        "profile": [
+          "history.jsonl added: 'Alpha topic.', '/export conv', '/export conv.txt', '/export sub/conv.md' and '/clear', all with sessionId S1, then 'Bravo topic.' with S2",
+          "projects/{keyA}/S1.jsonl (41 records) kept after /clear. Each /export adds a file-history-snapshot and three user records: a local-command caveat (isMeta true), the command name and arguments, and '<local-command-stdout>' holding the result line, the absolute path included",
+          "projects/{keyA}/S2.jsonl (32 records). Its chain starts with the /clear caveat user record (parentUuid null, isMeta true), then the /clear command record, a system local_command record (isMeta false) holding an empty '<local-command-stdout>', then the 'Bravo topic.' turn. The caveat user records are the only records with isMeta true in S1 and S2",
+          "projects/{keyA}/memory/", "sessions/ (empty)", ".claude.json modified"
+        ]
+      },
+      "exportFiles": {
+        "encoding": "UTF-8 without BOM, LF line ends, no CR, no LF after the last line",
+        "conv.txt": [
+          "{logo} {productName} v{version}",
+          "{logo} {activeModelLabel} · {billingLabel}",
+          "{logo} ~\\ws-a",
+          "",
+          "",
+          "❯ Alpha topic.",
+          "",
+          "● Alpha reply.",
+          "",
+          "✻ {verb} for 0s · done {clock}"
+        ],
+        "sub/conv.md": "the lines of conv.txt, then '', '❯ /export conv', the first export's result in the form that exportResultWrap selects, then '', '❯ /export conv.txt', \"  ⎿ \\u00a0Couldn't export conversation: the file already exists · run /export to\", '     overwrite it'. Same encoding; no Markdown formatting despite the .md name. The refusal holds no path and takes these two lines in every run",
+        "exportResultWrap": {
+          "rule": "the export is rendered 80 columns wide. The first export's result line (oneLine) is the workspace path's length plus 39 cells. It stays one line when it fits in 80 cells, which with this file name means a workspace path of at most 41 characters. Otherwise it breaks at the space before the path, and the path goes on a second line indented by five spaces (twoLines)",
+          "oneLine": ["  ⎿  Conversation exported to {workspace}\\conv.txt"],
+          "twoLines": ["  ⎿  Conversation exported to", "     {workspace}\\conv.txt"],
+          "observed": "one line of 78 cells with a 39-character workspace path (run c5 of relatedEvidence.exportResultOneLine). Two lines with 47 characters (both clearfast runs of timedEffects), 49 (both clearexport runs of evidenceId and of the remeasure), 50 and 52 (the clearfast and clearexport runs of e4127bd2-4a05-43d0-aab9-8b72847802b7) and 57 (bb2b91f6-b1b0-44be-a6ac-3b323387bb30). The first of the two lines ends at 'to' with no trailing space",
+          "boundary": "not measured for workspace paths of 40 to 45 characters. The 80-column width is read from the bundle (the export renderer's default width). The runs bound the limit between 78 cells, a line that fitted, and 84 cells: the refusal line broke before a word that would have ended at cell 85",
+          "notMeasured": "a workspace path longer than the 75 cells of the continuation line"
+        },
+        "rendering": "the transcript as drawn, with the header and its logo cells, but without the auto-mode notice and without the composer or footer. Lines are wrapped at or before column 80 although the terminal is 120 columns wide; continuation lines of a result are indented by five spaces. The export does not include the export command it was made by"
+      }
+    },
+    {
+      "n": 2,
+      "label": "relaunch-continue",
+      "workingDirectory": "ws-a",
+      "argv": ["--continue"],
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "rows": {
+            "1": "{logo} {productName} v{version}",
+            "2": "{logo} {activeModelLabel} · {billingLabel}",
+            "3": "{logo} ~\\ws-a",
+            "6": "❯ /clear",
+            "8": "❯ Bravo topic.",
+            "10": "● Bravo reply.",
+            "12": "✻ {verb} for 0s · done {clock}",
+            "35": "{padTo118}◐ medium · /effort",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+          },
+          "note": "--continue opens S2, the session started by /clear; the '/clear' row is part of its transcript. Rows 35 and 39 follow the timed effects of relaunch-trusted-workspace.json"
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0,
+          "mainScreenAfterExit": { "1": "Resume this session with:", "2": "{command} --resume {S2}" }
+        }
+      ],
+      "requests": 0,
+      "files": "S2.jsonl gains 4 records (cost-state, permission-mode, api-request-route, cost-state); S1.jsonl unchanged; .claude.json modified"
+    }
+  ],
+  "negativePath": "/export onto an existing file is refused with the 'already exists' line and leaves the file unchanged (step 3)",
+  "staticReading": "Read from the bundle and not measured: the refusal names a way to overwrite ('run /export to overwrite it'); /export without an argument opens a dialog instead of writing; /export resolves a relative name against the working directory and writes with create-only semantics",
+  "decisions": "ADR 0027 (docs/adr/0027-record-fork-ancestry-as-the-comparator-does.md, D25), which extends ADR 0013 (docs/adr/0013-command-records-are-not-turns.md, D11), settles the sending of this fixture's command records. The comparator stores each /export's caveat, command and result line, the absolute path included, as user records, and sends the /clear caveat, command and empty output in the new session's first request (step 6). Whether a later request of the same session carries the /export records was not observed, because /clear came between them. Ryuzi shows these rows in the transcript, stores them as command records (non-turn events) and never sends them to the Provider: a deliberate difference. Its step 6 request holds the new prompt and its context without the /clear records, and no request carries /export records",
+  "normalizations": [
+    "Placeholders as in resume-picker-and-continue-120x40.json. {workspace} is the absolute path of ws-a with '\\' separators. S1, S2 and {keyA} are per run.",
+    "As in resume-picker-and-continue-120x40.json, the composer prompt is ❯ followed by a no-break space (U+00A0), and the '⎿' result rows put a space and a no-break space after '⎿', on screen and in the export files. Transcript rows use an ordinary space after ❯, ● and ✻.",
+    "The first export's result line in sub/conv.md takes the form that the workspace path's length selects (exportFiles.exportResultWrap); compare it with that form.",
+    "The logo cells in the screen header and in the export files are the comparator's art and are not recorded; compare only that the header lines are present.",
+    "The animated logo cells, the hidden cursor position and byte sequences are not compared. transientFiles and .claude.json backups are observed, not compared (ADR 0015).",
+    "Rows 35 and 39 are timed in both launches: timedEffects below for launch 1, fixtures/terminal/relaunch-trusted-workspace.json timedEffects for launch 2. Compare each with the form that the time since that launch's composer first frame selects, within the stated tolerance; a fixed value given for them (launch 2) is the form before the expiry. The suffix of row 39 is also hidden while the draft holds text."
+  ],
+  "timedEffects": {
+    "evidenceId": "26a23e64-d0ca-4fcc-8312-19c082045acc",
+    "conditions": [
+      "launch 1 of two further runs (clearfast/run-1 and run-2 of evidenceId) under this fixture's conditions: the same prompt, the three /export commands and /clear, each typed once the previous result was drawn instead of after a 1.5 to 2.5 s wait, then a snapshot every 100 ms for 8 s, then the 'Bravo topic.' turn and Ctrl+C twice",
+      "times are milliseconds from the arrival of the output chunk that holds the composer's first frame (the first chunk with 'auto mode on'); an expiry seen between two snapshots is written (from, to]"
+    ],
+    "effortNotice": {
+      "row": 35,
+      "text": "{padTo118}◐ medium · /effort",
+      "onset": "shown in the snapshot taken when the composer was first matched, 71 to 88 ms after the first frame in all six runs of launch 1 (the two clearfast runs, and the four runs of the step list: clearexport/run-1 and run-2 of the fixture's evidenceId and of this one)",
+      "expiry": "still shown in the frame drawn after /clear, whose Enter came 3440 and 3358 ms after the first frame (snapshots 3824 and 3742 ms after it); erased within (9911, 10019] and (9923, 10031]. Row 35 then stayed blank through the 'Bravo topic.' turn until Ctrl+C"
+    },
+    "agentsSuffix": {
+      "row": 39,
+      "text": "' · ← for agents' after '  ⏵⏵ auto mode on (shift+tab to cycle)'",
+      "onset": "shown in the same first snapshot; hidden while the draft holds text and shown again when it is empty",
+      "expiry": "still shown in the frame drawn after /clear; erased in the same snapshot interval as the effort notice, (9911, 10019] and (9923, 10031], leaving '  ⏵⏵ auto mode on (shift+tab to cycle)' until Ctrl+C"
+    },
+    "stepListRuns": "in the four runs of the step list, whose /clear Enter came 12751 to 13235 ms after the first frame, the effort notice was last seen 9806 to 9874 ms after the first frame and was gone in the next snapshot, 10379 to 10401 ms after it; the suffix was absent from the first snapshot with an empty draft after that, 10395 to 10860 ms after the first frame",
+    "tolerance": "expiry between 9.5 and 10.5 s after the first frame, as in fixtures/terminal/first-run-120x40.json",
+    "staticReading": "as in fixtures/terminal/first-run-120x40.json timedEffects"
+  },
+  "timing": "observed, not compared (evidenceId): launch 1 exited 20265 to 20618 ms and launch 2 3586 to 3617 ms after launch",
+  "remeasure": {
+    "evidenceId": "26a23e64-d0ca-4fcc-8312-19c082045acc",
+    "reason": "an independent check found row 39 of the /clear step given as a fixed value although it is timed (its /clear came before the expiry and showed the suffix and the effort notice), and S2's local_command record described as isMeta",
+    "conditions": [
+      "the step list of this fixture run twice more (clearexport/run-1 and run-2 of this evidence) with the same scenario and conditions, and the two clearfast runs of timedEffects; each run in a fresh profile, home, app data and temporary directory under another probe root, with the same checks of the probe root's ancestors, the proxy port and Credential Manager target names (none added or removed)"
+    ],
+    "result": "the two clearexport runs agreed with each other and with clearexport/run-1 and run-2 of evidenceId on every step's rows after the normalizations, buffer, modes, title, exit code, requests, record sequences, the export files after normalization (same lines, UTF-8 without BOM, LF, no final LF) and file changes, apart from the animated logo cells, the hidden cursor position, the timed row 35 while '/export sub/conv.md' was typed, and the absolute workspace path in the records. In all six runs of launch 1 every system record (local_command and turn_duration) had isMeta false, and the only records with isMeta true were the local-command caveat user records (three in S1, one in S2)",
+    "timing": "observed, not compared: launch 1 exited 20153 and 20661 ms after launch, launch 2 3565 and 3547 ms; the clearfast launches 16956 and 16812 ms"
+  },
+  "coverage": "Two runs in separate fresh profiles (clearexport/run-1 and run-2 of evidenceId) agreed on every step's rows after the normalizations, buffer, modes, title, exit code, requests, record sequences and file changes, except the animated logo cells, the hidden cursor position, the timed row 35 in one step, and export files one byte shorter in run 2 (the completion verb differs). Two more runs (remeasure) agreed with them, and two runs with shorter waits (timedEffects) show the /clear step before the expiry of rows 35 and 39. The export files of all six runs, and of the three independent checks (relatedEvidence), follow exportFiles.exportResultWrap; wave 6 restated that rule from them without a new probe. Not measured: /export without an argument and its dialog, overwriting through that dialog, an absolute or '..' path, a name whose parent cannot be created, /clear with a conversation in progress, and Windows Terminal itself."
+}

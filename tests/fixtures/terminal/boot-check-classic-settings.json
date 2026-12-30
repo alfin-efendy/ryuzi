@@ -1,0 +1,112 @@
+{
+  "case": "boot-check-classic-settings",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "8dcd4cb0-a2b3-4c4d-af68-d4b5bef45773",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the probe directories, environment and seeded onboarding of fixtures/terminal/lone-esc-hold-120x40.json: trusted workspace, no arguments, program run directly in the pseudo console, no connection opened (the loopback logger used as proxy and base URL logged none). 120x40",
+    "six launches into one profile per run. Before launches 2 and 4 the probe sets \"tui\": \"default\" in settings.json (the classic renderer); before launches 3 and 6 it removes the key again (the default, fullscreen). The profile's .claude.json is never edited by the probe",
+    "a killed launch waits for its first frame, idles 2.0 s, and is terminated by the harness with exit code 1 2022-2031 ms after its first frame, inside the 10 s boot check; every other launch idles 1.5 s and exits by Ctrl+C twice",
+    "two runs in fresh profiles (boot-classic/r01 and r02 of evidenceId)"
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "expected": {
+    "rule": "the boot check runs whatever renderer settings.json selects. It counts a pending entry of a dead launch of this host, platform and version as a strike, removes it, and turns the fullscreen renderer off at two strikes. Its stderr notices are printed only when the launch would otherwise use the fullscreen renderer, so a launch that is classic by settings gets the strike or the turn-off silently. Only fullscreen launches write pending entries",
+    "launches": [
+      {
+        "name": "launch 1: fullscreen (default setting), killed",
+        "expect": {
+          "renderer": "fullscreen: alternate screen from the first frame, no notice",
+          "exit": 1,
+          "profileAfter": {
+            "fullscreenBootPending": {
+              "{pid1}": {
+                "startedAt": "{time}",
+                "version": "{version}",
+                "host": "{host}",
+                "platform": "windows"
+              }
+            }
+          },
+          "leftovers": "sessions/{pid1}.json and its key file stay"
+        }
+      },
+      {
+        "name": "launch 2: classic by settings, with launch 1's pending entry behind it",
+        "expect": {
+          "renderer": "classic, inline on the main screen: the header in rows 0-2, two blank rows, a rule, '❯ ', a rule and the footer (rows 5-8)",
+          "notice": "none: neither notice of fixtures/terminal/forced-kill-second-strike.json is printed",
+          "profileAfter": {
+            "fullscreenBootStrikes": {
+              "count": 1,
+              "version": "{version}"
+            }
+          },
+          "note": "the boot check counts the dead launch's entry as a strike and removes it, as in a fallback launch, but prints nothing because the renderer is classic anyway. The launch removes launch 1's session record and key file. A classic launch writes no pending entry of its own",
+          "exit": 0
+        }
+      },
+      {
+        "name": "launch 3: fullscreen again (default setting), killed",
+        "expect": {
+          "renderer": "fullscreen, no notice. With one strike recorded, this default launch is not the classic fallback launch that follows a first strike in fixtures/terminal/forced-kill-second-strike.json: launch 2 already took the strike",
+          "profileWhileRunning": {
+            "fullscreenBootPending": {
+              "{pid3}": "as in launch 1"
+            },
+            "fullscreenBootStrikes": {
+              "count": 1,
+              "version": "{version}"
+            }
+          },
+          "exit": 1
+        }
+      },
+      {
+        "name": "launch 4: classic by settings, with the second kill behind it",
+        "expect": {
+          "renderer": "classic, as in launch 2",
+          "notice": "none: the second notice ('has been turned off here') is not printed",
+          "profileAfter": {
+            "fullscreenAutoDisabled": {
+              "version": "{version}",
+              "at": "{time}",
+              "strikes": 2
+            }
+          },
+          "note": "the strike and pending entries are removed, as in the fullscreen case of fixtures/terminal/forced-kill-second-strike.json",
+          "exit": 0
+        }
+      },
+      {
+        "name": "launch 5: classic by settings, nothing pending",
+        "expect": {
+          "renderer": "classic, no notice",
+          "profileAfter": "fullscreenAutoDisabled unchanged",
+          "exit": 0
+        }
+      },
+      {
+        "name": "launch 6: default setting again",
+        "expect": {
+          "renderer": "classic, no notice: the fullscreen renderer stays turned off on this machine",
+          "profileAfter": "fullscreenAutoDisabled unchanged",
+          "exit": 0
+        }
+      }
+    ],
+    "negativePath": "with the default setting, the launch after a kill is classic with the first notice, and the one after a second kill classic with the second notice (fixtures/terminal/forced-kill-second-strike.json)"
+  },
+  "staticReading": "the boot check computes strikes from fullscreenBootPending (removing entries of dead processes of this host and platform, counting those of this version) and writes the next state before the renderer starts. On a strike or trip it marks the launch as auto-off and writes the notice to stderr only if the renderer it would have used is fullscreen; for an already-disabled state it writes no notice. The canary that writes a pending entry is armed only when the fullscreen renderer is in use",
+  "normalizations": [
+    "{pidN} is launch N's process id; {time} is a time in milliseconds; {host} is the machine's host name (redacted in the evidence copies as <host>). Profile values are compared as listed; the screens are compared as in fixtures/terminal/forced-kill-second-strike.json for the renderer, the notice rows and the exit code. Session files are observed under ADR 0015, not compared."
+  ],
+  "coverage": "Two runs of six launches agreed on every snapshot (visible rows with the run label normalized, buffer, process state and exit code) and on the fullscreen keys of .claude.json after each launch, with process ids and times normalized (_ana/multi.json). Not covered: Windows Terminal itself, \"tui\": \"fullscreen\" in settings.json after a kill, the reset after an update, a kill of a classic launch inside the boot check (it writes no pending entry: fixtures/terminal/console-mode-ctrld-and-kill-80x24.json). What each run left: .claude.json with fullscreenAutoDisabled, settings.json without tui, one backup and an empty sessions/; an empty claude/ in the temporary directory; home and workspace unchanged."
+}

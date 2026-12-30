@@ -1,0 +1,231 @@
+{
+  "case": "bash-process-control-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "b8fe8784-28b5-4b13-abf6-81ead79bac70",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["--permission-mode", "default", "--allowedTools", "Bash"],
+  "stdinUtf8": null,
+  "conditions": [
+    "the conditions of authorization/bash-prompt-amend-120x40.json (fresh directories, environment, seeded onboarding and trust, settings.json {\"theme\": \"auto\"}), except that HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19130, held by a logger that answers every request with 403 and forwards nothing",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a probe-owned stub that logs its arguments and exits 255. PATH holds only the Windows system folders; the Bash tool runs the system's Git for Windows bash. The stub logged no line in any run",
+    "the mock (tools/mock-provider) answers the claude-opus-5-5 requests in order with: Bash toolu_c08_090551 {\"command\": \"echo c08-start; sleep 40; echo c08-bg-done\", \"description\": \"Wait forty seconds\"}; text 'Moved.'; text 'Notified.'; Bash toolu_c08_090552 'echo c08-max' with timeout 700000; Bash toolu_c08_090553 'echo c08-err-only >&2'; Bash toolu_c08_090554 \"head -c 30001 /dev/zero | tr '\\\\0' x\"; Bash toolu_c08_090555 'sleep 25'; text 'Checks done.'; Bash toolu_c08_090556 {\"command\": \"sleep 60; echo c08-bg-late\", \"description\": \"Wait in the background\", \"run_in_background\": true}; text 'Started.'. Title requests get 'ok'",
+    "a watcher polled the Windows process list (a PowerShell query, then a 0.5 s wait, repeated) for command lines holding 'sleep 40', 'sleep 60', 'c08-start' or 'c08-bg-late'"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "…", "--queue-events", "queue-10.sse"]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "Run the long command.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "6": "❯ Run the long command.",
+        "8": "● Waiting forty seconds · {seconds}s",
+        "9": "  ⎿  $ echo c08-start; sleep 40; echo c08-bg-done ({seconds}s · 2 lines)",
+        "10": "     (ctrl+b to run in background)",
+        "34": "{spinner}",
+        "39": "  ⏸ manual mode on · esc to interrupt"
+      },
+      "note": "the command is allowed by --allowedTools Bash and runs in the foreground; the running row offers ctrl+b"
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+B"]
+      },
+      "rows": {
+        "8": "  Ran 1 shell command",
+        "10": "● Moved.",
+        "12": "✻ {pastVerb} for {seconds}s · done {clock} · 1 shell still running",
+        "35": "",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · 1 shell · ↓ to manage"
+      },
+      "note": "ctrl+b moves the running command to the background at once: the call returns expected.toolResults.movedToBackground and the turn goes on ('Moved.'). The footer counts the running shell and offers ↓"
+    },
+    {
+      "input": {
+        "keys": ["Down"]
+      },
+      "rows": {
+        "39": "  ⏸ manual mode on · 1 shell · enter to view tasks"
+      }
+    },
+    {
+      "input": {
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "16": "{ruleFullWidth}",
+        "17": "  Wait forty seconds",
+        "18": "  shell",
+        "20": "  Status:   running",
+        "21": "  Runtime:  {seconds}s",
+        "22": "  Command:  echo c08-start; sleep 40; echo c08-bg-done",
+        "24": "  Output",
+        "25": "  ╭{boxRule114}╮",
+        "26": "  │ c08-start{padTo117}│",
+        "27": "  │{spaces114}│",
+        "35": "  │{spaces114}│",
+        "36": "  ╰{boxRule114}╯",
+        "37": "  Showing 1 line",
+        "39": "  ← to go back · x to stop · Enter/Space to close · Esc to close"
+      },
+      "note": "with one task, Enter opens its detail panel in place of the composer: description, kind, status, runtime, command and the output so far in a ten-row box"
+    },
+    {
+      "input": {
+        "keys": ["Esc", "Esc"]
+      },
+      "rows": {
+        "12": "✻ {pastVerb} for {seconds}s · done {clock} · 1 shell still running",
+        "37": "❯ ",
+        "39": "  ⏸ manual mode on · 1 shell · ↓ to manage"
+      },
+      "note": "the first Esc closes the panel; the second does nothing visible while the shell runs"
+    },
+    {
+      "input": {
+        "wait": "until the command ends"
+      },
+      "rows": {
+        "12": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "14": "● Background command \"Wait forty seconds\" completed (exit code 0)",
+        "16": "● Notified.",
+        "18": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      },
+      "note": "when the command ends the comparator sends a request on its own with the task notification of authorization/bash-process-control-print.json (tool-use-id toolu_c08_090551, status completed, summary 'Background command \"Wait forty seconds\" completed (exit code 0)'), and draws the summary and the reply. The task's output file holds 'c08-start\\nc08-bg-done\\n\\n[exited with code 0]\\n'"
+    },
+    {
+      "input": {
+        "text": "Run the checks.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "20": "❯ Run the checks.",
+        "22": "  Read 1 file, ran 3 shell commands · 1 failed",
+        "24": "● Checks done.",
+        "26": "✻ {pastVerb} for {seconds}s · done {clock}"
+      },
+      "note": "the four calls fold into one summary row. The results equal the print mode's (authorization/bash-process-control-print.json): 'c08-max' (a timeout above the 600000 ms maximum is accepted), 'c08-err-only' (stderr alone comes back as the result), the 30001-character output persisted ('<persisted-output>\\nOutput too large (29.3KB). Full output saved to: …'), and the standalone-sleep block for 'sleep 25'"
+    },
+    {
+      "input": {
+        "text": "Start the background wait.",
+        "keys": ["Enter", "Esc", "Down", "Esc"]
+      },
+      "rows": {
+        "28": "❯ Start the background wait.",
+        "30": "  Ran 1 shell command",
+        "32": "● Started.",
+        "34": "✻ {pastVerb} for {seconds}s · done {clock} · 1 shell still running",
+        "39": "  ⏸ manual mode on · 1 shell · ↓ to manage"
+      },
+      "note": "run_in_background returns expected.toolResults.startedInBackground. Esc with the composer empty and a shell running changes nothing; Down shows '  ⏸ manual mode on · 1 shell · enter to view tasks' and Esc goes back"
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C"]
+      },
+      "rows": {
+        "39": "  Press Ctrl-C again to exit"
+      },
+      "note": "a single Ctrl+C shows the hint; it was on the frames 0 and 307–313 ms after the press's step record and gone at 726–747 ms (three runs, observed, not compared), after which the footer is back"
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C", "Ctrl+C"]
+      },
+      "rows": {
+        "27": "✻ {pastVerb} for {seconds}s · done {clock} · 1 shell still running",
+        "29": "{ruleFullWidth}",
+        "30": "  Background work is running",
+        "31": "  The following will stop when you exit:",
+        "33": "  shell · Wait in the background",
+        "35": "  ❯ 1. Exit and stop tasks",
+        "36": "    2. Move to background and exit",
+        "37": "    3. Stay",
+        "39": "  Enter to confirm · Esc to cancel"
+      },
+      "note": "a double Ctrl+C while a background shell runs does not exit: it opens this dialog in place of the composer (the transcript scrolls up seven rows)"
+    },
+    {
+      "input": {
+        "keys": ["Esc"]
+      },
+      "rows": {
+        "34": "✻ {pastVerb} for {seconds}s · done {clock} · 1 shell still running",
+        "37": "❯ ",
+        "39": "  ⏸ manual mode on · 1 shell · ↓ to manage"
+      },
+      "note": "Esc closes the dialog and the session stays (as choice 3, the dialog's decline value)"
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C", "Ctrl+C", "Down", "Down", "Up", "Up"]
+      },
+      "rows": {
+        "35": "  ❯ 1. Exit and stop tasks",
+        "36": "    2. Move to background and exit",
+        "37": "    3. Stay"
+      },
+      "note": "the dialog again; focus 2, 3, 2, 1"
+    },
+    {
+      "input": {
+        "keys": ["Enter"]
+      },
+      "exitCode": 0,
+      "note": "'Exit and stop tasks' exits with code 0 and prints the resume hint ('Resume this session with:' / 'claude --permission-mode default --allowedTools Bash --resume {sessionId}'). The background task is killed: its output file holds '\\n[killed]\\n'. The watcher last saw 'sleep 60' 0.32–0.72 s before the comparator exited and never after (each poll a PowerShell query followed by a 0.5 s wait); the capture's job object would also end it at exit, so the watcher alone does not show who ended it"
+    }
+  ],
+  "expected": {
+    "rule": "ctrl+b moves a running Bash command to the background and the turn goes on; ↓ and Enter open the task panel; a finished background command starts a notification turn. Exiting while a background shell runs asks first ('Exit and stop tasks', 'Move to background and exit', 'Stay'); Esc stays",
+    "toolResults": {
+      "movedToBackground": {
+        "tool_use_id": "toolu_c08_090551",
+        "type": "tool_result",
+        "content": "Command was manually backgrounded by user with ID: {taskId}. Output is being written to: {temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output.",
+        "is_error": false
+      },
+      "startedInBackground": {
+        "tool_use_id": "toolu_c08_090556",
+        "type": "tool_result",
+        "content": "Command running in background with ID: {taskId}. Output is being written to: {temp}\\claude\\{hex16}\\{sessionId}\\tasks\\{taskId}.output. You will be notified when it completes — do not poll that file or sleep while waiting. Read the file only if the user asks for progress, or if you need a line it prints before you can go on, such as a server's ready line or port.",
+        "is_error": false
+      }
+    },
+    "providerRequests": "thirteen: three titles and ten to claude-opus-5-5 (the first prompt, the request after ctrl+b, the notification turn, the second prompt and its four results, the third prompt and its result), each offering the 15 tool names of authorization/bash-prompt-deny-120x40.json",
+    "processes": "sleep 40 ran from 5.8–5.9 s to 44.8–45.2 s after the start (the watcher's first and last sight, three runs), so it was still running when ctrl+b moved it and was not restarted; sleep 60 from 54.3–54.9 s until the exit",
+    "loopbackOnly": "no comparator process held a connection to a non-loopback address in any run; the refusing logger recorded nothing from the probes; the git stub logged nothing",
+    "files": {
+      "workspace": "no entries",
+      "temp": "claude/{hex16}/{sessionId}/tasks/ with the two output files above, and started/",
+      "profile": "the session files of authorization/bash-failures-120x40.json plus the persisted output projects/{project}/{sessionId}/tool-results/{id9}.txt (30001 bytes) and two backups of .claude.json",
+      "credentialManager": "no target added or removed"
+    },
+    "processesLeft": "none: 1 s after the comparator exited, no process of its Windows process tree was running"
+  },
+  "identity": {
+    "substitutions": [],
+    "undecided": {}
+  },
+  "normalizations": [
+    "Placeholders as in authorization/bash-prompt-amend-120x40.json and authorization/bash-process-control-print.json; {taskId} is the task's nine-character ID; {temp} the run's temporary directory; {hex16} and {sessionId} as in authorization/bash-failures-120x40.json; {boxRule114} is '─' times 114, {spaces114} 114 spaces and {padTo117} the spaces that put '│' in column 117; {spinner} is the running spinner row.",
+    "Timed rows as in authorization/bash-prompt-amend-120x40.json: the pace is not part of this fixture, so {agentsSuffix} is written where a composer footer ends in '? for shortcuts'. The footers with '1 shell' were first drawn 23 s or more after the start, past the suffix's window, so whether the suffix joins them is not measured. Every composer frame listed follows a prompt or a key, and its row 35 is ''.",
+    "Rows not listed are blank or unchanged. Frames are compared after the screen settled."
+  ],
+  "coverage": "Three runs of w9-e5-bash, in separate fresh profiles, agreed on every settled frame, exit status, every request's model, tool names, roles and tool_results, and every directory entry. Three earlier runs were discarded and the script changed each time: the first used 'sleep 30', which ended during the panel steps; the second and third sent the two exit Ctrl+C presses more than the hint's lifetime apart and were ended by the harness. Not covered: choice 2 of the exit dialog (it hands the session to a process outside the probe's job, which this node did not start), 'x to stop' and '←' in the task panel, ctrl+b on a command that prompts, and Esc while a foreground command runs (authorization/bash-failures-120x40.json)."
+}

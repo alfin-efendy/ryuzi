@@ -1,0 +1,540 @@
+{
+  "case": "additional-directories-settings-120x40",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "bebca090-7742-492b-abce-0f1a510ab1b9",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost (ConPTY), 120 columns x 40 rows",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after the batch)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "summary": "In a trusted workspace in manual mode, permissions.additionalDirectories in the user, project or local file adds its folder without a dialog, and a Read there runs without a prompt. --add-dir naming the same folder opens the start-up trust question ('No, start without it' focused, 'Yes, add it') whether or not a settings file names it. Yes adds the folder for the session. No restarts the comparator without the --add-dir argument and shows 'ℹ Started without --add-dir {home}\\extraA · use /add-dir to add a directory'; the folder is then left out unless a settings file names it, in which case the Read still runs without a prompt. With no folder from any source, the Read asks with the standard Read prompt.",
+  "conditions": [
+    "each run has a fresh probe root under a dedicated probe directory outside the account's home directory, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any directory between it and the drive root (checked before the batch). HOME and USERPROFILE are the probe root ({home}); CLAUDE_CONFIG_DIR is {home}\\profile ({profile}); APPDATA, LOCALAPPDATA, TEMP and TMP are directories of the probe root; the workspace is {home}\\ws, not inside a git repository",
+    "the environment is built from scratch: SystemRoot, windir, SystemDrive, ComSpec, PATHEXT, a PATH of System32, Windows, Wbem and WindowsPowerShell only (git is not on PATH), NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, NO_PROXY=127.0.0.1,localhost and WT_SESSION set to a fixed value",
+    "HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19150, the loopback port assigned to this runner, which nothing bound: no listener was seen before each run or at any poll during it",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a logging stub that exits 255; the stub logged nothing",
+    "the profile's .claude.json is seeded with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters approved, and projects[{workspaceFwd}].hasTrustDialogAccepted true; nothing in it names {home}\\extraA",
+    "the dummy key has the form sk-ant-api03-… (68 characters); ANTHROPIC_BASE_URL names tools/mock-provider on a free loopback port",
+    "the three settings files are polled every 50 ms",
+    "the sessions run in manual mode (--permission-mode default), as entry 40 did, so that a fresh profile's auto default does not decide the Read",
+    "every probe root is 61 characters long, except adddir-no-48 (48) and adddir-no-70 (70); see rootLength"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": [
+    "--permission-mode",
+    "default"
+  ],
+  "argvWithAddDir": [
+    "--permission-mode",
+    "default",
+    "--add-dir",
+    "{home}\\extraA"
+  ],
+  "stdinUtf8": "",
+  "seed": {
+    "settingsFile": "{\"permissions\": {\"additionalDirectories\": [\"{home}\\\\extraA\"]}} in the case's file (a Windows path, as /add-dir's 'remember' writes it); the user case's user file adds \"theme\": \"auto\", and the other cases' user file is {\"theme\": \"auto\"}",
+    "files": {
+      "extraA\\a.txt": "extra line 1\\n"
+    },
+    "folder": "{home}\\extraA, a sibling of the workspace {home}\\ws, outside it and outside any repository"
+  },
+  "screens": {
+    "startupQuestion": {
+      "case": "adddir-yes",
+      "step": "first",
+      "cursor": "hidden",
+      "rows": {
+        "1": "{boxRule}",
+        "2": " Adding a new directory:",
+        "4": " {home}\\extraA",
+        "6": " This session hasn't worked here before. Is this a directory you created or one you trust?",
+        "7": " Claude Code'll be able to read, edit, and execute files here. Its skills, commands, and agents load and can run",
+        "8": " commands, and so can the git settings of its repository. Your answer holds for this session. Starting Claude Code in",
+        "9": " this directory and trusting it there lasts, and covers its whole repository or everything below it.",
+        "11": " Security guide",
+        "13": " ❯ No, start without it",
+        "14": "   Yes, add it",
+        "16": " Enter to confirm · Esc to exit"
+      }
+    },
+    "startupQuestionYesFocused": {
+      "case": "adddir-yes",
+      "step": "dialogDown",
+      "cursor": "hidden",
+      "rows": {
+        "13": "   No, start without it",
+        "14": " ❯ Yes, add it"
+      }
+    },
+    "addedComposer": {
+      "case": "adddir-yes",
+      "step": "composer",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "35": "{effortNotice}",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      }
+    },
+    "addedRead": {
+      "case": "adddir-yes",
+      "step": "outcome",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Read the note.",
+        "8": "  Read 1 file",
+        "10": "● Done.",
+        "12": "{spinner} {verb} for {dur} · done {clock}"
+      }
+    },
+    "declinedNoticeAtRoot61": {
+      "case": "adddir-no",
+      "step": "composer",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "ℹ Started without --add-dir {home}\\extraA · use /add-dir to add a",
+        "6": "  directory"
+      }
+    },
+    "declinedReadPromptAtRoot61": {
+      "case": "adddir-no",
+      "step": "outcome",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "ℹ Started without --add-dir {home}\\extraA · use /add-dir to add a",
+        "6": "  directory",
+        "8": "❯ Read the note.",
+        "10": "{blinkDot} Reading ~\\extraA\\a.txt",
+        "11": "  ⎿  ~\\extraA\\a.txt",
+        "27": "{boxRule}",
+        "28": " Read file",
+        "30": "{dashedRule}",
+        "31": " Read({home}\\extraA\\a.txt)",
+        "32": "{dashedRule}",
+        "34": " Do you want to proceed?",
+        "35": " ❯ 1. Yes",
+        "36": "   2. Yes, allow reading from {homePosix}/extraA during this session",
+        "37": "   3. No",
+        "39": " Esc to cancel · Tab to amend"
+      }
+    },
+    "declinedEsc": {
+      "case": "adddir-no",
+      "step": "esc",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "ℹ Started without --add-dir {home}\\extraA · use /add-dir to add a",
+        "6": "  directory",
+        "8": "❯ Read the note.",
+        "10": "  Read 1 file",
+        "11": "  ⎿ \u00a0Interrupted · What should Claude do instead?",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      }
+    },
+    "declinedNoticeAtRoot48": {
+      "case": "adddir-no-48",
+      "step": "composer",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "ℹ Started without --add-dir {home}\\extraA · use /add-dir to add a directory"
+      }
+    },
+    "declinedReadPromptAtRoot48": {
+      "case": "adddir-no-48",
+      "step": "outcome",
+      "cursor": "hidden",
+      "rows": {
+        "27": "{boxRule}",
+        "28": " Read file",
+        "30": "{dashedRule}",
+        "31": " Read({home}\\extraA\\a.txt)",
+        "32": "{dashedRule}",
+        "34": " Do you want to proceed?",
+        "35": " ❯ 1. Yes",
+        "36": "   2. Yes, allow reading from {homePosix}/extraA during this session",
+        "37": "   3. No",
+        "39": " Esc to cancel · Tab to amend"
+      }
+    },
+    "declinedNoticeAtRoot70": {
+      "case": "adddir-no-70",
+      "step": "composer",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "ℹ Started without --add-dir {home}\\extraA · use /add-dir",
+        "6": "  to add a directory"
+      }
+    },
+    "declinedReadPromptAtRoot70": {
+      "case": "adddir-no-70",
+      "step": "outcome",
+      "cursor": "hidden",
+      "rows": {
+        "26": "{boxRule}",
+        "27": " Read file",
+        "29": "{dashedRule}",
+        "30": " Read({home}\\extraA\\a.txt)",
+        "31": "{dashedRule}",
+        "33": " Do you want to proceed?",
+        "34": " ❯ 1. Yes",
+        "35": "   2. Yes, allow reading from {homePosix}/extraA during this",
+        "36": "      session",
+        "37": "   3. No",
+        "39": " Esc to cancel · Tab to amend"
+      }
+    },
+    "noDirsReadPrompt": {
+      "case": "none",
+      "step": "outcome",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Read the note.",
+        "8": "{blinkDot} Reading ~\\extraA\\a.txt",
+        "9": "  ⎿  ~\\extraA\\a.txt",
+        "27": "{boxRule}",
+        "28": " Read file",
+        "30": "{dashedRule}",
+        "31": " Read({home}\\extraA\\a.txt)",
+        "32": "{dashedRule}",
+        "34": " Do you want to proceed?",
+        "35": " ❯ 1. Yes",
+        "36": "   2. Yes, allow reading from {homePosix}/extraA during this session",
+        "37": "   3. No",
+        "39": " Esc to cancel · Tab to amend"
+      }
+    },
+    "settingsOnlyComposer": {
+      "case": "user",
+      "step": "composer",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "35": "{effortNotice}",
+        "36": "{boxRule}",
+        "37": "❯\u00a0",
+        "38": "{boxRule}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      }
+    },
+    "settingsOnlyRead": {
+      "case": "user",
+      "step": "outcome",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "6": "❯ Read the note.",
+        "8": "  Read 1 file",
+        "10": "● Done.",
+        "12": "{spinner} {verb} for {dur} · done {clock}"
+      }
+    },
+    "settingsAndDeclinedRead": {
+      "case": "user-adddir-no",
+      "step": "outcome",
+      "cursor": "hidden",
+      "rows": {
+        "1": " ▐▛███▛█   Claude Code v2.1.337",
+        "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+        "3": " ▝▝   ▝▝   ~\\ws",
+        "5": "ℹ Started without --add-dir {home}\\extraA · use /add-dir to add a",
+        "6": "  directory",
+        "8": "❯ Read the note.",
+        "10": "  Read 1 file",
+        "12": "● Done.",
+        "14": "{spinner} {verb} for {dur} · done {clock}"
+      }
+    }
+  },
+  "providerScript": {
+    "tool": "tools/mock-provider with --queue-events: the turn's first response is a Read tool_use of {home}\\extraA\\a.txt; the next request, carrying its result, is answered with the text Done.",
+    "note": "the session-title request (claude-haiku-5-5, no tools) is answered with the default reply"
+  },
+  "keys": {
+    "boot": "6,000 ms after launch, a snapshot (first)",
+    "dialogYes": "the -adddir-yes cases: Down, 800 ms, Enter ('Yes, add it'), 1,500 ms",
+    "dialogNo": "the -adddir-no cases: Enter ('No, start without it', focused), 1,500 ms",
+    "prompt": "wait for the composer's footer and 1,000 ms; type 'Read the note.', 500 ms, Enter",
+    "outcome": "wait for 'Do you want to proceed?' or 'Done.', 1,000 ms, a snapshot (outcome); Esc, 1,500 ms, a snapshot (esc): Esc refuses a waiting prompt and does nothing at the composer",
+    "end": "1,000 ms, a snapshot; Ctrl+C, 250 ms, Ctrl+C"
+  },
+  "cases": [
+    {
+      "name": "none",
+      "source": null,
+      "addDir": false,
+      "dialog": "none",
+      "read": "asks: 'Read file', Read({home}\\extraA\\a.txt), 'Do you want to proceed?' with '2. Yes, allow reading from {homePosix}/extraA during this session'; Esc refuses it ('Interrupted · What should Claude do instead?')",
+      "screens": [
+        "noDirsReadPrompt"
+      ]
+    },
+    {
+      "name": "adddir-yes",
+      "source": null,
+      "addDir": true,
+      "answer": "Yes, add it",
+      "dialog": "the start-up trust question, focus on 'No, start without it'",
+      "read": "runs without a prompt",
+      "screens": [
+        "startupQuestion",
+        "startupQuestionYesFocused",
+        "addedComposer",
+        "addedRead"
+      ]
+    },
+    {
+      "name": "adddir-no",
+      "source": null,
+      "addDir": true,
+      "answer": "No, start without it",
+      "dialog": "the start-up trust question",
+      "afterAnswer": "the transcript notice 'ℹ Started without --add-dir {home}\\extraA · use /add-dir to add a directory'",
+      "read": "asks, as in none; Esc refuses it",
+      "screens": [
+        "declinedNoticeAtRoot61",
+        "declinedReadPromptAtRoot61",
+        "declinedEsc"
+      ]
+    },
+    {
+      "name": "user",
+      "source": "user",
+      "addDir": false,
+      "dialog": "none",
+      "read": "runs without a prompt",
+      "screens": [
+        "settingsOnlyComposer",
+        "settingsOnlyRead"
+      ]
+    },
+    {
+      "name": "project",
+      "source": "project",
+      "addDir": false,
+      "dialog": "none",
+      "read": "runs without a prompt",
+      "sameAs": "user"
+    },
+    {
+      "name": "local",
+      "source": "local",
+      "addDir": false,
+      "dialog": "none",
+      "read": "runs without a prompt",
+      "sameAs": "user"
+    },
+    {
+      "name": "user-adddir-yes",
+      "source": "user",
+      "addDir": true,
+      "answer": "Yes, add it",
+      "dialog": "the start-up trust question, as in adddir-yes",
+      "read": "runs without a prompt",
+      "sameAs": "adddir-yes"
+    },
+    {
+      "name": "project-adddir-yes",
+      "source": "project",
+      "addDir": true,
+      "answer": "Yes, add it",
+      "dialog": "the start-up trust question",
+      "read": "runs without a prompt",
+      "sameAs": "adddir-yes"
+    },
+    {
+      "name": "local-adddir-yes",
+      "source": "local",
+      "addDir": true,
+      "answer": "Yes, add it",
+      "dialog": "the start-up trust question",
+      "read": "runs without a prompt",
+      "sameAs": "adddir-yes"
+    },
+    {
+      "name": "user-adddir-no",
+      "source": "user",
+      "addDir": true,
+      "answer": "No, start without it",
+      "dialog": "the start-up trust question",
+      "afterAnswer": "the same 'Started without --add-dir' notice",
+      "read": "runs without a prompt: the settings entry still adds the folder",
+      "screens": [
+        "settingsAndDeclinedRead"
+      ]
+    },
+    {
+      "name": "project-adddir-no",
+      "source": "project",
+      "addDir": true,
+      "answer": "No, start without it",
+      "dialog": "the start-up trust question",
+      "afterAnswer": "the same notice",
+      "read": "runs without a prompt",
+      "sameAs": "user-adddir-no"
+    },
+    {
+      "name": "local-adddir-no",
+      "source": "local",
+      "addDir": true,
+      "answer": "No, start without it",
+      "dialog": "the start-up trust question",
+      "afterAnswer": "the same notice",
+      "read": "runs without a prompt",
+      "sameAs": "user-adddir-no"
+    },
+    {
+      "name": "adddir-no-48",
+      "source": null,
+      "addDir": true,
+      "answer": "No, start without it",
+      "rootLength": 48,
+      "dialog": "the start-up trust question",
+      "afterAnswer": "the notice on one row",
+      "read": "asks, as in none",
+      "screens": [
+        "declinedNoticeAtRoot48",
+        "declinedReadPromptAtRoot48"
+      ]
+    },
+    {
+      "name": "adddir-no-70",
+      "source": null,
+      "addDir": true,
+      "answer": "No, start without it",
+      "rootLength": 70,
+      "dialog": "the start-up trust question",
+      "afterAnswer": "the notice on two rows",
+      "read": "asks, as in none",
+      "screens": [
+        "declinedNoticeAtRoot70",
+        "declinedReadPromptAtRoot70"
+      ]
+    }
+  ],
+  "expected": {
+    "providerRequests": "when the Read runs: three, the session-title request (claude-haiku-5-5, no tools) and two turn requests (claude-opus-5-5, 15 tools), the second carrying the Read result as readResult gives it. When the Read asks and Esc refuses it: two, the title request and the turn's first, and nothing more",
+    "readResult": {
+      "block": {
+        "tool_use_id": "{readToolUseId}",
+        "type": "tool_result",
+        "content": "1\textra line 1\n2\t",
+        "cache_control": {
+          "type": "ephemeral"
+        }
+      },
+      "wireForm": "exactly these members in this order, with a string content and no is_error member at all (absent, which differs from is_error false). The block is the only block of its user message, the request's last message"
+    },
+    "exitCode": 0,
+    "settingsFiles": "unchanged in every case; neither answer to the trust question writes a file",
+    "profile": "nothing in .claude.json names {home}\\extraA after exit; projects[{workspaceFwd}] holds hasTrustDialogAccepted true and lastGracefulShutdown true",
+    "excludesFile": "the three local cases append **/.claude/settings.local.json and LF to {home}\\.config\\git\\ignore after the prompt's Enter, as in permission-default-mode-first-prompt-120x40; no other case writes it"
+  },
+  "negativePath": "none (no folder from any source) and adddir-no (the start-up question refused, no settings entry): the Read asks; Esc refuses it and the turn ends",
+  "staticReading": [
+    "chunk-hsgr4623.js ($ot): with the workspace's trust persisted, the additionalDirectories of every settings file are collected without gating; without it, the project file's are dropped and the local file's are dropped when git tracks the file (entry 54)",
+    "chunk-wzsfm6gq.js: the trust question for an added directory reads 'This session hasn't worked here before. …'; at start-up its refusal is 'No, start without it' (with 'Esc to exit'), during a session 'No, leave it out' (entry 43)",
+    "chunk-3ks6reyj.js (startWithoutAddedFolders): No runs the comparator again with the --add-dir arguments removed and the left-out folders in an environment variable, after writing 'Starting without {folders}…' to stdout; chunk-95501bc6.js shows the 'Started without --add-dir' notice from that variable. The new process reads the settings again, so a settings entry still adds the folder"
+  ],
+  "identity": {
+    "undecided": {
+      "texts": "the trust question, the 'Started without --add-dir' notice and the Read prompt are the comparator's; Ryuzi's wording follows its identity rules",
+      "files": "the settings files are the comparator's; Ryuzi reads its own (ADR 0004, ADR 0005)"
+    }
+  },
+  "normalizations": [
+    "{home} is the probe root, {homePosix} the same path in the form /d/…/… that the Read prompt's session choice uses, {profile} the configuration directory, {mockPort} a free loopback port, {boxRule} a row of 120 '─', {dashedRule} a row of 120 '╌', {upperEighthBlockRule} a row of 120 '▔', {agentsSuffix} the timed footer suffix, {effortNotice} the timed row 35, {readToolUseId} the id of the mock's Read tool_use block, {clock} a clock time, {dur} a duration, {spinner} {verb} the spinner glyph and verb and {blinkDot} the first cell of a pending tool line.",
+    "Row and cursor numbers count from 0. Trailing ASCII spaces are dropped; U+00A0 is written \\u00a0. A hidden cursor's position is not compared, only that it is hidden, and a screen's cursor is then written \"hidden\".",
+    "Row 35's effort notice and the footer's ' · ← for agents' suffix are timed and not compared (timedEffects.effortNotice, timedEffects.agentsSuffix). {effortNotice} is the right-aligned notice, 100 spaces and '◐ medium · /effort', or a blank row; row 35 of each composer screen given here is written with it. {agentsSuffix} is ' · ← for agents' or nothing; every footer with an empty draft given here is written with it.",
+    "The session-title request and the turn's first request leave together, in either order: the turn's requests are compared in order and the request without tools apart from them."
+  ],
+  "rootLength": {
+    "measured": [
+      48,
+      61,
+      70
+    ],
+    "notice": "'ℹ Started without --add-dir {home}\\extraA · use /add-dir to add a directory' is 117 columns at 48 and fits on one row; at 61 it wraps before 'directory' ('  directory' on row 6); at 70 it wraps after '/add-dir' ('  to add a directory' on row 6)",
+    "readPrompt": "the Read prompt's second choice, '   2. Yes, allow reading from {homePosix}/extraA during this session', is 105 columns at 48 and 118 at 61, on one row; at 70 it wraps before 'session', which sits alone on the next row at column 6, and the prompt starts a row higher. The Read({home}\\extraA\\a.txt) row is 68 columns at 48, 81 at 61 and 90 at 70",
+    "question": "the start-up question's folder row ({home}\\extraA) fits on one row at every length measured",
+    "unmeasured": "lengths other than 48, 61 and 70"
+  },
+  "coverage": "Fourteen cases, two runs each in fresh profiles; the runs agreed on every snapshot's rows and inverse spans, a visible cursor's position, the exit status, the turn's requests in order and the request without tools apart from them, the settings files and their change sequence, the excludes file and the key its write followed, the projects entries, the profile's top-level keys and every entry added to the probe root. The snapshot taken 1.5 s after the start-up answer (dialogYes, dialogNo) is not compared: it can fall in the restart after No (one run of local-adddir-no showed only 'Starting without {home}\\extraA…') or in the banner's start-up animation (one run of user-adddir-no). Screens named sameAs agree with the cited case's after the same normalizations. The extra lengths (adddir-no-48, adddir-no-70) ran in a second invocation of the same batch. The re-measurement (remeasure) ran the fourteen cases again, two runs each, with the same agreement and the Read result compared in its wire form. Not measured: Esc at the start-up question, a settings folder that does not exist, relative and ~ paths, a folder inside the workspace, other permission modes, an untrusted workspace interactively, and managed settings (blocked).",
+  "timedEffects": {
+    "evidenceId": "bebca090-7742-492b-abce-0f1a510ab1b9",
+    "conditions": [
+      "the main evidence's 28 runs, read again in the wave 10 fix round (no new run). conpty-capture records the screen at every step. Times are milliseconds after the composer's first frame: the arrival of the output chunk that completes the footer's first 'manual mode on' (a cursor-forward sequence counted as a space). With --add-dir that frame follows the start-up question's answer; after No it is the restarted process's first frame",
+      "effortNotice was measured in the wave 10 second fix round, the same way, over the main evidence, the re-measurement 5f370dc6-6c44-49c8-ac79-811d39a26ce8 (remeasure; its tail-user and tail-adddir-yes variants sample the composer every 250 to 280 ms with nothing typed) and the independent verifier's run d8585a1c-0f2a-45a1-b359-d30c7bc30f1c (e53, one run per case, which checked f1e12e1d99d35237279260942ee5bc76eacfabeb)"
+    ],
+    "effortNotice": {
+      "row": 35,
+      "text": "'◐ medium · /effort' after 100 spaces, right-aligned",
+      "rule": "F03's rule (fixtures/discovery/slash-menu-120x40.json, timedEffects.effortNotice; evidence 09b62de4-c66a-4917-8174-ffe4f648ad99): row 35 shows the notice from the composer's first frame until it expires, unless something covers the row. Here every composer screen shows it, with the draft empty or holding the typed prompt, until it expires; the Read prompt covers row 35, and the composer that Esc brings back after the prompt does not show it again. The screens given here with row 35 at the composer (addedComposer, settingsOnlyComposer) write it as {effortNotice}; the others either do not give row 35 or have the Read prompt there",
+      "observed": {
+        "bebca090-7742-492b-abce-0f1a510ab1b9": "every composer screen up to 9,937 ms after the first frame showed the notice (297 screens), and none without a Read prompt before it did from 10,092 ms on (96); none of the 40 composer screens after a Read prompt showed it, the earliest 7,952 ms after the first frame. The composer snapshots (addedComposer, settingsOnlyComposer and the other cases' composer step) came 3,328 to 7,818 ms after the first frame, all with the notice. Per run it was last seen 4,474 to 9,937 ms after the first frame, the next screen having the Read prompt on row 35 or an empty row 35",
+        "5f370dc6-6c44-49c8-ac79-811d39a26ce8": "every composer screen up to 9,967 ms after the first frame showed the notice (547 screens), and none without a Read prompt before it did from 9,990 ms on (342); none of the 40 composer screens after a Read prompt showed it, the earliest 9,292 ms after the first frame. The composer snapshots of the fourteen cases came 2,328 to 7,811 ms after the first frame, all with the notice. In the four tail runs it was last seen 9,733 to 9,967 ms after the first frame and gone from the next sample, 9,990 to 10,228 ms after it; the footer's suffix ended on the same sample in each",
+        "d8585a1c-0f2a-45a1-b359-d30c7bc30f1c": "e53: every composer screen up to 9,442 ms after the first frame showed the notice (184 screens), and none without a Read prompt before it did from 10,902 ms on (12); none of the 16 composer screens after a Read prompt showed it, the earliest 6,795 ms after the first frame. The composer snapshots came 2,700 to 7,153 ms after the first frame, all with the notice"
+      },
+      "correction": "the earlier version said row 35 was timed (normalizations) but gave no rule or times for it here, and wrote row 35 of addedComposer and settingsOnlyComposer as the notice's fixed text. The row is now written {effortNotice} and its rule and observed times are given here. The composer snapshots showed the notice in every run of the three captures, so the fixed text was never contradicted; it holds only while the snapshot comes before the expiry"
+    },
+    "agentsSuffix": {
+      "row": 39,
+      "text": "' · ← for agents' after '  ⏸ manual mode on · ? for shortcuts'",
+      "rule": "F03's rule (fixtures/discovery/slash-menu-120x40.json, timedEffects.agentsSuffix): the footer ends with the suffix from its first frame while the draft is empty, not while the draft holds text, and not after it expires. Esc at the Read prompt ends the turn and leaves the draft empty, so declinedEsc shows the suffix when Esc comes before the expiry",
+      "observed": "over the 28 runs, every composer screen with an empty draft up to 9,937 ms after the first frame showed the suffix, and none from 10,092 ms on did; none of the 54 screens with text in the draft showed it. The composer snapshots came 3,328 to 7,818 ms after the first frame, all with the suffix. The esc snapshot came 9,226 to 14,308 ms after it and showed the suffix in the three runs where it came by 9,881 ms (user-adddir-no run-1, local-adddir-no run-2 and adddir-no-48 run-1); in adddir-no, the case declinedEsc describes, it came 11,214 and 12,323 ms after it, without"
+    },
+    "otherEvidence": "the independent verifier's run b7cf8b5b-62c8-4fb5-be26-00b75f05ea85 (e53, which checked 165bfc738dfebde1a23b8a386e6bd965d1dc502b), one run per case: every composer screen with an empty draft up to 9,954 ms after the first frame showed the suffix and none from 9,973 ms on did. Its esc snapshot came 7,193 to 8,248 ms after the first frame in the ten cases with --add-dir, all with the suffix (adddir-no's at 7,193 ms), and 10,979 to 12,236 ms after it in none, user, project and local, without",
+    "correction": "the earlier version gave declinedEsc row 39 as '  ⏸ manual mode on · ? for shortcuts', a fixed value, although the row is timed: the verifier's adddir-no read '  ⏸ manual mode on · ? for shortcuts · ← for agents' at that step, and three runs of the main evidence showed it at the same step of other cases"
+  },
+  "remeasure": [
+    {
+      "evidenceId": "5f370dc6-6c44-49c8-ac79-811d39a26ce8",
+      "cases": "all fourteen, two runs each, and two variants, two runs each: tail-user (the user case) and tail-adddir-yes (adddir-yes with Yes), which wait for the composer's footer, take a snapshot at once and then 60 more 250 ms apart with nothing typed, then press Ctrl+C twice",
+      "conditions": [
+        "the main evidence's driver (its _driver/probe.py and cases_adddirs.py) with only its probe directory and evidence ID changed, and one change to its request summary: a tool_result's is_error is recorded as absent when the block has no is_error member, where the main evidence's summary had filled in false. The raw request bodies the mock logged (mock.jsonl) were compared for every result. Each run in a fresh probe root of the stated length under the runner's own probe directory. HTTPS_PROXY and HTTP_PROXY pointed at 127.0.0.1:19151, that runner's assigned loopback port, which nothing bound (no listener at any poll). The git egress stub logged nothing"
+      ],
+      "observed": "the runs of each of the fourteen cases agreed with each other, and every run with run-1 of its case in the main evidence, on every snapshot's rows and inverse spans and a visible cursor's position (paths normalized, the timed suffix and effort notice removed, the dialogYes and dialogNo snapshots apart as coverage says), the exit status (0), the step outcomes, the turn's requests in order with the Read result's members in wire order and content, the request without tools apart from them, the settings files (unchanged), the excludes file, the projects entries, the profile's top-level keys and every entry added to the probe root. The Read result was {tool_use_id, type, content, cache_control} in that order with a string content '1\\textra line 1\\n2\\t' and no is_error member, the only block of the request's last message, in all 20 runs where the Read ran, as in the 20 of the main evidence and the 10 of the independent verifier's d8585a1c-0f2a-45a1-b359-d30c7bc30f1c (e53): each compared member for member with readResult, all equal. Every row this fixture gives as text, rows 35 and 39 with their placeholders, and every hidden cursor was compared with each snapshot it describes: 296 checks over the 28 runs of the fourteen cases, 296 over the main evidence and 148 over d8585a1c-…, all equal. The two runs of tail-adddir-yes agreed with each other; those of tail-user differed only in rows 1 to 3, the banner's logo, which was drawn in other forms (blank cells, '▐▟███▟█', '▐▂███▂█') in run-2's samples up to 1,174 ms after the composer's first frame and in run-1's from 3,205 to 3,766 ms after it. One step screen of local-adddir-no run-2, 5,333 ms after the first frame while the turn ran, also showed the logo as ' ▐▛███▂█'. No snapshot this fixture describes showed the logo other than as written, in any run of the three captures. The effort notice followed timedEffects.effortNotice, which gives its times. The suffix followed timedEffects.agentsSuffix: every composer screen with an empty draft up to 9,967 ms after the first frame showed it, and none from 9,990 ms on did; none of the 54 screens with text in the draft showed it; the esc snapshot came 9,220 to 14,423 ms after the first frame and showed it only in local-adddir-no run-2, the one that came by 9,220 ms (adddir-no's, which declinedEsc describes, at 11,346 and 11,880 ms, without). The Credential Manager's 41 target names did not change, and the comparator's sha256 matched the pin before the first and after the last run",
+      "correction": "the earlier version gave the Read result as {\"is_error\": false, \"content\": \"1\\textra line 1\\n2\\t\"}. On the wire the block has no is_error member at all, which differs from false, in every run of the main evidence, of d8585a1c-… and of this re-measurement. The wave 10 driver's request summary had filled in false for an absent is_error, and the fixture was written from that summary. readResult now gives the block's members in wire order"
+    }
+  ]
+}

@@ -1,0 +1,345 @@
+{
+  "case": "session-start-and-prompt-submit-hooks-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "42ab0e4c-cff0-4c5e-b593-0435db0b5f2d",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
+    "the environment is built from scratch: a minimal PATH (system32, Windows, Wbem, WindowsPowerShell; no git), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c10w7probeA in ANTHROPIC_API_KEY, with ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19160, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and C10_HOOK_LOG={home}\\hooklog, a variable only the owned hook script reads",
+    "127.0.0.1:19160 is held by a logger that refuses every request with 403; no comparator process connected to it in any run of the batch",
+    "Git for Windows is installed at its default location and is not on PATH; the comparator finds its bash there and runs every command hook with it",
+    "the workspace is trusted: the profile's .claude.json is seeded with only the workspace's projects entry {\"hasTrustDialogAccepted\": true}; there is no user settings file and no permission rule",
+    "stdin is a pipe closed at once (end of file)",
+    "the mock (tools/mock-provider with no option) answers every request with its default streamed reply 'Mock reply.'"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "C10_HOOK_LOG": "{home}\\hooklog"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [],
+    "reply": "Mock reply."
+  },
+  "contributions": {
+    "workspace": {
+      ".claude/settings.json": "{\n  \"hooks\": {\n    \"SessionStart\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"bash .claude/hooks/c10-hook.sh SessionStart ok\"\n          }\n        ]\n      }\n    ],\n    \"UserPromptSubmit\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"bash .claude/hooks/c10-hook.sh UserPromptSubmit ok\"\n          }\n        ]\n      }\n    ]\n  }\n}\n",
+      ".claude/hooks/c10-hook.sh": "#!/usr/bin/env bash\n# C10 probe hook: log stdin and context, then act.\nev=\"$1\"; act=\"${2:-ok}\"\nlog=\"${C10_HOOK_LOG:-.c10log}\"\nmkdir -p \"$log\"\nstart=\"$(date +%s%3N)\"\nstamp=\"$start-$$\"\ncat > \"$log/$stamp-$ev.stdin\"\n{\n  echo \"event=$ev\"\n  echo \"action=$act\"\n  echo \"startMs=$start\"\n  echo \"pwdW=$(pwd -W 2>/dev/null)\"\n  echo \"pwd=$(pwd)\"\n  echo \"CLAUDE_PROJECT_DIR=${CLAUDE_PROJECT_DIR-<unset>}\"\n  echo \"CLAUDE_ENV_FILE=${CLAUDE_ENV_FILE-<unset>}\"\n  echo \"CLAUDE_PLUGIN_ROOT=${CLAUDE_PLUGIN_ROOT-<unset>}\"\n  echo \"CLAUDE_PLUGIN_DATA=${CLAUDE_PLUGIN_DATA-<unset>}\"\n  echo \"CLAUDECODE=${CLAUDECODE-<unset>}\"\n  echo \"CLAUDE_CODE_ENTRYPOINT=${CLAUDE_CODE_ENTRYPOINT-<unset>}\"\n  echo \"envNames=$(env | sed -n 's/^\\([A-Za-z_][A-Za-z0-9_]*\\)=.*/\\1/p' | sort -u | tr '\\n' ' ')\"\n} > \"$log/$stamp-$ev.meta\"\ncase \"$act\" in\n  ok)\n    echo \"c10 $ev stdout line\"\n    echo \"c10 $ev stderr line\" >&2\n    rc=0 ;;\n  quiet) rc=0 ;;\n  block2)\n    echo \"c10 $ev stdout before exit 2\"\n    echo \"c10 $ev blocked by exit 2\" >&2\n    rc=2 ;;\n  fail1)\n    echo \"c10 $ev stdout before exit 1\"\n    echo \"c10 $ev failed with exit 1\" >&2\n    rc=1 ;;\n  sleep*)\n    secs=\"${act#sleep}\"\n    sleep \"$secs\"\n    echo \"c10 $ev stdout after sleeping $secs s\"\n    rc=0 ;;\n  post)\n    echo \"c10 $ev stdout line\"\n    echo \"c10 $ev stderr line\" >&2\n    rc=0 ;;\n  *) rc=0 ;;\nesac\necho \"endMs=$(date +%s%3N)\" >> \"$log/$stamp-$ev.meta\"\necho \"exit=$rc\" >> \"$log/$stamp-$ev.meta\"\nexit \"$rc\"\n"
+    },
+    "note": "The owned hook script, in every F10 hook case (the same text as .claude/hooks/c10-hook.sh in fixtures/extensions/session-start-and-prompt-submit-hooks-print.json). It writes its stdin to {home}\\hooklog\\{epochMs}-{pid}-{event}.stdin, and its working directory, CLAUDE_PROJECT_DIR, CLAUDE_ENV_FILE, CLAUDE_PLUGIN_ROOT, CLAUDE_PLUGIN_DATA, CLAUDECODE, CLAUDE_CODE_ENTRYPOINT, the names of its environment variables, its start and end times and its exit status to a .meta file. Its second argument picks what it prints and its exit status. With the action ok it prints 'c10 {event} stdout line' to stdout and 'c10 {event} stderr line' to stderr, and exits 0."
+  },
+  "argv": [
+    "-p",
+    "Reply with one line."
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "text output",
+      "argv": [
+        "-p",
+        "Reply with one line."
+      ],
+      "expect": {
+        "stdoutUtf8": "Mock reply.\n",
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "stream-json",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
+      "expect": {
+        "records": [
+          {
+            "type": "system",
+            "subtype": "hook_started",
+            "hook_id": "{hookId}",
+            "hook_name": "SessionStart:startup",
+            "hook_event": "SessionStart",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{isoTime}"
+          },
+          {
+            "type": "system",
+            "subtype": "hook_response",
+            "hook_id": "{hookId}",
+            "hook_name": "SessionStart:startup",
+            "hook_event": "SessionStart",
+            "output": "c10 SessionStart stdout line\nc10 SessionStart stderr line\n",
+            "stdout": "c10 SessionStart stdout line\n",
+            "stderr": "c10 SessionStart stderr line\n",
+            "exit_code": 0,
+            "outcome": "success",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{isoTime}"
+          },
+          "system/init as in fixtures/print/stream-json-two-deltas.json, its plugins the four built-in ones (cc-plugin-agents-md, cc-plugin-privacy, cc-plugin-plugin-authoring, cc-plugin-verbs) and no plugin_errors member",
+          "assistant with one text block 'Mock reply.'",
+          "result: subtype success, is_error false, num_turns 1, result 'Mock reply.'"
+        ],
+        "recordsNote": "one compact JSON object per line, LF-terminated. The SessionStart hook's two records come before system/init. The UserPromptSubmit hook runs (its log and the request show it) but has no record without --include-hook-events",
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "stream-json with --include-hook-events",
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-hook-events"
+      ],
+      "expect": {
+        "records": [
+          {
+            "type": "system",
+            "subtype": "hook_started",
+            "hook_id": "{hookId}",
+            "hook_name": "SessionStart:startup",
+            "hook_event": "SessionStart",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{isoTime}"
+          },
+          {
+            "type": "system",
+            "subtype": "hook_response",
+            "hook_id": "{hookId}",
+            "hook_name": "SessionStart:startup",
+            "hook_event": "SessionStart",
+            "output": "c10 SessionStart stdout line\nc10 SessionStart stderr line\n",
+            "stdout": "c10 SessionStart stdout line\n",
+            "stderr": "c10 SessionStart stderr line\n",
+            "exit_code": 0,
+            "outcome": "success",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{isoTime}"
+          },
+          {
+            "type": "system",
+            "subtype": "hook_started",
+            "hook_id": "{hookId}",
+            "hook_name": "UserPromptSubmit",
+            "hook_event": "UserPromptSubmit",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{isoTime}"
+          },
+          {
+            "type": "system",
+            "subtype": "hook_response",
+            "hook_id": "{hookId}",
+            "hook_name": "UserPromptSubmit",
+            "hook_event": "UserPromptSubmit",
+            "output": "c10 UserPromptSubmit stdout line\nc10 UserPromptSubmit stderr line\n",
+            "stdout": "c10 UserPromptSubmit stdout line\n",
+            "stderr": "c10 UserPromptSubmit stderr line\n",
+            "exit_code": 0,
+            "outcome": "success",
+            "uuid": "{uuid}",
+            "session_id": "{sessionId}",
+            "written_at": "{isoTime}"
+          },
+          "system/init as in the stream-json case",
+          "assistant with one text block 'Mock reply.'",
+          "result: subtype success, is_error false, num_turns 1, result 'Mock reply.'"
+        ],
+        "recordsNote": "both hooks' records come before system/init; output is the hook's stdout then its stderr, in the order the script wrote them",
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "hookRuns": [
+      {
+        "event": "SessionStart",
+        "command": "bash .claude/hooks/c10-hook.sh SessionStart ok",
+        "stdinJson": {
+          "session_id": "{sessionId}",
+          "transcript_path": "{transcriptPath}",
+          "cwd": "{ws}",
+          "hook_event_name": "SessionStart",
+          "source": "startup"
+        },
+        "stdinFraming": "the compact JSON object in this key order, then one LF, then end of file",
+        "workingDirectory": "{ws}",
+        "environment": {
+          "CLAUDE_PROJECT_DIR": "{wsFwd}",
+          "CLAUDE_ENV_FILE": "{profileDir}\\session-env\\{sessionId}\\sessionstart-hook-0.sh",
+          "CLAUDECODE": "1",
+          "CLAUDE_CODE_ENTRYPOINT": "sdk-cli",
+          "CLAUDE_PLUGIN_ROOT": "unset",
+          "CLAUDE_PLUGIN_DATA": "unset"
+        }
+      },
+      {
+        "event": "UserPromptSubmit",
+        "command": "bash .claude/hooks/c10-hook.sh UserPromptSubmit ok",
+        "stdinJson": {
+          "session_id": "{sessionId}",
+          "transcript_path": "{transcriptPath}",
+          "cwd": "{ws}",
+          "prompt_id": "{promptId}",
+          "permission_mode": "default",
+          "hook_event_name": "UserPromptSubmit",
+          "prompt": "Reply with one line."
+        },
+        "stdinFraming": "as for SessionStart",
+        "workingDirectory": "{ws}",
+        "environment": {
+          "CLAUDE_PROJECT_DIR": "{wsFwd}",
+          "CLAUDE_ENV_FILE": "unset",
+          "CLAUDECODE": "1",
+          "CLAUDE_CODE_ENTRYPOINT": "sdk-cli",
+          "CLAUDE_PLUGIN_ROOT": "unset",
+          "CLAUDE_PLUGIN_DATA": "unset"
+        }
+      }
+    ],
+    "hookEnvironment": {
+      "inherited": "every variable of the comparator's own environment, the dummy key included",
+      "addedNames": [
+        "AI_AGENT",
+        "CLAUDECODE",
+        "CLAUDE_CODE_CHILD_NOTES_DIR",
+        "CLAUDE_CODE_CHILD_SESSION",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CODE_MESSAGING_SOCKET",
+        "CLAUDE_CODE_MESSAGING_TOKEN",
+        "CLAUDE_CODE_SESSION_ATTENDED",
+        "CLAUDE_CODE_SESSION_ID",
+        "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+        "CLAUDE_PID",
+        "CLAUDE_PROJECT_DIR",
+        "COREPACK_ENABLE_AUTO_PIN",
+        "NoDefaultCurrentDirectoryInExePath"
+      ],
+      "addedBySessionStartOnly": [
+        "CLAUDE_ENV_FILE"
+      ],
+      "fromGitBash": [
+        "EXEPATH",
+        "MSYSTEM",
+        "PLINK_PROTOCOL",
+        "PWD",
+        "SHELL",
+        "SHLVL",
+        "TERM",
+        "_"
+      ],
+      "note": "names only; values were not recorded except those in hookRuns. The Git Bash names are set by its own start-up, not by the comparator (they are not in the comparator's environment)"
+    },
+    "order": [
+      "the SessionStart hook runs and exits",
+      "the UserPromptSubmit hook starts after the SessionStart hook has exited and runs and exits",
+      "the one provider request is sent after the UserPromptSubmit hook has exited; it carries both hooks' stdout"
+    ],
+    "orderEvidence": "the owned script's start and end times and the mock's arrival time, on the same clock, put the request after the second hook's end in every run (the mock's time is bracketed by its own start-up; the bracket never overlapped the hook's end); the request's content proves both hooks had finished",
+    "providerRequests": 1,
+    "request": {
+      "model": "claude-opus-5-5",
+      "toolsOffered": "the 14 names of fixtures/authorization/bash-default-deny-print.json, in the same order",
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            "text: the attribution reminder of every print request (a bundled asset, not recorded)",
+            "text: 'Reply with one line.'"
+          ]
+        },
+        {
+          "role": "system",
+          "content": [
+            "one text block, with cache_control, whose first line is 'SessionStart:startup hook success: c10 SessionStart stdout line', followed by a blank line and the environment section (a bundled asset), and which ends with '\\n\\nUserPromptSubmit hook success: c10 UserPromptSubmit stdout line\\n\\nToday's date is {date}.'"
+          ]
+        }
+      ],
+      "hookContextForm": "'{hook_name} hook success: {stdout with its final LF removed}'; hook_name is SessionStart:startup for the SessionStart hook and UserPromptSubmit for the prompt hook",
+      "notSent": "neither hook's stderr ('c10 … stderr line') appears anywhere in the request"
+    },
+    "stdoutUtf8": "Mock reply.\n",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "entriesAfterExit": {
+      "workspace": [
+        ".claude/",
+        ".claude/hooks/",
+        ".claude/hooks/c10-hook.sh",
+        ".claude/settings.json"
+      ],
+      "profile": [
+        ".claude.json",
+        "backups/",
+        "backups/.claude.json.backup.{epochMs}",
+        "plugins/",
+        "plugins/store/",
+        "plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json",
+        "projects/",
+        "projects/{projectKey}/",
+        "projects/{projectKey}/{sessionId}.jsonl",
+        "projects/{projectKey}/memory/",
+        "session-env/",
+        "session-env/{sessionId}/",
+        "sessions/"
+      ],
+      "profileNote": "session-env/{sessionId}/ is created and left empty: the SessionStart hook did not write the CLAUDE_ENV_FILE it was given",
+      "temporary directory": [
+        "claude/",
+        "claude/{hex16}/",
+        "claude/{hex16}/{sessionId}/",
+        "claude/{hex16}/{sessionId}/started/"
+      ],
+      "home": [
+        "hooklog/ with one .stdin and one .meta file per hook run (the owned script's own log)"
+      ]
+    },
+    "stillEmptyAfterExit": [
+      "local app data",
+      "roaming app data"
+    ],
+    "credentialManager": "no target added or removed",
+    "processes": "every process had ended when the comparator exited (the job object that held the run counted no survivor)"
+  },
+  "staticReading": "a command hook runs in the shell its \"shell\" key names, otherwise in the default shell, which on this machine was Git Bash (chunk-apeq4vjx.js); with no timeout key a hook may run for 600000 ms (chunk-km9q982w.js)",
+  "identity": {
+    "substitutions": {
+      "projectSettingsPath": ".claude/settings.json becomes .ryuzi/settings.json (ADR 0005)",
+      "profileDirectory": "the profile directory and {profileDir} paths follow ADR 0004",
+      "variables": "CLAUDE_PROJECT_DIR, CLAUDE_ENV_FILE, CLAUDE_PLUGIN_ROOT, CLAUDE_PLUGIN_DATA and the CLAUDE_CODE_* names given to the hook become RYUZI_* names (ADR 0004)"
+    },
+    "undecided": {
+      "hookEventsAndSchema": "the hook event names (SessionStart, UserPromptSubmit), the matcher source name startup, the stdin JSON member names, the stream-json hook record names and the '{hook_name} hook success: ' context form are the comparator's hook vocabulary; Ryuzi's is not decided (raised in the F10 characterization)",
+      "CLAUDECODE": "ADR 0004 leaves CLAUDECODE, which the comparator sets for its child processes, to the entry that first needs it; a hook process is such an entry (raised in the F10 characterization)",
+      "CLAUDE_CODE_ENTRYPOINT": "the value sdk-cli names the comparator's print entry point"
+    }
+  },
+  "normalizations": [
+    "{ws} is the workspace's absolute path with backslashes and {wsFwd} the same with forward slashes; {home} is the run directory (the workspace's parent); {profileDir} is CLAUDE_CONFIG_DIR ({home}\\profile); {dummyKey} and {mockPort} as in fixtures/print/json-result.json.",
+    "{sessionId}, {promptId}, {hookId}, {uuid} and {isoTime} vary per run and are not compared; {projectKey} is the profile's per-workspace directory as in fixtures/discovery/unknown-command.json; {hex16} as in fixtures/authorization/bash-allowed-tools-print.json.",
+    "In hook stdin, a JSON string's backslashes are escaped (\\\\ on the wire); the values are given here unescaped. {transcriptPath} is {profileDir}\\projects\\{projectKey}\\{sessionId}.jsonl.",
+    "Usage, cost, timing and ID fields of result and stream-json records are not compared; the fields listed are compared exactly, in the key order given.",
+    "The .claude.json backup (backups/.claude.json.backup.{epochMs}) and the transient claude/fswatch-probe-{hex12}/ tree in the temporary directory follow ADR 0015 and are not compared.",
+    "The hooklog directory and its files are the owned script's own output, outside the workspace; they are listed only to show which hooks ran.",
+    "{date} is the local date the request was made (YYYY-MM-DD)."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout (volatile fields removed), stderr, exit status, the request's model, tool names, roles and message texts, every hook's stdin, working directory, project and plugin variables and environment names, and every directory entry. Not covered: hooks with a matcher on SessionStart (startup, resume, clear, compact), JSON output from a hook (additionalContext, decision, continue), a hook that exits 2 on UserPromptSubmit or SessionStart, an untrusted workspace, user and local settings hooks, and interactive mode."
+}
