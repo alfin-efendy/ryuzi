@@ -350,6 +350,14 @@ impl Window {
     }
 }
 
+/// The cell, by row and column, that the mouse report `text` names.
+fn reported_cell(text: &str) -> Option<(usize, usize)> {
+    let mut fields = text.strip_suffix('M')?.split(';').skip(1);
+    let mut place = || fields.next()?.parse::<usize>().ok()?.checked_sub(1);
+    let column = place()?;
+    Some((place()?, column))
+}
+
 /// Parses console input text as it arrives. Text that may be the start of a longer sequence is
 /// kept until more text arrives or the hold ends.
 #[derive(Debug, Default)]
@@ -359,6 +367,8 @@ pub struct Parser {
     discarding: bool,
     expired_sequence: bool,
     window: Window,
+    /// The cell of the wheel's last report, by row and column.
+    pub wheel: Option<(usize, usize)>,
 }
 
 impl Parser {
@@ -591,6 +601,9 @@ impl Parser {
             match next(&self.pending) {
                 Parsed::Incomplete | Parsed::Empty => return inputs,
                 Parsed::Done(length, parsed) => {
+                    if let Some(Token::Key(_, Some(Key::WheelUp | Key::WheelDown))) = parsed {
+                        self.wheel = reported_cell(&self.pending[..length]);
+                    }
                     self.pending.drain(..length);
                     // Discarded input counts too: the window's focus belongs to no screen.
                     let activation = parsed
@@ -1272,6 +1285,17 @@ mod tests {
 
     fn other(name: Name, modifiers: u32) -> Input {
         Input::Key(Key::Other(Decoded::new(name, modifiers)))
+    }
+
+    /// The key of the wheel does not name its cell; the parser keeps it, counted from 0.
+    #[test]
+    fn the_wheels_cell_is_kept() {
+        let mut parser = Parser::default();
+        assert_eq!(parser.wheel, None);
+        parser.push("\x1b[<65;101;21M\x1b[<35;3;4M");
+        assert_eq!(parser.wheel, Some((20, 100)));
+        parser.push("\x1b[<68;1;1M");
+        assert_eq!(parser.wheel, Some((0, 0)));
     }
 
     #[test]

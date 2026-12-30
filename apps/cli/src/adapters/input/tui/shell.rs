@@ -1023,7 +1023,7 @@ impl Shell<'_> {
                         .add_directory(&path, line, &mut self.transcript)
                 }
                 Effect::Switch(target, command) => {
-                    if self.composer.set_renderer(target) {
+                    if self.set_renderer(target) {
                         self.conversation.renderer_changed();
                     }
                     // The relaunch and the result of /tui naming the running renderer both show
@@ -1298,7 +1298,13 @@ impl Shell<'_> {
         // Ctrl+C is bound to there; this one does nothing
         // (fixtures/background/draft-interrupt-120x40.json, transcript-none-rebound and
         // agent-search-rebound).
-        if self.conversation.detailed() || self.composer.searching() || self.side_interrupt() {
+        if self.conversation.detailed() || self.composer.searching() {
+            return Ran::Done;
+        }
+        let busy = self.conversation.busy();
+        let stops = busy && !self.conversation.stopping();
+        // What the changes of /diff have marked is no reason to let a Turn run on.
+        if !stops && self.side_interrupt() {
             return Ran::Done;
         }
         // In an agent's view the press is that agent's alone, and closes the view; beside a
@@ -1312,8 +1318,6 @@ impl Shell<'_> {
         // compacting and shell-mode-ctrlc). Otherwise, also while a stopped Turn still winds
         // down (fixtures/background/second-interrupt-120x40.json), and as the second press
         // after one that armed the exit (a dialog's), the double press.
-        let busy = self.conversation.busy();
-        let stops = busy && !self.conversation.stopping();
         if stops && (viewed || other || !self.composer.exit_armed(read)) {
             return Ran::Stop;
         }
@@ -1610,6 +1614,8 @@ impl Shell<'_> {
                 // A release that selected nothing is a click (chunk-jejvrp4j.js).
                 if pressed && !self.selection.shown() && aside {
                     let on = self.in_side(beside, (mouse.row, mouse.column), width);
+                    // One that brought the window to the front presses nothing here either.
+                    let on = on && !self.selection.activating;
                     if let Some(rows) = beside.filter(|_| on) {
                         if self.click_side(rows, (mouse.row, mouse.column), width) {
                             // The next press there is a first click, not one that selects.
@@ -2532,6 +2538,8 @@ impl Shell<'_> {
             &mut self.composer,
         ) {
             self.composer.cancel_chord();
+            // The event loop waits for no longer than these ask it to.
+            self.poll_diff();
             return done;
         }
         let viewed = self.conversation.viewed_agent().map(str::to_owned);
@@ -2863,6 +2871,9 @@ impl Shell<'_> {
         if console.queued() && reports && self.expanded.batch.is_none() {
             let opened = self.expanded.opened().to_vec();
             self.expanded.batch = Some((opened, self.scroll, self.panel_scroll));
+        }
+        if matches!(input, Input::Key(Key::WheelUp | Key::WheelDown)) {
+            self.side.pointer = console.wheel().or(self.side.pointer);
         }
         let effects = self.take_console_input(earlier, console.typing(), input, at, width, height);
         if console.read_complete() {
@@ -3525,6 +3536,17 @@ impl Shell<'_> {
         }
     }
 
+    /// Whether `target` is another renderer than before. The changes of /diff then close, as with
+    /// the relaunch that the reference makes of the switch.
+    fn set_renderer(&mut self, target: Renderer) -> bool {
+        let changed = self.composer.set_renderer(target);
+        if changed {
+            self.diff = None;
+            self.side.reopened(self.conversation.journal_path());
+        }
+        changed
+    }
+
     /// `Yes, try it` on the fullscreen offer. The comparator relaunches itself with the trial
     /// (`RYUZI_TUI_TRIAL` under Ryuzi's name): the offer stays on the main screen, the input modes
     /// are reset and set again below it, and the renderer chosen after the new boot check
@@ -3549,7 +3571,7 @@ impl Shell<'_> {
             }
             drop(terminal);
             console.leave_alternate()?;
-            self.composer.set_renderer(target);
+            self.set_renderer(target);
             self.conversation.renderer_changed();
             return self.open(console, target, None);
         }
@@ -3583,7 +3605,7 @@ impl Shell<'_> {
     ) -> io::Result<Drawing> {
         if let Ok(drawing) = opened {
             if matches!(drawing.screen, Screen::Fullscreen(_)) {
-                self.composer.set_renderer(Renderer::Fullscreen);
+                self.set_renderer(Renderer::Fullscreen);
                 self.conversation.renderer_changed();
                 self.transcript.print_to(0);
             }
@@ -4191,7 +4213,7 @@ impl Shell<'_> {
             Screen::Fullscreen(_) => drawing.size()?,
             Screen::Classic(_) | Screen::Reader(_) => size()?,
         };
-        self.side.screen = width;
+        self.before_draw(width);
         // A panel replaces the composer. Launch dialogs don't spend its ten seconds.
         if self.export.is_some() || self.conversation.modal() {
             self.composer.post_effort(None);

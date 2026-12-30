@@ -1,7 +1,5 @@
 //! How the shell opens the panel of `/diff`, tells it what changed and asks it for its rows.
 
-use std::cell::OnceCell;
-use std::path::Path;
 use std::time::Instant;
 
 use super::{reader, Boxed, Look, Panel, Pressed, Turn, NO_REPOSITORY};
@@ -17,6 +15,8 @@ impl Shell<'_> {
     /// `/diff`, typed as `line`: opens the panel or closes the open one, which in the fullscreen
     /// renderer stands beside the transcript.
     pub(in crate::adapters::input::tui) fn toggle_diff(&mut self, line: String) {
+        // What is read from now on is judged by these rules.
+        self.judge_diffs();
         let folder = self.folder();
         let said = if !self.composer.classic && self.reader.is_none() {
             self.toggle_side()
@@ -25,7 +25,8 @@ impl Shell<'_> {
         } else if !git::in_repository(&folder) {
             NO_REPOSITORY
         } else {
-            let mut panel = Panel::new(reader(folder, None));
+            let denied = self.conversation.read_denials();
+            let mut panel = Panel::new(reader(folder, None, denied));
             panel.tell(self.changing_turns());
             self.diff = Some(panel);
             self.tell_diff();
@@ -61,10 +62,10 @@ impl Shell<'_> {
 
     /// Tells the open panel of a Turn's new entries, and of its start and its end.
     fn tell_diff(&mut self) {
+        let now = self.at_work();
         let Some(panel) = &mut self.diff else {
             return;
         };
-        let now = Some((self.transcript.len(), self.conversation.busy()));
         let before = std::mem::replace(&mut panel.seen, now);
         if before.is_some() && before != now {
             let turns = self.changing_turns();
@@ -84,11 +85,11 @@ impl Shell<'_> {
         }
         self.tell_diff();
         let folder = self.folder();
-        let conversation = &self.conversation;
         if let Some(panel) = &mut self.diff {
-            let denials = OnceCell::new();
-            let denied = |path: &Path| denials.get_or_init(|| conversation.read_denials())(path);
-            panel.poll(denied, reader(folder, None));
+            panel.poll();
+            if panel.due() {
+                panel.read(reader(folder, None, self.conversation.read_denials()));
+            }
         }
     }
 
@@ -143,11 +144,11 @@ impl Shell<'_> {
         width: usize,
         height: usize,
     ) -> Option<Boxed> {
+        let most = frame.free_above(width, height)?;
         if let Some(narrow) = self.too_narrow(width) {
-            return Some(narrow);
+            return (narrow.rows.len() <= most).then_some(narrow);
         }
         let panel = self.diff.as_ref()?;
-        let most = frame.free_above(width, height)?;
         let attached = self.conversation.attached.as_ref();
         let look = Look {
             colours: frame.colours,

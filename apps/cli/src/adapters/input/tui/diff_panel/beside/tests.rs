@@ -51,7 +51,7 @@ impl Bench {
         std::thread::sleep(APART);
         // They were read before the first Turn, as `/diff` or the first edit reads them.
         let turns = turns(&work);
-        let mut panel = Sidebar::new(since, reader(work.root.clone(), None));
+        let mut panel = Sidebar::new(since, reader(work.root.clone(), Some(since), |_| false));
         panel.shown = true;
         panel.tell(turns);
         let mut bench = Self {
@@ -72,8 +72,11 @@ impl Bench {
         while self.panel.deadline(Instant::now()).is_some() {
             assert!(Instant::now() < limit, "git gave no answer");
             std::thread::sleep(Duration::from_millis(5));
-            self.panel
-                .poll(|_| false, reader(self.work.root.clone(), None));
+            self.panel.poll();
+            if self.panel.due() {
+                let (root, since) = (self.work.root.clone(), Some(self.panel.since));
+                self.panel.read(reader(root, since, |_| false));
+            }
         }
     }
 
@@ -499,13 +502,9 @@ fn the_marked_source_is_always_seen() {
 /// files are not those of the repository the Session came from.
 #[test]
 fn files_the_first_reading_did_not_name_are_told_apart_by_their_time() {
-    let work = Work::new("beside-crowd");
-    work.commit();
-    for at in 0..60 {
-        work.write(&format!("old/{at}.txt"), "old\n");
-    }
-    let mut bench = Bench::open(work, |_| Vec::new());
-    std::fs::remove_dir_all(bench.work.root.join("old")).unwrap();
+    let mut bench = Bench::open(work("late"), |_| Vec::new());
+    let named = |bench: &mut Bench, names| bench.panel.first.as_mut().unwrap().1 = names;
+    named(&mut bench, None);
     bench.work.write("late.txt", "late\n");
     let late = std::fs::File::options()
         .write(true)
@@ -517,8 +516,8 @@ fn files_the_first_reading_did_not_name_are_told_apart_by_their_time() {
     assert_eq!(bench.panel.told.files(Source::Current).len(), 1);
     assert_eq!(bench.panel.has_changes(), Some(false));
 
-    // Read whole, the file is not from before the Session: only its time says so.
-    bench.panel.first = Some(Some(HashSet::new()));
+    // Had it named all, the file would not be from before the Session: only its time says so.
+    named(&mut bench, Some(HashSet::new()));
     assert_eq!(bench.panel.has_changes(), Some(true));
     let other = self::work("elsewhere");
     other.write("there.txt", "there\n");
@@ -566,7 +565,7 @@ fn odd_names_and_lines_stay_in_their_cells() {
     };
     let mut panel = Sidebar::new(SystemTime::now(), |_| WorkingDiff::Read(changes));
     while panel.deadline(Instant::now()).is_some() {
-        panel.poll(|_| false, |_| unreachable!());
+        panel.poll();
         std::thread::sleep(Duration::from_millis(1));
     }
     let edited = Edited::new(&patch::hunks("", "x\n"));
@@ -616,4 +615,122 @@ fn unchanged_lines_are_not_laid_out_again() {
     assert_eq!(laid, 1);
     assert_eq!(bench.drawn(), first);
     assert_eq!(bench.panel.lines.borrow().files.len(), laid);
+}
+
+/// The files of the list move with each reading. A marked one keeps its mark and loses it when it
+/// goes: Enter is never about the file that stands in its place.
+#[test]
+fn a_mark_stays_on_its_file() {
+    let mut bench = Bench::open(dirty("mark"), |_| Vec::new());
+    bench.panel.cycle_base();
+    bench.does(Focus);
+    while bench.panel.spot != Some(Spot::Ask(0)) {
+        bench.does(key(Key::Tab));
+    }
+    let (rows, _) = bench.drawn();
+    let row = rows.iter().position(|row| row.contains("[ ask ]"));
+    bench.does(Point(row.unwrap(), 114));
+    assert_eq!(bench.panel.hover, Some(Spot::Ask(0)));
+    bench.work.edit("a.txt", "line 3", "line three");
+    bench.panel.changed();
+    bench.read();
+    let marks = |bench: &Bench| [bench.panel.spot, bench.panel.hover];
+    assert_eq!(marks(&bench), [Some(Spot::Ask(1)); 2]);
+    bench.does(key(Key::Enter));
+    assert_eq!(bench.attached.take().unwrap().path, "src/lib.rs");
+    bench.work.edit("src/lib.rs", "let x = 5;", "let x = 1;");
+    bench.panel.changed();
+    bench.read();
+    assert_eq!(marks(&bench), [None; 2]);
+    bench.does(key(Key::Enter));
+    assert!(bench.attached.is_none());
+}
+
+/// Enter presses only what is on the screen.
+#[test]
+fn a_mark_that_was_scrolled_away_is_not_pressed() {
+    let mut bench = Bench::open(work("away"), |work| {
+        work.write("a.txt", numbered(90));
+        work.edit("src/lib.rs", "let x = 1;", "let x = 5;");
+        Vec::new()
+    });
+    bench.does(Focus);
+    while bench.panel.spot != Some(Spot::Ask(0)) {
+        bench.does(key(Key::Tab));
+    }
+    bench.does(key(Key::End));
+    bench.does(key(Key::Enter));
+    assert!(bench.attached.is_none());
+}
+
+/// The diff of a file from before the Session can be attached as any other.
+#[test]
+fn a_file_from_before_the_session_can_be_asked_about() {
+    let mut bench = Bench::open(dirty("earlier"), |_| Vec::new());
+    bench.does(Click(33, 80));
+    assert!(bench.panel.earlier);
+    let (rows, _) = bench.drawn();
+    let row = rows.iter().position(|row| row.contains("[ ask ]"));
+    bench.does(Click(row.unwrap(), 114));
+    assert_eq!(bench.attached.take().unwrap().path, "src/lib.rs");
+    bench.does(Focus);
+    while bench.panel.spot != Some(Spot::Ask(0)) {
+        bench.does(key(Key::Tab));
+    }
+    bench.does(key(Key::Enter));
+    assert_eq!(bench.attached.unwrap().path, "src/lib.rs");
+}
+
+/// What the Session changed is listed and counted alone, however many files were changed before.
+#[test]
+fn a_crowd_from_before_the_session_is_not_its_own() {
+    let work = Work::new("beside-crowd");
+    let names = || (0..60).map(|at| format!("old/{at:02}.txt"));
+    names().for_each(|name| work.write(&name, "old\n"));
+    work.commit();
+    names().for_each(|name| work.write(&name, "changed\n"));
+    let mut bench = Bench::open(work, |_| Vec::new());
+    assert_eq!(bench.panel.has_changes(), Some(false));
+    bench.work.edit("src/lib.rs", "let x = 1;", "let x = 5;");
+    bench.panel.changed();
+    bench.read();
+    let shows = |bench: &mut Bench, texts: &[&str]| {
+        let (rows, _) = bench.drawn();
+        for text in texts {
+            assert!(
+                rows.iter().any(|row| row.contains(text)),
+                "{text}: {rows:#?}"
+            );
+        }
+    };
+    bench.rows = 80;
+    let before = "+60 files edited before this session";
+    shows(&mut bench, &["1 file changed +1 -1", "src/lib.rs", before]);
+    bench.panel.earlier = true;
+    let more = [
+        "old/48.txt",
+        "… 11 not shown",
+        "diffs hidden above 20 files",
+    ];
+    shows(&mut bench, &more);
+}
+
+/// Of a file that a Read rule hides not even the lines are counted.
+#[test]
+fn a_new_rule_takes_a_files_lines_from_the_counts() {
+    let mut bench = Bench::open(work("rule"), |work| {
+        work.edit("src/lib.rs", "let x = 1;", "let x = 5;");
+        work.edit("a.txt", "line 3\n", "");
+        Vec::new()
+    });
+    let first = |bench: &mut Bench| bench.drawn().0[1].clone();
+    assert!(first(&mut bench).starts_with("2 files changed +1 -2"));
+    bench.panel.judge(|path| path.ends_with("a.txt"));
+    let (rows, _) = bench.drawn();
+    assert!(rows[1].starts_with("2 files changed +1 -1"), "{rows:#?}");
+    assert!(
+        rows.iter().any(|row| row.contains("1 read-denied")),
+        "{rows:#?}"
+    );
+    assert!(!rows.iter().any(|row| row.contains("a.txt")), "{rows:#?}");
 }

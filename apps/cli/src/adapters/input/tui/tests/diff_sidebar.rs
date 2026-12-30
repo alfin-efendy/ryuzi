@@ -32,7 +32,8 @@ fn changes(more: usize) -> WorkingDiff {
         added: listed.len(),
         removed: listed.len(),
         listed,
-        root: r"D:\p\ws".into(),
+        root: fixture_path!("ws").into(),
+        ..Changes::default()
     })
 }
 
@@ -58,6 +59,34 @@ fn report(shell: &mut Shell, raw: &str) {
 fn mouse(shell: &mut Shell, button: usize, (row, column): (usize, usize), end: char) {
     let raw = format!("\x1b[<{button};{};{}{end}", column + 1, row + 1);
     report(shell, &raw);
+}
+
+fn click(shell: &mut Shell, at: (usize, usize)) {
+    mouse(shell, 0, at, 'M');
+    mouse(shell, 0, at, 'm');
+}
+
+/// Gives the shell what the console reads as `raw`.
+fn console(shell: &mut Shell, raw: &str) {
+    let mut console = terminal::scripted(raw);
+    while let Ok(Some(terminal::Event::Input(input))) = console.next(None) {
+        shell.console_input(&console, input, Instant::now(), 120, 40);
+    }
+}
+
+/// Lets the changes be read until nothing of them is due.
+fn settle(shell: &mut Shell) {
+    shell.wait(|shell| shell.diff_deadline(Instant::now()).is_none());
+}
+
+/// A Read rule for `path` from now on.
+fn deny(record: &ToolRecord, path: &str) {
+    let deny = vec![Rule::parse(&format!("Read({path})")).unwrap()];
+    let launch = permission::Launch {
+        deny,
+        ..Default::default()
+    };
+    crate::application::tools::judged(&record.judgement).policy = Policy::new(&launch, &[], true);
 }
 
 fn drag(shell: &mut Shell, from: (usize, usize), to: (usize, usize)) {
@@ -158,6 +187,36 @@ fn the_pill_the_links_and_the_wheel_are_the_transcripts() {
     assert_eq!(shell.scroll, 0);
 }
 
+/// The wheel turns what is under it, also where the terminal reports no motion
+/// (`RYUZI_DISABLE_MOUSE_CLICKS`) and the pointer was elsewhere before.
+#[test]
+fn the_wheel_turns_what_its_own_report_is_over() {
+    let mut boot = Boot::default();
+    let lines: String = (0..80).map(|n| format!("- line {n}\n")).collect();
+    let mut shell = start(&mut boot, vec![reply(&lines)]);
+    console(&mut shell, "\x1b[<64;101;21M");
+    assert_eq!(shell.scroll, 0);
+    console(&mut shell, "\x1b[<64;11;21M");
+    assert!(shell.scroll > 0);
+    let scrolled = shell.scroll;
+    console(&mut shell, "\x1b[<64;101;21M");
+    assert_eq!(shell.scroll, scrolled);
+}
+
+/// A selection holds cells of the screen: it goes when the border does.
+#[test]
+fn a_selection_goes_when_the_border_moves() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot, vec![reply("alpha")]);
+    shell.before_draw(120);
+    let line = at(&shell, "-two");
+    drag(&mut shell, (line, 71), (line, 80));
+    shell.before_draw(120);
+    assert_eq!(shell.selected_text(), " 2 -two");
+    shell.before_draw(150);
+    assert_eq!(shell.selected_text(), "");
+}
+
 /// Two quick clicks on `[ ask ]` are two, not one that selects a word.
 #[test]
 fn a_quick_second_click_presses_again() {
@@ -165,13 +224,33 @@ fn a_quick_second_click_presses_again() {
     let mut shell = start(&mut boot, vec![reply("alpha")]);
     let row = at(&shell, "[ ask ]");
     let click = |shell: &mut Shell| {
-        mouse(shell, 0, (row, 114), 'M');
-        mouse(shell, 0, (row, 114), 'm');
+        click(shell, (row, 114));
         shell.conversation.attached.is_some()
     };
     assert!(click(&mut shell));
     assert!(!click(&mut shell));
     assert!(click(&mut shell));
+}
+
+/// A click that brings the window to the front presses nothing
+/// (fixtures/terminal/window-activation-clicks-120x40.json).
+#[test]
+fn a_click_that_brings_the_window_to_the_front_presses_nothing() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot, vec![reply("alpha")]);
+    let ask = (at(&shell, "[ ask ]"), 114);
+    let close = (0, 118);
+    for (row, column) in [ask, close] {
+        let cell = format!("{};{}", column + 1, row + 1);
+        let raw = format!("\x1b[O\x1b[I\x1b[<0;{cell}M\x1b[<0;{cell}m");
+        report(&mut shell, &raw);
+        assert!(shell.conversation.attached.is_none());
+        assert_eq!(shell.side_cells(120), 50);
+    }
+    click(&mut shell, ask);
+    assert!(shell.conversation.attached.is_some());
+    click(&mut shell, close);
+    assert_eq!(shell.side_cells(120), 0);
 }
 
 /// The preference is a person's: `✕` and /diff write it, and both close the changes.
@@ -180,8 +259,7 @@ fn the_close_mark_closes_and_the_transcript_has_the_screen_again() {
     let mut boot = Boot::default();
     let mut shell = start(&mut boot, vec![reply(&"word ".repeat(30))]);
     let narrow = shell.screen();
-    mouse(&mut shell, 0, (0, 118), 'M');
-    mouse(&mut shell, 0, (0, 118), 'm');
+    click(&mut shell, (0, 118));
     let wide = shell.screen();
     assert!(!wide[0].contains('✕'), "{wide:#?}");
     let rows = |screen: &[String]| screen.iter().filter(|row| row.contains("word")).count();
@@ -228,6 +306,11 @@ fn the_detailed_transcript_and_a_narrow_screen_have_no_changes_beside() {
         row.starts_with("│ Resize your terminal to at least 110 columns"),
         "{row}"
     );
+    // The composer comes first.
+    shell.key(Key::Char('a'));
+    let low = shell.screen_at(100, 4);
+    assert!(low.iter().any(|row| row == "❯\u{a0}a"), "{low:#?}");
+    assert!(!low.iter().any(|row| row.contains("Resize")), "{low:#?}");
 }
 
 /// Opening lays the transcript out once for its new width. Typing, the pointer and the changes'
@@ -251,9 +334,16 @@ fn a_long_transcript_is_laid_out_once_for_the_new_width() {
 }
 
 /// Esc gives the keys back and the Turn runs on; Ctrl+C stops it wherever the keys are
-/// (fixtures/terminal/diff-sidebar-120x40.json, busy-keys).
+/// (fixtures/terminal/diff-sidebar-120x40.json, busy-keys), and also when it could take a mark off
+/// the changes.
 #[test]
 fn ctrl_c_stops_a_turn_while_the_changes_have_the_keys() {
+    for tabs in ["", "\t"] {
+        ctrl_c_stops_a_turn(tabs);
+    }
+}
+
+fn ctrl_c_stops_a_turn(tabs: &str) {
     let mut boot = Boot::default();
     let calls = vec![bash_call("a", "echo a", "Print a")];
     let (mut shell, _record, steps) = held_turn(&mut boot, calls, false);
@@ -264,9 +354,9 @@ fn ctrl_c_stops_a_turn_while_the_changes_have_the_keys() {
     assert!(shell.side_focused());
     shell.key(Key::Esc);
     assert!(!shell.side_focused() && !cancel.stopped());
-    report(&mut shell, "\x18\t");
+    report(&mut shell, &format!("\x18\t{tabs}"));
     shell.key(Key::CtrlC);
-    assert!(cancel.stopped());
+    assert!(cancel.stopped(), "{tabs:?}");
     call.send(()).unwrap();
     drop(steps);
     shell.wait(|shell| !shell.conversation.busy());
@@ -327,36 +417,182 @@ fn changes_that_are_not_seen_are_not_read() {
     }
 }
 
-/// A Read rule that comes while the changes are open hides its file at once, and the diff that
-/// waited for the next prompt is not sent.
+/// A Read rule that comes while the changes are open hides its file at once, in the next frame at
+/// the latest, and the diff that waited for the next prompt is not sent.
 #[test]
 fn a_new_read_rule_hides_what_is_shown() {
+    let ticks: fn(&mut Shell) = |shell| {
+        shell.tick(Instant::now());
+    };
+    for look in [ticks, |shell| shell.before_draw(120)] {
+        let mut boot = Boot::default();
+        let calls = vec![bash_call("a", "echo a", "Print a")];
+        let (mut shell, record, steps) = held_turn(&mut boot, calls, false);
+        drop(steps);
+        shell.wait(|shell| !shell.conversation.busy());
+        open(&mut shell);
+        let row = at(&shell, "[ ask ]");
+        click(&mut shell, (row, 114));
+        assert!(shell.conversation.attached.is_some());
+        deny(&record, "a.txt");
+        look(&mut shell);
+        let screen = shell.screen();
+        let shows = |text| screen.iter().any(|row| row.contains(text));
+        assert!(!shows("a.txt") && !shows("+1 -1"), "{screen:#?}");
+        assert!(shows("Only read-denied files changed"), "{screen:#?}");
+        assert!(shell.conversation.attached.is_none());
+    }
+}
+
+/// The frame itself is judged: a key can bring a rule with no tick before the next frame.
+#[test]
+fn no_frame_shows_what_a_new_read_rule_hides() {
     let mut boot = Boot::default();
-    let calls = vec![bash_call("a", "echo a", "Print a")];
-    let (mut shell, record, steps) = held_turn(&mut boot, calls, false);
+    let turns = vec![text("Done.")];
+    let (mut shell, record) = tool_shell_in(
+        &mut boot,
+        turns,
+        Policy::default(),
+        None,
+        read_places(),
+        Vec::new(),
+    );
+    open(&mut shell);
+    let mut drawing = Drawing {
+        screen: Screen::Fullscreen(Box::new(Terminal::new(TestBackend::new(120, 40)).unwrap())),
+        message: None,
+        shown: None,
+    };
+    let mut shows = |shell: &mut Shell| {
+        let size = || Ok((120, 40));
+        shell
+            .draw_with(&mut drawing, size, |_, _, _| Ok(()))
+            .unwrap();
+        let Screen::Fullscreen(terminal) = &drawing.screen else {
+            unreachable!()
+        };
+        let cells = terminal.backend().buffer().content().iter();
+        let drawn: String = cells.map(|cell| cell.symbol()).collect();
+        drawn.contains("a.txt")
+    };
+    assert!(shows(&mut shell));
+    deny(&record, "a.txt");
+    assert!(!shows(&mut shell));
+}
+
+/// Changes that git reads while the Session goes to another folder are those of the folder it left,
+/// whose files the rules no longer name.
+#[test]
+fn changes_of_the_folder_the_session_left_are_not_shown() {
+    let mut boot = Boot::default();
+    let mut shell = answering(&mut boot, &[]);
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    shell.side.open_with(move |_| {
+        held.recv().ok();
+        changes(0)
+    });
+    shell.tick(Instant::now());
+    let elsewhere = Scratch::new("diff-sidebar-elsewhere");
+    shell.workspace = elsewhere.0.clone();
+    shell.tick(Instant::now());
+    drop(release);
+    shell.wait(|shell| {
+        let screen = shell.screen();
+        let shows = |text| screen.iter().any(|row| row.contains(text));
+        assert!(!shows("a.txt"), "{screen:#?}");
+        shows("Diff unavailable")
+    });
+}
+
+/// A Turn's file is judged by where it is, not by the text that names it, which escapes what a
+/// terminal would not show.
+#[test]
+fn a_turns_file_is_hidden_by_its_real_name() {
+    let mut boot = Boot::default();
+    let file = fixture_path!("ws", "a\u{200b}b.txt");
+    let (mut shell, record, steps) =
+        held_turn(&mut boot, vec![write_call("w", file, "secret\n")], false);
     drop(steps);
     shell.wait(|shell| !shell.conversation.busy());
     open(&mut shell);
-    let row = at(&shell, "[ ask ]");
-    mouse(&mut shell, 0, (row, 114), 'M');
-    mouse(&mut shell, 0, (row, 114), 'm');
-    assert!(shell.conversation.attached.is_some());
-    let deny = vec![Rule::parse("Read(a.txt)").unwrap()];
-    crate::application::tools::judged(&record.judgement).policy = Policy::new(
-        &permission::Launch {
-            deny,
-            ..Default::default()
-        },
-        &[],
-        true,
-    );
+    settle(&mut shell);
+    report(&mut shell, "\x18\t\t\x1b[B\r");
+    let beside = |shell: &Shell| {
+        let cells = |row: String| row.chars().skip(BORDER).collect::<String>();
+        let rows = shell.screen().into_iter().map(cells);
+        rows.collect::<Vec<_>>().join("\n")
+    };
+    let before = beside(&shell);
+    assert!(before.contains("+secret"), "{before}");
+    deny(&record, "a\u{200b}b.txt");
     shell.tick(Instant::now());
-    let screen = shell.screen();
-    assert!(
-        !screen.iter().any(|row| row.contains("a.txt")),
-        "{screen:#?}"
-    );
-    assert!(shell.conversation.attached.is_none());
+    let after = beside(&shell);
+    assert!(!after.contains("secret"), "{after}");
+    assert!(after.contains("Only read-denied files changed"), "{after}");
+}
+
+/// The event loop waits no longer than the changes ask it to: were they not read while the stopped
+/// Turn's prompt is still written, it would not wait at all.
+#[test]
+fn the_changes_are_read_while_a_turn_stops() {
+    let mut boot = Boot::default();
+    let (mut shell, _record) = tool_shell(&mut boot, vec![text("Done.")], Policy::default(), None);
+    open(&mut shell);
+    settle(&mut shell);
+    let (entered, writing) = std::sync::mpsc::channel();
+    let (release, held) = std::sync::mpsc::channel();
+    let journal = HeldJournal {
+        hold_at: 0,
+        entered,
+        release: Some(held),
+        records: Default::default(),
+        gave_up: Default::default(),
+    };
+    let recorder = Recorder::new(Box::new(journal));
+    (shell.conversation).open_journal(recorder, &Reopened::default());
+    shell.enter("Held");
+    writing.recv_timeout(HANGS).unwrap();
+    shell.key(Key::CtrlC);
+    assert!(shell.conversation.stopping());
+    assert!(shell.diff_deadline(Instant::now()).is_some());
+    settle(&mut shell);
+    assert!(shell.conversation.stopping());
+    release.send(()).unwrap();
+}
+
+/// `/rewind` that puts back the files alone leaves the transcript as it is and starts no Turn.
+#[test]
+fn files_that_were_put_back_are_read_again() {
+    let scratch = Scratch::new("diff-sidebar-rewind");
+    let mut boot = Boot::default();
+    let (mut shell, _record) = panel::rewind_shell(&mut boot, &scratch, 3);
+    open(&mut shell);
+    settle(&mut shell);
+    shell.enter("/rewind");
+    for key in [Key::Home, Key::Down, Key::Enter, Key::Down, Key::Down] {
+        shell.key(key);
+    }
+    let notes = || std::fs::read_to_string(scratch.0.join("notes.txt")).unwrap();
+    assert!(notes().contains("line 2 edited"));
+    assert_eq!(shell.diff_deadline(Instant::now()), None);
+    shell.key(Key::Enter);
+    assert!(!notes().contains("line 2 edited"));
+    assert!(shell.diff_deadline(Instant::now()).is_some());
+}
+
+/// The reference starts again with the other renderer, and shows no changes then.
+#[test]
+fn another_renderer_starts_without_the_changes() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot, vec![reply("alpha")]);
+    shell.enter("/tui fullscreen");
+    assert_eq!(shell.side_cells(120), 50);
+    shell.enter("/tui classic");
+    assert!(shell.composer.classic);
+    shell.diff = Some(diff_panel::Panel::new(|_| changes(0)));
+    shell.enter("/tui fullscreen");
+    assert!(!shell.composer.classic && shell.diff.is_none());
+    assert_eq!(shell.side_cells(120), 0);
 }
 
 /// The border moves with the pointer. A long transcript is laid out for the width at which the
@@ -414,8 +650,8 @@ fn a_paste_gives_the_composer_its_keys_back() {
     assert!(!shell.side_focused());
 }
 
-/// A question keeps the keys, also after a click on the changes beside it, and the composer has
-/// them once it is answered (ask-wheel).
+/// A question keeps the keys, also after a click on the changes beside it, which presses nothing
+/// there, and the composer has them once it is answered (ask-wheel).
 #[test]
 fn a_click_beside_a_question_takes_no_keys() {
     let mut boot = Boot::default();
@@ -424,9 +660,13 @@ fn a_click_beside_a_question_takes_no_keys() {
     open(&mut shell);
     shell.enter("A");
     shell.wait(|shell| shell.conversation.modal());
-    mouse(&mut shell, 0, (20, 90), 'M');
-    mouse(&mut shell, 0, (20, 90), 'm');
-    assert!(!shell.side_focused());
+    let ask = (at(&shell, "[ ask ]"), 114);
+    for cell in [(20, 90), ask, (0, 118)] {
+        click(&mut shell, cell);
+        assert!(!shell.side_focused());
+        assert!(shell.conversation.attached.is_none());
+        assert_eq!(shell.side_cells(120), 50);
+    }
     shell.key(Key::Esc);
     shell.wait(|shell| !shell.conversation.busy());
     shell.key(Key::Char('a'));

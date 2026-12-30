@@ -251,6 +251,8 @@ pub struct Conversation {
     job_reports: job::JobReports,
     /// The diff of a file that goes with the next prompt, attached in the panel of /diff.
     pub(super) attached: Option<super::diff_panel::Attached>,
+    /// How often `/rewind` put files back.
+    pub(super) files_restored: usize,
     /// The launch options a handed-over Session takes.
     pub(super) relaunch: Vec<String>,
     /// The rules of the launch options, which the person can take back.
@@ -1840,6 +1842,7 @@ impl Conversation {
             },
             job_reports: Default::default(),
             attached: None,
+            files_restored: 0,
             relaunch: Vec::new(),
             launch_rules: Rules::new(),
             settings_folders: Vec::new(),

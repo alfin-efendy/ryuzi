@@ -105,8 +105,8 @@ fn a_reopened_write_is_the_entry_it_was_live() {
             write_call("write", path, &lines(count))
         });
         assert!(
-            matches!(&live[..], [Entry::FileChange { full, added, .. }]
-                if full.is_some() == (count > 10) && *added == count + 1),
+            matches!(&live[..], [Entry::FileChange { full, added, edited, .. }]
+                if full.is_some() == (count > 10) && *added == count + 1 && edited.file.is_some()),
             "{live:?}"
         );
         assert_eq!(reopened, live, "{count} lines");

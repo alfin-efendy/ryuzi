@@ -7,7 +7,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime};
 
 use ratatui::buffer::Buffer;
@@ -19,9 +19,9 @@ use super::super::{printable, view, wrap};
 use super::told::{Source, Stopped, Told};
 use super::{
     cut_path, goes_on, lines, name_row, shown_name, signed_counts, why_no_lines, Body, Boxed,
-    ChangedFile, Look, Pressed, Row, Turn, CLOSE, LOADING,
+    ChangedFile, Look, Pressed, Row, Seen, Turn, CLOSE, LOADING,
 };
-use crate::domain::working_diff::{WorkingDiff, MOST_CHANGED};
+use crate::domain::working_diff::{Changes, WorkingDiff, MOST_CHANGED};
 
 /// The least columns of a screen with room for both, and the columns from which the changes open
 /// by themselves for who never opened or closed them.
@@ -87,7 +87,7 @@ pub enum Spot {
     File(usize),
     Down,
     Tests,
-    /// `[ ask ]` of a listed file.
+    /// `[ ask ]` of a listed file, or of one from before the Session, by its place after them.
     Ask(usize),
     Earlier,
     Close,
@@ -227,6 +227,12 @@ pub fn too_narrow(width: usize) -> Boxed {
     }
 }
 
+/// The files of `changes` that are known by name.
+fn all_of(changes: &Changes) -> impl Iterator<Item = &ChangedFile> + Clone {
+    let files = changes.listed.iter().chain(&changes.unlisted);
+    files.chain(&changes.denied)
+}
+
 /// `file` in a list of files: its path and its counts.
 fn file_row(file: &ChangedFile, width: usize) -> Row {
     let room = width.saturating_sub(PATH_MARGIN).max(PATH_LEAST);
@@ -250,11 +256,11 @@ pub struct Sidebar {
     /// Whether it is shown, or only waits to see whether there is something to show.
     pub shown: bool,
     pub base: Base,
-    /// When the Session started, and the files that differed when the changes were first read,
-    /// where that named all of them. A file last written before the Session is not the Session's,
-    /// unless it differs only since then.
+    /// When the Session started, and the files that differed when the changes of the repository with
+    /// this root were first read, where that named all of them. A file last written before the
+    /// Session is not the Session's, unless it differs only since then.
     since: SystemTime,
-    first: Option<Option<HashSet<String>>>,
+    first: Option<(PathBuf, Option<HashSet<String>>)>,
     source: Source,
     /// The marked option of the open list of sources.
     open: Option<usize>,
@@ -272,8 +278,8 @@ pub struct Sidebar {
     /// The lines of each file as they were last laid out.
     lines: RefCell<Kept>,
     times: usize,
-    /// What of the conversation it was last told: how many entries, and whether a Turn runs.
-    pub seen: Option<(usize, bool)>,
+    /// What of the conversation it was last told.
+    pub seen: Option<Seen>,
 }
 
 /// The lines of files, and what they were laid out for.
@@ -283,11 +289,11 @@ struct Kept {
     files: Vec<Lines>,
 }
 
-/// The lines of the file at `path`: without colours, which says how many rows they take, and
-/// with them once one is shown, since the highlighter takes some time.
+/// The lines of the file at this place among those of the source: without colours, which says how
+/// many rows they take, and with them once one is shown, since the highlighter takes some time.
 #[derive(Debug)]
 struct Lines {
-    path: String,
+    file: usize,
     plain: Vec<Row>,
     coloured: Option<Vec<Row>>,
 }
@@ -299,6 +305,31 @@ struct Parted<'a> {
     /// How many tests and generated files there are, and those from before the Session.
     tests: usize,
     earlier: Vec<&'a ChangedFile>,
+}
+
+impl<'a> Parted<'a> {
+    /// The file that `spot` is about.
+    fn file(&self, spot: Spot) -> Option<&'a ChangedFile> {
+        match spot {
+            Spot::File(at) => self.listed.get(at).copied(),
+            Spot::Ask(at) => self.listed.iter().chain(&self.earlier).nth(at).copied(),
+            _ => None,
+        }
+    }
+
+    /// Where `spot` went, which was about the file at `path`.
+    fn moved(&self, spot: Spot, path: &str) -> Option<Spot> {
+        let at = |files: &[&ChangedFile]| files.iter().position(|file| file.path == path);
+        let listed = at(&self.listed);
+        match spot {
+            Spot::File(_) => listed.map(Spot::File),
+            Spot::Ask(_) => {
+                let earlier = || Some(self.listed.len() + at(&self.earlier)?);
+                listed.or_else(earlier).map(Spot::Ask)
+            }
+            spot => Some(spot),
+        }
+    }
 }
 
 impl Sidebar {
@@ -334,42 +365,58 @@ impl Sidebar {
         self.told.changed();
     }
 
-    /// Takes what was read, without the files that `denied` says a Read rule hides, and reads
-    /// again what changed since with `read`.
-    pub fn poll(
-        &mut self,
-        denied: impl Fn(&Path) -> bool,
-        read: impl FnOnce(Stopped<'_>) -> WorkingDiff + Send + 'static,
-    ) {
-        if let Some(diff) = self.told.arrived(denied) {
-            if let WorkingDiff::Read(changes) = &diff {
-                let before = match &self.told.read {
-                    Some(WorkingDiff::Read(before)) => Some(&before.root),
-                    _ => None,
-                };
-                // The Session went to a worktree, or came back from one.
-                if before.is_some_and(|before| *before != changes.root) {
-                    self.first = None;
-                }
-                let denied = &self.told.denied;
-                self.first.get_or_insert_with(|| {
-                    let whole = changes.listed.len() + denied.len() == changes.files;
-                    let files = changes.listed.iter().chain(denied);
-                    whole.then(|| files.map(|file| file.path.clone()).collect())
-                });
-            }
-            if self.told.read.as_ref() != Some(&diff) {
-                self.told.read = Some(diff);
-                self.times += 1;
-            }
+    /// Takes what was read.
+    pub fn poll(&mut self) {
+        let Some(diff) = self.told.arrived() else {
+            return;
+        };
+        if let WorkingDiff::Read(changes) = &diff {
+            // The Session went to a worktree, or came back from one.
+            self.first.take_if(|(root, _)| *root != changes.root);
+            self.first.get_or_insert_with(|| {
+                let files = all_of(changes);
+                let whole = files.clone().count() == changes.files;
+                let names = whole.then(|| files.map(|file| file.path.clone()).collect());
+                (changes.root.clone(), names)
+            });
         }
-        self.told.read_again(read);
+        if self.told.read.as_ref() != Some(&diff) {
+            self.relist(|panel| panel.told.read = Some(diff));
+            self.times += 1;
+        }
     }
 
-    /// The Read rules are others: `denied` says which files they hide now.
+    /// Whether the changes are to be read again now, with [`Self::read`].
+    pub fn due(&self) -> bool {
+        self.told.due()
+    }
+
+    pub fn read(&mut self, read: impl FnOnce(Stopped<'_>) -> WorkingDiff + Send + 'static) {
+        self.told.start(read);
+    }
+
+    /// The Read rules are others, or the Session works in another folder: `denied` says which files
+    /// they hide now.
     pub fn judge(&mut self, denied: impl Fn(&Path) -> bool) {
-        self.told.judge(denied);
+        self.relist(|panel| panel.told.judge(denied));
         self.times += 1;
+    }
+
+    /// Calls `act`, which can change what is listed. A mark on a file goes with it, and goes when the
+    /// file does: Enter is never about another one.
+    fn relist(&mut self, act: impl FnOnce(&mut Self)) {
+        let parted = self.parted();
+        let marks = [self.spot, self.hover].map(|spot| {
+            let path = parted.file(spot?).map(|file| file.path.clone());
+            Some((spot?, path))
+        });
+        act(self);
+        let parted = self.parted();
+        [self.spot, self.hover] = marks.map(|mark| match mark? {
+            (spot, Some(path)) => parted.moved(spot, &path),
+            (Spot::File(_) | Spot::Ask(_), None) => None,
+            (spot, None) => Some(spot),
+        });
     }
 
     /// `/clear` put another Session in the place of the one before: what differs now is from
@@ -392,36 +439,49 @@ impl Sidebar {
     pub fn has_changes(&self) -> Option<bool> {
         self.told.read.as_ref()?;
         let (files, ..) = self.told.counted(Source::Current).unwrap_or_default();
-        Some(files > self.early().count())
+        Some(files > self.early().count() + self.early_denied())
     }
 
     /// The Turns that changed files, the oldest first.
     pub fn tell(&mut self, turns: Vec<Turn>) {
-        if !self.told.tell(turns, &mut self.open) {
-            return;
-        }
-        self.times += 1;
-        if self.told.turns.is_empty() {
-            self.open = None;
-        }
-        if self.source != Source::Current && self.told.turn(self.source).is_none() {
-            self.source = Source::Current;
-            self.scroll = 0;
-        }
+        self.relist(|panel| {
+            if !panel.told.tell(turns, &mut panel.open) {
+                return;
+            }
+            panel.times += 1;
+            if panel.told.turns.is_empty() {
+                panel.open = None;
+            }
+            if panel.source != Source::Current && panel.told.turn(panel.source).is_none() {
+                panel.source = Source::Current;
+                panel.scroll = 0;
+            }
+        });
     }
 
     /// Whether `file` was changed before the Session and not since.
     fn is_early(&self, file: &ChangedFile) -> bool {
-        let first = self.first.as_ref().and_then(Option::as_ref);
+        let first = self.first.as_ref().and_then(|(_, first)| first.as_ref());
         self.base == Base::Session
-            && first.is_none_or(|first| first.contains(&file.path))
             && file.modified.is_some_and(|at| at < self.since)
+            && first.is_none_or(|first| first.contains(&file.path))
     }
 
-    /// The files from before the Session, those a Read rule hides among them.
+    /// The files from before the Session, listed or not, but not those a Read rule hides.
     fn early(&self) -> impl Iterator<Item = &ChangedFile> {
-        let files = self.told.files(Source::Current).iter();
-        (files.chain(&self.told.denied)).filter(|file| self.is_early(file))
+        let listed = self.told.files(Source::Current).iter();
+        (listed.filter(|file| self.is_early(file))).chain(self.early_unlisted())
+    }
+
+    fn early_unlisted(&self) -> impl Iterator<Item = &ChangedFile> {
+        let files = self.told.changes().map(|changes| &changes.unlisted);
+        (files.into_iter().flatten()).filter(|file| self.is_early(file))
+    }
+
+    /// How many files from before the Session a Read rule hides.
+    fn early_denied(&self) -> usize {
+        let denied = self.told.denied().iter();
+        denied.filter(|file| self.is_early(file)).count()
     }
 
     fn parted(&self) -> Parted<'_> {
@@ -449,6 +509,7 @@ impl Sidebar {
     fn counted(&self) -> Option<(usize, usize, usize)> {
         let (mut files, mut added, mut removed) = self.told.counted(self.source)?;
         if self.source == Source::Current {
+            files = files.saturating_sub(self.early_denied());
             for file in self.early() {
                 files = files.saturating_sub(1);
                 added = added.saturating_sub(file.added);
@@ -511,12 +572,7 @@ impl Sidebar {
     /// out.
     fn hidden(&self) -> usize {
         let early = match self.source {
-            Source::Current => self
-                .told
-                .denied
-                .iter()
-                .filter(|file| self.is_early(file))
-                .count(),
+            Source::Current => self.early_denied(),
             Source::Turn(_) => 0,
         };
         self.told.hidden(self.source) - early
@@ -576,9 +632,9 @@ impl Sidebar {
         let hidden = self.hidden();
         let unlisted = match self.source {
             Source::Current => {
-                let told = self.told.files(self.source).len() + self.told.denied.len();
+                let told = self.told.files(self.source).len() + self.told.denied().len();
                 let files = self.told.counted(self.source).unwrap_or_default().0;
-                files.saturating_sub(told)
+                files.saturating_sub(told + self.early_unlisted().count())
             }
             Source::Turn(_) => 0,
         };
@@ -616,14 +672,14 @@ impl Sidebar {
         }
     }
 
-    /// Puts the rows of `file` at the end of `laid`'s body; `at`, its place in the list.
-    fn put_file(&self, laid: &mut Laid, file: &ChangedFile, at: Option<usize>, room: &Room) {
+    /// Puts the rows of `file` at the end of `laid`'s body; `at`, its place for [`Spot::Ask`].
+    fn put_file(&self, laid: &mut Laid, file: &ChangedFile, at: usize, room: &Room) {
         let width = room.width;
         let rule = || Line::said("─".repeat(width));
         let lined = matches!(file.body, Body::Lines { .. }) && self.source == Source::Current;
         let ask = lined.then(|| room.attached.as_ref() == Some(&file.path));
         let mut name = Line::from(name_row(file, width, ask));
-        if let (Some((from, to)), Some(at)) = (name.row.inverse.take(), at) {
+        if let Some((from, to)) = name.row.inverse.take() {
             name.spots.push((from, to, Spot::Ask(at)));
         }
         for line in [rule(), name, rule()] {
@@ -641,10 +697,14 @@ impl Sidebar {
                 files: Vec::new(),
             };
         }
-        let known = kept.files.iter().position(|known| known.path == file.path);
+        // Two of a Turn's files can have the same path, each from its folder.
+        let mut files = self.told.files(self.source).iter();
+        let place = files.position(|other| std::ptr::eq(other, file));
+        let place = place.unwrap_or_default();
+        let known = kept.files.iter().position(|known| known.file == place);
         let known = known.unwrap_or_else(|| {
             kept.files.push(Lines {
-                path: file.path.clone(),
+                file: place,
                 plain: self.lines_of(file, width, None),
                 coloured: None,
             });
@@ -683,8 +743,7 @@ impl Sidebar {
                         let mut kept = self.lines.borrow_mut();
                         let lines = &mut kept.files[known];
                         if lines.coloured.is_none() {
-                            let files = self.told.files(self.source);
-                            let file = files.iter().find(|file| file.path == lines.path);
+                            let file = self.told.files(self.source).get(lines.file);
                             let look = Some(room.look);
                             lines.coloured = file.map(|file| self.lines_of(file, room.width, look));
                         }
@@ -710,8 +769,12 @@ impl Sidebar {
         let about = self.about().map(|about| view::cut(&about, width));
         laid.head.extend(about.map(Line::said));
         let list = self.list(&parted, width);
-        let earlier = (!parted.earlier.is_empty()).then(|| {
-            let count = parted.earlier.len();
+        let unlisted = match self.source {
+            Source::Current => self.early_unlisted().count(),
+            Source::Turn(_) => 0,
+        };
+        let count = parted.earlier.len() + unlisted;
+        let earlier = (count > 0).then(|| {
             let noun = if count == 1 { "file" } else { "files" };
             let verb = if self.earlier { "hide" } else { "show" };
             let toggle = format!("+{count} {noun} edited before this session ({verb})");
@@ -739,7 +802,7 @@ impl Sidebar {
         }
         for (at, file) in parted.listed.iter().enumerate() {
             laid.starts.push(laid.long);
-            self.put_file(&mut laid, file, Some(at), room);
+            self.put_file(&mut laid, file, at, room);
             laid.push(Line::default());
         }
         earlier.into_iter().for_each(|line| laid.push(line));
@@ -748,12 +811,15 @@ impl Sidebar {
             for file in &parted.earlier {
                 laid.push(file_row(file, width).into());
             }
-            if parted.earlier.len() > MOST_EARLIER {
+            if unlisted > 0 {
+                laid.push(Line::said(format!("… {unlisted} not shown")));
+            }
+            if count > MOST_EARLIER {
                 let many = format!("diffs hidden above {MOST_EARLIER} files");
                 laid.push(Line::said(many));
             } else {
-                for file in &parted.earlier {
-                    self.put_file(&mut laid, file, None, room);
+                for (at, file) in (parted.listed.len()..).zip(&parted.earlier) {
+                    self.put_file(&mut laid, file, at, room);
                 }
             }
         }
@@ -873,10 +939,15 @@ impl Sidebar {
                     return Pressed::Taken;
                 };
                 let at = self.ring(room).iter().position(|other| *other == spot);
+                // Only what is seen is pressed.
+                let Some(at) = at else {
+                    self.spot = None;
+                    return Pressed::Taken;
+                };
                 let pressed = self.press(spot, room);
                 // What stands in the place of a spot that went takes the mark (a16).
                 let ring = self.ring(room);
-                if let Some(at) = at.filter(|_| !ring.contains(&spot)) {
+                if !ring.contains(&spot) {
                     self.spot = ring.get(at).or(ring.last()).copied();
                 }
                 return pressed;
@@ -957,7 +1028,7 @@ impl Sidebar {
 
     /// Shows the next of the changes it can be about.
     pub fn cycle_base(&mut self) {
-        self.base = self.base.next();
+        self.relist(|panel| panel.base = panel.base.next());
         self.scroll = 0;
     }
 
@@ -979,15 +1050,15 @@ impl Sidebar {
             Spot::Up | Spot::Down => {
                 self.list_by(if spot == Spot::Up { -1 } else { 1 });
             }
-            Spot::Tests => self.tests = !self.tests,
+            Spot::Tests => self.relist(|panel| panel.tests = !panel.tests),
             Spot::Earlier => self.earlier = !self.earlier,
             Spot::File(at) => {
                 let laid = self.laid(room);
                 let start = laid.starts.get(at).copied();
                 self.scroll = start.unwrap_or(self.scroll).min(laid.most());
             }
-            Spot::Ask(at) => {
-                let file = self.parted().listed.get(at).copied();
+            Spot::Ask(_) => {
+                let file = self.parted().file(spot);
                 return file.map_or(Pressed::Taken, |file| self.told.ask(file));
             }
         }

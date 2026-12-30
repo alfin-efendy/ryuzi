@@ -1511,6 +1511,8 @@ pub(super) struct Call {
     root: Option<std::path::PathBuf>,
     description: Option<String>,
     file: Option<String>,
+    /// The file it names, from the folder the Session worked in then.
+    resolved: Option<std::path::PathBuf>,
     detail_target: Option<String>,
     tool_path: Option<String>,
     /// The lines a Write's or an Edit's input adds and removes, which the focus view counts.
@@ -1661,6 +1663,7 @@ impl Call {
             root: None,
             description: None,
             file: None,
+            resolved: None,
             detail_target: None,
             tool_path: None,
             named_lines: (0, 0),
@@ -1712,6 +1715,8 @@ impl Call {
         self.root = places.and_then(Places::root).map(|root| root.to_path_buf());
         self.description = call.text("description").map(str::to_owned);
         self.file = call.file_path().map(|path| shown_file(path, places));
+        self.resolved = (call.file_path().zip(places))
+            .map(|(path, places)| places.resolve(std::path::Path::new(path)));
         if call.name == "Read" {
             self.detail_target = call
                 .file_path()
@@ -2415,11 +2420,14 @@ impl Call {
         let mut rows = vec![format!("● {header}")];
         let hunks = self.told_hunks(change);
         let (preview, full) = self.done(change, &hunks, usage);
-        let edited = match (&change.cell, &change.before) {
+        let mut edited = match (&change.cell, &change.before) {
             (Some(_), _) => Edited::default(),
             (None, Some(_)) => Edited::new(&hunks),
             (None, None) => Edited::created(&String::from_utf8_lossy(&change.after)),
         };
+        // A reopened Session tells the path as the call gave it.
+        let path = Some(change.path.clone()).filter(|path| path.is_absolute());
+        edited.file = path.or_else(|| self.resolved.take());
         rows.extend(preview);
         if self.failed {
             return Entry::Rows(rows);

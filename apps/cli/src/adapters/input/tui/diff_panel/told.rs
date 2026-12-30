@@ -1,7 +1,7 @@
 //! What /diff was told, which the boxed panel and the changes beside the transcript show alike:
 //! the uncommitted changes, read by git on a thread of their own, and the files each Turn changed.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -32,15 +32,18 @@ pub(super) struct Told {
     /// When the changes may be read again, and when the last reading started.
     rested: Option<Instant>,
     started: Instant,
-    /// Its files that a Read rule hides.
-    pub denied: Vec<ChangedFile>,
-    /// The reader at work, and whether something changed since it started. It ends early once
-    /// this, and `open_yet` with it, is gone.
-    reading: Option<Receiver<WorkingDiff>>,
+    /// The reader at work, and whether something changed since it started.
+    reading: Option<Reading>,
     stale: bool,
-    open_yet: Arc<()>,
     /// The Turns that changed files, the oldest first.
     pub turns: Vec<Turn>,
+}
+
+/// A reader at work, which ends early once this is gone.
+#[derive(Debug)]
+struct Reading {
+    answer: Receiver<WorkingDiff>,
+    _awaited: Arc<()>,
 }
 
 impl Told {
@@ -50,24 +53,29 @@ impl Told {
             read: None,
             rested: None,
             started: Instant::now(),
-            denied: Vec::new(),
             reading: None,
             stale: false,
-            open_yet: Arc::new(()),
             turns: Vec::new(),
         };
         told.start(read);
         told
     }
 
-    fn start(&mut self, read: impl FnOnce(Stopped<'_>) -> WorkingDiff + Send + 'static) {
-        let (sender, receiver) = channel();
+    /// Reads the changes with `read`, once they are [`Self::due`].
+    pub fn start(&mut self, read: impl FnOnce(Stopped<'_>) -> WorkingDiff + Send + 'static) {
+        let (sender, answer) = channel();
         self.stale = false;
         self.started = Instant::now();
-        self.reading = Some(receiver);
-        let open_yet = Arc::downgrade(&self.open_yet);
-        let closed = move || open_yet.strong_count() == 0;
-        std::thread::spawn(move || sender.send(read(&closed)));
+        let awaited = Arc::new(());
+        let still = Arc::downgrade(&awaited);
+        self.reading = Some(Reading {
+            answer,
+            _awaited: awaited,
+        });
+        let gone = move || still.strong_count() == 0;
+        std::thread::spawn(move || {
+            sender.send(read(&gone)).ok();
+        });
     }
 
     /// Files may have changed: they are read again.
@@ -75,11 +83,10 @@ impl Told {
         self.stale = true;
     }
 
-    /// What was read since the last look, without the files that `denied` says a Read rule hides.
-    /// Changes that were read stay when the same repository cannot be read again: they are read
-    /// with the next change (chunk-q4t4fb4p.js, `ki`).
-    pub fn arrived(&mut self, denied: impl Fn(&Path) -> bool) -> Option<WorkingDiff> {
-        let mut diff = match self.reading.as_ref()?.try_recv() {
+    /// What was read since the last look. Changes that were read stay when the same repository
+    /// cannot be read again: they are read with the next change (chunk-q4t4fb4p.js, `ki`).
+    pub fn arrived(&mut self) -> Option<WorkingDiff> {
+        let diff = match self.reading.as_ref()?.answer.try_recv() {
             Ok(diff) => diff,
             Err(TryRecvError::Empty) => return None,
             Err(TryRecvError::Disconnected) => WorkingDiff::Unavailable(None),
@@ -96,28 +103,32 @@ impl Told {
                 return None;
             }
         }
-        self.denied.clear();
-        if let WorkingDiff::Read(changes) = &mut diff {
-            self.denied = withheld(changes, denied);
-        }
         Some(diff)
     }
 
-    /// The Read rules are others. The files that `denied` says they hide go at once, and those they
-    /// no longer hide come with the next reading.
+    /// The Read rules are others, or the Session works in another folder. The files that `denied`
+    /// says the rules hide go at once, and those they no longer hide come with the next reading.
     pub fn judge(&mut self, denied: impl Fn(&Path) -> bool) {
-        if let Some(WorkingDiff::Read(changes)) = &mut self.read {
-            self.denied.extend(withheld(changes, denied));
+        // It is judged by the rules of before, and perhaps reads the folder the Session left.
+        self.reading = None;
+        self.rested = None;
+        match &mut self.read {
+            // Too many to look at each here.
+            Some(WorkingDiff::Read(changes))
+                if changes.listed.is_empty() && !changes.unlisted.is_empty() =>
+            {
+                self.read = None;
+            }
+            Some(WorkingDiff::Read(changes)) => changes.withhold(denied),
+            _ => {}
         }
         self.changed();
     }
 
-    /// Reads again what changed since the last reading, with `read`.
-    pub fn read_again(&mut self, read: impl FnOnce(Stopped<'_>) -> WorkingDiff + Send + 'static) {
+    /// Whether something changed since the last reading, and that is long enough ago.
+    pub fn due(&self) -> bool {
         let rested = self.rested.is_none_or(|rested| rested <= Instant::now());
-        if self.reading.is_none() && self.stale && rested {
-            self.start(read);
-        }
+        self.reading.is_none() && self.stale && rested
     }
 
     /// Whether git is at work.
@@ -154,23 +165,36 @@ impl Told {
     }
 
     pub fn files(&self, source: Source) -> &[ChangedFile] {
-        match (self.turn(source), &self.read) {
+        match (self.turn(source), self.changes()) {
             (Some(turn), _) => &turn.files,
-            (None, Some(WorkingDiff::Read(changes))) => &changes.listed,
+            (None, Some(changes)) => &changes.listed,
             _ => &[],
         }
+    }
+
+    /// The uncommitted changes that were read.
+    pub fn changes(&self) -> Option<&Changes> {
+        match &self.read {
+            Some(WorkingDiff::Read(changes)) => Some(changes),
+            _ => None,
+        }
+    }
+
+    /// The uncommitted files that a Read rule hides.
+    pub fn denied(&self) -> &[ChangedFile] {
+        self.changes().map_or(&[], |changes| &changes.denied)
     }
 
     /// How many of the files of `source` a Read rule hides.
     pub fn hidden(&self, source: Source) -> usize {
         self.turn(source)
-            .map_or(self.denied.len(), |turn| turn.hidden)
+            .map_or(self.denied().len(), |turn| turn.hidden)
     }
 
     /// `[ ask ]` of `file`, one of the uncommitted ones.
     pub fn ask(&self, file: &ChangedFile) -> Pressed {
-        match (&self.read, &file.body) {
-            (Some(WorkingDiff::Read(changes)), Body::Lines { hunks, cut }) => Pressed::Ask(
+        match (self.changes(), &file.body) {
+            (Some(changes), Body::Lines { hunks, cut }) => Pressed::Ask(
                 file.path.clone(),
                 Attached::new(file, &changes.root, hunks, *cut),
             ),
@@ -202,33 +226,7 @@ impl Told {
                 sum(|file| file.removed),
             ));
         }
-        match &self.read {
-            Some(WorkingDiff::Read(Changes {
-                files,
-                added,
-                removed,
-                ..
-            })) => Some((*files, *added, *removed)),
-            _ => None,
-        }
+        let changes = self.changes()?;
+        Some((changes.files, changes.added, changes.removed))
     }
-}
-
-/// Takes the files out of `changes` that `denied` says a Read rule hides.
-fn withheld(changes: &mut Changes, denied: impl Fn(&Path) -> bool) -> Vec<ChangedFile> {
-    let hides = |file: &ChangedFile| names(&changes.root, file).any(|name| denied(&name));
-    let (hidden, listed) = std::mem::take(&mut changes.listed)
-        .into_iter()
-        .partition(hides);
-    changes.listed = listed;
-    hidden
-}
-
-/// Where `file` stands under `root`, and stood before it was renamed: its lines are of both.
-pub(super) fn names<'a>(
-    root: &'a Path,
-    file: &'a ChangedFile,
-) -> impl Iterator<Item = PathBuf> + 'a {
-    let names = [Some(&file.path), file.before.as_ref()];
-    names.into_iter().flatten().map(|name| root.join(name))
 }

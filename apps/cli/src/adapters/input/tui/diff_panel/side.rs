@@ -1,14 +1,14 @@
 //! How the shell opens the changes beside the fullscreen transcript, by `/diff` and by themselves,
 //! and gives them its keys and the mouse ([`super::beside`]).
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use super::beside::{self, Drawn, Room, Sidebar};
-use super::{reader, Attached, Boxed, Look, Pressed, NO_REPOSITORY};
+use super::{reader, Attached, Boxed, Look, Pressed, Seen, NO_REPOSITORY};
 use crate::adapters::input::debug::{self, Level};
 use crate::adapters::input::tui::conversation::{above_completion, ReadRules};
 use crate::adapters::input::tui::keys::{Key, Mouse, MouseAction};
@@ -48,10 +48,14 @@ pub struct Side {
     since: SystemTime,
     /// The screen's width at its last frame; 0 before the first.
     pub screen: usize,
-    /// The cell of the last mouse report, by row and column: the wheel's reports carry none.
-    pointer: Option<(usize, usize)>,
-    /// What files were last judged by, and which of the Turns' files a Read rule hides.
+    /// Where the last frame parted the screen: its width and the changes' part of it.
+    parted: Option<(usize, usize)>,
+    /// The cell of the last mouse report, by row and column.
+    pub pointer: Option<(usize, usize)>,
+    /// What files were last judged by, the folder the changes are read in, and which of the Turns'
+    /// files a Read rule hides.
     rules: Option<ReadRules>,
+    folder: Option<PathBuf>,
     hides: RefCell<HashMap<PathBuf, bool>>,
     /// Reads and writes whether they were left open.
     kept: fn() -> Option<bool>,
@@ -72,8 +76,10 @@ impl Side {
             looked: 0,
             since: started(journal),
             screen: 0,
+            parted: None,
             pointer: None,
             rules: None,
+            folder: None,
             hides: RefCell::default(),
             kept: profile::diff_sidebar_open,
             keep: record,
@@ -190,13 +196,21 @@ impl Shell<'_> {
         if self.side.screen < beside::LEAST_SCREEN {
             return beside::TOO_NARROW;
         }
-        let new = || Sidebar::new(self.side.since, reader(folder, Some(self.side.since)));
-        self.side.panel.get_or_insert_with(new);
+        if self.side.panel.is_none() {
+            self.side.panel = Some(self.read_side(folder));
+        }
         self.side.show();
         self.selection.clear();
         self.tell_side();
         (self.side.keep)(true);
         SHOWN
+    }
+
+    /// The changes of the repository around `folder`, which are read from now on.
+    fn read_side(&self, folder: PathBuf) -> Sidebar {
+        let since = self.side.since;
+        let denied = self.conversation.read_denials();
+        Sidebar::new(since, reader(folder, Some(since), denied))
     }
 
     /// Whether `/diff` runs also while a Turn does: once they were open (the `busy-diff` case).
@@ -253,10 +267,7 @@ impl Shell<'_> {
         };
         let folder = self.folder();
         if self.side.screen >= least && git::in_repository(&folder) {
-            self.side.panel = Some(Sidebar::new(
-                self.side.since,
-                reader(folder, Some(self.side.since)),
-            ));
+            self.side.panel = Some(self.read_side(folder));
         }
     }
 
@@ -280,8 +291,10 @@ impl Shell<'_> {
     }
 
     /// How far the work has come that changes files.
-    fn at_work(&self) -> Option<(usize, bool)> {
-        Some((self.transcript.len(), self.conversation.busy()))
+    pub(super) fn at_work(&self) -> Option<Seen> {
+        let conversation = &self.conversation;
+        let restored = conversation.files_restored;
+        Some((self.transcript.len(), conversation.busy(), restored))
     }
 
     /// Whether the changes need nothing now: they have no place on the screen, and are read again
@@ -308,11 +321,12 @@ impl Shell<'_> {
         }
         self.tell_side();
         let folder = self.folder();
-        let conversation = &self.conversation;
+        let since = Some(self.side.since);
         if let Some(panel) = &mut self.side.panel {
-            let denials = OnceCell::new();
-            let denied = |path: &Path| denials.get_or_init(|| conversation.read_denials())(path);
-            panel.poll(denied, reader(folder, Some(self.side.since)));
+            panel.poll();
+            if panel.due() {
+                panel.read(reader(folder, since, self.conversation.read_denials()));
+            }
         }
         self.open_side();
     }
@@ -328,9 +342,31 @@ impl Shell<'_> {
         [asked, read].into_iter().flatten().min()
     }
 
-    /// Hides the files the Read rules hide, wherever /diff shows one, once these changed.
+    /// Before a frame of a screen `width` wide is drawn: a key can have changed the rules, and no
+    /// frame shows what they hide.
+    pub(in crate::adapters::input::tui) fn before_draw(&mut self, width: usize) {
+        self.side.screen = width;
+        let cells = self.side_cells(width);
+        let parted = (cells > 0).then_some((width, cells));
+        if self.side.parted != parted {
+            // What was selected is in other cells now.
+            self.side.parted = parted;
+            self.selection.clear();
+        }
+        self.judge_diffs();
+    }
+
+    /// Hides the files the Read rules hide, wherever /diff shows one, once these changed or the
+    /// Session went to another folder.
     pub(super) fn judge_diffs(&mut self) {
-        if !self.conversation.rules_changed(&mut self.side.rules) {
+        let folder = self.folder();
+        let moved = self
+            .side
+            .folder
+            .as_ref()
+            .is_some_and(|known| *known != folder);
+        self.side.folder = Some(folder);
+        if !self.conversation.rules_changed(&mut self.side.rules) && !moved {
             return;
         }
         self.conversation.withhold_attached();
@@ -350,8 +386,9 @@ impl Shell<'_> {
         }
     }
 
-    /// Whether a Read rule hides the file that a tool was given as `path`.
-    pub(super) fn hides(&self, path: &str) -> bool {
+    /// Whether a Read rule hides the file at `path`, which is relative where only what a tool was
+    /// given is known.
+    pub(super) fn hides(&self, path: &Path) -> bool {
         let path = self.folder().join(path);
         let mut hides = self.side.hides.borrow_mut();
         if let Some(hidden) = hides.get(&path) {
@@ -567,7 +604,8 @@ impl Shell<'_> {
         cells > 0 && column > width - cells && rows.is_some_and(|rows| row < rows)
     }
 
-    /// A click on the changes at (`row`, `column`) of the screen: whether it pressed something.
+    /// A click on the changes at (`row`, `column`) of the screen: whether it pressed something. One
+    /// beside a question or under a dialog does not reach them.
     pub(in crate::adapters::input::tui) fn click_side(
         &mut self,
         rows: usize,
@@ -578,14 +616,14 @@ impl Shell<'_> {
         let Some(column) = column.checked_sub(from) else {
             return false;
         };
-        let pressed = self.on_side(width, rows, |panel, room| {
-            let pressed = panel.click(row, column, room);
+        if self.export.is_some() || self.conversation.modal() {
             // A question keeps the keys, and the composer has them after it (the `ask-wheel` case).
-            if room.covered {
+            if let Some(panel) = &mut self.side.panel {
                 panel.focus(false);
             }
-            pressed
-        });
+            return false;
+        }
+        let pressed = self.on_side(width, rows, |panel, room| panel.click(row, column, room));
         pressed.is_some_and(|pressed| self.side_pressed(pressed))
     }
 }

@@ -95,7 +95,11 @@ impl Work {
         };
         self.write(name, &after);
         let path = format!("<run>\\ws\\{}", name.replace('/', "\\"));
-        (path, Edited::new(&patch::hunks(&before, &after)))
+        let edited = Edited {
+            file: Some(self.root.join(name)),
+            ..Edited::new(&patch::hunks(&before, &after))
+        };
+        (path, edited)
     }
 
     /// The two Turns most of the cases ran.
@@ -205,7 +209,10 @@ fn read(panel: &mut Panel, work: &Work) {
     while panel.deadline(Instant::now()).is_some() {
         assert!(Instant::now() < limit, "git gave no answer");
         std::thread::sleep(Duration::from_millis(5));
-        panel.poll(|_| false, reader(work.root.clone(), None));
+        panel.poll();
+        if panel.due() {
+            panel.read(reader(work.root.clone(), None, |_| false));
+        }
     }
 }
 
@@ -215,7 +222,7 @@ fn replay(name: &str, unlike: &[&str]) {
     let recorded = case(name);
     let (work, turns) = prepared(name);
     let opened = || {
-        let mut panel = Panel::new(reader(work.root.clone(), None));
+        let mut panel = Panel::new(reader(work.root.clone(), None, |_| false));
         panel.tell(turns.clone());
         panel
     };
@@ -396,13 +403,10 @@ fn an_attached_diff_cannot_speak_for_the_system() {
 #[test]
 fn a_file_renamed_from_a_hidden_one_is_hidden() {
     let (work, _) = prepared("diff-odd");
-    let mut panel = Panel::new(reader(work.root.clone(), None));
-    while panel.told.waits() {
-        std::thread::sleep(Duration::from_millis(5));
-        let denied = |path: &Path| path.ends_with("old-name.txt");
-        panel.poll(denied, reader(work.root.clone(), None));
-    }
-    assert_eq!(panel.told.denied.len(), 1);
+    let denied = |path: &Path| path.ends_with("old-name.txt");
+    let mut panel = Panel::new(reader(work.root.clone(), None, denied));
+    read(&mut panel, &work);
+    assert_eq!(panel.told.denied().len(), 1);
     assert!(panel.files().iter().all(|file| file.path != "new-name.txt"));
 }
 
@@ -411,7 +415,7 @@ fn a_file_renamed_from_a_hidden_one_is_hidden() {
 fn a_turns_hidden_file_is_only_counted() {
     let (work, mut turns) = prepared("diff-inline");
     turns[1].hide(|path| path.ends_with("notes.md"));
-    let mut panel = Panel::new(reader(work.root.clone(), None));
+    let mut panel = Panel::new(reader(work.root.clone(), None, |_| false));
     panel.tell(turns);
     read(&mut panel, &work);
     let shown = |panel: &Panel| panel.boxed(SCREEN, 40, None, look()).rows.join("\n");
@@ -444,20 +448,20 @@ fn the_reader_ends_with_the_panel() {
 #[test]
 fn changes_are_read_again_after_a_pause() {
     let mut panel = Panel::new(|_| WorkingDiff::Unavailable(None));
+    let mut taken = Instant::now();
     while panel.told.waits() {
         std::thread::sleep(Duration::from_millis(1));
-        panel.poll(|_| false, |_| unreachable!());
+        taken = Instant::now();
+        panel.poll();
     }
-    let read = Instant::now();
     panel.changed();
-    panel.poll(|_| false, |_| panic!("read again at once"));
-    let next = panel.deadline(read).expect("a time to look again");
-    assert!(next <= read + PAUSE);
-    while !panel.told.waits() {
+    // However long the machine took to come to it, it is no shorter than this.
+    let next = panel.deadline(taken).expect("a time to look again");
+    assert!(next >= taken + PAUSE, "{:?}", next - taken);
+    while !panel.due() {
         std::thread::sleep(Duration::from_millis(5));
-        panel.poll(|_| false, |_| WorkingDiff::Unavailable(None));
     }
-    assert!(read.elapsed() >= PAUSE - Duration::from_millis(100));
+    assert!(Instant::now() >= next);
 }
 
 /// After a slow reading git rests as long as it worked.
@@ -472,7 +476,7 @@ fn slow_changes_are_read_again_after_as_long_a_pause() {
     while panel.told.waits() {
         read = Instant::now();
         std::thread::sleep(Duration::from_millis(5));
-        panel.poll(|_| false, |_| unreachable!());
+        panel.poll();
     }
     panel.changed();
     let next = panel.deadline(read).expect("a time to look again");
@@ -484,7 +488,7 @@ fn slow_changes_are_read_again_after_as_long_a_pause() {
 #[test]
 fn a_failed_reading_keeps_the_changes_of_its_repository() {
     let (work, _) = prepared("diff-inline");
-    let mut panel = Panel::new(reader(work.root.clone(), None));
+    let mut panel = Panel::new(reader(work.root.clone(), None, |_| false));
     read(&mut panel, &work);
     let Some(WorkingDiff::Read(changes)) = &panel.told.read else {
         panic!("{:?}", panel.told.read);
@@ -495,12 +499,14 @@ fn a_failed_reading_keeps_the_changes_of_its_repository() {
         panel.changed();
         while !panel.told.waits() {
             std::thread::sleep(Duration::from_millis(5));
-            let next = next.clone();
-            panel.poll(|_| false, move |_| next);
+            if panel.due() {
+                let next = next.clone();
+                panel.read(move |_| next);
+            }
         }
         while panel.told.waits() {
             std::thread::sleep(Duration::from_millis(1));
-            panel.poll(|_| false, |_| unreachable!());
+            panel.poll();
         }
         let rows = panel.boxed(SCREEN, 40, None, look()).rows.join("\n");
         rows.contains("lib.rs") && !rows.contains(UNREAD)
@@ -526,4 +532,52 @@ fn repositories_with_nothing_to_show_say_so() {
 fn a_crowd_of_files_is_counted_and_listed_in_part() {
     replay("diff-crowd", &[]);
     replay("diff-crowd-600", &[]);
+}
+
+/// A new Read rule takes a file from the list, and its lines from the counts.
+#[test]
+fn a_new_rule_hides_a_file_and_its_counts() {
+    let (work, _) = prepared("diff-inline");
+    let mut panel = Panel::new(reader(work.root.clone(), None, |_| false));
+    read(&mut panel, &work);
+    let counted = |panel: &Panel| panel.told.counted(Source::Current).unwrap();
+    let (files, added, removed) = counted(&panel);
+    panel.judge(|path| path.ends_with("lib.rs"));
+    assert_eq!(counted(&panel), (files, added - 1, removed - 1));
+    let rows = panel.boxed(SCREEN, 40, None, look()).rows.join("\n");
+    assert!(rows.contains("a.txt") && !rows.contains("lib.rs"), "{rows}");
+}
+
+/// What is read while the rules change is judged by those of before, and perhaps in the folder the
+/// Session left: it is not shown, and the changes are read again at once.
+#[test]
+fn a_reading_under_other_rules_is_dropped() {
+    let (release, held) = channel::<()>();
+    let (ended, end) = channel();
+    let mut panel = Panel::new(move |stopped| {
+        held.recv().unwrap();
+        ended.send(stopped()).unwrap();
+        WorkingDiff::Merging(PathBuf::new())
+    });
+    panel.judge(|_| false);
+    release.send(()).unwrap();
+    assert!(end.recv_timeout(Duration::from_secs(60)).unwrap());
+    panel.poll();
+    assert!(panel.told.read.is_none() && panel.due());
+}
+
+/// The path a tool was given names another file in another folder, and one file can have several.
+#[test]
+fn a_turns_files_are_told_apart_by_where_they_are() {
+    let edited = |folder: &str| Edited {
+        file: Some(Path::new(folder).join("a.txt")),
+        ..Edited::new(&patch::hunks("", "x\n"))
+    };
+    let (one, other) = (edited("one"), edited("other"));
+    let changed = [("a.txt", &one), ("a.txt", &other), ("one/a.txt", &one)];
+    let mut turn = Turn::new(1, "", changed.into_iter()).unwrap();
+    let added = |turn: &Turn| turn.files.iter().map(|file| file.added).collect::<Vec<_>>();
+    assert_eq!(added(&turn), [2, 1]);
+    turn.hide(|path| path.starts_with("one"));
+    assert_eq!((added(&turn), turn.hidden), (vec![1], 1));
 }

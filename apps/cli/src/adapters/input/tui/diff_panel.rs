@@ -56,6 +56,9 @@ pub struct Turn {
     pub files: Vec<ChangedFile>,
     /// How many more files a Read rule hides.
     pub hidden: usize,
+    /// Where each of its files is, which the path a tool was given does not say once the Session
+    /// went to another folder.
+    places: Vec<PathBuf>,
 }
 
 impl Turn {
@@ -67,15 +70,21 @@ impl Turn {
         changed: impl Iterator<Item = (&'a str, &'a Edited)>,
     ) -> Option<Turn> {
         let mut files: Vec<(&str, Edited)> = Vec::new();
+        let mut places: Vec<PathBuf> = Vec::new();
         for (path, edited) in changed {
-            match files.iter_mut().find(|(known, _)| *known == path) {
+            let place = edited.file.clone().unwrap_or_else(|| path.into());
+            let known = places.iter().position(|known| *known == place);
+            match known.map(|at| &mut files[at]) {
                 Some((_, held)) => {
                     held.added += edited.added;
                     held.removed += edited.removed;
                     held.hunks.extend(edited.hunks.iter().cloned());
                     held.cut |= edited.cut;
                 }
-                None => files.push((path, edited.clone())),
+                None => {
+                    files.push((path, edited.clone()));
+                    places.push(place);
+                }
             }
         }
         let files: Vec<ChangedFile> = files
@@ -102,13 +111,16 @@ impl Turn {
             prompt: prompt.to_owned(),
             files,
             hidden: 0,
+            places,
         })
     }
 
-    /// Takes the files out whose path `denied` says a Read rule hides.
-    fn hide(&mut self, denied: impl Fn(&str) -> bool) {
+    /// Takes the files out that `denied` says a Read rule hides, by where they are.
+    fn hide(&mut self, denied: impl Fn(&Path) -> bool) {
         let all = self.files.len();
-        self.files.retain(|file| !denied(&file.path));
+        let places = std::mem::take(&mut self.places);
+        let files = std::mem::take(&mut self.files).into_iter().zip(places);
+        (self.files, self.places) = files.filter(|(_, place)| !denied(place)).unzip();
         self.hidden = all - self.files.len();
     }
 
@@ -149,7 +161,7 @@ impl Attached {
         let text = format!("<system-reminder>\n{told}</system-reminder>\n");
         Some(Self {
             path: path.to_owned(),
-            files: told::names(root, file).collect(),
+            files: file.places(root).collect(),
             text,
         })
     }
@@ -223,6 +235,10 @@ pub struct Boxed {
     pub read: Vec<String>,
 }
 
+/// How far the work has come that changes files: how many entries the transcript has, whether a
+/// Turn runs, and how often `/rewind` put files back, which leaves no entry.
+pub type Seen = (usize, bool, usize);
+
 /// How a diff's lines are coloured.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Look {
@@ -259,8 +275,8 @@ pub struct Panel {
     open: Option<usize>,
     /// How many rows are scrolled past.
     scroll: usize,
-    /// What of the conversation it was last told: how many entries, and whether a Turn runs.
-    pub seen: Option<(usize, bool)>,
+    /// What of the conversation it was last told.
+    pub seen: Option<Seen>,
 }
 
 impl Panel {
@@ -286,23 +302,27 @@ impl Panel {
         self.told.changed();
     }
 
-    /// Takes what was read, without the files that `denied` says a Read rule hides, and reads
-    /// again what changed since with `read`.
-    pub fn poll(
-        &mut self,
-        denied: impl Fn(&Path) -> bool,
-        read: impl FnOnce(Stopped<'_>) -> WorkingDiff + Send + 'static,
-    ) {
-        if let Some(diff) = self.told.arrived(denied) {
+    /// Takes what was read.
+    pub fn poll(&mut self) {
+        if let Some(diff) = self.told.arrived() {
             let first = self.told.read.is_none();
             let path = self.file().map(|file| file.path.clone());
             self.told.read = Some(diff);
             self.keep(path, first);
         }
-        self.told.read_again(read);
     }
 
-    /// The Read rules are others: `denied` says which files they hide now.
+    /// Whether the changes are to be read again now, with [`Self::read`].
+    pub fn due(&self) -> bool {
+        self.told.due()
+    }
+
+    pub fn read(&mut self, read: impl FnOnce(Stopped<'_>) -> WorkingDiff + Send + 'static) {
+        self.told.start(read);
+    }
+
+    /// The Read rules are others, or the Session works in another folder: `denied` says which files
+    /// they hide now.
     pub fn judge(&mut self, denied: impl Fn(&Path) -> bool) {
         let path = self.file().map(|file| file.path.clone());
         self.told.judge(denied);
@@ -953,13 +973,14 @@ fn lines(
     rows
 }
 
-/// Where the changes of the repository around `folder` are read. Of more new files than are listed,
-/// those written after `since` come first.
+/// Where the changes of the repository around `folder` are read, without the files that `denied`
+/// says a Read rule hides. Of more files than are listed, those written after `since` come first.
 pub fn reader(
     folder: PathBuf,
     since: Option<SystemTime>,
+    denied: impl Fn(&Path) -> bool + Send + 'static,
 ) -> impl FnOnce(Stopped<'_>) -> WorkingDiff + Send + 'static {
-    move |stopped| crate::adapters::output::git::working_diff(&folder, since, stopped)
+    move |stopped| crate::adapters::output::git::working_diff(&folder, since, &denied, stopped)
 }
 
 /// `+2 -1`, without what is zero.

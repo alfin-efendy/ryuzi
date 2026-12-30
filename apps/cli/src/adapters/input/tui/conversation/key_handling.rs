@@ -162,6 +162,8 @@ impl Conversation {
                     if let Some(journal) = &self.journal {
                         let mut journal = journal.lock().unwrap_or_else(|p| p.into_inner());
                         if files {
+                            // Also where some of them could not be.
+                            self.files_restored += 1;
                             match journal.restore_files(point.index) {
                                 Ok(changes) => restored = Some(changes),
                                 Err(count) => failure = Some(count),
