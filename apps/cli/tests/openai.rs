@@ -111,7 +111,7 @@ impl Run {
     }
 }
 
-/// Starts `command` with piped streams, writes `stdin` and closes it, and waits for the output.
+/// Starts `command` with [`common::stdin_for`] `stdin`, written and closed, and waits for the output.
 fn feed(command: &mut Command, stdin: &str) -> Output {
     let mut child = command
         .stdin(common::stdin_for(stdin.as_bytes()))

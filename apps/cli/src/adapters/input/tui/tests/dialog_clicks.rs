@@ -703,6 +703,21 @@ fn rewind_clicks(label: &str, prompts: usize, chosen: &[(&str, char)], inputs: &
     }
 }
 
+/// The two shells that [`rewind_clicks`] compares show the same age, also when the computer paused
+/// between them.
+#[test]
+fn the_age_of_a_prompt_stands_still_in_the_compared_panels() {
+    let scratch = Scratch::new("rewind-age");
+    let mut boot = Boot::default();
+    let mut shell = rewinding(&mut boot, &scratch, 1);
+    let shown = shell.conversation.panel(WIDTH);
+    shell.conversation.age_points(Duration::from_secs(1));
+    assert_eq!(shell.conversation.panel(WIDTH), shown);
+    // Without the hold the panel would tell them apart.
+    shell.conversation.age_points(Duration::from_secs(3600));
+    assert_ne!(shell.conversation.panel(WIDTH), shown);
+}
+
 /// dialog-option-clicks-120x40.json, the choices of /rewind: an option that is an input takes
 /// the focus, as the arrows give it, and any other is chosen.
 #[test]

@@ -3976,7 +3976,7 @@ impl Run {
     }
 }
 
-/// Starts `command` with piped streams, writes `stdin` and closes it, and waits for the output.
+/// Starts `command` with [`common::stdin_for`] `stdin`, written and closed, and waits for the output.
 /// A child that exits without reading stdin leaves the write a broken pipe, which is not a failure.
 fn feed(command: &mut std::process::Command, stdin: impl AsRef<[u8]>) -> Output {
     let mut child = command

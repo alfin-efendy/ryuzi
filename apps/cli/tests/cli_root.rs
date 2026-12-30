@@ -490,9 +490,9 @@ fn combined_short_and_verbose_forms_match_their_fixture() {
         let dirs = common::FreshDirs::new();
         let output = dirs
             .command(&argv)
-            .stdin(Stdio::piped())
+            .stdin(common::stdin_for(b""))
             .output()
-            .expect("launch the packaged binary with piped EOF");
+            .expect("run the packaged binary");
         assert_eq!(
             output.status.code().map(i64::from),
             Some(expect["exitCode"].integer()),
@@ -796,7 +796,7 @@ fn launch_in_turn_with(
             .envs(env.iter().copied())
             .stdin(common::stdin_for(b""))
             .output()
-            .expect("launch the packaged binary with piped EOF");
+            .expect("run the packaged binary");
         let requests: Vec<Json> = mock
             .log()
             .into_iter()
@@ -1227,7 +1227,7 @@ fn with_hosted_wording(message: &str) -> String {
         })
 }
 
-/// Runs `argv` in fresh directories with `stdin` written and closed and every stream piped. Fails
+/// Runs `argv` in fresh directories with [`common::stdin_for`] `stdin`, written and closed. Fails
 /// if the workspace, home, profile or app data directories gained an entry; returns the output
 /// and the entries of the temporary directory.
 fn run_with_temp_entries(argv: &[String], stdin: &[u8]) -> (Output, Vec<String>) {

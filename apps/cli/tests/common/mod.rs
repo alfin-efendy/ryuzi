@@ -232,15 +232,21 @@ pub fn check_discovery_with(requests: &[Json], offered: &[&str]) {
 /// The observed directories, in the order `FreshDirs` keeps them.
 pub const OBSERVED: [&str; 6] = ["workspace", "home", "config", "local", "roaming", "temp"];
 
-/// The stdin of a process that is to read `input` and then the end. An empty one is the null
-/// device, not a pipe that is closed at once: macOS marks a new pipe close-on-exec in a second
-/// step, and a process that another test starts in between keeps its write end open, so that print
-/// mode waits three seconds for an end of file and warns.
+/// The stdin of a process that is to read `input` and then the end: a pipe for the caller to write
+/// `input` to, or, without any input, a pipe that is at its end from the start. On macOS that one
+/// is the null device: there a new pipe is marked close-on-exec in a second step, and a process
+/// that another test starts in between keeps its write end open, so that print mode waits three
+/// seconds for an end of file and warns.
 pub fn stdin_for(input: &[u8]) -> Stdio {
-    match input.is_empty() {
-        true => Stdio::null(),
-        false => Stdio::piped(),
+    if !input.is_empty() {
+        return Stdio::piped();
     }
+    if cfg!(target_os = "macos") {
+        return Stdio::null();
+    }
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(writer);
+    reader.into()
 }
 
 /// Fresh workspace, home, profile, app data and temporary directories for one run of the
