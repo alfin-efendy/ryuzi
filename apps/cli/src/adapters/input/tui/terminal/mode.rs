@@ -105,8 +105,13 @@ mod other {
         /// stopped. Only fg gives it back to us. bg must not change its modes.
         #[cfg(unix)]
         pub fn continued(&self) -> io::Result<bool> {
-            // SAFETY: these calls only query the process groups.
-            if unsafe { libc::tcgetpgrp(libc::STDIN_FILENO) != libc::getpgrp() } {
+            // SAFETY: tcgetpgrp only queries stdin's foreground process group.
+            let foreground = unsafe { libc::tcgetpgrp(libc::STDIN_FILENO) };
+            if foreground == -1 {
+                return Err(io::Error::last_os_error());
+            }
+            // SAFETY: getpgrp only queries this process's group.
+            if foreground != unsafe { libc::getpgrp() } {
                 return Ok(false);
             }
             // Crossterm remembers the first enable and would skip a second one.

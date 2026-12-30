@@ -29,7 +29,7 @@ impl Drop for Job {
 }
 
 impl Terminal {
-    fn launch(dirs: &FreshDirs, mut command: Command) -> Self {
+    fn launch(dirs: &FreshDirs, mut command: Command, controlling: bool) -> Self {
         let mut size = libc::winsize {
             ws_row: 40,
             ws_col: 120,
@@ -67,8 +67,10 @@ impl Terminal {
             .stderr(slave.try_clone().unwrap());
         // SAFETY: only async-signal-safe calls before exec. stdin is the private slave.
         unsafe {
-            command.pre_exec(|| {
-                if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
+            command.pre_exec(move || {
+                if libc::setsid() < 0
+                    || (controlling && libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0)
+                {
                     return Err(io::Error::last_os_error());
                 }
                 Ok(())
@@ -142,7 +144,7 @@ fn continuing_a_dialog_restores_single_key_input() {
         ],
     );
     shell.env("RYUZI_EXE", env!("CARGO_BIN_EXE_ryuzi"));
-    let mut tty = Terminal::launch(&dirs, shell);
+    let mut tty = Terminal::launch(&dirs, shell, true);
     tty.read_until("cancel");
     let mut modes = tty.modes();
     let cooked = libc::ICANON | libc::ECHO | libc::ISIG;
@@ -178,7 +180,7 @@ fn foregrounding_a_background_launch_opens_the_dialog() {
     shell
         .env("RYUZI_EXE", env!("CARGO_BIN_EXE_ryuzi"))
         .env("PS1", "ready> ");
-    let mut tty = Terminal::launch(&dirs, shell);
+    let mut tty = Terminal::launch(&dirs, shell, true);
     tty.read_until("ready>");
     tty.master.write_all(b"\"$RYUZI_EXE\" --yolo &\r").unwrap();
     tty.read_until("suspended (tty output)");
@@ -187,4 +189,15 @@ fn foregrounding_a_background_launch_opens_the_dialog() {
     assert_eq!(tty.modes().c_lflag & (libc::ICANON | libc::ECHO), 0);
     tty.master.write_all(b"\x1b").unwrap();
     tty.read_until("ready>");
+}
+
+#[test]
+fn continuing_without_a_controlling_terminal_reports_the_error() {
+    let dirs = FreshDirs::new();
+    let mut tty = Terminal::launch(&dirs, dirs.command(&["--yolo"]), false);
+    tty.read_until("cancel");
+    // SAFETY: signal only this child. Its stdin is a tty but setsid left
+    // the job without a controlling terminal for tcgetpgrp.
+    assert_eq!(unsafe { libc::kill(tty.job.0.id() as _, libc::SIGCONT) }, 0);
+    tty.read_until(&io::Error::from_raw_os_error(libc::ENOTTY).to_string());
 }
