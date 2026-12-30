@@ -125,10 +125,18 @@ impl TestKeychain {
 impl Drop for TestKeychain {
     fn drop(&mut self) {
         // Remove the temporary keychain from the OS search list before deleting its directory.
-        let _ = std::process::Command::new("/usr/bin/security")
+        let result = std::process::Command::new("/usr/bin/security")
             .arg("delete-keychain")
             .arg(&self.0)
-            .output();
+            .status();
+        if !matches!(result, Ok(status) if status.success()) {
+            let message = format!("Failed to delete the temporary Ryuzi keychain: {result:?}");
+            if std::thread::panicking() {
+                eprintln!("{message}");
+            } else {
+                panic!("{message}");
+            }
+        }
     }
 }
 
