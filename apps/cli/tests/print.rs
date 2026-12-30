@@ -5868,6 +5868,10 @@ fn auto_compact_print_needs_a_round_before_the_last_one() {
 /// for this Model and Ryuzi's threshold; the earlier ones report 300k, below both.
 fn first_turn_compaction(combo: bool, rounds: usize) {
     let dirs = FreshDirs::new();
+    #[cfg(target_os = "macos")]
+    let _keychain = combo.then(|| {
+        ryuzi_engine::adapters::output::credentials::tests::TestKeychain::new(dirs.harness())
+    });
     let model = "claude-sonnet-5-6";
     let mut scripts = Vec::new();
     for round in 1..=rounds {
@@ -5933,7 +5937,7 @@ fn first_turn_compaction(combo: bool, rounds: usize) {
             let mut setup = dirs.command(&args);
             setup.env("RYUZI_CONFIG_DIR", dirs.dir("config"));
             let output = feed(&mut setup, format!("{input}\n"));
-            if !cfg!(windows) {
+            if !cfg!(any(windows, target_os = "macos")) {
                 // A Combo needs saved accounts. The store must refuse to save a key here.
                 assert!(!output.status.success());
                 assert_eq!(

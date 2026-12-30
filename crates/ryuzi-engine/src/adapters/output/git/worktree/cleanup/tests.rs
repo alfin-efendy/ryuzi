@@ -455,8 +455,18 @@ fn a_changed_file_keeps_a_worktree() {
     let bench = Bench::new("cleanup-modified");
     let path = bench.changed(|path| fs::write(path.join("a.txt"), "other\n").unwrap());
     // It is looked at where it is: Windows would not move a folder with an open file in it.
+    #[cfg(windows)]
     let _open = File::open(path.join("a.txt")).unwrap();
     bench.assert_kept(&path, "a.txt");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_open_file_keeps_an_otherwise_clean_worktree() {
+    let bench = Bench::new("cleanup-open-file");
+    let path = bench.agent();
+    let _open = File::open(path.join("a.txt")).unwrap();
+    bench.assert_kept(&path, "has a file of it open");
 }
 
 #[test]

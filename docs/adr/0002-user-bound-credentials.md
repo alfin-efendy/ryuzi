@@ -7,7 +7,7 @@
 - Deviates from reference: yes: saved credentials are bound to the Windows user and never fall back to plaintext
 - Spec: none
 - Amends: none
-- Amended by: none
+- Amended by: 0102
 - Superseded by: none
 
 ## Context

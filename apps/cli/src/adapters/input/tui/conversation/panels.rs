@@ -934,9 +934,15 @@ fn key_rows(name: &str, secret: &str, width: usize) -> Vec<String> {
         format!("  Log in to {name}"),
         String::new(),
     ];
-    let about = format!(
-        "Paste your {name} API key and press Enter. It is saved for this Windows account only."
-    );
+    let about = if cfg!(target_os = "macos") {
+        format!(
+            "Paste your {name} API key and press Enter. Your macOS Keychain protects saved keys."
+        )
+    } else {
+        format!(
+            "Paste your {name} API key and press Enter. It is saved for this Windows account only."
+        )
+    };
     rows.extend(
         wrap::words(&about, width.saturating_sub(4).max(1))
             .into_iter()

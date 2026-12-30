@@ -298,6 +298,13 @@ impl FreshDirs {
             ("TMP", temp.into()),
             ("TMPDIR", temp.into()),
         ];
+        #[cfg(target_os = "macos")]
+        vars.push((
+            "RYUZI_TEST_KEYCHAIN",
+            self.harness()
+                .join(ryuzi_engine::adapters::output::credentials::tests::TEST_KEYCHAIN)
+                .into(),
+        ));
         if let Some(system_root) = env::var_os("SystemRoot") {
             vars.push(("SystemRoot", system_root));
         }

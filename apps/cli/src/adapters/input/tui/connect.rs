@@ -110,7 +110,7 @@ struct Browser {
     device: Option<(String, String)>,
     warn_go: bool,
     input: String,
-    error: Option<&'static str>,
+    notice: Option<&'static str>,
     invalid: &'static str,
     scroll: Cell<usize>,
     max_scroll: Cell<usize>,
@@ -127,7 +127,7 @@ impl Browser {
             device: None,
             warn_go: false,
             input: String::new(),
-            error: None,
+            notice: None,
             invalid: invalid_answer(provider),
             scroll: Cell::new(0),
             max_scroll: Cell::new(0),
@@ -144,9 +144,16 @@ impl Browser {
             );
         }
         if let Some((link, code)) = &self.device {
-            rows.push("  Open this link in your browser:".into());
+            rows.push(if cfg!(target_os = "macos") {
+                "  Open this link in your browser (c to copy)".into()
+            } else {
+                "  Open this link in your browser:".into()
+            });
             rows.push(link.clone());
             rows.push(format!("  Enter code: {code}"));
+            if let Some(notice) = self.notice {
+                rows.push(format!("  {notice}"));
+            }
             return;
         }
         if self.address.is_empty() {
@@ -161,8 +168,8 @@ impl Browser {
             .count()
             .min(width.saturating_sub(prompt.len()).max(1));
         rows.push(format!("{prompt}{}", "•".repeat(shown)));
-        if let Some(error) = self.error {
-            rows.push(format!("  {error}"));
+        if let Some(notice) = self.notice {
+            rows.push(format!("  {notice}"));
         }
     }
 
@@ -173,16 +180,15 @@ impl Browser {
         self.scroll.set(0);
         if text.len() > REQUEST_LIMIT - self.input.len() {
             self.input.clear();
-            self.error = Some(self.invalid);
+            self.notice = Some(self.invalid);
             return;
         }
         self.input.extend(text.chars().filter(|c| !c.is_control()));
-        self.error = None;
+        self.notice = None;
     }
 
     fn key(&mut self, key: Key, copy: impl FnOnce(&str) -> std::io::Result<()>) {
-        if self.address.is_empty() && (self.device.is_none() || !matches!(key, Key::Up | Key::Down))
-        {
+        if self.address.is_empty() && self.device.is_none() {
             return;
         }
         if !matches!(key, Key::Up | Key::Down) {
@@ -190,18 +196,20 @@ impl Browser {
         }
         match key {
             Key::Char('c') if self.input.is_empty() => {
-                self.error = copy(&self.address)
-                    .err()
-                    .map(|_| "Could not copy the address.");
+                let address = self.device.as_ref().map_or(&self.address, |(link, _)| link);
+                self.notice = match copy(address) {
+                    Ok(()) => Some("Address copied."),
+                    Err(_) => Some("Could not copy the address."),
+                };
             }
             Key::Char(c) if !c.is_control() => self.paste(c.encode_utf8(&mut [0; 4])),
             Key::Backspace => {
                 self.input.pop();
-                self.error = None;
+                self.notice = None;
             }
             Key::Enter if !self.input.is_empty() => {
                 let _ = self.answers.send(std::mem::take(&mut self.input));
-                self.error = None;
+                self.notice = None;
             }
             Key::Up => self
                 .scroll
@@ -290,7 +298,7 @@ impl Panel {
             match update {
                 SignInUpdate::Address(url) => wait.address = url,
                 SignInUpdate::Device { link, code } => wait.device = Some((link, code)),
-                SignInUpdate::Invalid(reason) => wait.error = Some(reason),
+                SignInUpdate::Invalid(reason) => wait.notice = Some(reason),
             }
             changed = true;
         }
@@ -439,7 +447,11 @@ impl Panel {
         match &self.screen {
             Screen::Providers => {
                 rows.extend(["  Login".into(), String::new()]);
-                let about = "Ryuzi adds access to one provider at a time. A key you enter is saved for this Windows account only.";
+                let about = if cfg!(target_os = "macos") {
+                    "Ryuzi adds access to one provider at a time. Your macOS Keychain protects saved keys."
+                } else {
+                    "Ryuzi adds access to one provider at a time. A key you enter is saved for this Windows account only."
+                };
                 rows.extend(
                     wrap::words(about, width.saturating_sub(4))
                         .into_iter()
@@ -492,7 +504,11 @@ impl Panel {
                     String::new(),
                     format!("  ❯ {}", "•".repeat(shown)),
                     String::new(),
-                    "  Enter save for this Windows user · Esc to go back".into(),
+                    if cfg!(target_os = "macos") {
+                        "  Enter save for this Mac user · Esc to go back".into()
+                    } else {
+                        "  Enter save for this Windows user · Esc to go back".into()
+                    },
                 ]);
             }
             Screen::Browser(wait) => {
@@ -553,6 +569,25 @@ fn copy_uses_the_whole_address_only_on_an_empty_input() {
     wait.input.push('a');
     wait.key(Key::Char('c'), |_| panic!("copied while editing"));
     assert_eq!(wait.input, "ac");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn device_sign_in_copies_the_link_alone_and_confirms_it() {
+    let (mut wait, worker) = Browser::channel("opencode-go");
+    let link = "https://example.invalid/device";
+    wait.device = Some((link.into(), "TEST-1234".into()));
+    let mut copied = String::new();
+    wait.key(Key::Char('c'), |text| {
+        copied.push_str(text);
+        Ok(())
+    });
+    assert_eq!(copied, link);
+    let mut rows = Vec::new();
+    wait.rows(&mut rows, 120);
+    assert!(rows.join("").contains("Address copied."));
+    assert!(wait.input.is_empty());
+    assert!(worker.answers.try_recv().is_err());
 }
 
 #[test]

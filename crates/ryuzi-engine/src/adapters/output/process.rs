@@ -229,10 +229,10 @@ mod progress {
     }
 }
 
-/// The user explicitly selected the clipboard in the export dialog, or copied a mouse selection.
+/// Copies a sign-in address, an exported transcript or a mouse selection.
 /// The test build writes to the synthetic clipboard `CLIPBOARD_STAND_IN_LOG` names, when it is
 /// set, one JSON line per write in the form of tools/clipboard-stand-in's log.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub fn copy_to_clipboard(text: &str) -> std::io::Result<()> {
     #[cfg(feature = "testing")]
     if let Some(log) = std::env::var_os("CLIPBOARD_STAND_IN_LOG") {
@@ -244,11 +244,34 @@ pub fn copy_to_clipboard(text: &str) -> std::io::Result<()> {
             .open(log)?;
         return writeln!(file, "{line}");
     }
-    clipboard_win::set_clipboard_string(text)
-        .map_err(|error| std::io::Error::other(error.to_string()))
+    #[cfg(windows)]
+    return clipboard_win::set_clipboard_string(text)
+        .map_err(|error| std::io::Error::other(error.to_string()));
+    #[cfg(target_os = "macos")]
+    copy_with(std::process::Command::new("/usr/bin/pbcopy"), text)
 }
 
-#[cfg(not(windows))]
+/// Send the exact text through stdin so a sign-in URL never appears in process arguments.
+#[cfg(target_os = "macos")]
+fn copy_with(mut command: std::process::Command, text: &str) -> std::io::Result<()> {
+    use std::io::{Error, Write};
+    use std::process::Stdio;
+    let mut child = command
+        .env("LC_ALL", "en_US.UTF-8")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let wrote = child.stdin.take().unwrap().write_all(text.as_bytes());
+    let status = child.wait()?;
+    wrote?;
+    if !status.success() {
+        return Err(Error::other("Could not copy to the macOS clipboard."));
+    }
+    Ok(())
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn copy_to_clipboard(_: &str) -> std::io::Result<()> {
     Err(std::io::ErrorKind::Unsupported.into())
 }
@@ -768,7 +791,21 @@ fn process_info(pid: libc::pid_t) -> Option<libc::proc_bsdinfo> {
     Some(unsafe { info.assume_init() })
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+/// Linux keeps the PID of an exited child until its parent collects the status.
+/// A process we cannot inspect must still count as alive for session locks.
+#[cfg(target_os = "linux")]
+pub fn gone(pid: u32) -> bool {
+    match std::fs::read(format!("/proc/{pid}/stat")) {
+        // The state follows the command name, which can contain ')' and non-UTF-8 bytes.
+        Ok(stat) => stat
+            .rsplit(|&byte| byte == b')')
+            .next()
+            .is_some_and(|fields| fields.starts_with(b" Z ")),
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 pub fn gone(pid: u32) -> bool {
     !std::path::Path::new(&format!("/proc/{pid}")).exists()
 }
@@ -816,6 +853,24 @@ pub fn local_file_stamp() -> String {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn clipboard_writer_preserves_the_address_and_checks_the_exit_status() {
+        use crate::adapters::output::profile::tests::Scratch;
+        let scratch = Scratch::new("clipboard-stdin");
+        let file = scratch.0.join("expected");
+        let address = "https://example.invalid/authorize?state=a%20b&scope=read+write";
+        std::fs::write(&file, address).unwrap();
+        let compare = || {
+            let mut command = std::process::Command::new("/usr/bin/cmp");
+            command.arg("-s").arg(&file).arg("-");
+            command
+        };
+        copy_with(compare(), address).unwrap();
+        let error = copy_with(compare(), "a different address").unwrap_err();
+        assert!(!error.to_string().contains("different address"));
+    }
+
     #[test]
     fn this_process_is_running_and_an_exited_one_is_gone() {
         assert!(!gone(std::process::id()));
@@ -827,6 +882,27 @@ mod tests {
         let pid = child.id();
         child.wait().unwrap();
         assert!(gone(pid));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_exited_child_is_gone_before_its_parent_collects_the_status() {
+        let mut child = std::process::Command::new("/bin/true").spawn().unwrap();
+        let mut info = std::mem::MaybeUninit::<libc::siginfo_t>::uninit();
+        // SAFETY: info is writable and the PID belongs to this child. WNOWAIT leaves
+        // its exit status for Child::wait, just as a closed MCP peer does until drop.
+        let result = unsafe {
+            libc::waitid(
+                libc::P_PID,
+                child.id(),
+                info.as_mut_ptr(),
+                libc::WEXITED | libc::WNOWAIT,
+            )
+        };
+        let exited = gone(child.id());
+        child.wait().unwrap();
+        assert_eq!(result, 0);
+        assert!(exited);
     }
 
     /// Processor times that went back between two reads end no program that a test runs.

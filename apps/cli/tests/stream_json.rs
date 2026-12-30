@@ -196,6 +196,16 @@ fn command(dirs: &FreshDirs, argv: &[&str]) -> Command {
 
 /// Starts `command` with piped streams, writes `stdin` and closes it, and waits for the output.
 fn feed(command: &mut Command, stdin: &str) -> Output {
+    if stdin.is_empty() {
+        // Give the child EOF from the start, even when the test thread cannot
+        // run again before the CLI's three-second stdin deadline.
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(writer);
+        return command
+            .stdin(reader)
+            .output()
+            .expect("run the packaged binary with an empty pipe");
+    }
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -1035,6 +1045,9 @@ fn stream_json_print_repeated_output_and_fork_destination() {
 #[test]
 fn stream_json_print_named_account() {
     let dirs = FreshDirs::new();
+    #[cfg(target_os = "macos")]
+    let _keychain =
+        ryuzi_engine::adapters::output::credentials::tests::TestKeychain::new(dirs.harness());
     let mock = MockProvider::start(dirs.harness(), "ok");
     for (name, key) in [("primary", "dummy-primary"), ("second", "dummy-second")] {
         let mut login = command(&dirs, &["auth", "login", "anthropic", "--account", name]);
@@ -1042,7 +1055,7 @@ fn stream_json_print_named_account() {
             .env_remove("ANTHROPIC_API_KEY")
             .env("ANTHROPIC_BASE_URL", mock.base_url());
         let output = feed(&mut login, key);
-        if !cfg!(windows) {
+        if !cfg!(any(windows, target_os = "macos")) {
             assert!(!output.status.success());
             assert_eq!(
                 String::from_utf8_lossy(&output.stderr).trim(),
