@@ -630,6 +630,8 @@ fn a_click_on_an_exit_choice_answers_as_enter_on_it_does() {
 /// The choices of /rewind for the last of `prompts` prompts; the second one changed a file.
 pub(super) fn rewinding<'a>(boot: &'a mut Boot, scratch: &Scratch, prompts: usize) -> Shell<'a> {
     let (mut shell, _) = panel::rewind_shell(boot, scratch, prompts);
+    // The panels of two runs are compared.
+    shell.conversation.hold_point_ages();
     shell.enter("/rewind");
     for key in [Key::Up, Key::Enter] {
         shell.screen();
