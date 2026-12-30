@@ -583,11 +583,14 @@ fn hook_path(
     Ok(path)
 }
 
-/// The path a shell word names: Git Bash's drive form, `/d/…` or `/d`, names that drive's folder,
+/// Resolve shell words natively on Unix. On Windows, Git Bash's drive form, `/d/…` or `/d`, names that drive's folder,
 /// as the comparator judges a file command's path (fixtures/settings/add-dir-120x40-and-print.json,
 /// print-accept-edits). Keep a slash path with no drive as written, outside every working
 /// directory. Git Bash roots it at its installation (measured on 2026-12-14, ticket 34).
 pub(super) fn shell_path(word: &str, places: &Places) -> PathBuf {
+    if !cfg!(windows) {
+        return places.resolve(Path::new(word));
+    }
     let bytes = word.as_bytes();
     let drive = bytes.len() >= 2
         && bytes[0] == b'/'

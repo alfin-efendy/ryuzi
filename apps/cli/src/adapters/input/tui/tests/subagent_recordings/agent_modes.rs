@@ -53,13 +53,13 @@ fn within() -> Switches {
 /// The recorded folder the launch `case` writes in, as this workspace has it.
 fn folder(case: &Value) -> &'static str {
     match case["outside"].as_bool().unwrap() {
-        true => r"D:\p\outside",
-        false => r"D:\p\ws",
+        true => fixture_path!("outside"),
+        false => fixture_path!("ws"),
     }
 }
 
 fn path(case: &Value, file: &str) -> String {
-    format!(r"{}\{file}", folder(case))
+    Path::new(folder(case)).join(file).display().to_string()
 }
 
 /// The reply that calls Write for `file`, whose name without its ending is the call's ID.
@@ -84,7 +84,7 @@ fn recorded_choices(case: &Value, file: &str) -> Option<Vec<String>> {
     let choices = step["choices"].as_array().unwrap().iter();
     let folder = |choice: &Value| {
         let choice = choice.as_str().unwrap();
-        choice.replace(r"{run}\outside", r"D:\p\outside")
+        choice.replace(r"{run}\outside", fixture_path!("outside"))
     };
     Some(choices.map(folder).collect())
 }
@@ -263,7 +263,7 @@ fn replay(recording: &Value, case: &Value, moves: bool) {
     assert!(screen[39].starts_with(mode), "{name}: {}", screen[39]);
     assert!(record.rules().is_empty(), "{name}");
     let added = (tools::judged(&record.judgement).places.additional().iter())
-        .any(|dir| dir == Path::new(r"D:\p\outside"));
+        .any(|dir| dir == Path::new(fixture_path!("outside")));
     assert_eq!(added, case["outside"] == true, "{name}");
 }
 
@@ -310,7 +310,7 @@ fn worked(mode: Option<&str>) -> (Vec<String>, Vec<String>, String) {
         let task = json!({"subject": subject, "description": "Do it."});
         vec![tool_call(id, "TaskCreate", task)]
     };
-    let note = r"D:\p\ws\note.txt";
+    let note = fixture_path!("ws", "note.txt");
     let read = |id: &str| vec![tool_call(id, "Read", json!({"file_path": note}))];
     let edit = |id: &str, old: &str, new: &str| {
         let input = json!({"file_path": note, "old_string": old, "new_string": new});
@@ -454,7 +454,9 @@ fn a_view_shows_no_skill_the_sub_agent_started_with() {
             let step = steps.iter().find(|step| step["label"] == label).unwrap();
             for row in rows {
                 let expected = step["rows"][row.to_string()].as_str().unwrap_or("");
-                let expected = expected.replace(r"{run}\ws", r"D:\p\ws");
+                let expected = expected
+                    .replace(r"{run}\ws", fixture_path!("ws"))
+                    .replace('\\', std::path::MAIN_SEPARATOR_STR);
                 assert_eq!(screen[row], expected, "{name}, {label}: {screen:#?}");
             }
             shell.key(Key::CtrlO);
@@ -526,12 +528,12 @@ fn assert_refused(record: &ToolRecord, id: &str, way: &str) {
         way == "words",
         "{way}, {id}: {said}"
     );
-    let file = record.file(&format!(r"D:\p\ws\{id}.txt"));
+    let file = record.file(&format!("{}{MAIN_SEPARATOR}{id}.txt", fixture_path!("ws")));
     assert!(file.is_none(), "{way}, {id}");
 }
 
 fn write_here(id: &str) -> Vec<Content> {
-    let path = format!(r"D:\p\ws\{id}.txt");
+    let path = format!("{}{MAIN_SEPARATOR}{id}.txt", fixture_path!("ws"));
     vec![tool_call(
         id,
         "Write",
@@ -727,7 +729,7 @@ fn the_stop_chord_ends_a_sub_agent_that_asks() {
     shell.prompt("Go on.");
     assert_eq!(record.provider.requests().len(), 4, "the main one's alone");
     assert!(shell.conversation.panel(WIDTH).is_none());
-    assert!(record.file(r"D:\p\ws\one.txt").is_none());
+    assert!(record.file(fixture_path!("ws", "one.txt")).is_none());
 }
 
 /// Between a No and the sub-agent's next question Ctrl+C reaches the shell: it stops the sub-agent.
@@ -772,7 +774,7 @@ fn a_question_from_two_levels_down_in_the_background_reaches_the_person() {
     inner.send(write_here("one")).unwrap();
     shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
     shell.key(Key::Char('1'));
-    shell.wait(|_| record.file(r"D:\p\ws\one.txt").is_some());
+    shell.wait(|_| record.file(fixture_path!("ws", "one.txt")).is_some());
 }
 
 /// Escape at the question of a sub-agent within its call refuses that call alone: the Turn goes on
@@ -854,7 +856,7 @@ fn a_question_after_clear_reaches_the_person() {
     second.send(write_here("two")).unwrap();
     shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
     shell.key(Key::Char('1'));
-    shell.wait(|_| record.file(r"D:\p\ws\two.txt").is_some());
+    shell.wait(|_| record.file(fixture_path!("ws", "two.txt")).is_some());
 }
 
 /// The shell goes away with the question of one sub-agent on the screen and that of another one
@@ -884,6 +886,8 @@ fn sub_agents_that_ask_end_with_the_shell() {
     drop(shell);
     assert_eq!(record.provider.requests().len(), 4);
     for id in IDS {
-        assert!(record.file(&format!(r"D:\p\ws\{id}.txt")).is_none());
+        assert!(record
+            .file(&format!("{}{MAIN_SEPARATOR}{id}.txt", fixture_path!("ws")))
+            .is_none());
     }
 }

@@ -5053,6 +5053,7 @@ fn compact_summary(name: &str) {
             let path = input["file_path"]
                 .as_str()
                 .unwrap()
+                .replace('\\', std::path::MAIN_SEPARATOR_STR)
                 .replace("{ws}", &workspace);
             input["file_path"] = path.into();
             common::mock::tool_use_script(&format!("msg_{id}"), id, tool, &input.to_string())
@@ -5932,6 +5933,15 @@ fn first_turn_compaction(combo: bool, rounds: usize) {
             let mut setup = dirs.command(&args);
             setup.env("RYUZI_CONFIG_DIR", dirs.dir("config"));
             let output = feed(&mut setup, format!("{input}\n"));
+            if !cfg!(windows) {
+                // A Combo needs saved accounts. The store must refuse to save a key here.
+                assert!(!output.status.success());
+                assert_eq!(
+                    String::from_utf8_lossy(&output.stderr).trim(),
+                    "DPAPI is available only on Windows"
+                );
+                return;
+            }
             assert!(
                 output.status.success(),
                 "{}",

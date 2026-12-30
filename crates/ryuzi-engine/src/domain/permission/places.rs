@@ -51,10 +51,16 @@ impl Places {
 
     /// The working directory that holds `path`, if one does.
     pub fn holding(&self, path: &Path) -> Option<&Path> {
-        self.working
-            .iter()
-            .map(PathBuf::as_path)
-            .find(|dir| inside(path, dir))
+        self.working.iter().map(PathBuf::as_path).find(|dir| {
+            // A case variant can be a different directory on Unix. Keep the
+            // conservative case-insensitive check for protecting roots from removal.
+            if cfg!(windows) {
+                inside(path, dir)
+            } else {
+                let dir = normalize(dir);
+                !dir.as_os_str().is_empty() && normalize(path).starts_with(dir)
+            }
+        })
     }
 
     /// Judge a resolved operand against the working directories' own targets.

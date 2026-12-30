@@ -57,6 +57,7 @@ use ratatui::layout::{Position, Size};
 use unicode_width::UnicodeWidthStr;
 
 use super::draft;
+use super::terminal::{Console, CursorQuery};
 
 const JOINER: char = '\u{200d}';
 
@@ -66,6 +67,7 @@ const JOINER: char = '\u{200d}';
 /// and that writes a space U+FE0F joins without the selector.
 pub struct Joined<B> {
     inner: B,
+    cursor_query: Option<CursorQuery>,
     /// What the frames drawn since the screen was last cleared show, by row and column, without
     /// their blank cells.
     shown: BTreeMap<(u16, u16), Cell>,
@@ -75,8 +77,15 @@ impl<B> Joined<B> {
     pub fn new(inner: B) -> Joined<B> {
         Joined {
             inner,
+            cursor_query: None,
             shown: BTreeMap::new(),
         }
+    }
+
+    /// Inline viewports ask for the cursor position at startup and on resize.
+    pub(super) fn inline(mut self, console: &Console) -> Self {
+        self.cursor_query = CursorQuery::for_console(console);
+        self
     }
 
     /// Records `cell` as shown at `x`, `y`, over the cells a wide one covers.
@@ -298,6 +307,7 @@ impl<B: Backend> Backend for Joined<B> {
     }
 
     fn get_cursor_position(&mut self) -> io::Result<Position> {
+        let _guard = self.cursor_query.as_ref().map(CursorQuery::lock);
         self.inner.get_cursor_position()
     }
 

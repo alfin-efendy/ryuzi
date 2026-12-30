@@ -72,7 +72,7 @@ pub fn read_folder_rule(folder: &Path) -> Rule {
 }
 
 /// Whether a path rule's gitignore-style pattern matches `path`: `//d/…` is an absolute POSIX
-/// path (a drive letter after `//`; `//D:/…` never matches), `~/` the home directory, `D:/…` an
+/// path (a drive letter after `//` on Windows, native absolute path on Unix), `~/` the home directory, `D:/…` an
 /// absolute drive path, `/` and `./` the project root, and any other pattern is relative to the
 /// project root, matching at any depth when it holds no `/`. `**` matches any number of folders
 /// and `*` any text within one. Case is ignored, as Windows paths are.
@@ -81,11 +81,15 @@ pub(super) fn path_matches(pattern: &str, path: &Path, places: &Places) -> bool 
     let pattern = pattern.replace('\\', "/");
     let root = places.working.first().map(|root| forward(root));
     let anchored = if let Some(rest) = pattern.strip_prefix("//") {
-        let (drive, rest) = rest.split_once('/').unwrap_or((rest, ""));
-        let mut letters = drive.chars();
-        match (letters.next(), letters.next()) {
-            (Some(letter), None) if letter.is_ascii_alphabetic() => format!("{letter}:/{rest}"),
-            _ => return false,
+        if !cfg!(windows) {
+            format!("/{rest}")
+        } else {
+            let (drive, rest) = rest.split_once('/').unwrap_or((rest, ""));
+            let mut letters = drive.chars();
+            match (letters.next(), letters.next()) {
+                (Some(letter), None) if letter.is_ascii_alphabetic() => format!("{letter}:/{rest}"),
+                _ => return false,
+            }
         }
     } else if let Some(rest) = pattern.strip_prefix("~/") {
         let Some(home) = &places.home else {
@@ -212,7 +216,7 @@ mod tests {
     #[test]
     fn path_rules_are_gitignore_globs_from_the_project_root() {
         let places = places();
-        let file = PathBuf::from(r"D:\p\ws\src\a.txt");
+        let file = PathBuf::from(fixture_path!("ws", "src", "a.txt"));
         let matches = |pattern: &str| path_matches(pattern, &file, &places);
         assert!(matches("src/**"));
         assert!(matches("/src/**"));
@@ -222,7 +226,7 @@ mod tests {
         assert!(matches("*.txt"));
         assert!(!matches("*.md"));
         assert!(matches("~/ws/src/**"));
-        assert!(matches("D:/p/ws/src/**"));
+        assert_eq!(matches("D:/p/ws/src/**"), cfg!(windows));
         assert!(matches("//d/p/ws/src/**"));
         assert!(!matches("//D:/p/ws/src/**"));
         assert!(matches("SRC/A.TXT"));

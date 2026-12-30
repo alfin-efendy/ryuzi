@@ -1042,6 +1042,14 @@ fn stream_json_print_named_account() {
             .env_remove("ANTHROPIC_API_KEY")
             .env("ANTHROPIC_BASE_URL", mock.base_url());
         let output = feed(&mut login, key);
+        if !cfg!(windows) {
+            assert!(!output.status.success());
+            assert_eq!(
+                String::from_utf8_lossy(&output.stderr).trim(),
+                "DPAPI is available only on Windows"
+            );
+            return;
+        }
         assert!(output.status.success(), "{output:?}");
     }
     for args in stream_orders(&["-p", "hi", "--account", "second"]) {
@@ -5279,7 +5287,13 @@ fn assert_summary_case(case: &Json) {
         let text = user_text(body);
         let mut from = 0;
         for tool in request["tools"].array() {
-            let input = Json::parse(&tool["input"].to_text().replace("{workspace}", workspace));
+            let recorded = tool["input"].to_text();
+            let input = if cfg!(windows) {
+                recorded
+            } else {
+                recorded.replace(r"{workspace}\\", "{workspace}/")
+            };
+            let input = Json::parse(&input.replace("{workspace}", workspace));
             let output = sent_result(next, tool["name"].str(), &input);
             for fact in [tool["name"].str().to_owned(), input.to_text(), output] {
                 let at = text[from..].find(&fact).unwrap_or_else(|| {

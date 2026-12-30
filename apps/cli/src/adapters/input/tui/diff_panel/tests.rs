@@ -42,7 +42,10 @@ struct Work {
 impl Work {
     /// The files of the fixture in a repository, uncommitted.
     fn new(name: &str) -> Self {
-        let scratch = Scratch::new(&format!("diff-panel-{name}"));
+        let scratch = Scratch::new(&format!(
+            "diff-panel-{name}-{:?}",
+            std::thread::current().id()
+        ));
         let root = scratch.0.join("ws");
         let work = Self { scratch, root };
         for (name, text) in FILES {

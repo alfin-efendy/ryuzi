@@ -8,11 +8,15 @@ use super::*;
 use crate::application::driver::Event;
 
 /// The run folder, short enough that no compared row that shows it is broken.
-const RUN: &str = r"R:\xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
+const RUN: &str = if cfg!(windows) {
+    r"R:\xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+} else {
+    "/r/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+};
 
 fn focus_shell(boot: &mut Boot) -> Shell<'_> {
     let places = Places {
-        working: vec![PathBuf::from(format!(r"{RUN}\ws"))],
+        working: vec![Path::new(RUN).join("ws")],
         home: None,
     };
     let turns = vec![text("Unused.")];
@@ -33,7 +37,10 @@ fn turn(screen: &[String]) -> Vec<String> {
         if row.starts_with('─') || row == "{spinner}" || spinner {
             break;
         }
-        let row = row.replace('\u{a0}', " ").replace(RUN, "<run>");
+        let row = row
+            .replace('\u{a0}', " ")
+            .replace(RUN, "<run>")
+            .replace("<run>/ws/", r"<run>\ws\");
         if row.starts_with("✻ ") {
             let hidden = row.split(" · ").find(|part| part.contains(" hidden "));
             rows.push(format!("✻ {}", hidden.unwrap_or_default()));
@@ -94,10 +101,10 @@ fn script(fixture: &Value, tag: &str) -> (Vec<(ToolUse, Value)>, String) {
         .unwrap();
     let (last, calls) = turn.split_last().unwrap();
     let results = variant(fixture)["toolResults"].as_array().unwrap();
-    let ws = format!(r"{RUN}\ws").replace('\\', r"\\");
+    let ws = Path::new(RUN).join("ws");
     let calls = calls.iter().map(|reply| {
         let used = &reply["toolUse"];
-        let input = used["input"].to_string().replace("{workspace}", &ws);
+        let input = recorded_input(&used["input"], "{workspace}", ws.to_str().unwrap()).to_string();
         let call = ToolUse {
             id: used["id"].as_str().unwrap().into(),
             name: used["name"].as_str().unwrap().into(),

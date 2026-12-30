@@ -123,7 +123,7 @@ fn escape_ends_the_wait_of_all_that_the_turn_waits_for() {
             false => tool_call(
                 "read",
                 "Read",
-                serde_json::json!({"file_path": r"D:\p\ws\a"}),
+                serde_json::json!({"file_path": fixture_path!("ws", "a")}),
             ),
         };
         first.send(vec![reply]).unwrap();
@@ -264,7 +264,7 @@ fn what_a_background_agent_starts_stays_off_a_chosen_key() {
         if waits_already {
             side.send(nested.take().unwrap()).unwrap();
         }
-        let note = serde_json::json!({"file_path": r"D:\p\ws\a"});
+        let note = serde_json::json!({"file_path": fixture_path!("ws", "a")});
         first.send(vec![tool_call("read", "Read", note)]).unwrap();
         shell.wait(|shell| shell.conversation.paused());
         // The agents in the background join the wait.
@@ -809,7 +809,7 @@ fn all_that_meet_a_limit_together_make_one_move_and_one_line() {
         .send(vec![tool_call("mail", "SendMessage", mail)])
         .unwrap();
     observer.send(Err(limited(70))).unwrap();
-    let note = serde_json::json!({"file_path": r"D:\p\ws\note.txt"});
+    let note = serde_json::json!({"file_path": fixture_path!("ws", "note.txt")});
     for (n, agent) in agents.iter().enumerate().skip(1) {
         let read = tool_call(&format!("read{n}"), "Read", note.clone());
         agent.send(vec![read]).unwrap();

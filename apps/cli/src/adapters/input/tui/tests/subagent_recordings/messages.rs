@@ -158,7 +158,7 @@ fn a_sub_agents_message_joins_the_running_turn_after_its_tool_round() {
     let (mut shell, record) = background_shell(&mut boot, provider);
     put_file(
         &record.files,
-        Path::new(r"D:\p\ws\note.txt"),
+        Path::new(fixture_path!("ws", "note.txt")),
         b"NOTE_CONTENT_94\n",
     );
     for (n, reply_to) in alpha.iter().take(2).enumerate() {
@@ -211,7 +211,7 @@ fn resumed<'a>(boot: &'a mut Boot, label: &str, last: Vec<Vec<Content>>) -> Resu
     let (mut shell, record) = background_shell(boot, provider);
     put_file(
         &record.files,
-        Path::new(r"D:\p\ws\note.txt"),
+        Path::new(fixture_path!("ws", "note.txt")),
         b"NOTE_CONTENT_94\n",
     );
     first.send(reply(&launch, "CHILD_ALPHA", 0)).unwrap();

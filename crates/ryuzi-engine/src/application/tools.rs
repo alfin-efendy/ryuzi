@@ -570,7 +570,8 @@ mod tests {
     // hc-out-o
     #[test]
     fn hook_shell_backslashes() {
-        hook_outside("touch 'BACK\\file'", true);
+        // On Unix the leading backslash is ambiguous and needs approval.
+        hook_outside("touch 'BACK\\file'", cfg!(windows));
     }
 
     // hc-in-b
@@ -3991,7 +3992,7 @@ mod tests {
                 .map_or_else(|| path.to_owned(), |p| p.components().collect());
             // The standard test Session starts in this directory even when
             // no file or folder has been added to Memory.
-            (!directory || target == Path::new(r"D:\p\ws") || self.is_dir(&target))
+            (!directory || target == Path::new(fixture_path!("ws")) || self.is_dir(&target))
                 .then_some(target)
         }
 
@@ -4018,7 +4019,7 @@ mod tests {
 
     pub(super) fn places() -> Places {
         Places {
-            working: vec![PathBuf::from(r"D:\p\ws")],
+            working: vec![PathBuf::from(fixture_path!("ws"))],
             home: None,
         }
     }
@@ -4030,7 +4031,7 @@ mod tests {
         let mut actions = Actions::new(Policy::default(), places(), &mut memory)
             .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         actions.set_shell_mode(Mode::Plan);
-        actions.prepare_plan(Path::new(r"D:\p\profile"), "Plan the marker.");
+        actions.prepare_plan(Path::new(fixture_path!("profile")), "Plan the marker.");
         let file = actions.judged().plan.file().unwrap().to_owned();
         let input = serde_json::json!({"file_path":file, "content":"ours"});
         let write = call("w", "Write", &input.to_string());
@@ -4135,7 +4136,7 @@ mod tests {
         let mut actions = Actions::new(Policy::default(), places(), &mut memory)
             .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         actions.set_shell_mode(Mode::Plan);
-        let profile = Path::new(r"D:\p\profile");
+        let profile = Path::new(fixture_path!("profile"));
         actions.prepare_plan(profile, "Plan.");
         let file = actions.judged().plan.file().unwrap().to_owned();
         let input = serde_json::json!({"file_path":file});
@@ -4191,7 +4192,7 @@ mod tests {
         let mut actions = Actions::new(Policy::default(), places(), &mut memory)
             .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         actions.set_shell_mode(Mode::Plan);
-        let profile = Path::new(r"D:\p\profile");
+        let profile = Path::new(fixture_path!("profile"));
         actions.prepare_plan(profile, "Plan the marker.");
         let file = actions.judged().plan.file().unwrap().to_owned();
         let path = file.as_path();
@@ -4299,9 +4300,10 @@ mod tests {
             }
         }
         let mut memory = Memory::default();
-        memory
-            .files
-            .insert(r"D:\p\ws\child\notes.txt".into(), b"note".to_vec());
+        memory.files.insert(
+            fixture_path!("ws", "child", "notes.txt").into(),
+            b"note".to_vec(),
+        );
         let mut actions = Actions::new(Policy::default(), places(), &mut memory);
         actions.attach_with(Box::new(Nested));
         let first = call("read", "Read", r#"{"file_path":"child/notes.txt"}"#);
@@ -4471,7 +4473,7 @@ mod tests {
         let mut actions = Actions::new(Policy::default(), places(), &mut memory)
             .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         actions.set_shell_mode(Mode::Plan);
-        actions.prepare_plan(Path::new(r"D:\p\profile"), "Plan.");
+        actions.prepare_plan(Path::new(fixture_path!("profile")), "Plan.");
         let file = actions.judged().plan.file().unwrap().to_owned();
         let input = serde_json::json!({"file_path":file, "content":"ours"});
         let write = call("w", "Write", &input.to_string());
@@ -4544,7 +4546,7 @@ mod tests {
         let mut memory = Memory::default();
         let mut actions = Actions::new(Policy::default(), places(), &mut memory)
             .for_client(ClientCapabilities::all(), Entrypoint::Shell);
-        let profile = PathBuf::from(r"D:\p\profile");
+        let profile = PathBuf::from(fixture_path!("profile"));
         actions.set_shell_mode(Mode::Plan);
         actions.prepare_plan(&profile, "Plan.");
         actions.set_plan_profile(Some(profile));
@@ -4615,7 +4617,7 @@ mod tests {
         let mut memory = Memory::default();
         let mut actions = Actions::new(Policy::default(), places(), &mut memory);
         actions.set_shell_mode(Mode::Plan);
-        actions.prepare_plan(Path::new(r"D:\p\profile"), "Plan.");
+        actions.prepare_plan(Path::new(fixture_path!("profile")), "Plan.");
         let file = actions.judged().plan.file().unwrap().to_owned();
         let input = serde_json::json!({"file_path":file, "content":"ours"});
         let write = call("w", "Write", &input.to_string());
@@ -4638,8 +4640,8 @@ mod tests {
         let mut actions = Actions::new(Policy::default(), places(), &mut memory)
             .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         actions.set_shell_mode(Mode::Plan);
-        actions.set_plan_profile(Some(PathBuf::from(r"D:\p\profile")));
-        actions.prepare_plan(Path::new(r"D:\p\profile"), "Plan it.");
+        actions.set_plan_profile(Some(PathBuf::from(fixture_path!("profile"))));
+        actions.prepare_plan(Path::new(fixture_path!("profile")), "Plan it.");
         actions.set_shell_mode(Mode::AcceptEdits);
         let shared = actions.judgement();
         actions.effects.during_bash = Some(Box::new(move || judged(&shared).cycle_to(Mode::Plan)));
@@ -5237,7 +5239,10 @@ mod tests {
         let (ask, text) = asked(&[], "touch made.txt");
         assert_eq!(text, unanswered_text("Bash", &ask));
         assert!(
-            text.starts_with(r"touch in 'D:\p\ws\made.txt' needs approval."),
+            text.starts_with(&format!(
+                "touch in '{}' needs approval.",
+                fixture_path!("ws", "made.txt")
+            )),
             "{text}"
         );
 
@@ -5303,7 +5308,10 @@ mod tests {
         let (ask, text) = asked(&[(Asks, "Bash")], "touch made.txt");
         assert_eq!(text, unanswered_text("Bash", &ask));
         assert!(
-            text.starts_with(r"touch in 'D:\p\ws\made.txt' needs approval."),
+            text.starts_with(&format!(
+                "touch in '{}' needs approval.",
+                fixture_path!("ws", "made.txt")
+            )),
             "{text}"
         );
         for rules in [&[][..], &[(Asks, "Bash")], &[(Asks, "Monitor")]] {
@@ -7891,7 +7899,7 @@ mod tests {
     #[test]
     fn granting_the_primary_folder_announces_it_once() {
         let mut memory = Memory::default();
-        let root = PathBuf::from(r"D:\p\ws");
+        let root = PathBuf::from(fixture_path!("ws"));
         let actions = Actions::new(Policy::default(), places(), &mut memory);
         assert_eq!(
             actions.judged().accept(&Offer::Directory(root.clone())),
@@ -7902,7 +7910,7 @@ mod tests {
             (Grant::Rule(Source::Session), None)
         );
         assert_eq!(actions.places().working, std::slice::from_ref(&root));
-        let added = PathBuf::from(r"D:\p\extra");
+        let added = PathBuf::from(fixture_path!("extra"));
         let places = Places {
             working: vec![root, added.clone()],
             home: None,

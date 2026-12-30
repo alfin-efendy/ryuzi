@@ -788,7 +788,8 @@ pub(super) fn outside_question(
     places: &Places,
 ) -> Option<Ask> {
     let (path, shown) = paths.iter().find(|(path, _)| {
-        path.to_str().is_some_and(|s| s.starts_with('/')) || places.holding(path).is_none()
+        (cfg!(windows) && path.to_str().is_some_and(|s| s.starts_with('/')))
+            || places.holding(path).is_none()
     })?;
     Some(Ask::ShellOutside {
         command: name.to_owned(),
@@ -962,15 +963,15 @@ mod tests {
 
     #[test]
     fn dangerous_removal_spellings() {
-        let ws = PathBuf::from(r"D:\p\outer\ws");
-        let outer = PathBuf::from(r"D:\p\outer");
-        let drive = PathBuf::from(r"D:\");
+        let ws = PathBuf::from(fixture_path!("outer", "ws"));
+        let outer = PathBuf::from(fixture_path!("outer"));
+        let drive = PathBuf::from(if cfg!(windows) { r"D:\" } else { "/" });
         for (command, path) in [
             ("rm -rf .", &ws),
             ("rm -rf ./", &ws),
             ("rm -rf ../ws", &ws),
             ("rm -rf ../ws/", &ws),
-            ("rm -rf ../WS", &PathBuf::from(r"D:\p\outer\WS")),
+            ("rm -rf ../WS", &PathBuf::from(fixture_path!("outer", "WS"))),
             ("rm -rf ..", &outer),
             ("rm -rf ../", &outer),
             ("rm -rf sub/../..", &outer),
@@ -988,11 +989,25 @@ mod tests {
             ("rm -rf '../ws'", &ws),
             ("\\rm -rf .", &ws),
             ("rm\t-rf\t.", &ws),
+            #[cfg(windows)]
             ("rm -rf D:/p/outer/ws", &ws),
+            #[cfg(windows)]
             ("rm -rf 'D:\\p\\outer\\ws'", &ws),
             ("rm -rf /d/p/outer", &outer),
-            ("rm -rf D:/p", &PathBuf::from(r"D:\p")),
-            ("rm -rf /d", &drive),
+            (
+                if cfg!(windows) {
+                    "rm -rf D:/p"
+                } else {
+                    "rm -rf /d/p"
+                },
+                &PathBuf::from(fixture_path!()),
+            ),
+            (
+                "rm -rf /d",
+                &PathBuf::from(if cfg!(windows) { r"D:\" } else { "/d" }),
+            ),
+            #[cfg(unix)]
+            ("rm -rf /", &drive),
             ("rm -rf ../../../../..", &drive),
         ] {
             assert_eq!(
@@ -1060,6 +1075,7 @@ mod tests {
             "rm -rf D:",
             "rm -rf D:ws",
             // Not a folder of the working directory's drive, or no folder at all.
+            #[cfg(windows)]
             "rm -rf /",
             "rm -rf //server/share",
             "rm -rf ''",

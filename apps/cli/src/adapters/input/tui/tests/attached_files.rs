@@ -30,7 +30,7 @@ fn replayed<'a>(boot: &'a mut Boot, look: Look, replies: &[Value]) -> Replay<'a>
                 continue;
             }
             called += 1;
-            let input = block["input"].to_string().replace("{run}", r"R:\\run");
+            let input = recorded_input(&block["input"], "{run}", RUN).to_string();
             let call = ToolUse {
                 id: format!("c{called}"),
                 name: block["tool"].as_str().unwrap().into(),
@@ -47,8 +47,12 @@ fn replayed<'a>(boot: &'a mut Boot, look: Look, replies: &[Value]) -> Replay<'a>
             let file = call.file_path().map(str::to_owned);
             replay.until(replay.ms + if file.is_some() { 50 } else { PING });
             let below = file.as_ref().and_then(|file| {
-                let below = file.strip_prefix(&format!(r"{RUN}\ws\"))?;
-                Some(below.strip_suffix(r"\file.txt")?.to_owned())
+                let below = Path::new(file)
+                    .strip_prefix(Path::new(RUN).join("ws"))
+                    .ok()?;
+                let folder = below.parent()?;
+                (!folder.as_os_str().is_empty() && below.ends_with("file.txt"))
+                    .then(|| folder.display().to_string())
             });
             let content = match (&file, &below) {
                 (Some(_), Some(_)) => "1\to",

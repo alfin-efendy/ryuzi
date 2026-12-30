@@ -314,6 +314,7 @@ impl Local {
                 {
                     waiting.end();
                     let _ = child.kill();
+                    let _ = child.wait();
                     break bash::BACKGROUND_TIMEOUT;
                 }
                 match chunks.recv_timeout(POLL) {
@@ -1953,32 +1954,55 @@ pub(super) mod job {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(unix)]
 mod job {
+    use std::os::unix::process::CommandExt;
     use std::process::{Child, Command};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::OnceLock;
 
     pub fn suspended(command: &mut Command) -> &mut Command {
-        command
+        command.process_group(0)
     }
 
-    pub fn suspended_without_window(_command: &mut Command) {}
+    pub fn suspended_without_window(command: &mut Command) {
+        suspended(command);
+    }
 
-    pub struct Job;
+    /// A separate process group lets a stop reach the shell and its pipeline.
+    #[derive(Default)]
+    pub struct Job {
+        group: OnceLock<libc::pid_t>,
+        ended: AtomicBool,
+    }
 
     impl Job {
         pub fn new() -> Job {
-            Job
+            Self::default()
         }
 
         pub fn handle(&self) -> usize {
-            0
+            self.group.get().copied().unwrap_or_default() as usize
         }
 
-        pub fn start(&self, _child: &Child) -> Result<(), String> {
-            Ok(())
+        pub fn start(&self, child: &Child) -> Result<(), String> {
+            let group = libc::pid_t::try_from(child.id()).map_err(|e| e.to_string())?;
+            self.group
+                .set(group)
+                .map_err(|_| "Job already started".to_owned())
         }
 
-        pub fn end(&self) {}
+        pub fn end(&self) {
+            let Some(&group) = self.group.get() else {
+                return;
+            };
+            if group > 0 && !self.ended.swap(true, Ordering::AcqRel) {
+                // SAFETY: process_group(0) made the child the leader of its own group.
+                unsafe {
+                    libc::killpg(group, libc::SIGKILL);
+                }
+            }
+        }
     }
 }
 

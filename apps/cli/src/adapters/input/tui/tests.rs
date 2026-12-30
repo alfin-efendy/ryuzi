@@ -137,6 +137,27 @@ const OPENAI_KEY: &str = "test-openai-key-p06";
 
 const FIX_INTRO: &str = "A settings file could not be read, so this session started without the settings in it. Open the file, find what makes it invalid and correct that, keeping every setting it holds. Then say what you changed.\n\n";
 
+/// Expand the recording's path fields before serializing the tool input. Other
+/// strings, including shell commands and file contents, keep their backslashes.
+fn recorded_input(input: &serde_json::Value, marker: &str, root: &str) -> serde_json::Value {
+    let mut input = input.clone();
+    for (key, value) in input.as_object_mut().unwrap() {
+        if let serde_json::Value::String(text) = value {
+            if matches!(key.as_str(), "file_path" | "path" | "notebook_path") {
+                if let Some(rest) = text.strip_prefix(marker) {
+                    *text = format!(
+                        "{root}{}",
+                        rest.replace('\\', std::path::MAIN_SEPARATOR_STR)
+                    );
+                }
+            } else {
+                *text = text.replace(marker, root);
+            }
+        }
+    }
+    input
+}
+
 fn malformed(path: &str, line: usize, column: usize) -> SettingsError {
     SettingsError {
         file: path.into(),
@@ -4489,9 +4510,9 @@ fn held_turn<'a>(
         None,
         read_places(),
         vec![
-            (r"D:\p\ws\a.txt".into(), b"before".to_vec()),
+            (fixture_path!("ws", "a.txt").into(), b"before".to_vec()),
             (
-                r"D:\p\ws\a.ipynb".into(),
+                fixture_path!("ws", "a.ipynb").into(),
                 br#"{"cells":[{"cell_type":"code","id":"a","source":"before"}]}"#.to_vec(),
             ),
         ],
@@ -4535,7 +4556,7 @@ fn worker_escape_batch() {
 
 #[test]
 fn worker_escape_other_tools() {
-    let path = r"D:\p\ws\a.txt";
+    let path = fixture_path!("ws", "a.txt");
     for detailed in [false, true] {
         for call in [
             bird_search(),
@@ -4554,13 +4575,13 @@ fn worker_escape_other_tools() {
             read_call("read", path),
             tool_call("glob", "Glob", serde_json::json!({"pattern":"*.txt"})),
             tool_call("grep", "Grep", serde_json::json!({"pattern":"before"})),
-            write_call("write", r"D:\p\ws\b.txt", "after"),
+            write_call("write", fixture_path!("ws", "b.txt"), "after"),
             edit_call("edit", path, "before", "after", None),
             tool_call(
                 "cell",
                 "NotebookEdit",
                 serde_json::json!({
-                    "notebook_path":r"D:\p\ws\a.ipynb","cell_id":"a","new_source":"after"
+                    "notebook_path":fixture_path!("ws", "a.ipynb"),"cell_id":"a","new_source":"after"
                 }),
             ),
         ] {
@@ -4571,7 +4592,7 @@ fn worker_escape_other_tools() {
             let mut boot = Boot::default();
             let mut calls = vec![call];
             if name == "NotebookEdit" {
-                calls.insert(0, read_call("first", r"D:\p\ws\a.ipynb"));
+                calls.insert(0, read_call("first", fixture_path!("ws", "a.ipynb")));
             }
             let (mut shell, record, steps) = held_turn(&mut boot, calls, detailed);
             if name == "NotebookEdit" {
@@ -5149,7 +5170,7 @@ impl Effects for MemoryEffects {
             || self.ran.lock().unwrap().iter().any(|command| {
                 command
                     .strip_prefix("mkdir -p ")
-                    .is_some_and(|name| path == Path::new(r"D:\p\ws").join(name))
+                    .is_some_and(|name| path == Path::new(fixture_path!("ws")).join(name))
             })
     }
 
@@ -5248,7 +5269,7 @@ fn tool_shell<'a>(
     held: Option<(&'static str, Arc<std::sync::atomic::AtomicBool>)>,
 ) -> (Shell<'a>, ToolRecord) {
     let places = Places {
-        working: vec![PathBuf::from(r"D:\p\ws")],
+        working: vec![PathBuf::from(fixture_path!("ws"))],
         home: None,
     };
     tool_shell_in(boot, turns, policy, held, places, Vec::new())
@@ -5264,7 +5285,7 @@ fn tool_shell<'a>(
 fn clear_requires_the_model_to_read_again_before_editing() {
     let scratch = Scratch::new("clear-read-before-edit");
     let mut boot = Boot::default();
-    let file = r"D:\p\extraA\a.txt";
+    let file = fixture_path!("extraA", "a.txt");
     let edit = Content::ToolUse(ToolUse {
         id: "edit_after_clear".into(),
         name: "Edit".into(),
@@ -5280,7 +5301,7 @@ fn clear_requires_the_model_to_read_again_before_editing() {
         text("Done."),
     ];
     let places = Places {
-        working: vec![PathBuf::from(r"D:\p\ws")],
+        working: vec![PathBuf::from(fixture_path!("ws"))],
         home: None,
     };
     let mut policy = Policy::default();
@@ -5919,7 +5940,10 @@ fn mkdir_prompt(focus: usize) -> Vec<String> {
     ];
     let choices = [
         "Yes",
-        r"Yes, and always allow access to D:\p\ws from this project",
+        &format!(
+            "Yes, and always allow access to {} from this project",
+            fixture_path!("ws")
+        ),
         "No",
     ];
     for (index, label) in choices.iter().enumerate() {
@@ -7016,7 +7040,7 @@ fn resume_mode_no_new_prompt() {
 }
 
 fn switch_to_accept_edits(boot: &mut Boot, recorder: Recorder) -> Shell<'_> {
-    let call = write_call("w", r"D:\p\ws\note.txt", "note");
+    let call = write_call("w", fixture_path!("ws", "note.txt"), "note");
     let (mut shell, _) = tool_shell(
         boot,
         vec![vec![call], text("Done.")],
@@ -7039,7 +7063,11 @@ fn resume_mode_permission_choice() {
     let scratch = Scratch::new("mode-choice");
     let path = scratch.0.join("session.jsonl");
     let mut boot = Boot::default();
-    let writer = Writer::create(path.clone(), Path::new(r"D:\p\ws"), Entrypoint::Shell);
+    let writer = Writer::create(
+        path.clone(),
+        Path::new(fixture_path!("ws")),
+        Entrypoint::Shell,
+    );
     drop(switch_to_accept_edits(
         &mut boot,
         Recorder::new(Box::new(writer)),
@@ -7061,8 +7089,8 @@ fn resume_mode_permission_choice() {
 fn resume_mode_question_switch_origins() {
     use journal::ModeOrigin::{QuestionSwitch, Unmarked};
 
-    let file = r"D:\p\ws\src\a.txt";
-    let notebook = r"D:\p\ws\a.ipynb";
+    let file = fixture_path!("ws", "src", "a.txt");
+    let notebook = fixture_path!("ws", "a.ipynb");
     let settings = permission::SourceSettings {
         ask: vec![Rule::parse("Read(src/**)").unwrap()],
         ..Default::default()
@@ -7074,7 +7102,7 @@ fn resume_mode_question_switch_origins() {
     );
     let mut plan = Policy::default();
     plan.mode = Mode::Plan;
-    let write = || write_call("w", r"D:\p\ws\note.txt", "note");
+    let write = || write_call("w", fixture_path!("ws", "note.txt"), "note");
     let cell = tool_call(
         "cell",
         "NotebookEdit",
@@ -7133,7 +7161,7 @@ fn resume_mode_question_switch_origins() {
 #[test]
 fn turn_keys_undrawn_write() {
     let mut boot = Boot::default();
-    let path = r"D:\p\ws\a.txt";
+    let path = fixture_path!("ws", "a.txt");
     let turns = vec![vec![write_call("w", path, "new")], text("Done.")];
     let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
     shell.enter("Write.");
@@ -7148,7 +7176,7 @@ fn turn_keys_undrawn_write() {
 /// and turn-keys-120x40.json, s-bash-during.
 #[test]
 fn turn_keys_file_shortcut() {
-    let path = r"D:\p\ws\a.txt";
+    let path = fixture_path!("ws", "a.txt");
     for edit in [false, true] {
         let mut boot = Boot::default();
         let call = if edit {
@@ -7181,7 +7209,7 @@ fn turn_keys_file_shortcut() {
 
 #[test]
 fn turn_keys_close_amend() {
-    let path = r"D:\p\ws\a.txt";
+    let path = fixture_path!("ws", "a.txt");
     for call in [
         write_call("w", path, "new"),
         edit_call("e", path, "old", "new", None),
@@ -7225,7 +7253,7 @@ fn turn_keys_plan_row_after_cycle() {
     policy.mode = Mode::Plan;
     let actions = Actions::new(policy, read_places(), effects)
         .for_client(ClientCapabilities::all(), Entrypoint::Shell);
-    let path = actions.plan_for_replay(Path::new(r"D:\p\profile"), false);
+    let path = actions.plan_for_replay(Path::new(fixture_path!("profile")), false);
     let provider = anthropic()
         .turns(vec![
             vec![write_call("w", path.to_str().unwrap(), "plan")],
@@ -7282,7 +7310,7 @@ fn plan_switch_during_bash(entering: bool) {
     };
     let actions = Actions::new(policy, read_places(), effects)
         .for_client(ClientCapabilities::all(), Entrypoint::Shell);
-    let path = actions.plan_for_replay(Path::new(r"D:\p\profile"), false);
+    let path = actions.plan_for_replay(Path::new(fixture_path!("profile")), false);
     let provider = anthropic()
         .turns(vec![
             vec![bash_call("b", "ping test", "Wait")],
@@ -7333,7 +7361,7 @@ fn plan_reminder_write_accept_edits_exits_once() {
     use crate::application::tools::plan::{is_exit, is_reminder};
 
     let mut boot = Boot::default();
-    let path = r"D:\p\ws\note.txt";
+    let path = fixture_path!("ws", "note.txt");
     let mut policy = Policy::default();
     policy.mode = Mode::Plan;
     let turns = vec![
@@ -7367,7 +7395,7 @@ fn plan_reminder_write_accept_edits_exits_once() {
 fn plan_shift_tab_selects_accept_edits() {
     for edit in [false, true] {
         let mut boot = Boot::default();
-        let path = r"D:\p\ws\note.txt";
+        let path = fixture_path!("ws", "note.txt");
         let call = if edit {
             edit_call("e", path, "one", "two", None)
         } else {
@@ -9071,7 +9099,7 @@ fn planning_with<'a>(boot: &'a mut Boot, plan: &str, policy: Policy) -> Shell<'a
     });
     let actions = Actions::new(policy, read_places(), effects)
         .for_client(ClientCapabilities::all(), Entrypoint::Shell);
-    let path = actions.plan_for_replay(Path::new(r"D:\p\profile"), false);
+    let path = actions.plan_for_replay(Path::new(fixture_path!("profile")), false);
     let provider = anthropic()
         .turns(vec![
             vec![write_call("w1", path.to_str().unwrap(), plan)],
@@ -10321,7 +10349,7 @@ fn open_in(shell: &mut Shell, journal: &Path, renderer: Renderer) {
     shell
         .conversation
         .set_classic(renderer == Renderer::Classic);
-    let workspace = Path::new(r"D:\p\ws");
+    let workspace = Path::new(fixture_path!("ws"));
     let (recorder, reopened) = match journal.exists() {
         false => {
             let writer = Writer::create(journal.to_path_buf(), workspace, Entrypoint::Shell);
@@ -10416,8 +10444,12 @@ fn routed(text: &str) -> Record {
 
 /// The records the journal at `path` keeps, read without changing it.
 fn kept(path: &Path) -> Vec<Record> {
-    let (_, kept) = Writer::open(path.to_path_buf(), Path::new(r"D:\p\ws"), Entrypoint::Shell)
-        .expect("the journal opens");
+    let (_, kept) = Writer::open(
+        path.to_path_buf(),
+        Path::new(fixture_path!("ws")),
+        Entrypoint::Shell,
+    )
+    .expect("the journal opens");
     kept
 }
 
@@ -11039,7 +11071,7 @@ fn consecutive_bash_and_native_calls_fold_into_one_row() {
         allow: vec![Rule::parse("Bash").unwrap()],
         ..permission::Launch::default()
     };
-    let sample = r"D:\p\ws\sample.txt";
+    let sample = fixture_path!("ws", "sample.txt");
     let cases = [
         (
             vec![
@@ -11079,7 +11111,7 @@ fn consecutive_bash_and_native_calls_fold_into_one_row() {
             policy,
             None,
             Places {
-                working: vec![PathBuf::from(r"D:\p\ws")],
+                working: vec![PathBuf::from(fixture_path!("ws"))],
                 home: None,
             },
             vec![(sample.into(), b"alpha\nneedle one\nbeta\n".to_vec())],
@@ -11098,7 +11130,7 @@ fn an_active_group_is_drawn_as_its_running_call() {
         allow: vec![Rule::parse("Bash").unwrap()],
         ..permission::Launch::default()
     };
-    let sample = r"D:\p\ws\sample.txt";
+    let sample = fixture_path!("ws", "sample.txt");
     let search = "grep needle sample.txt";
     for (calls, hint) in [
         (vec![], ""),
@@ -11121,7 +11153,7 @@ fn an_active_group_is_drawn_as_its_running_call() {
             Policy::new(&launch, &[], true),
             Some((search, release.clone())),
             Places {
-                working: vec![PathBuf::from(r"D:\p\ws")],
+                working: vec![PathBuf::from(fixture_path!("ws"))],
                 home: None,
             },
             vec![(sample.into(), b"alpha\nneedle one\nbeta\n".to_vec())],
@@ -11684,13 +11716,13 @@ fn read_call(id: &str, path: &str) -> Content {
 /// fixtures' run root holds their workspace.
 fn read_places() -> Places {
     Places {
-        working: vec![PathBuf::from(r"D:\p\ws")],
-        home: Some(PathBuf::from(r"D:\p")),
+        working: vec![PathBuf::from(fixture_path!("ws"))],
+        home: Some(PathBuf::from(fixture_path!())),
     }
 }
 
 /// The outside notes of fixtures/authorization/read-outside-prompt-120x40.json.
-const OUTSIDE: &str = r"D:\p\outside\notes.txt";
+const OUTSIDE: &str = fixture_path!("outside", "notes.txt");
 
 fn outside_files() -> Vec<(PathBuf, Vec<u8>)> {
     vec![(
@@ -12275,7 +12307,12 @@ fn edit_files() -> Vec<(PathBuf, Vec<u8>)> {
         ("multi.txt", "x = 1\nx = 1\n"),
     ]
     .into_iter()
-    .map(|(name, text)| (Path::new(r"D:\p\ws").join(name), text.as_bytes().to_vec()))
+    .map(|(name, text)| {
+        (
+            Path::new(fixture_path!("ws")).join(name),
+            text.as_bytes().to_vec(),
+        )
+    })
     .collect()
 }
 
@@ -12602,7 +12639,7 @@ fn waiting_read<'a>(
     journal: &WaitingJournal,
     failure: Option<TurnError>,
 ) -> (Shell<'a>, Arc<Recording>, Sender<()>) {
-    let path = r"D:\p\ws\notes.txt";
+    let path = fixture_path!("ws", "notes.txt");
     let (provider, release) = anthropic()
         .turns(vec![vec![read_call("read", path)]])
         .scripted(vec![Delta::Text("late".into())], failure);
@@ -12805,7 +12842,7 @@ fn waiting_batch_results_lead_reminders() {
     for key in [Some(Key::SendNow), Some(Key::Esc), None] {
         let mut boot = Boot::default();
         let journal = WaitingJournal::default();
-        let path = r"D:\p\ws\child\notes.txt";
+        let path = fixture_path!("ws", "child", "notes.txt");
         let calls = vec![
             read_call("read", path),
             bash_call("held", "echo held", "Print held"),
@@ -13018,8 +13055,8 @@ fn waiting_file_change_first() {
 }
 
 fn waiting_file_order(inside: bool) {
-    let path = r"D:\p\ws\notes.txt";
-    let notebook = r"D:\p\ws\notes.ipynb";
+    let path = fixture_path!("ws", "notes.txt");
+    let notebook = fixture_path!("ws", "notes.ipynb");
     let cells = r#"{"cells":[{"cell_type":"code","id":"c1","source":"before"}]}"#;
     for key in [Key::SendNow, Key::Esc] {
         for (path, before, call) in [
@@ -15412,7 +15449,10 @@ fn bird_search_prompt(focus: usize) -> Vec<String> {
     ];
     let choices = [
         "Yes",
-        r"Yes, and don't ask again for Web Search commands in D:\p\ws",
+        &format!(
+            "Yes, and don't ask again for Web Search commands in {}",
+            fixture_path!("ws")
+        ),
         "No",
     ];
     for (index, label) in choices.iter().enumerate() {

@@ -2917,24 +2917,6 @@ mod tests {
     #[test]
     fn https_requires_a_trusted_server_certificate() {
         // An isolated localhost identity generated for this test.
-        const CERT: &[u8] = b"-----BEGIN CERTIFICATE-----
-MIIC1TCCAb2gAwIBAgIIJkUSU0NamEUwDQYJKoZIhvcNAQELBQAwFDESMBAGA1UE
-AxMJbG9jYWxob3N0MCAXDTIwMDEwMTAwMDAwMFoYDzIxMjAwMTAxMDAwMDAwWjAU
-MRIwEAYDVQQDEwlsb2NhbGhvc3QwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEK
-AoIBAQDPI9jCI2254GLib3GaLD+GhoDUBr1qLgjL421Rfgt49cVvyPceRv7X7WpU
-0EZEGgo62lITfsCWvnxYCcRBCpsFPG5gYObN82cqgc93B6MB6LeDkGEKwY6CsFyU
-/CMmD452sDOAIgXNt7pV48nKi3RbrbhDtOk7cqV8aQHGvPVORWd25ZSoT152NX4n
-CMIRMQcpUNVrrK9Ms0sVLeAsdxRnxaauDBYKiWKhpo155BzSWyDw/Mia9H6DZf9o
-l9SswLyhAb9sxjgZwESHFNMzIl82tkmIsJwwU5+iwk5Kul5e5zhip2ikp1IhaJhJ
-OCs7r6TXPpevC5h5yrDkLMnHTvRZAgMBAAGjKTAnMBQGA1UdEQQNMAuCCWxvY2Fs
-aG9zdDAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQDO7KBJBRoS
-jTIHyjjiFIQ6/7ht++pbucDbH8Lk+oRvUq9Bwoxd2OA+jCFAGMYyCTSjslF82BAt
-PEUzuhstzqTBi9ASOKFvwzSsgELJs95lNXx4rpKJjF3cxrnQRmBE+olLeZ/MwIQZ
-jEUaan1nt5Q7vZ9yNPTCXLbFg++/fS899tR/QFmnSEcSSGA46fBs1XP++FMBttfW
-QPitX19Y9RPkYFI9nSGP0amuyysjAVzAezACV7q+jyFuSYZJXJ68H5+O7bGZce0t
-ylEixUj21Ucd3kOOQ88uB55wq0TBcen3cFEKh9mwvlll3tdAchT+AmsoKxebyeR3
-StmP1//pAHLe
------END CERTIFICATE-----";
         const KEY: &[u8] = b"-----BEGIN PRIVATE KEY-----
 MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQDPI9jCI2254GLi
 b3GaLD+GhoDUBr1qLgjL421Rfgt49cVvyPceRv7X7WpU0EZEGgo62lITfsCWvnxY
@@ -2965,7 +2947,16 @@ kLdILTrbBraKApYRvuavvLs/zqJb2XEN/WyS+eLMHKGyf8XoBcTddKdJ4FT/Mi0M
 -----END PRIVATE KEY-----";
 
         let (listener, address) = listener();
-        let identity = native_tls::Identity::from_pkcs8(CERT, KEY).unwrap();
+        // A long-lived server certificate is rejected by macOS even after the test
+        // explicitly trusts it. Issue a fresh localhost certificate for this run.
+        let key = rcgen::KeyPair::from_pem(std::str::from_utf8(KEY).unwrap()).unwrap();
+        let mut params = rcgen::CertificateParams::new(vec!["localhost".into()]).unwrap();
+        let now = time::OffsetDateTime::now_utc();
+        params.not_before = now - time::Duration::hours(1);
+        params.not_after = now + time::Duration::days(1);
+        params.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::ServerAuth];
+        let cert = params.self_signed(&key).unwrap().pem();
+        let identity = native_tls::Identity::from_pkcs8(cert.as_bytes(), KEY).unwrap();
         let acceptor = native_tls::TlsAcceptor::new(identity).unwrap();
         let peer = std::thread::spawn(move || {
             let _ = acceptor.accept(accept(&listener));
@@ -2986,7 +2977,7 @@ kLdILTrbBraKApYRvuavvLs/zqJb2XEN/WyS+eLMHKGyf8XoBcTddKdJ4FT/Mi0M
         let socket = TcpStream::connect(("127.0.0.1", address.port)).unwrap();
         socket.set_read_timeout(Some(TEST_TIMEOUT)).unwrap();
         let connector = TlsConnector::builder()
-            .add_root_certificate(native_tls::Certificate::from_pem(CERT).unwrap())
+            .add_root_certificate(native_tls::Certificate::from_pem(cert.as_bytes()).unwrap())
             .build()
             .unwrap();
         let stream = connector.connect(endpoint.hostname(), socket).unwrap();

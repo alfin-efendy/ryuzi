@@ -83,7 +83,7 @@ fn a_rejected_plan_is_printed_under_a_printed_change() {
     policy.mode = Mode::Plan;
     let actions = Actions::new(policy, read_places(), effects)
         .for_client(ClientCapabilities::all(), Entrypoint::Shell);
-    let path = actions.plan_for_replay(Path::new(r"D:\p\profile"), false);
+    let path = actions.plan_for_replay(Path::new(fixture_path!("profile")), false);
     let write = write_call("w", path.to_str().unwrap(), "Write the marker.");
     let exit = tool_call("x", "ExitPlanMode", serde_json::json!({}));
     let turns = vec![vec![write], vec![exit], text("AFTER-DONE")];
@@ -164,7 +164,7 @@ fn holding<'a>(
 ) -> (Shell<'a>, Printed, Arc<std::sync::atomic::AtomicBool>) {
     let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let places = Places {
-        working: vec![PathBuf::from(r"D:\p\ws")],
+        working: vec![PathBuf::from(fixture_path!("ws"))],
         home: None,
     };
     let (mut shell, record) = tool_shell_in(

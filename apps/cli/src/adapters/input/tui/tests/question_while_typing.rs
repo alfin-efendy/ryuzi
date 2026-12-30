@@ -4,11 +4,7 @@
 use super::*;
 use serde_json::{json, Value};
 
-const PATH: &str = if cfg!(windows) {
-    r"D:\p\ws\race.txt"
-} else {
-    "/p/ws/race.txt"
-};
+const PATH: &str = fixture_path!("ws", "race.txt");
 
 struct Replay<'a> {
     shell: Shell<'a>,

@@ -488,7 +488,10 @@ fn launch(run: &ToolRun, index: usize, at: usize) -> (String, String) {
         Path::new(file).starts_with(run.dirs.dir("temp").join("ryuzi")),
         "{file}"
     );
-    assert!(file.ends_with(&format!("\\tasks\\a{id}.output")), "{file}");
+    assert!(
+        Path::new(file).ends_with(format!("tasks/a{id}.output")),
+        "{file}"
+    );
     assert!(lines[4].contains("empty") && lines[4].contains("neither it nor the ID"));
     (format!("a{id}"), file.to_owned())
 }

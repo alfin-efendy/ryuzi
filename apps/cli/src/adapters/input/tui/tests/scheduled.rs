@@ -39,11 +39,11 @@ const HOUR: i64 = 3_600_000;
 fn saved(id: &str, cron: &str, prompt: &str, made: i64) -> serde_json::Value {
     serde_json::json!({"id": id, "cron": cron, "prompt": prompt, "createdAt": made,
         "createdBySessionId": "11111111-2222-4333-8444-555555555555", "createdByPid": 1,
-        "createdInProject": r"D:\p\ws", "createdUnderSignIn": "none"})
+        "createdInProject": fixture_path!("ws"), "createdUnderSignIn": "none"})
 }
 
 fn tasks_file() -> PathBuf {
-    PathBuf::from(r"D:\p\ws\.ryuzi\scheduled_tasks.json")
+    PathBuf::from(fixture_path!("ws", ".ryuzi", "scheduled_tasks.json"))
 }
 
 /// A shell opened on a Workspace whose durable file holds `tasks`.
@@ -279,7 +279,7 @@ fn durable_jobs_wait_for_a_dialog_and_leave_the_draft() {
 #[test]
 fn the_shell_looks_each_second_while_the_file_holds_jobs() {
     let mut elsewhere = saved("00000001", "* * * * *", PROMPT, 0);
-    elsewhere["createdInProject"] = r"D:\p\other".into();
+    elsewhere["createdInProject"] = fixture_path!("other").into();
     for (tasks, looks) in [
         (serde_json::json!([elsewhere]), true),
         (serde_json::json!([]), false),
@@ -429,7 +429,7 @@ fn a_wake_up_runs_its_prompt_and_unchanged_ticks_fold() {
 /// A folded tick that edited a file is read back with the detailed transcript, its change with it.
 #[test]
 fn the_detailed_transcript_shows_a_folded_tick_that_edited_a_file() {
-    let file = r"D:\p\ws\state.txt";
+    let file = fixture_path!("ws", "state.txt");
     let serde_json::Value::Object(input) =
         serde_json::json!({"file_path": file, "old_string": "before", "new_string": "TICK-STATE"})
     else {
@@ -454,7 +454,7 @@ fn the_detailed_transcript_shows_a_folded_tick_that_edited_a_file() {
     let mut policy = Policy::default();
     policy.mode = permission::Mode::AcceptEdits;
     let places = Places {
-        working: vec![std::path::PathBuf::from(r"D:\p\ws")],
+        working: vec![std::path::PathBuf::from(fixture_path!("ws"))],
         home: None,
     };
     let files = vec![(file.into(), b"before".to_vec())];
@@ -788,7 +788,10 @@ fn follow_loop_md(name: &str, ticks: usize) {
     let profile = crate::adapters::output::profile::data_dir().unwrap();
     let place = |name: &str| match name.strip_prefix(r"{profile}\") {
         Some(name) => profile.join(name),
-        None => workspace.join(name.replace(r"{ws}\.claude", ".ryuzi")),
+        None => workspace.join(
+            name.replace(r"{ws}\.claude", ".ryuzi")
+                .replace('\\', std::path::MAIN_SEPARATOR_STR),
+        ),
     };
     let put = |files: &serde_json::Value| {
         for (name, content) in files.as_object().unwrap() {

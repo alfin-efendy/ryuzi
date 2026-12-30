@@ -18,7 +18,7 @@ const ESC: &str = "44444444-4444-4444-8444-444444444444";
 /// A store of Sessions for the workspace D:\p\ws in `scratch`.
 fn store(scratch: &Scratch) -> Projects {
     Projects {
-        workspace: PathBuf::from(r"D:\p\ws"),
+        workspace: PathBuf::from(fixture_path!("ws")),
         data: scratch.0.clone(),
         entrypoint: Entrypoint::Shell,
         recipient: None,
@@ -445,7 +445,7 @@ fn enter_plan_interrupted_before_question() {
             tool_call("p2", ENTER, json!({})),
         ];
         if behind_panel {
-            calls.insert(0, read_call("r", r"D:\p\ws\unread.txt"));
+            calls.insert(0, read_call("r", fixture_path!("ws", "unread.txt")));
         }
         let (mut shell, record) = session(
             &mut boot,
@@ -601,7 +601,7 @@ fn enter_plan_batch() {
         let scratch = Scratch::new("enter-batch");
         let store = store(&scratch);
         let mut boot = Boot::default();
-        let path = r"D:\p\ws\unread.txt";
+        let path = fixture_path!("ws", "unread.txt");
         let second = if edit {
             edit_call("p2", path, "unread line", "edited line", None)
         } else {
@@ -673,7 +673,7 @@ fn enter_plan_after_mode_change_in_same_reply() {
         let scratch = Scratch::new("enter-after-change");
         let store = store(&scratch);
         let mut boot = Boot::default();
-        let path = r"D:\p\ws\unread.txt";
+        let path = fixture_path!("ws", "unread.txt");
         let first = if exit {
             tool_call("first", "ExitPlanMode", json!({}))
         } else {

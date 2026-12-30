@@ -76,7 +76,8 @@ pub(super) fn run<P: Profile>(
     // Reserve the hint's blank line and text, bottom padding and the cursor row.
     let tallest = (header.len() + picker.first_run_rows(width, &theme).len() + 4).min(height);
     let viewport = Viewport::Inline(u16::try_from(tallest).unwrap_or(u16::MAX));
-    let mut terminal = Terminal::with_options(backend(), TerminalOptions { viewport })?;
+    let mut terminal =
+        Terminal::with_options(backend().inline(console), TerminalOptions { viewport })?;
 
     let screen = (header.as_slice(), width);
     let Some(chosen) = choose_theme(console, &mut terminal, screen, &mut theme, &mut picker)?
@@ -212,7 +213,8 @@ pub(super) fn offer_step(console: &mut Console) -> io::Result<Option<Ending>> {
     let (width, height) = size()?;
     let header = welcome(width, height);
     let viewport = Viewport::Inline(u16::try_from(height).unwrap_or(u16::MAX));
-    let mut terminal = Terminal::with_options(backend(), TerminalOptions { viewport })?;
+    let mut terminal =
+        Terminal::with_options(backend().inline(console), TerminalOptions { viewport })?;
     let mut keybindings = Bindings::in_profile();
     let mut chords = Chords::default();
     let screen = (header.as_slice(), width);
