@@ -479,6 +479,7 @@ for (const program of ['actionlint', 'zizmor']) {
 
 test('security.yml: a failure of one program of workflows, or of its download, does not keep the other from running', () => {
   assert.deepEqual(workflowSteps().slice(1).map(step => [step.name, step.if]), [
+    ['Install shellcheck', undefined],
     ['Install actionlint 1.7.12', undefined],
     ['actionlint', undefined],
     ['Install zizmor 1.34.0', '${{ !cancelled() }}'],
@@ -486,13 +487,23 @@ test('security.yml: a failure of one program of workflows, or of its download, d
   ])
 })
 
+// The runner installs it from the Ubuntu of its image, which fixes its version.
+test('security.yml: workflows installs shellcheck with apt', () => {
+  assert.equal(stepNamed('Install shellcheck')?.run,
+    'sudo apt-get update\nsudo apt-get install --yes --no-install-recommends shellcheck\n')
+})
+
 // Runs a check step of workflows in a repository that tracks `files`. The program of the step is
-// replaced by one that notes its arguments, writes `log` and ends with `exit`.
-function check(t, program, { files = ['.github/workflows/ci.yml'], log = '', exit = 0 } = {}) {
+// replaced by one that notes its arguments, writes `log` and ends with `exit`. The step of actionlint
+// finds no other program than the shellcheck of the test, and none without `shellcheck`.
+function check(t, program, { files = ['.github/workflows/ci.yml'], log = '', exit = 0, shellcheck = true } = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'check-'))
   t.after(() => rmSync(folder, { recursive: true, force: true }))
   const [repository, temp, calls] = ['repository', 'temp', 'calls'].map(name => join(folder, name))
   mkdirSync(temp)
+  const bin = join(folder, 'bin')
+  mkdirSync(bin)
+  if (shellcheck) writeFileSync(join(bin, 'shellcheck'), '#!/bin/sh\n', { mode: 0o755 })
   writeFileSync(calls, '')
   writeFileSync(join(temp, program),
     '#!/bin/sh\nfor a in "$@"; do echo "$a" >> "$CALLS"; done\nprintf \'%s\\n\' "$LOG" >&2\nexit "$STATUS"\n', { mode: 0o755 })
@@ -504,15 +515,25 @@ function check(t, program, { files = ['.github/workflows/ci.yml'], log = '', exi
     ...process.env, RUNNER_TEMP: temp, CALLS: calls, LOG: log, STATUS: String(exit), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
   }
   for (const args of [['init', '-q'], ['add', '-f', '-A']]) assert.equal(spawnSync('git', args, { cwd: repository, env }).status, 0)
-  const { status } = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', stepNamed(program)?.run ?? 'exit 127'],
-    { cwd: repository, env })
-  return { status, args: readFileSync(calls, 'utf8').split('\n').filter(Boolean) }
+  const path = program === 'actionlint' ? bin : bin + delimiter + process.env.PATH
+  const { status, stdout, stderr } = spawnSync('/bin/bash',
+    ['--noprofile', '--norc', '-eo', 'pipefail', '-c', stepNamed(program)?.run ?? 'exit 127'],
+    { cwd: repository, env: { ...env, PATH: path }, encoding: 'utf8' })
+  return { status, output: stdout + stderr, args: readFileSync(calls, 'utf8').split('\n').filter(Boolean) }
 }
 
-// Without arguments actionlint reads every file in .github/workflows. It would also run shellcheck
-// and pyflakes if the image holds them.
-test('security.yml: actionlint reads every workflow file, with no program of the image', t => {
-  assert.deepEqual(check(t, 'actionlint'), { status: 0, args: ['-shellcheck=', '-pyflakes='] })
+// Without arguments actionlint reads every file in .github/workflows. It gives each `run:` to
+// shellcheck, and would also run pyflakes if the image holds it.
+test('security.yml: actionlint reads every workflow file, with shellcheck and without pyflakes', t => {
+  const { status, args } = check(t, 'actionlint')
+  assert.deepEqual({ status, args }, { status: 0, args: ['-pyflakes='] })
+})
+
+// actionlint leaves out the shell of `run:` without a word when it finds no shellcheck.
+test('security.yml: the step of actionlint fails when shellcheck is missing', t => {
+  const { status, output, args } = check(t, 'actionlint', { shellcheck: false })
+  assert.deepEqual({ status, args }, { status: 1, args: [] })
+  assert.match(output, /shellcheck is missing/)
 })
 
 test('security.yml: a finding of actionlint fails its step', t => {
@@ -526,21 +547,37 @@ test('security.yml: zizmor reads every workflow file and composite action, and n
   assert.deepEqual(args.filter(arg => /\.ya?ml$/.test(arg)).sort(), read)
 })
 
-test('security.yml: zizmor hides no finding, takes no list of accepted ones and asks nothing of GitHub', t => {
+test('security.yml: zizmor hides no finding, takes no list of accepted ones and asks GitHub', t => {
   const { args } = check(t, 'zizmor')
-  for (const flag of ['--persona=auditor', '--no-config', '--offline', '--strict-collection']) assert.ok(args.includes(flag), flag)
-  assert.deepEqual(args.filter(arg => /^--(min-|no-exit|gh-)/.test(arg)), [])
-  assert.equal(stepNamed('zizmor')?.env, undefined)
+  for (const flag of ['--persona=auditor', '--no-config', '--strict-collection']) assert.ok(args.includes(flag), flag)
+  assert.deepEqual(args.filter(arg => /^(-o$|--(offline|no-online-audits|min-|no-exit|gh-))/.test(arg)), [])
+  assert.deepEqual(stepNamed('zizmor')?.env, { GH_TOKEN: '${{ github.token }}' })
 })
 
-test('security.yml: a finding of zizmor fails its step', t => {
-  assert.equal(check(t, 'zizmor', { exit: 14 }).status, 14)
+test('the step of zizmor is the only one of the workflows that is given a token', () => {
+  const tokens = Object.keys(workflows).flatMap(name => read(name).match(/\$\{\{[^}]*\btoken\b[^}]*\}\}/g) ?? [])
+  assert.deepEqual(tokens, ['${{ github.token }}'])
 })
 
-// zizmor 1.34.0 exits 0 after it left out audits of an expression that it cannot parse.
+test('security.yml: a finding of zizmor fails its step, and does not ask to start the job again', t => {
+  const { status, output } = check(t, 'zizmor', { exit: 14 })
+  assert.equal(status, 14)
+  assert.doesNotMatch(output, /start the job again/)
+})
+
+// zizmor 1.34.0 ends with 1 when it could not finish, as it does when a call to GitHub fails.
+test('security.yml: zizmor that cannot finish is red and says to start the job again', t => {
+  const { status, output } = check(t, 'zizmor', { exit: 1, log: 'fatal: no audit was performed' })
+  assert.equal(status, 1)
+  assert.match(output, /call to GitHub failed above, start the job again/)
+})
+
+// It exits 0 after it left out audits and only logged it.
 for (const line of [' WARN audit: zizmor::audit: couldn\'t parse expression', 'ERROR collect_inputs: malformed']) {
   test(`security.yml: zizmor fails when it exits 0 after it logged ${line.trim().split(' ')[0]}`, t => {
-    assert.equal(check(t, 'zizmor', { log: line }).status, 1)
+    const { status, output } = check(t, 'zizmor', { log: line })
+    assert.equal(status, 1)
+    assert.match(output, /call to GitHub failed above, start the job again/)
   })
 }
 
@@ -559,4 +596,31 @@ test('ci.yml: classify is told every fact of the run', () => {
     REPOSITORY_PRIVATE: '${{ github.event.repository.private }}',
     FROM_FORK: "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}",
   })
+})
+
+// actionlint has no comment that accepts one finding. Its file could accept any finding of every
+// workflow file, without a reason, so it holds nothing but the runner labels that it does not know.
+test('actionlint is configured with runner labels and nothing else', () => {
+  assert.equal(existsSync(join(root, '.github/actionlint.yml')), false, 'there is a .github/actionlint.yml')
+  const [first, second, ...labels] = readFileSync(join(root, '.github/actionlint.yaml'), 'utf8')
+    .split('\n').filter(line => !/^\s*(#.*)?$/.test(line))
+  assert.deepEqual([first, second, labels.filter(line => !/^ {4}- [\w.-]+$/.test(line))],
+    ['self-hosted-runner:', '  labels:', []])
+})
+
+// The lines that accept a finding of zizmor and give no reason after it.
+const withoutReason = text => text.split('\n').filter(line => /zizmor: ignore\[[^\]]*\](?!.*\p{L}{3})/u.test(line))
+
+test('a finding of zizmor that is accepted without a reason is found', () => {
+  const bare = ['  - uses: a/b@v1 # zizmor: ignore[unpinned-uses]', '  - run: x # zizmor: ignore[a,b] -- ']
+  assert.deepEqual(withoutReason([...bare, '# zizmor: ignore[unpinned-uses] no release has a commit'].join('\n')), bare)
+})
+
+test('each finding of zizmor that a workflow or action file accepts has its reason at its line', () => {
+  const { status, stdout } = spawnSync('git', ['ls-files', '-z', ':(glob).github/workflows/*.yml',
+    ':(glob).github/workflows/*.yaml', ':(glob)**/action.yml', ':(glob)**/action.yaml'], { cwd: root, encoding: 'utf8' })
+  assert.equal(status, 0)
+  const files = stdout.split('\0').filter(Boolean)
+  assert.ok(files.includes('.github/workflows/security.yml'), 'git lists no workflow')
+  assert.deepEqual(files.flatMap(file => withoutReason(readFileSync(join(root, file), 'utf8')).map(line => `${file}: ${line}`)), [])
 })
