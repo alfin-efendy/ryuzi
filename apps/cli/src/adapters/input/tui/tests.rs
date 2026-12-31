@@ -15637,6 +15637,8 @@ fn the_webfetch_prompt_offers_no_amend() {
             .clone(),
     });
     let (mut shell, _) = tool_shell(&mut boot, vec![vec![fetch]], Policy::default(), None);
+    // The mark of the asking call would blink by the computer's clock between two screens.
+    shell.conversation = shell.conversation.with_reduced_motion(true);
     shell.enter("Fetch the page.");
     shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
     let before = shell.screen();
