@@ -152,3 +152,37 @@ test('ci: a push to main runs neither suite', () => {
   const push = { ...pullRequest, EVENT_NAME: 'push', CI_ALL_SYSTEMS: 'true', REPOSITORY_PRIVATE: 'false' }
   assert.deepEqual(saidForSuites(push), said(false, false))
 })
+
+// Ticket 11: CodeQL, which GitHub offers a public repository only.
+function saidForCodeql(facts) {
+  const { status, lines } = classify(['security'], facts)
+  assert.equal(status, 0)
+  return lines.find(line => line.startsWith('codeql=')) ?? 'codeql has no line'
+}
+
+for (const event of ['pull_request', 'push', 'schedule', 'workflow_dispatch']) {
+  test(`security: in a private repository the event ${event} does not run CodeQL`, t => {
+    for (const facts of [{}, changed(t, 'crates/a.rs', '.github/workflows/ci.yml')]) {
+      assert.equal(saidForCodeql({ EVENT_NAME: event, REPOSITORY_PRIVATE: 'true', ...facts }), 'codeql=false')
+    }
+  })
+}
+
+for (const event of ['pull_request', 'schedule', 'workflow_dispatch']) {
+  test(`security: in a public repository the event ${event} runs CodeQL`, t => {
+    // Whatever changed, and also for a fork: GitHub takes the results of its pull request.
+    for (const facts of [{}, changed(t, 'docs/specs/a.md'), { FROM_FORK: 'true' }]) {
+      assert.equal(saidForCodeql({ EVENT_NAME: event, REPOSITORY_PRIVATE: 'false', ...facts }), 'codeql=true')
+    }
+  })
+}
+
+test('security: in a public repository a push does not run CodeQL', () => {
+  assert.equal(saidForCodeql({ EVENT_NAME: 'push', REPOSITORY_PRIVATE: 'false' }), 'codeql=false')
+})
+
+test('security: without an answer about its visibility the repository counts as public', () => {
+  for (const facts of [{}, { REPOSITORY_PRIVATE: '' }, { REPOSITORY_PRIVATE: 'TRUE' }, { REPOSITORY_PRIVATE: '1' }]) {
+    assert.equal(saidForCodeql({ EVENT_NAME: 'pull_request', ...facts }), 'codeql=true')
+  }
+})

@@ -1,5 +1,5 @@
-# Looks for faulty dependencies, secrets, and faulty or unsafe workflow files, and ends in one
-# check, "Security Gate".
+# Looks for faulty dependencies, secrets, faulty or unsafe workflow files, and, once the repository
+# is public, faults in the code. It ends in one check, "Security Gate".
 #
 # It follows the rules of ci.yml, whose comment at the top says what a new job needs.
 name: Security
@@ -34,6 +34,7 @@ jobs:
       dependencies: ${{ steps.classify.outputs.dependencies }}
       secrets: ${{ steps.classify.outputs.secrets }}
       workflows: ${{ steps.classify.outputs.workflows }}
+      codeql: ${{ steps.classify.outputs.codeql }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,6 +46,8 @@ jobs:
         env:
           BASE_COMMIT: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
           EVENT_NAME: ${{ github.event_name }}
+          # A Saturday run is told about the repository too.
+          REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
         # Without the file the changed paths are unknown, and every job runs.
         run: |
           if node tools/ci/changed-paths.mjs > "$RUNNER_TEMP/changed-paths"; then
@@ -231,9 +234,35 @@ jobs:
           fi
           exit "$status"
 
+  # Skipped while the repository is private: GitHub offers CodeQL to a public one only. The job is
+  # green also when the analysis finds something; the findings show on the pull request and on the
+  # Security page.
+  codeql:
+    name: CodeQL
+    needs: classify
+    if: needs.classify.outputs.codeql == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write # to upload the results; a fork's pull request is accepted without it
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # CodeQL reads Rust with the cargo of this toolchain.
+      - name: Install the Rust of rust-toolchain.toml
+        run: rustup toolchain install
+      # Neither language can be built by CodeQL: it reads the sources.
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: rust, actions
+          build-mode: none
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+
   security-gate:
     name: Security Gate
-    needs: [classify, dependencies, secrets, workflows]
+    needs: [classify, dependencies, secrets, workflows, codeql]
     # Without this a failed job would skip the gate, and GitHub takes a skipped check for a passed one.
     if: always()
     runs-on: ubuntu-26.04

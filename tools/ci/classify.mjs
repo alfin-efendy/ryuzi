@@ -42,6 +42,9 @@ const security = {
     || changedPaths === null || changedPaths.some(path => dependencyFile.test(path)),
   secrets: () => true,
   workflows: () => true,
+  // GitHub offers CodeQL to a public repository only. A push is left out: its change was checked in
+  // the pull request, and the Saturday run checks main.
+  codeql: ({ event, privateRepository }) => !privateRepository && event !== 'push',
 }
 
 export const workflows = {

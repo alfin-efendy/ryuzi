@@ -5,20 +5,25 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, st
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { test } from 'node:test'
+import { isDeepStrictEqual } from 'node:util'
 import { workflows } from '../classify.mjs'
 import { parse } from './yaml.mjs'
 
 const read = name => readFileSync(import.meta.dirname + `/../../../.github/workflows/${name}.yml`, 'utf8')
 
-// What each workflow has of its own. Every job has 60 minutes unless `minutes` names it.
+// What each workflow has of its own. Every job has 60 minutes unless `minutes` names it, and no
+// permissions of its own unless `permissions` names it.
 const expected = {
   ci: { gate: 'ci-gate', shownAs: 'CI Gate', minutes: { 'linux-suite': 90, 'windows-suite': 120, 'macos-suite': 120 } },
-  security: { gate: 'security-gate', shownAs: 'Security Gate', minutes: {} },
+  security: {
+    gate: 'security-gate', shownAs: 'Security Gate', minutes: {},
+    permissions: { codeql: { contents: 'read', 'security-events': 'write' } },
+  },
 }
 
 // The rules that every workflow follows, as a list of what breaks them.
 function faults(name, text) {
-  const { gate, shownAs, minutes } = expected[name]
+  const { gate, shownAs, minutes, permissions: ofJobs = {} } = expected[name]
   const { jobs, permissions, concurrency } = parse(text)
   const { classify, [gate]: last, ...others } = jobs
   const ids = Object.keys(others)
@@ -53,7 +58,7 @@ function faults(name, text) {
   check(concurrency?.group.startsWith(name + '-') && concurrency.group.includes('github.event.pull_request.number')
     && concurrency['cancel-in-progress'] === 'true', 'a new push does not cancel the older run')
   for (const [id, job] of Object.entries(jobs)) {
-    check(job.permissions === undefined, `${id} has permissions of its own`)
+    check(isDeepStrictEqual(job.permissions, ofJobs[id]), `${id} has other permissions than it may`)
     check(job['timeout-minutes'] === String(minutes[id] ?? 60), `${id} has the wrong time limit`)
   }
   return found
@@ -623,4 +628,60 @@ test('each finding of zizmor that a workflow or action file accepts has its reas
   const files = stdout.split('\0').filter(Boolean)
   assert.ok(files.includes('.github/workflows/security.yml'), 'git lists no workflow')
   assert.deepEqual(files.flatMap(file => withoutReason(readFileSync(join(root, file), 'utf8')).map(line => `${file}: ${line}`)), [])
+})
+
+// Ticket 11: CodeQL. Its job alone may write, and only the results of the code scanning.
+const codeqlJob = () => parse(read('security')).jobs.codeql
+
+test('security.yml: codeql analyses rust and actions without a build', () => {
+  const steps = codeqlJob()?.steps ?? []
+  const actions = steps.filter(step => step.uses?.startsWith('github/codeql-action/'))
+  assert.deepEqual(actions.map(step => [step.uses.split('@')[0], step.if, step.with]), [
+    ['github/codeql-action/init', undefined, { languages: 'rust, actions', 'build-mode': 'none' }],
+    ['github/codeql-action/analyze', undefined, undefined],
+  ])
+  // One release for both, or the analysis refuses the database.
+  assert.equal(new Set(actions.map(step => step.uses.split('@')[1])).size, 1)
+  // The analysis of Rust needs cargo, in the version of rust-toolchain.toml.
+  const toolchain = steps.findIndex(step => step.run === 'rustup toolchain install')
+  assert.ok(toolchain >= 0 && toolchain < steps.indexOf(actions[0]))
+})
+
+test('security.yml: codeql may write security events and read the contents', () => {
+  assert.deepEqual(codeqlJob()?.permissions, { contents: 'read', 'security-events': 'write' })
+})
+
+const withPermissions = (name, id) => read(name).replace(`\n  ${id}:\n`,
+  `\n  ${id}:\n    permissions:\n      contents: read\n      security-events: write\n`)
+
+for (const [name, id] of [['security', 'secrets'], ['security', 'security-gate'], ['ci', 'lint']]) {
+  test(`${name}.yml: security-events: write for the job ${id} is found`, () => {
+    assert.deepEqual(faults(name, withPermissions(name, id)), [`${id} has other permissions than it may`])
+  })
+}
+
+test('a job codeql in ci.yml may not write security events', () => {
+  const added = read('ci') + '\n  codeql:\n    permissions:\n      contents: read\n      security-events: write\n'
+    + '    timeout-minutes: 60\n'
+  assert.ok(faults('ci', added).includes('codeql has other permissions than it may'))
+})
+
+for (const name of ['ci', 'security']) {
+  test(`${name}.yml: security-events: write for the whole workflow is found`, () => {
+    const added = read(name).replace('  contents: read\n', '  contents: read\n  security-events: write\n')
+    assert.deepEqual(faults(name, added), ['the token has more than contents: read'])
+  })
+}
+
+test('security.yml: a codeql job that may write more is found', () => {
+  const added = read('security').replace(/( +security-events: write.*\n)/, '$1      actions: write\n')
+  assert.deepEqual(faults('security', added), ['codeql has other permissions than it may'])
+})
+
+test('security.yml: classify is told the event, the commit to compare with and whether the repository is private', () => {
+  assert.deepEqual(parse(read('security')).jobs.classify.steps[1].env, {
+    BASE_COMMIT: "${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}",
+    EVENT_NAME: '${{ github.event_name }}',
+    REPOSITORY_PRIVATE: '${{ github.event.repository.private }}',
+  })
 })
