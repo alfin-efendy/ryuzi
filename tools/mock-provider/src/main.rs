@@ -390,6 +390,8 @@ fn control(
         }
         "/__mock/shutdown" => {
             write_plain(writer, 204, "")?;
+            // Held to the end: the exit would cut the record that is being written.
+            let _log = shared.log.lock().unwrap();
             std::process::exit(0);
         }
         _ => write_plain(writer, 404, ""),
@@ -1183,7 +1185,9 @@ fn log_request(shared: &Shared, seq: u64, request: &Request, path: &str) {
 
 fn log_line(shared: &Shared, line: &str) {
     let mut log = shared.log.lock().unwrap();
-    let _ = writeln!(log, "{line}");
+    // One write for a record and its newline: the stand-ins that follow each other on one file
+    // would otherwise take a record cut from its newline and their next one for one line.
+    let _ = log.write_all(format!("{line}\n").as_bytes());
     let _ = log.flush();
 }
 
@@ -1581,6 +1585,30 @@ mod tests {
             queued,
             next_plan: AtomicU64::new(0),
         }
+    }
+
+    #[test]
+    fn a_log_record_and_its_newline_are_one_write() {
+        #[derive(Clone, Default)]
+        struct Writes(Arc<Mutex<Vec<String>>>);
+        impl Write for Writes {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                let written = String::from_utf8_lossy(bytes).into_owned();
+                self.0.lock().unwrap().push(written);
+                Ok(bytes.len())
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let writes = Writes::default();
+        let shared = Shared {
+            log: Mutex::new(Box::new(writes.clone())),
+            ..shared_with(&["--reply", "Mock reply."])
+        };
+        log_line(&shared, "a record");
+        assert_eq!(*writes.0.lock().unwrap(), ["a record\n"]);
     }
 
     #[test]

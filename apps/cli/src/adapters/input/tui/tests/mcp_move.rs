@@ -547,7 +547,9 @@ fn x_stops_a_moved_call_and_the_next_prompt_tells_it() {
             .map(|(_, row)| row.clone())
             .collect();
         let shown = &screen[prompt + 2..prompt + 4];
+        // How long the task ran, and with it the word for its unit, is the computer's to say.
         let timeless = |row: &str| {
+            let row = row.replace(" second after", " seconds after");
             let start = row.find("That was ").map(|at| at + "That was ".len());
             start.map_or(row.to_owned(), |at| {
                 let rest = row[at..].trim_start_matches(|c: char| c.is_ascii_digit());

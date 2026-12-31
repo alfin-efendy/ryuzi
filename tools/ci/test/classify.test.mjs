@@ -68,3 +68,75 @@ for (const event of ['pull_request', 'push', 'schedule', 'workflow_dispatch']) {
     assert.ok(lines.includes('secrets=true'), lines.join('\n'))
   })
 }
+
+// Ticket 07: the Windows and macOS suites.
+const suites = ['windows-suite', 'macos-suite']
+
+// What classify says for each of the two suites.
+function saidForSuites(facts) {
+  const { status, lines } = classify(['ci'], facts)
+  assert.equal(status, 0)
+  return suites.map(id => lines.find(line => line.startsWith(`${id}=`)) ?? `${id} has no line`)
+}
+const said = (windows, macos) => [`windows-suite=${windows}`, `macos-suite=${macos}`]
+
+// Changed paths as a fact of a run.
+function changed(t, ...paths) {
+  const folder = mkdtempSync(join(tmpdir(), 'classify-'))
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  const file = join(folder, 'paths')
+  writeFileSync(file, paths.map(path => path + '\0').join(''))
+  return { CHANGED_PATHS_FILE: file }
+}
+
+for (const [systems, started] of Object.entries({
+  windows: ['windows-suite'], macos: ['macos-suite'], both: suites,
+})) {
+  test(`ci: a run started by hand with ${systems} runs ${started.join(' and ')} and no other job`, () => {
+    // Neither the variable nor a public repository adds a job to such a run.
+    for (const CI_ALL_SYSTEMS of ['', 'true']) {
+      const { status, lines } = classify(['ci'], { ...pullRequest, EVENT_NAME: 'workflow_dispatch', SYSTEMS: systems, CI_ALL_SYSTEMS })
+      assert.equal(status, 0)
+      for (const id of started) assert.ok(lines.includes(`${id}=true`), lines.join('\n'))
+      assert.deepEqual(lines.filter(line => !line.endsWith('=false')), started.map(id => `${id}=true`))
+    }
+  })
+}
+
+test('ci: with CI_ALL_SYSTEMS true a pull request that runs the Linux suite runs both suites', t => {
+  const facts = { ...pullRequest, CI_ALL_SYSTEMS: 'true' }
+  assert.deepEqual(saidForSuites(facts), said(true, true))
+  assert.deepEqual(saidForSuites({ ...facts, ...changed(t, 'docs/specs/a.md', 'docs/adr/0020.md') }), said(true, true))
+})
+
+test('ci: with CI_ALL_SYSTEMS true a pull request that changes only docs/specs/ runs neither suite', t => {
+  const facts = { ...pullRequest, CI_ALL_SYSTEMS: 'true', ...changed(t, 'docs/specs/a.md') }
+  assert.deepEqual(saidForSuites(facts), said(false, false))
+})
+
+for (const [value, variable] of Object.entries({
+  unset: {}, empty: { CI_ALL_SYSTEMS: '' }, false: { CI_ALL_SYSTEMS: 'false' }, TRUE: { CI_ALL_SYSTEMS: 'TRUE' }, 1: { CI_ALL_SYSTEMS: '1' },
+})) {
+  test(`ci: with CI_ALL_SYSTEMS ${value} a pull request runs neither suite`, () => {
+    const { CI_ALL_SYSTEMS, ...facts } = pullRequest
+    assert.deepEqual(saidForSuites({ ...facts, ...variable }), said(false, false))
+  })
+}
+
+test('ci: a pull request from a fork of a public repository runs both suites whatever the variable holds', t => {
+  const fork = { ...pullRequest, REPOSITORY_PRIVATE: 'false', FROM_FORK: 'true' }
+  for (const CI_ALL_SYSTEMS of ['', 'false', 'true']) {
+    assert.deepEqual(saidForSuites({ ...fork, CI_ALL_SYSTEMS }), said(true, true))
+  }
+  assert.deepEqual(saidForSuites({ ...fork, ...changed(t, 'docs/specs/a.md') }), said(false, false))
+})
+
+test('ci: a fork of a private repository, and a branch of a public one, follow the variable', () => {
+  assert.deepEqual(saidForSuites({ ...pullRequest, FROM_FORK: 'true' }), said(false, false))
+  assert.deepEqual(saidForSuites({ ...pullRequest, REPOSITORY_PRIVATE: 'false' }), said(false, false))
+})
+
+test('ci: a push to main runs neither suite', () => {
+  const push = { ...pullRequest, EVENT_NAME: 'push', CI_ALL_SYSTEMS: 'true', REPOSITORY_PRIVATE: 'false' }
+  assert.deepEqual(saidForSuites(push), said(false, false))
+})

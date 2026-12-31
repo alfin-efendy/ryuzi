@@ -64,8 +64,10 @@ function classify(t, { commits = [], main, base = 'HEAD^1', event = 'pull_reques
   return Object.fromEntries(readFileSync(output, 'utf8').split('\n').filter(Boolean).map(line => line.split('=')))
 }
 
-const everything = { checks: 'true', lint: 'true', 'windows-code': 'true', 'linux-suite': 'true' }
-const checksOnly = { checks: 'true', lint: 'false', 'windows-code': 'false', 'linux-suite': 'false' }
+// The other two suites run on no pull request without the variable CI_ALL_SYSTEMS, and on no push.
+const noSuites = { 'windows-suite': 'false', 'macos-suite': 'false' }
+const everything = { checks: 'true', lint: 'true', 'windows-code': 'true', 'linux-suite': 'true', ...noSuites }
+const checksOnly = { checks: 'true', lint: 'false', 'windows-code': 'false', 'linux-suite': 'false', ...noSuites }
 const spec = { 'docs/specs/new.md': 'new\n' }
 
 test('ci: a pull request that changes only docs/specs/ runs the checks alone', t => {
