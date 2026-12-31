@@ -25,17 +25,19 @@ rustup installs the Rust version that `rust-toolchain.toml` names when you first
 | Job | What it checks | Command |
 |---|---|---|
 | Checks | Formatting of the root | `cargo fmt --all --check` |
-| Checks | Formatting of each package in `tools/` | `for m in tools/*/Cargo.toml; do cargo fmt --check --manifest-path "$m"; done` |
+| Checks | Formatting of each package in `tools/` | `(for m in tools/*/Cargo.toml; do cargo fmt --check --manifest-path "$m" \|\| exit; done)` |
 | Checks | Specs, ledgers and decisions | `make docs-check` |
 | Lint | Clippy without warnings for the root | `cargo clippy --all-targets --locked -- -D warnings` |
-| Lint | Clippy without warnings for each package in `tools/` | `for m in tools/*/Cargo.toml; do cargo clippy --all-targets --locked --manifest-path "$m" -- -D warnings; done` |
+| Lint | Clippy without warnings for each package in `tools/` | `(for m in tools/*/Cargo.toml; do cargo clippy --all-targets --locked --manifest-path "$m" -- -D warnings \|\| exit; done)` |
+| Lint | The same for the root as it ships, without the engine's feature `testing` | `cargo clippy --locked -- -D warnings` |
 | Lint | The tests of the scripts in `tools/ci/` | `node --test tools/ci/test/*.test.mjs` |
 | Windows code | The same for the Windows code of the root | `cargo clippy --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings` |
-| Windows code | The same for the Windows code of each package in `tools/` | `for m in tools/*/Cargo.toml; do cargo clippy --all-targets --locked --target x86_64-pc-windows-gnu --manifest-path "$m" -- -D warnings; done` |
+| Windows code | The same for the Windows code of each package in `tools/` | `(for m in tools/*/Cargo.toml; do cargo clippy --all-targets --locked --target x86_64-pc-windows-gnu --manifest-path "$m" -- -D warnings \|\| exit; done)` |
+| Windows code | The same for the Windows code of the root as it ships | `cargo clippy --locked --target x86_64-pc-windows-gnu -- -D warnings` |
 | Linux suite | Every test of the root that is not ignored by default | `./tools/test/test.sh --no-fail-fast` |
 | Linux suite | The tests of `clipboard-stand-in`, `docs-check`, `mcp-peer`, `mock-provider` and `spell-peer` | `cargo test --locked --no-fail-fast --manifest-path tools/<name>/Cargo.toml` for each |
 
-Clippy checks the code of the system that it builds for. The commands for the Windows code need `rustup target add x86_64-pc-windows-gnu` and a MinGW-w64 compiler with nasm; on Ubuntu these are the packages `gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix nasm`. CI adds `--keep-going`, so that one run names more faults.
+Clippy checks the code of the system that it builds for. The commands for the Windows code need `rustup target add x86_64-pc-windows-gnu` and a MinGW-w64 compiler with nasm; on Ubuntu these are the packages `gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix nasm`. `--all-targets` turns the engine's feature `testing` on, so only the command without it compiles what the shipped build alone has. CI adds `--keep-going`, so that one run names more faults, and checks the cli alone (`-p ryuzi --no-deps`) when a command for the root fails.
 
 The tests of `mcp-peer` need `RYUZI_TEST_ROOT` to name an existing folder. `tools/conpty-capture` links on Windows only, so its tests run on neither Linux nor macOS.
 

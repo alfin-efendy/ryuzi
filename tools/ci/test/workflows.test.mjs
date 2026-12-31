@@ -104,27 +104,41 @@ function runWithCargo(t, script, failing) {
 }
 
 for (const [id, target] of Object.entries(clippy)) {
-  const command = 'clippy --all-targets --locked --keep-going' + target
-  const all = [
-    `${command} -- -D warnings`,
-    ...packages.map(name => `${command} --manifest-path tools/${name}/Cargo.toml -- -D warnings`),
+  // The root twice: the second time the engine is built without its feature `testing`.
+  const roots = ['--all-targets --locked', '--locked'].map(flags => `clippy ${flags} --keep-going${target}`)
+  const ofPackages = packages.map(name =>
+    `clippy --all-targets --locked --keep-going${target} --manifest-path tools/${name}/Cargo.toml -- -D warnings`)
+  // The calls when the root commands in `failed` fail: each is followed by one for the cli alone.
+  const calls = (failed = []) => [
+    ...roots.flatMap(command => [
+      `${command} -- -D warnings`,
+      ...failed.includes(command) ? [`${command} -p ryuzi --no-deps -- -D warnings`] : [],
+    ]),
+    ...ofPackages,
   ]
-  const script = () => stepsOf(id).find(step => step.run?.includes('cargo clippy'))?.run ?? 'exit 127'
+  // A step with a condition of its own may be skipped in a green job, so it does not count.
+  const script = () => stepsOf(id)
+    .find(step => step.if === undefined && step.run?.includes('cargo clippy'))?.run ?? 'exit 127'
+  const run = (t, failing) => runWithCargo(t, script(), failing)
 
-  test(`ci.yml: ${id} runs Clippy for the root and for each package under tools/`, t => {
-    const { status, calls } = runWithCargo(t, script(), 'nothing fails')
-    assert.deepEqual(calls, all)
-    assert.equal(status, 0)
+  test(`ci.yml: ${id} runs Clippy for the root, with and without all targets, and for each package under tools/`, t => {
+    assert.deepEqual(run(t, 'nothing fails'), { status: 0, calls: calls() })
   })
 
-  // `${command} -- ` stands for the root: only its call has no --manifest-path.
-  for (const [where, failing] of [['the root', `${command} -- `], ['tools/spell-peer', 'tools/spell-peer']]) {
-    test(`ci.yml: ${id} fails after checking every package when Clippy fails for ${where}`, t => {
-      const { status, calls } = runWithCargo(t, script(), failing)
-      assert.deepEqual(calls, all)
-      assert.equal(status, 1)
+  // `${command} -- ` stands for one root command: no other call ends its flags so.
+  for (const command of roots) {
+    test(`ci.yml: ${id} also checks the cli alone, and everything else, when '${command}' fails`, t => {
+      assert.deepEqual(run(t, `${command} -- `), { status: 1, calls: calls([command]) })
     })
   }
+
+  test(`ci.yml: ${id} fails after checking every package when Clippy fails for tools/spell-peer`, t => {
+    assert.deepEqual(run(t, 'tools/spell-peer'), { status: 1, calls: calls() })
+  })
+
+  test(`ci.yml: ${id} runs every command when each of them fails`, t => {
+    assert.deepEqual(run(t, ''), { status: 1, calls: calls(roots) })
+  })
 }
 
 test('ci.yml: lint runs the tests of the CI scripts, also after a warning', () => {

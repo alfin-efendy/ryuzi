@@ -89,11 +89,21 @@ jobs:
             clang libclang-dev cmake ninja-build golang perl libssl-dev binutils pkg-config ripgrep iputils-ping
       - name: Install the Rust of rust-toolchain.toml
         run: rustup toolchain install
-      # Each package also after a failure, so that one run names every fault.
+      # Each package also after a failure, so that one run names every fault. When the engine's
+      # library fails, cargo leaves the cli unchecked, so a failed run of the root then checks it
+      # alone. The root is checked a second time without --all-targets: the tests turn the
+      # engine's feature `testing` on, which hides the code that only a build without it has.
       - name: Clippy
         run: |
           failed=0
-          cargo clippy --all-targets --locked --keep-going -- -D warnings || failed=1
+          cargo clippy --all-targets --locked --keep-going -- -D warnings || {
+            failed=1
+            cargo clippy --all-targets --locked --keep-going -p ryuzi --no-deps -- -D warnings || true
+          }
+          cargo clippy --locked --keep-going -- -D warnings || {
+            failed=1
+            cargo clippy --locked --keep-going -p ryuzi --no-deps -- -D warnings || true
+          }
           for manifest in tools/*/Cargo.toml; do
             cargo clippy --all-targets --locked --keep-going --manifest-path "$manifest" -- -D warnings || failed=1
           done
@@ -126,11 +136,21 @@ jobs:
         run: |
           rustup toolchain install
           rustup target add x86_64-pc-windows-gnu
-      # Each package also after a failure, so that one run names every fault.
+      # Each package also after a failure, so that one run names every fault. When the engine's
+      # library fails, cargo leaves the cli unchecked, so a failed run of the root then checks it
+      # alone. The root is checked a second time without --all-targets: the tests turn the
+      # engine's feature `testing` on, which hides the code that only a build without it has.
       - name: Clippy for the Windows code
         run: |
           failed=0
-          cargo clippy --all-targets --locked --keep-going --target x86_64-pc-windows-gnu -- -D warnings || failed=1
+          cargo clippy --all-targets --locked --keep-going --target x86_64-pc-windows-gnu -- -D warnings || {
+            failed=1
+            cargo clippy --all-targets --locked --keep-going --target x86_64-pc-windows-gnu -p ryuzi --no-deps -- -D warnings || true
+          }
+          cargo clippy --locked --keep-going --target x86_64-pc-windows-gnu -- -D warnings || {
+            failed=1
+            cargo clippy --locked --keep-going --target x86_64-pc-windows-gnu -p ryuzi --no-deps -- -D warnings || true
+          }
           for manifest in tools/*/Cargo.toml; do
             cargo clippy --all-targets --locked --keep-going --target x86_64-pc-windows-gnu --manifest-path "$manifest" -- -D warnings || failed=1
           done
