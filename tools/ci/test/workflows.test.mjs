@@ -12,7 +12,7 @@ const read = name => readFileSync(import.meta.dirname + `/../../../.github/workf
 
 // What each workflow has of its own. Every job has 60 minutes unless `minutes` names it.
 const expected = {
-  ci: { gate: 'ci-gate', shownAs: 'CI Gate', minutes: { 'linux-suite': 90 } },
+  ci: { gate: 'ci-gate', shownAs: 'CI Gate', minutes: { 'linux-suite': 90, 'windows-suite': 120, 'macos-suite': 120 } },
   security: { gate: 'security-gate', shownAs: 'Security Gate', minutes: {} },
 }
 
@@ -413,3 +413,42 @@ for (const id of built) {
     assert.deepEqual(restored.filter(isNow), [])
   })
 }
+
+// Ticket 07: the Windows and macOS suites.
+test('ci.yml: a run by hand takes windows, macos or both', () => {
+  const { systems } = parse(read('ci')).on.workflow_dispatch?.inputs ?? {}
+  assert.deepEqual([systems?.type, systems?.required, systems?.options], ['choice', 'true', ['windows', 'macos', 'both']])
+})
+
+const jobOf = id => parse(read('ci')).jobs[id]
+
+// The steps after the checkout and the toolchain: what they run, and when.
+const suiteSteps = id => stepsOf(id).slice(2).map(({ run, shell, if: condition }) => ({ run, shell, if: condition }))
+
+test('ci.yml: windows-suite runs the default lane and then, also after a failure, the tests of conpty-capture', () => {
+  assert.equal(jobOf('windows-suite')?.['runs-on'], 'windows-2025')
+  assert.deepEqual(suiteSteps('windows-suite'), [
+    { run: './tools/test/test.ps1 --no-fail-fast', shell: 'pwsh', if: undefined },
+    { run: 'cargo test --locked --no-fail-fast --manifest-path tools/conpty-capture/Cargo.toml', shell: undefined, if: '${{ !cancelled() }}' },
+  ])
+})
+
+// The home folder of a Windows runner is on C: and its temporary folder lies inside it, under a
+// short name that test.ps1 does not recognise. The suite refuses such a folder.
+test('ci.yml: both steps of windows-suite take a temporary folder outside the home folder', () => {
+  assert.deepEqual(stepsOf('windows-suite').slice(2).map(step => [step.env?.TEMP, step.env?.TMP]),
+    Array(2).fill(['${{ runner.temp }}', '${{ runner.temp }}']))
+})
+
+test('ci.yml: macos-suite runs the default lane and then, also after a failure, Clippy for the root', t => {
+  assert.equal(jobOf('macos-suite')?.['runs-on'], 'macos-26')
+  const steps = stepsOf('macos-suite').slice(2)
+  assert.deepEqual(steps.map(step => [step.if, step.shell]), [[undefined, undefined], ['${{ !cancelled() }}', undefined]])
+  const home = mkdtempSync(join(tmpdir(), 'home-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const env = { HOME: home, RYUZI_TEST_ROOT: join(home, 'root'), TEMP: join(home, 'root/tmp') }
+  const calls = ['test --locked --no-fail-fast', 'clippy --all-targets --locked -- -D warnings']
+  assert.deepEqual(steps.map(step => runWithCargo(t, step.run, 'nothing fails', env)), calls.map(call => ({ status: 0, calls: [call] })))
+  // Each step fails with its command, and so does the job.
+  assert.deepEqual(steps.map(step => runWithCargo(t, step.run, '', env).status), [101, 101])
+})
