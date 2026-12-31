@@ -5,11 +5,11 @@ status: approved
 size: standard
 created: 2026-12-31
 approved: "2026-12-31 by alfin-efendy"
-approved_digest: "sha256:f5c89aeb38bacc7cf78d84ce1069553ae1b3b374a4af4567383b5c76203e4714"
+approved_digest: "sha256:aaf4b46029a02881e398872f5fa508f155eee2ae088d6cd775d8b80e10238b7a"
 language: id
 published: []
-tickets: ""
-tracker: ""
+tickets: docs/specs/2026-12-31-ci-security-pipeline/tickets/
+tracker: local
 tracker_epic: ""
 ---
 
@@ -51,11 +51,11 @@ The owner asked for "CI dan security pipline di github action seperti repo medic
   - Given a pull request that moves a file from `crates/` to `docs/specs/`, when CI classifies it, then it runs everything, because the old path counts too.
   - Given a pull request that changes `docs/adr/`, when CI classifies it, then it runs everything, because a test reads ADR 0020.
 - **R3** "CI Gate" is green only when every job that had to run succeeded.
-  - Classify runs in every run and says `true` or `false` for each other job. It decides from the event, the changed paths, the input of a run started by hand, the variable of R5 and whether the repository is private.
+  - Classify runs in every run and says `true` or `false` for each other job. It decides from the event, the changed paths, the input of a run started by hand and the variable of R5. It also takes into account whether the repository is private and whether the pull request comes from a fork.
   - A skipped job is accepted only when Classify said exactly `false` for it.
   - A failed or cancelled job turns the gate red, and so does a job that the gate does not know.
-- **R4** The owner can start the full default test lane on Windows, on macOS, or on both, for any branch, from the Actions page or with `gh workflow run`. After its tests, also when they failed, the macOS suite runs the Clippy command for the root workspace. Only a Mac can compile the code that is for macOS alone.
-- **R5** With the repository variable `CI_ALL_SYSTEMS` set to `true`, every pull request that runs the Linux suite also runs the Windows and macOS suites, and "CI Gate" needs both. Without it they do not run on a pull request. Switching needs no change to a file.
+- **R4** The owner can start the full default test lane on Windows, on macOS, or on both, for any branch, from the Actions page or with `gh workflow run`. After its tests, also when they failed, the macOS suite runs the Clippy command for the root workspace. Only a Mac can compile the code that is for macOS alone. The Windows suite also runs the tests of `tools/conpty-capture`, which link on no other system.
+- **R5** With the repository variable `CI_ALL_SYSTEMS` set to `true`, every pull request that runs the Linux suite also runs the Windows and macOS suites, and "CI Gate" needs both. Without it they do not run on a pull request. Switching needs no change to a file. GitHub does not pass the variable to a pull request from a fork. For a fork's pull request into the public repository, both suites run whenever the Linux suite runs.
 - **R6** No workflow retries a test. No workflow leaves out a test that the default lane runs on a developer's computer.
 - **R7** A push to `main` runs everything of R1 except the tests, which it only compiles. It does so for every push, also when only documents changed. It saves the build caches that pull requests read.
 - **R8** The Rust version is pinned to 1.101.0 in `rust-toolchain.toml`, with `rustfmt` and `clippy`. The owner moves to a new version with a pull request of its own.
@@ -84,7 +84,8 @@ The owner asked for "CI dan security pipline di github action seperti repo medic
 - **R19** `main` passes both workflows before anyone relies on the gates. This needs:
   - a Clippy cleanup on Linux, on macOS, on the Windows target and in `tools/`;
   - `serde_json` 1.0.157 or later in the three lock files that hold 1.0.154;
-  - a `serde_core` that is not yanked in the lock files of `tools/conpty-capture` and `tools/mcp-peer`, which hold 1.0.229.
+  - a `serde_core` that is not yanked in the lock files of `tools/conpty-capture` and `tools/mcp-peer`, which hold 1.0.229;
+  - a default test lane that passes on Linux with 2 processors and 8 GB of memory, run after run.
 - **R20** The repository's settings on GitHub are those of the table under Settings.
 
 ### Once the repository is public
@@ -98,13 +99,14 @@ The owner asked for "CI dan security pipline di github action seperti repo medic
 
 - `main` has no `.github` folder. The old workflows went away with the rewrite.
 - The two test scripts, `tools/test/test.sh` and `tools/test/test.ps1`, set up everything that the tests need besides system packages.
-- On macOS, Clippy gives about 120 warnings for the root workspace. Nearly all are test helpers and imports that nothing uses. Nobody has counted them on Linux or for the Windows target.
+- For the root workspace, Clippy gives about 120 warnings on macOS and on Linux, and 3 for the Windows target. Nearly all name test helpers and imports that only the Windows tests use.
 - On the tree of `2de60b544`, 7,443 tests passed on macOS and 7,493 on Linux, with no failure. The Linux run was in an Ubuntu 26.04 container as a user without root rights.
 - No Windows run of the present `main` exists. The last one, on an older commit and a very busy computer, had 22 failures that nobody has looked into. The text of pull request 228 names them.
 - The Windows code type-checks from Ubuntu 26.04 for `x86_64-pc-windows-gnu`.
 - [ADR 0011](../../adr/0011-tools-clearances-records-and-raw-captures.md) and the [product-parity spec](../2026-12-17-product-parity/spec.md) already ask for Clippy without warnings. `main` does not meet that yet.
-- A clean build of all test programs, without debug information and incremental data, takes 1.4 GB and 239 seconds of processor time on an Apple silicon Mac. The tests themselves took 550 to 965 seconds on computers with 10 to 18 processors. Nobody has measured either on a runner with 2 processors.
-- In `tools/`, Clippy without warnings fails only for `tools/mock-provider`, with one complaint about a complex type. The tests of the five packages of R1 pass on macOS. Those of `tools/mcp-peer` need `RYUZI_TEST_ROOT` to name an existing directory.
+- A clean build of all test programs, without debug information and incremental data, takes 1.4 GB and 239 seconds of processor time on an Apple silicon Mac. The tests themselves took 550 to 965 seconds on computers with 10 to 18 processors.
+- In a container with 2 processors and 8 GB of memory on the team's server, compiling took 6 minutes and the default lane 35 minutes. The tests in `stream_json` alone took 13 of them. 2 of the 7,493 tests failed, and both pass on faster computers. Nobody has measured a GitHub runner yet.
+- In `tools/`, Clippy without warnings fails only for `tools/mock-provider`, for both targets, with one complaint about a complex type. The tests of the five packages of R1 pass on macOS. Those of `tools/mcp-peer` need `RYUZI_TEST_ROOT` to name an existing directory.
 - cargo-deny 0.22.3 reports three vulnerabilities, all in `serde_json` 1.0.154: RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659. The root, `tools/conpty-capture` and `tools/mcp-peer` hold that version. The two tool packages also hold a yanked `serde_core`. The root holds the unmaintained `paste`, and `lru` 0.12.5 with two notices that it is unsound. It comes in through `ratatui` 0.29.0, and one Dependabot alert for it is open.
 - Gitleaks 8.30.1 reports 23 findings in the tree. The files are tests, recorded fixtures and research registers, and earlier review judged their values made up.
 - On GitHub every action is allowed, pinning is not required, and workflows may approve pull requests. Three Actions secrets are left over from the old workflows, and nothing uses them.
@@ -149,7 +151,7 @@ CI starts on a pull request into `main`, on a push to `main`, and by hand with o
 | Lint | Linux | Clippy for the root and the tools, and the tests of the CI scripts | R2, R7 |
 | Windows code | Linux | Clippy for `x86_64-pc-windows-gnu`, root and tools | R2, R7 |
 | Linux suite | Linux | `tools/test/test.sh --no-fail-fast`, then the tests of the tools; on a push it only compiles | R2, R7 |
-| Windows suite | Windows | `tools/test/test.ps1` | R4, R5 |
+| Windows suite | Windows | `tools/test/test.ps1 --no-fail-fast`, then the tests of `tools/conpty-capture` | R4, R5 |
 | macOS suite | macOS | `tools/test/test.sh --no-fail-fast`, then Clippy for the root | R4, R5 |
 | CI Gate | Linux | R3 | always |
 
@@ -245,6 +247,8 @@ If step 2 shows more than 100 minutes, the owner decides between a paid plan and
 | D15 | Clippy for the macOS code runs in the macOS suite | there, not at all | there: a Linux runner cannot compile that code | agent's call |
 | D16 | Unmaintained and unsound crates only warn | fail, warn, ignore | warn: often no fixed version exists | agent's call |
 | D17 | The weekly Security run and Dependabot's version updates come on Saturday | Monday, Saturday | Monday | user: "jangan setiap senin tapi sabtu" |
+| D18 | The Windows suite runs the tests of `tools/conpty-capture` | there, nowhere | there: ADR 0011 asks for the tests of each tool package | agent's call |
+| D19 | A fork's pull request into the public repository always runs the Windows and macOS suites | always, never, by hand | always: GitHub hides the variable from it, and "CI Gate" would be green without them | agent's call |
 
 ## Left to the builder
 
