@@ -774,7 +774,7 @@ fn a_sub_agent_within_its_call_reopens_as_it_showed() {
     let expected: Vec<&str> = recorded.take(3).collect();
     // A line ends with the sub-agent's seconds once it ran for one, which the recorded ones did
     // not.
-    let seconds = regex::Regex::new(r" · \d+s\)$").unwrap();
+    let seconds = regex::Regex::new(r" · [1-9]\d*s\)$").unwrap();
     let counted = (live.iter().filter_map(done))
         .map(|line| seconds.replace(&line, ")").into_owned())
         .collect::<Vec<_>>();

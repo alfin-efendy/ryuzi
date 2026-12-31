@@ -3453,6 +3453,7 @@ fn a_thinking_block_shows_in_the_spinner_and_as_a_group_that_collapses() {
         "{group:?}"
     );
     assert_eq!(group[1], "  ⎿  The user wants a short greeting.");
+    assert_eq!(turn.shell.screen()[9], group[1]);
     ends(&turn, 900, "(0s · ↓ 8 tokens · thinking)");
 
     // A thinking shorter than two seconds shows for two, and then how long it took for two.
@@ -3471,6 +3472,26 @@ fn a_thinking_block_shows_in_the_spinner_and_as_a_group_that_collapses() {
     assert_eq!(screen[6], "❯ Look at the note.");
     assert_eq!(screen[8..=10], ["  Thought for 1s", "", "● Hello world."]);
     assert!(screen[12].starts_with("✻ Worked for "), "{:?}", screen[12]);
+}
+
+/// The tokens the Provider counts for its thinking come through the engine to the spinner.
+#[test]
+fn the_counted_thinking_tokens_reach_the_spinner() {
+    let (anthropic, release) = anthropic().streaming(greeting_script(), None);
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[anthropic.shared()])).0);
+    shell.login_recording("anthropic");
+    shell.enter("Think, then say hello.");
+    // The words on the thinking and the count do not then depend on the computer's speed.
+    shell.conversation.freeze_turn_clock();
+    // The block's start, its text and the count the Provider reports for it.
+    for _ in 0..3 {
+        release.send(()).unwrap();
+    }
+    shell.wait(|shell| {
+        let row = shell.conversation.spinner(Instant::now());
+        row.is_some_and(|row| row.ends_with("↓ 8 tokens · thinking)"))
+    });
 }
 
 /// The thinking display's times, as the interactive differential measured them with events
