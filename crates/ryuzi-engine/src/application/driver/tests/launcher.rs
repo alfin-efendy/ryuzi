@@ -564,9 +564,10 @@ impl Provider for Loopback {
         };
         let replies = conversations[&prompt].clone();
         drop(conversations);
-        self.requests.lock().unwrap().push(prompt.clone());
         let messages = request.messages.clone();
         (self.last.lock().unwrap()).insert(prompt.clone(), messages);
+        // Counted last: a test waits for the count and then reads the messages.
+        self.requests.lock().unwrap().push(prompt.clone());
         let replies = replies.lock().unwrap();
         let (content, usage) = loop {
             if interrupt.is_set() {

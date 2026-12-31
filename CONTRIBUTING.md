@@ -20,7 +20,7 @@ The suite refuses a test root inside the home directory, at a drive root, or bel
 
 A pull request into `main` starts the workflow `.github/workflows/ci.yml`. Its result is one check, "CI Gate", which is green only when every job that had to run passed. A new push cancels the older run. Nothing repeats a failed test: a test that fails now and then is a defect to fix.
 
-A pull request whose changed paths all lie under `docs/specs/` runs only the job Checks. The old path of a moved file counts too. A push to `main` runs every job but the Windows and macOS suites below, and it only compiles the tests of the Linux suite. It also saves the build caches of Lint, Windows code and Linux suite, which pull requests restore and never write.
+A pull request whose changed paths all lie under `docs/specs/` runs only the job Checks. The old path of a moved file counts too. A push to `main` runs every job but the Windows and macOS suites below, and it only compiles the tests of the Linux suite. It also saves the build caches of Lint, Windows code and each job of the Linux suite, which pull requests restore and never write.
 
 rustup installs the Rust version that `rust-toolchain.toml` names when you first run `cargo` in the repository. Run the same checks from the root of the repository, in a POSIX shell:
 
@@ -38,6 +38,14 @@ rustup installs the Rust version that `rust-toolchain.toml` names when you first
 | Windows code | The same for the Windows code of the root as it ships | `cargo clippy --locked --target x86_64-pc-windows-gnu -- -D warnings` |
 | Linux suite | Every test of the root that is not ignored by default | `./tools/test/test.sh --no-fail-fast` |
 | Linux suite | The tests of `clipboard-stand-in`, `docs-check`, `mcp-peer`, `mock-provider` and `spell-peer` | `cargo test --locked --no-fail-fast --manifest-path tools/<name>/Cargo.toml` for each |
+
+The Linux suite runs as four jobs side by side, `cli-units`, `print`, `cli-root` and `rest`, so that "CI Gate" answers sooner. Each runs its part of the first command of the Linux suite above, with 16 test threads, and `rest` also runs the tests of the tools. To run what one job runs from that command (needs Node.js):
+
+```bash
+RUST_TEST_THREADS=16 node tools/ci/linux-suite.mjs <part>   # arguments after the part go to cargo test
+```
+
+`tools/ci/linux-suite.mjs` says which programs each part runs. A new test program needs no entry there: `rest` runs what no other part names. A test must pass with other tests running beside it.
 
 Clippy checks the code of the system that it builds for. The commands for the Windows code need `rustup target add x86_64-pc-windows-gnu` and a MinGW-w64 compiler with nasm; on Ubuntu these are the packages `gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix nasm`. `--all-targets` turns the engine's feature `testing` on, so only the command without it compiles what the shipped build alone has. CI adds `--keep-going`, so that one run names more faults, and checks the cli alone (`-p ryuzi --no-deps`) when a command for the root fails.
 

@@ -940,14 +940,35 @@ fn filled(head: &str, unit: &str, tail: &str, bytes: usize) -> String {
     format!("{head}{}{tail}", unit.repeat(count))
 }
 
+/// The time this thread has spent on the processor, which what runs beside it does not add to.
+#[cfg(unix)]
+fn spent() -> Duration {
+    let mut spent = std::mem::MaybeUninit::<libc::timespec>::uninit();
+    // SAFETY: `spent` is valid for one structure, which the call fills when it succeeds.
+    let spent = unsafe {
+        let read = libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, spent.as_mut_ptr());
+        assert_eq!(read, 0, "{}", std::io::Error::last_os_error());
+        spent.assume_init()
+    };
+    Duration::new(spent.tv_sec as u64, spent.tv_nsec as u32)
+}
+
+/// The time on the clock: what Windows tells of a thread's processor time comes in steps too long
+/// for these texts.
+#[cfg(not(unix))]
+fn spent() -> Duration {
+    static BEGAN: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    BEGAN.get_or_init(std::time::Instant::now).elapsed()
+}
+
 /// Fails when `job` takes more than 24 times as long on a text near the bound as on one an eighth
 /// as long: linear work takes about 8 times as long, quadratic work about 64 times. The larger
 /// text gets three tries, since other work shares the machine.
 fn grows_linearly(what: &str, make: impl Fn(usize) -> String, job: fn(&str)) {
     let time = |text: &str| {
-        let start = std::time::Instant::now();
+        let start = spent();
         job(text);
-        start.elapsed()
+        spent() - start
     };
     let small = make(SCRIPT_BYTES / 8);
     let small = (0..3).map(|_| time(&small)).min().expect("three runs");
