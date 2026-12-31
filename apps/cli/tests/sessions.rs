@@ -15,7 +15,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use common::json::{quote, Json};
-use common::mock::{tool_use_script, MockProvider};
+#[cfg(windows)]
+use common::mock::tool_use_script;
+use common::mock::MockProvider;
 use common::FreshDirs;
 
 /// The dummy key the adapter is given.
@@ -24,13 +26,16 @@ const DUMMY_KEY: &str = "sk-ant-mock-not-a-real-key";
 const MODEL: &str = "claude-opus-5-5";
 /// The result a reopened Session gives an Action whose start was recorded without a result
 /// (fixtures/sessions/print-killed-action.json `interruptedToolResult`).
+#[cfg(windows)]
 const UNKNOWN_OUTCOME: &str = "[Tool call interrupted: the session ended before this call's \
                                result was recorded, so its outcome is unknown. Check whether it \
                                took effect before relying on it or running it again.]";
 /// The reply that closes a Turn the journal left unanswered.
 const NO_RESPONSE: &str = "No response requested.";
 /// The killed Action's command: a counted harmless effect, then a wait.
+#[cfg(windows)]
 const COUNT_AND_WAIT: &str = "echo started >> counter.txt && ping -n 30 127.0.0.1";
+#[cfg(windows)]
 const TOOL_USE_ID: &str = "toolu_c06w8_000001";
 
 /// One profile shared by the steps of a case, with the workspace `ws-a` (the fresh workspace)
@@ -647,6 +652,7 @@ fn print_refuses_unbound_legacy_and_shell_history_before_dispatch() {
 
 /// Settings that let the Bash call run in print mode without a prompt, as the fixture's
 /// profile did.
+#[cfg(windows)]
 fn allow_bash(profile: &Profile) {
     fs::write(
         profile.config().join("settings.json"),
@@ -657,6 +663,7 @@ fn allow_bash(profile: &Profile) {
 
 /// fixtures/sessions/print-killed-action.json step 1: the run is ended with TerminateProcess
 /// 1.5 s after the Action's counted effect appears. Returns the Session's ID.
+#[cfg(windows)]
 fn kill_during_action(profile: &Profile) -> String {
     allow_bash(profile);
     let input = format!(
@@ -756,6 +763,7 @@ fn print_reopens_a_session_whose_bash_call_started_a_background_command() {
 }
 
 /// The counted effect's lines.
+#[cfg(windows)]
 fn counter(profile: &Profile) -> String {
     fs::read_to_string(profile.ws_a().join("counter.txt")).unwrap()
 }
@@ -783,6 +791,7 @@ fn print_records_an_actions_start_before_it_runs_and_no_result_when_killed() {
 }
 
 /// The request history after the reopened killed Action, as the comparator sends it.
+#[cfg(windows)]
 fn reopened_history() -> Vec<String> {
     vec![
         "user: Count and wait.".to_owned(),

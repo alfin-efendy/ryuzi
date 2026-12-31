@@ -11,7 +11,9 @@ use std::process::{Command, Output};
 
 use common::json::{quote, Json};
 use common::mock::MockProvider;
-use common::plugin::{ryuzi_names, write_market, write_plugin};
+#[cfg(windows)]
+use common::plugin::ryuzi_names;
+use common::plugin::{write_market, write_plugin};
 use common::FreshDirs;
 
 const DUMMY_KEY: &str = "sk-ant-mock-not-a-real-key";
@@ -610,6 +612,7 @@ fn marketplace_add_and_install_write_the_plugin_records() {
 }
 
 /// An ISO 8601 UTC time with milliseconds, as JavaScript's toISOString writes it.
+#[cfg(windows)]
 fn assert_iso_time(text: &str) {
     let bytes = text.as_bytes();
     assert_eq!(bytes.len(), 24, "{text}");

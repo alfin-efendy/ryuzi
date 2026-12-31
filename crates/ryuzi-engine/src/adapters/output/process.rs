@@ -376,7 +376,7 @@ pub fn local_offset_ms(at: i64) -> i64 {
         }
         // SAFETY: localtime_r succeeded above.
         let local = unsafe { local.assume_init() };
-        i64::from(local.tm_gmtoff) * 1_000
+        local.tm_gmtoff * 1_000
     }
 }
 

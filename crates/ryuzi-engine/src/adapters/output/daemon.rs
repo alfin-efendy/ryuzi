@@ -1157,7 +1157,7 @@ impl Drop for Registration {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.path);
         // The inbox answers the requests still waiting, then closes and removes its key.
-        drop(self.inbox.take());
+        let _ = self.inbox.take();
         // A profile keeps no empty `sessions` folder: one another process still uses is not
         // empty, and is left.
         if let Some(folder) = self.path.parent() {

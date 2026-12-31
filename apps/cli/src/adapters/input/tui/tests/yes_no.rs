@@ -2,30 +2,41 @@
 //! question that trusts a directory, the questions of /permissions and the offer of the fullscreen
 //! renderer read `y.` and `n.` and take a typed answer (f02-terminal-interaction R40;
 //! tests/fixtures/terminal/screen-reader-yes-no-120x40.json).
+#[cfg(windows)]
 use serde_json::Value;
 
+#[cfg(windows)]
 use super::super::yes_no::{TRUST_WINDOW, WINDOW};
-use super::dialog_clicks::{choosing, offered, switching, trusting};
+#[cfg(windows)]
+use super::dialog_clicks::choosing;
+#[cfg(windows)]
+use super::dialog_clicks::{offered, switching, trusting};
+#[cfg(windows)]
 use super::permissions_answers::{asking, Question};
 use super::*;
 
+#[cfg(windows)]
 const RECORDING: &str =
     include_str!("../../../../../../../tests/fixtures/terminal/screen-reader-yes-no-120x40.json");
 
+#[cfg(windows)]
 const FOLDER: &str = r"D:\p\extraA";
 
 /// A dialog of the recording.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg(windows)]
 enum Asks {
     Switch,
     AddDir,
     Panel(Question),
     Offer,
 }
+#[cfg(windows)]
 use Asks::{AddDir, Offer, Panel, Switch};
 
 /// Each launch of the recording that asks once the dialog is on the screen, its dialog, the input
 /// that opened it, and what the person is left with: yes, no, or the question still open.
+#[cfg(windows)]
 const LAUNCHES: [(&str, Asks, &str, Option<bool>); 20] = [
     ("switch-y", Switch, "submit-ask", Some(true)),
     ("switch-no", Switch, "submit-ask", Some(false)),
@@ -54,6 +65,7 @@ const LAUNCHES: [(&str, Asks, &str, Option<bool>); 20] = [
     ("offer-window", Offer, "wait-early", Some(false)),
 ];
 
+#[cfg(windows)]
 impl Asks {
     /// The open dialog in the screen-reader mode, whose first frame was written at `shown`.
     fn open(self, boot: &mut Boot, shown: Instant) -> Shell<'_> {
@@ -88,6 +100,7 @@ fn read_aloud(shell: &mut Shell) {
 
 /// The flat lines of the open question, wrapped on a screen of 120 columns, and the caret's line
 /// and column among them.
+#[cfg(windows)]
 fn read(shell: &Shell) -> (Vec<String>, (usize, usize)) {
     let (_, frame) = shell.frame(None, WIDTH, HEIGHT);
     let question = shell.reader_question(&frame, WIDTH, HEIGHT);
@@ -113,6 +126,7 @@ fn read(shell: &Shell) -> (Vec<String>, (usize, usize)) {
 
 /// `lines` with the words that say what a trusted directory allows on one line: they break where
 /// the product's name lets them.
+#[cfg(windows)]
 fn unbroken(lines: &[String]) -> Vec<String> {
     let mut joined: Vec<String> = Vec::new();
     for line in lines {
@@ -130,6 +144,7 @@ fn unbroken(lines: &[String]) -> Vec<String> {
 
 /// The lines of a recorded snapshot from the dialog's title down, in Ryuzi's words, and the
 /// recorded caret among them, or none when the dialog is closed there.
+#[cfg(windows)]
 fn recorded(snapshot: &Value, asks: Asks, model: &str) -> Option<(Vec<String>, (usize, usize))> {
     let rows = snapshot["rows"].as_object().unwrap();
     let mut rows: Vec<(usize, &str)> = (rows.iter())
@@ -152,6 +167,7 @@ fn recorded(snapshot: &Value, asks: Asks, model: &str) -> Option<(Vec<String>, (
 }
 
 /// Gives a recorded input, read at `at`, to `shell`: a text is written at once.
+#[cfg(windows)]
 fn give(shell: &mut Shell, input: &Value, at: Instant) -> Vec<Effect> {
     let mut effects = Vec::new();
     let mut take = |more: bool, input: Input| {
