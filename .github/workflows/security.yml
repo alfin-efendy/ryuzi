@@ -101,6 +101,8 @@ jobs:
             --report-format template --report-template tools/ci/gitleaks.tmpl --report-path - . 2>&1 | tee "$log"
           if grep -qE ' ERR | WRN skipping ' "$log" || ! grep -q " $expected commits scanned" "$log"; then
             echo "Gitleaks did not read everything. Commits to read: $expected."
+            echo "If no error stands above, look for a file name that ends in a backslash, or for a line over 64 KB in a commit message."
+            echo "Gitleaks cannot read those. Change them and rewrite the branch."
             exit 1
           fi
 

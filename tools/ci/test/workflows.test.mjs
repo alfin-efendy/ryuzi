@@ -198,8 +198,10 @@ for (const name of ['The tree', theCommits]) {
   }
 }
 
-test('security.yml: the commits fail when Gitleaks read fewer of them than git has', t => {
-  assert.equal(scan(t, theCommits, { commits: [{ 'a.txt': 'a\n' }, { 'b.txt': 'b\n' }] }).status, 1)
+test('security.yml: the commits fail when Gitleaks read fewer of them than git has, and say what to repair', t => {
+  const { status, output } = scan(t, theCommits, { commits: [{ 'a.txt': 'a\n' }, { 'b.txt': 'b\n' }] })
+  assert.equal(status, 1)
+  assert.match(output, /file name that ends in a backslash, or for a line over 64 KB in a commit message/)
 })
 
 test('security.yml: a pull request that only deletes a file is green', t => {
