@@ -577,8 +577,13 @@ fn a_ctrl_c_with_a_draft_and_a_teammate() {
         let (mut shell, record, replies) = teammates::team_shell(&mut boot, &["Go.", mate]);
         replies[0].send(vec![teammates::spawn("alpha")]).unwrap();
         shell.enter("Go.");
-        shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 3);
-        assert!(shell.conversation.agents_running());
+        // The teammate too: the poll that sees the Turn's end can have read the roster before
+        // the teammate joined it.
+        shell.wait(|s| {
+            !s.conversation.busy()
+                && s.conversation.agents_running()
+                && record.provider.requests().len() == 3
+        });
         if viewed {
             view_agent(&mut shell, 1);
         }
