@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use super::super::super::{files, temporary};
 use super::super::unattended::{self, Unfinished};
@@ -41,26 +41,37 @@ pub fn in_repository(folder: &Path) -> bool {
     files::repository_root(folder).is_some()
 }
 
-/// The uncommitted changes of the repository around `folder`, unless `stopped` ends it early. It
-/// waits for git: never on the thread that draws.
-pub fn working_diff(folder: &Path, stopped: &(dyn Fn() -> bool + Sync)) -> WorkingDiff {
+/// The uncommitted changes of the repository around `folder`, unless `stopped` ends it early. The
+/// files that `denied` says a Read rule hides are only counted, and their lines are not read. Of
+/// more files than are listed, those written after `since` come first. It waits for git: never on
+/// the thread that draws.
+pub fn working_diff(
+    folder: &Path,
+    since: Option<SystemTime>,
+    denied: &dyn Fn(&Path) -> bool,
+    stopped: Stopped<'_>,
+) -> WorkingDiff {
     let started = Instant::now();
     let late = || stopped() || started.elapsed() > WHOLE;
-    let read = || {
-        read(
-            &files::repository_root(folder)?,
-            &temporary::directory()?,
-            &late,
-        )
+    let Some(root) = files::repository_root(folder) else {
+        return WorkingDiff::Unavailable(None);
     };
-    read().unwrap_or(WorkingDiff::Unavailable)
+    let changes =
+        temporary::directory().and_then(|temporary| read(&root, &temporary, since, denied, &late));
+    changes.unwrap_or(WorkingDiff::Unavailable(Some(root)))
 }
 
 /// The changes of the repository at `root`; `temporary` holds Ryuzi's own git directory meanwhile.
-fn read(root: &Path, temporary: &Path, stopped: Stopped<'_>) -> Option<WorkingDiff> {
+fn read(
+    root: &Path,
+    temporary: &Path,
+    since: Option<SystemTime>,
+    denied: &dyn Fn(&Path) -> bool,
+    stopped: Stopped<'_>,
+) -> Option<WorkingDiff> {
     let layout = Layout::read(root, temporary, stopped)?;
     if layout.under_way() {
-        return Some(WorkingDiff::Merging);
+        return Some(WorkingDiff::Merging(root.to_owned()));
     }
     let own = Own::create(&layout, temporary, "* -filter\n")?;
     let copy = own.copy("index", &index(&layout)?, &layout)?;
@@ -68,7 +79,7 @@ fn read(root: &Path, temporary: &Path, stopped: Stopped<'_>) -> Option<WorkingDi
         let command = layout.command(&own.0, &copy, args);
         let output = unattended::run_alone(command, LIMIT, most, stopped)?;
         match output.status.success() {
-            true => Ok(String::from_utf8_lossy(&output.stdout).into_owned()),
+            true => Ok(output.stdout),
             false => Err(Unfinished::Failed(std::io::Error::other("git failed"))),
         }
     };
@@ -76,9 +87,25 @@ fn read(root: &Path, temporary: &Path, stopped: Stopped<'_>) -> Option<WorkingDi
     let base = match layout.commit.clone() {
         Some(commit) => commit,
         // The tree without a file.
-        None => ask(&["hash-object", "-t", "tree", "--stdin"], MOST_NAMED).ok()?,
+        None => {
+            let tree = ask(&["hash-object", "-t", "tree", "--stdin"], MOST_NAMED).ok()?;
+            String::from_utf8(tree).ok()?
+        }
     };
     let base = base.trim();
+    // When they were written tells only those before `since` from the others.
+    let look_at = |files: &mut [ChangedFile]| {
+        for file in files {
+            if stopped() || since.is_none() {
+                return;
+            }
+            file.modified = written(&root.join(&file.path));
+        }
+    };
+    let before = |file: &ChangedFile| {
+        let at = file.modified.zip(since);
+        at.is_some_and(|(at, since)| at < since)
+    };
 
     let args = [
         &DIFF[..],
@@ -91,47 +118,64 @@ fn read(root: &Path, temporary: &Path, stopped: Stopped<'_>) -> Option<WorkingDi
             "--",
         ],
     ];
-    let mut listed = counted(&ask(&args.concat(), MOST_NAMED).ok()?)?;
+    let tracked = counted(&ask(&args.concat(), MOST_NAMED).ok()?)?;
+    let few = tracked.len() <= MOST_CHANGED;
     let mut changes = Changes {
         root: root.to_owned(),
         committed,
-        files: listed.len(),
-        added: listed.iter().map(|file| file.added).sum(),
-        removed: listed.iter().map(|file| file.removed).sum(),
-        listed: Vec::new(),
+        files: tracked.len(),
+        added: tracked.iter().map(|file| file.added).sum(),
+        removed: tracked.iter().map(|file| file.removed).sum(),
+        listed: tracked,
+        ..Changes::default()
     };
-    let few = listed.len() <= MOST_CHANGED;
-    listed.truncate(MOST_LISTED);
     // Before the first commit only what was added is shown (the `diff-no-commit` case).
     if committed {
         let others = ["ls-files", "-z", "--others", "--exclude-standard"];
         let others = ask(&others, MOST_NAMED).ok()?;
+        let others = String::from_utf8_lossy(&others);
         let ours = |path: &str| {
             let ours = layout.ours.as_deref();
             ours.is_some_and(|ours| path.starts_with(ours))
         };
-        let others = others.split('\0');
-        for path in others.filter(|path| !path.is_empty() && !ours(path)) {
-            changes.files += 1;
-            if listed.len() < MOST_LISTED {
-                listed.push(ChangedFile {
-                    path: path.to_owned(),
-                    before: None,
-                    added: 0,
-                    removed: 0,
-                    body: Body::Untracked,
-                });
-            }
-        }
-        if few {
-            read_lines(&mut listed, base, ask);
-        }
+        let others = others
+            .split('\0')
+            .filter(|path| !path.is_empty() && !ours(path));
+        changes.listed.extend(others.map(|path| ChangedFile {
+            path: path.to_owned(),
+            before: None,
+            added: 0,
+            removed: 0,
+            body: Body::Untracked,
+            modified: None,
+        }));
+        changes.files = changes.listed.len();
     }
-    if few {
-        listed.sort_by(|one, other| one.path.cmp(&other.path));
-        changes.listed = listed;
+    // Late ones need no judging: they are no answer.
+    let denied = |path: &Path| stopped() || denied(path);
+    changes.withhold(denied);
+    look_at(&mut changes.denied);
+    let mut all = std::mem::take(&mut changes.listed);
+    look_at(&mut all);
+    let most = if few { MOST_LISTED } else { 0 };
+    if all.len() > most {
+        all.sort_by_key(before);
     }
-    Some(WorkingDiff::Read(changes))
+    let mut listed: Vec<ChangedFile> = all.drain(..all.len().min(most)).collect();
+    changes.unlisted = all;
+    if committed {
+        read_lines(&mut listed, base, ask)?;
+    }
+    listed.sort_by(|one, other| one.path.cmp(&other.path));
+    changes.listed = listed;
+    // A link can lead elsewhere since they were judged.
+    changes.withhold(denied);
+    (!stopped()).then_some(WorkingDiff::Read(changes))
+}
+
+/// When the file at `path` was last written.
+fn written(path: &Path) -> Option<SystemTime> {
+    std::fs::symlink_metadata(path).ok()?.modified().ok()
 }
 
 impl Layout {
@@ -148,35 +192,43 @@ impl Layout {
 }
 
 /// The files of `git diff --numstat -z`, with no lines yet.
-fn counted(told: &str) -> Option<Vec<ChangedFile>> {
+fn counted(told: &[u8]) -> Option<Vec<ChangedFile>> {
     let mut files = Vec::new();
-    let mut words = told.split('\0');
+    let mut words = told.split(|byte| *byte == 0);
     while let Some(word) = words.next().filter(|word| !word.is_empty()) {
         // `<added>\t<removed>\t<path>`; a renamed file's two paths follow on their own.
-        let mut parts = word.splitn(3, '\t');
-        let (added, removed, path) = (parts.next()?, parts.next()?, parts.next()?);
-        let (before, path) = match path {
-            "" => (Some(words.next()?.to_owned()), words.next()?),
+        let mut parts = word.splitn(3, |byte| *byte == b'\t');
+        let mut count = || std::str::from_utf8(parts.next()?).ok();
+        let (added, removed) = (count()?, count()?);
+        let (before, path) = match parts.next()? {
+            b"" => (Some(words.next()?), words.next()?),
             path => (None, path),
         };
-        let binary = added == "-";
+        let body = match std::str::from_utf8(path) {
+            _ if added == "-" => Body::Binary,
+            Ok(_) => Body::Empty,
+            // git cannot be asked for the lines of what is not its name.
+            Err(_) => Body::Unavailable,
+        };
+        let name = |name: &[u8]| String::from_utf8_lossy(name).into_owned();
         files.push(ChangedFile {
-            path: path.to_owned(),
-            before,
+            path: name(path),
+            before: before.map(name),
             added: added.parse().unwrap_or(0),
             removed: removed.parse().unwrap_or(0),
-            body: if binary { Body::Binary } else { Body::Empty },
+            body,
+            modified: None,
         });
     }
     Some(files)
 }
 
-/// Reads the lines of the text files among `files` that kept their name.
+/// Reads the lines of the text files among `files` that kept their name, unless it is stopped.
 fn read_lines(
     files: &mut [ChangedFile],
     base: &str,
-    ask: impl Fn(&[&str], usize) -> Result<String, Unfinished>,
-) {
+    ask: impl Fn(&[&str], usize) -> Result<Vec<u8>, Unfinished>,
+) -> Option<()> {
     let wanted = |file: &ChangedFile| {
         file.body == Body::Empty && file.before.is_none() && file.added + file.removed > 0
     };
@@ -188,14 +240,15 @@ fn read_lines(
             base,
             "--",
         ];
-        ask(&[&DIFF[..], &args, paths].concat(), most)
+        let told = ask(&[&DIFF[..], &args, paths].concat(), most)?;
+        Ok(String::from_utf8_lossy(&told).into_owned())
     };
     let paths: Vec<String> = (files.iter())
         .filter(|file| wanted(file))
         .map(|file| file.path.clone())
         .collect();
     if paths.is_empty() {
-        return;
+        return Some(());
     }
     let all: Vec<&str> = paths.iter().map(String::as_str).collect();
     let mut bodies: HashMap<&str, Body> = HashMap::new();
@@ -207,16 +260,19 @@ fn read_lines(
                 let body = match patch(&[path], MOST_BYTES) {
                     Ok(told) => bodies_of(&told, &[path]).remove(0),
                     Err(Unfinished::Overflowed) => Body::Large,
+                    Err(Unfinished::Stopped) => return None,
                     Err(_) => Body::Unavailable,
                 };
                 bodies.insert(path, body);
             }
         }
+        Err(Unfinished::Stopped) => return None,
         Err(_) => {}
     }
     for file in files.iter_mut().filter(|file| wanted(file)) {
         file.body = (bodies.remove(file.path.as_str())).unwrap_or(Body::Unavailable);
     }
+    Some(())
 }
 
 /// What the patch `told` says of each of `paths`.

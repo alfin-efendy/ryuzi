@@ -158,6 +158,7 @@ impl Conversation {
         }
         self.take_up_agent_files();
         let (mut request, mut recorded) = (submission.request.clone(), submission.recorded.clone());
+        self.withhold_attached();
         if let Some(attached) = &self.attached {
             request = behind(attached.text.clone(), request);
             recorded = behind(attached.text.clone(), recorded);

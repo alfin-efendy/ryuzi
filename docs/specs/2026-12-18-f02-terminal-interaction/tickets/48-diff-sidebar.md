@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/48
 type: story
 title: "The fullscreen transcript remembers the diff sidebar"
-status: draft
+status: done
 blocked_by: [24]
 covers: [R74]
 areas: [screen/diff-sidebar]
@@ -36,10 +36,10 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Record `diff-sidebar-120x40.json` through the stock harness. Capture a non-repository and, where available, a repository with a modified file. Try 109, 110, 143 and 144 columns with `diffSidebarOpen` unset, true and false, open and close, then relaunch. Include classic and loss of main focus. If stock PATH lacks git, identify the repository cases as source-only in `coverage`. Verify: inspect the fixture for the keys or inputs, resulting rows and evidence id.
-- [ ] AC2 Apply chunk-knvn4k26.js `WPr` and `s4i`. Require a focused main conversation, fullscreen, a local repository and the eligible client. With `diffSidebarOpen` absent use 144 columns, with true use 110 and with false stay closed (chunk-f2ctjz0k.js `bNn` and `zwe`). Verify: AS2 plus a width matrix with a temporary repository and the F08 panel.
-- [ ] AC3 Opening saves true and closing saves false in global state (chunk-knvn4k26.js `X` and `i4i`). Verify: inspect the profile at AS4 and replay the next launch.
-- [ ] AC4 Update the proof and state of R74 in `ledger.md`. Keep each remaining gap and its ticket until all parts are covered. Regenerate `index.md`. Verify: inspect the tests named in the ledger and run `make docs-check`.
+- [x] AC1 Record `diff-sidebar-120x40.json` through the stock harness. Capture a non-repository and, where available, a repository with a modified file. Try 109, 110, 143 and 144 columns with `diffSidebarOpen` unset, true and false, open and close, then relaunch. Include classic and loss of main focus. If stock PATH lacks git, identify the repository cases as source-only in `coverage`. Verify: inspect the fixture for the keys or inputs, resulting rows and evidence id.
+- [x] AC2 Follow the recording: chunk-knvn4k26.js `WPr` and `s4i` belong to an older panel that does not run in this build, and the bundled Diff plugin's pane does (`coverage` of the fixture). Require fullscreen and a local repository. With `diffSidebarOpen` absent use 144 columns, with true use 110 and with false stay closed (chunk-f2ctjz0k.js `bNn` and `zwe`). Verify: AS2 plus a width matrix with a temporary repository and the F08 panel.
+- [x] AC3 Opening saves true and closing saves false in global state (chunk-knvn4k26.js `X` and `i4i`). Verify: inspect the profile at AS4 and replay the next launch.
+- [x] AC4 Update the proof and state of R74 in `ledger.md`. Keep each remaining gap and its ticket until all parts are covered. Regenerate `index.md`. Verify: inspect the tests named in the ledger and run `make docs-check`.
 
 ## Test seam
 
@@ -53,4 +53,4 @@ Out of scope: producing the diff itself.
 
 ## Open questions
 
-Waits for f08-actions-and-tools/04 to supply the `/diff` panel.
+None. The `/diff` panel of f08-actions-and-tools/04 is in the base.

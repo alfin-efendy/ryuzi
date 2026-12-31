@@ -1,7 +1,8 @@
 //! What the diff panel shows (F08 R44): the uncommitted changes of a repository, and the files a
 //! Turn changed (tests/fixtures/terminal/diff-panel-120x40.json).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use super::patch::{self, Hunk, Kind};
 
@@ -16,11 +17,11 @@ pub const MOST_BYTES: usize = 1_000_000;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WorkingDiff {
     Read(Changes),
-    /// A merge, a rebase, a cherry-pick or a revert is under way: its files are not told apart
-    /// from the person's own (the `diff-merge` case).
-    Merging,
-    /// git gave no answer, or not in time.
-    Unavailable,
+    /// A merge, a rebase, a cherry-pick or a revert is under way in the repository with this root:
+    /// its files are not told apart from the person's own (the `diff-merge` case).
+    Merging(PathBuf),
+    /// git gave no answer about the repository with this root, or not in time; None outside one.
+    Unavailable(Option<PathBuf>),
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -29,12 +30,35 @@ pub struct Changes {
     pub root: PathBuf,
     /// Whether the repository has a commit to compare with.
     pub committed: bool,
-    /// How many files changed and how many lines, those not listed included.
+    /// How many files changed, and how many lines of those no Read rule hides, those not listed
+    /// included.
     pub files: usize,
     pub added: usize,
     pub removed: usize,
-    /// The first [`MOST_LISTED`] files, in the order of their names; none past [`MOST_CHANGED`].
+    /// At most [`MOST_LISTED`] files, in the order of their names; none past [`MOST_CHANGED`].
     pub listed: Vec<ChangedFile>,
+    /// The files not listed that no Read rule hides, without their lines.
+    pub unlisted: Vec<ChangedFile>,
+    /// The files that a Read rule hides, without their lines.
+    pub denied: Vec<ChangedFile>,
+}
+
+impl Changes {
+    /// Takes the files out that `denied` says a Read rule hides, and their lines from the counts.
+    pub fn withhold(&mut self, denied: impl Fn(&Path) -> bool) {
+        let root = &self.root;
+        let hides = |file: &ChangedFile| file.places(root).any(|place| denied(&place));
+        // Nothing is shown of a file that is not listed but its lines among the others'.
+        let counts = |file: &ChangedFile| file.added + file.removed > 0;
+        let unlisted = (self.unlisted).extract_if(.., |file| counts(file) && hides(file));
+        let listed = self.listed.extract_if(.., |file| hides(file));
+        for mut file in listed.chain(unlisted) {
+            self.added = self.added.saturating_sub(file.added);
+            self.removed = self.removed.saturating_sub(file.removed);
+            file.body = Body::Empty;
+            self.denied.push(file);
+        }
+    }
 }
 
 /// A file that changed.
@@ -47,6 +71,16 @@ pub struct ChangedFile {
     pub added: usize,
     pub removed: usize,
     pub body: Body,
+    /// When it was last written; None for a file that is gone, and for a Turn's.
+    pub modified: Option<SystemTime>,
+}
+
+impl ChangedFile {
+    /// Where it stands under `root`, and stood before it was renamed: its lines are of both.
+    pub fn places<'a>(&'a self, root: &'a Path) -> impl Iterator<Item = PathBuf> + 'a {
+        let names = [Some(&self.path), self.before.as_ref()];
+        names.into_iter().flatten().map(|name| root.join(name))
+    }
 }
 
 /// What a file's own view shows.
@@ -84,6 +118,8 @@ pub struct Edited {
     pub hunks: Vec<Placed>,
     /// Whether lines after [`MOST_LINES`] of them are left out.
     pub cut: bool,
+    /// The file it changed, where that is known and not only the path the tool was given.
+    pub file: Option<PathBuf>,
 }
 
 impl Edited {
@@ -102,6 +138,7 @@ impl Edited {
             removed,
             hunks,
             cut,
+            file: None,
         }
     }
 
@@ -173,6 +210,37 @@ mod tests {
 
     fn numbered(count: usize) -> String {
         (1..=count).map(|n| format!("line {n}\n")).collect()
+    }
+
+    #[test]
+    fn a_hidden_files_lines_leave_the_counts() {
+        let file = |path: &str, before: Option<&str>, added| ChangedFile {
+            path: path.into(),
+            before: before.map(str::to_owned),
+            added,
+            removed: 1,
+            body: Body::Untracked,
+            modified: None,
+        };
+        let mut changes = Changes {
+            root: "root".into(),
+            files: 4,
+            added: 31,
+            removed: 4,
+            listed: vec![
+                file("a", None, 1),
+                file("b", Some("secret/b"), 2),
+                file("secret/c", None, 8),
+            ],
+            ..Changes::default()
+        };
+        changes.withhold(|path| path.starts_with("root/secret"));
+        assert_eq!((changes.files, changes.added, changes.removed), (4, 21, 2));
+        let names =
+            |files: &[ChangedFile]| files.iter().map(|f| f.path.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&changes.listed), ["a"]);
+        assert_eq!(names(&changes.denied), ["b", "secret/c"]);
+        assert!(changes.denied.iter().all(|file| file.body == Body::Empty));
     }
 
     #[test]

@@ -20,7 +20,7 @@ fn ctrl_c_clears_the_selection_behind_a_question() {
             view,
             Instant::now(),
             (WIDTH, HEIGHT),
-            0,
+            (0, WIDTH),
             Default::default(),
         );
         shell

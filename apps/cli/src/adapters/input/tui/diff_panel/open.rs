@@ -1,7 +1,5 @@
 //! How the shell opens the panel of `/diff`, tells it what changed and asks it for its rows.
 
-use std::cell::OnceCell;
-use std::path::Path;
 use std::time::Instant;
 
 use super::{reader, Boxed, Look, Panel, Pressed, Turn, NO_REPOSITORY};
@@ -14,27 +12,32 @@ use crate::adapters::output::git;
 const DISMISSED: &str = "Diff dialog dismissed";
 
 impl Shell<'_> {
-    /// `/diff`, typed as `line`: opens the panel or closes the open one.
+    /// `/diff`, typed as `line`: opens the panel or closes the open one, which in the fullscreen
+    /// renderer stands beside the transcript.
     pub(in crate::adapters::input::tui) fn toggle_diff(&mut self, line: String) {
+        // What is read from now on is judged by these rules.
+        self.judge_diffs();
         let folder = self.folder();
-        let said = if self.diff.take().is_some() {
+        let said = if !self.composer.classic && self.reader.is_none() {
+            self.toggle_side()
+        } else if self.diff.take().is_some() {
             DISMISSED
         } else if !git::in_repository(&folder) {
             NO_REPOSITORY
         } else {
-            let mut panel = Panel::new(reader(folder));
+            let denied = self.conversation.read_denials();
+            let mut panel = Panel::new(reader(folder, None, denied));
             panel.tell(self.changing_turns());
             self.diff = Some(panel);
             self.tell_diff();
             return;
         };
-        self.scroll = 0;
         let result = vec![said.to_owned()];
-        self.transcript.push(Entry::Submitted { line, result });
+        self.say_diff(Entry::Submitted { line, result });
     }
 
     /// The Turns of the conversation that changed files with a file tool.
-    fn changing_turns(&self) -> Vec<Turn> {
+    pub(super) fn changing_turns(&self) -> Vec<Turn> {
         let mut turns = Vec::new();
         let points = self.conversation.prompt_points();
         for (at, point) in points.iter().enumerate() {
@@ -47,17 +50,22 @@ impl Shell<'_> {
                 Entry::FileChange { path, edited, .. } => Some((path.as_str(), &**edited)),
                 _ => None,
             });
-            turns.extend(Turn::new(point.index + 1, &point.line, changed));
+            turns.extend(
+                Turn::new(point.index + 1, &point.line, changed).map(|mut turn| {
+                    turn.hide(|path| self.hides(path));
+                    turn
+                }),
+            );
         }
         turns
     }
 
     /// Tells the open panel of a Turn's new entries, and of its start and its end.
     fn tell_diff(&mut self) {
+        let now = self.at_work();
         let Some(panel) = &mut self.diff else {
             return;
         };
-        let now = Some((self.transcript.len(), self.conversation.busy()));
         let before = std::mem::replace(&mut panel.seen, now);
         if before.is_some() && before != now {
             let turns = self.changing_turns();
@@ -70,21 +78,24 @@ impl Shell<'_> {
 
     /// Takes the changes the panel waits for.
     pub(in crate::adapters::input::tui) fn poll_diff(&mut self) {
+        self.judge_diffs();
+        self.poll_side();
         if self.diff.is_none() {
             return;
         }
         self.tell_diff();
         let folder = self.folder();
-        let conversation = &self.conversation;
         if let Some(panel) = &mut self.diff {
-            let denials = OnceCell::new();
-            let denied = |path: &Path| denials.get_or_init(|| conversation.read_denials())(path);
-            panel.poll(denied, reader(folder));
+            panel.poll();
+            if panel.due() {
+                panel.read(reader(folder, None, self.conversation.read_denials()));
+            }
         }
     }
 
     pub(in crate::adapters::input::tui) fn diff_deadline(&self, now: Instant) -> Option<Instant> {
-        self.diff.as_ref().and_then(|panel| panel.deadline(now))
+        let panel = self.diff.as_ref().and_then(|panel| panel.deadline(now));
+        [panel, self.side_deadline(now)].into_iter().flatten().min()
     }
 
     /// Whether the open panel took `key`. It stands above the composer, so what has the keys
@@ -106,11 +117,14 @@ impl Shell<'_> {
         {
             return false;
         }
+        if self.side_key(key, width, height) {
+            return true;
+        }
         let Some(panel) = &mut self.diff else {
             return false;
         };
         // Without the keys the panel is closed after a Turn is stopped and vim's insert mode left.
-        let sooner = self.conversation.busy() || composer.vim_editing();
+        let sooner = self.conversation.busy() || self.composer.vim_editing();
         if *key == Key::Esc && sooner && !panel.has_the_keys() {
             return false;
         }
@@ -118,13 +132,7 @@ impl Shell<'_> {
             Pressed::Taken => {}
             Pressed::Passed => return false,
             Pressed::Closed => self.diff = None,
-            Pressed::Ask(path, attached) => {
-                let waiting = &mut self.conversation.attached;
-                *waiting = match waiting.as_ref().is_some_and(|waits| waits.path == path) {
-                    true => None,
-                    false => attached,
-                };
-            }
+            Pressed::Ask(path, attached) => self.attach(&path, attached),
         }
         true
     }
@@ -136,8 +144,15 @@ impl Shell<'_> {
         width: usize,
         height: usize,
     ) -> Option<Boxed> {
-        let panel = self.diff.as_ref()?;
+        let narrow = self.too_narrow(width);
+        if narrow.is_none() && self.diff.is_none() {
+            return None;
+        }
         let most = frame.free_above(width, height)?;
+        if let Some(narrow) = narrow {
+            return (narrow.rows.len() <= most).then_some(narrow);
+        }
+        let panel = self.diff.as_ref()?;
         let attached = self.conversation.attached.as_ref();
         let look = Look {
             colours: frame.colours,

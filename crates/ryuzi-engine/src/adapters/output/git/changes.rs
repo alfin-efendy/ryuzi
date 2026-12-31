@@ -520,7 +520,7 @@ impl Own {
         write("HEAD", &format!("{}\n", commit.unwrap_or(NO_COMMIT)))?;
         write("config", &layout.config)?;
         write("info/attributes", attributes)?;
-        if let Ok(exclude) = fs::read(&layout.exclude) {
+        if let Ok(exclude) = read_file(&layout.exclude) {
             fs::write(own.0.join("info/exclude"), exclude).ok()?;
         }
         Some(own)
@@ -589,7 +589,8 @@ impl Own {
             else {
                 continue;
             };
-            if index.windows(hash.len()).any(|bytes| bytes == hash) {
+            let named = index.windows(hash.len()).any(|bytes| bytes == hash);
+            if named && entry.path().is_file() {
                 fs::copy(entry.path(), self.0.join(&name)).ok()?;
             }
         }
@@ -629,9 +630,17 @@ fn sweep(temporary: &Path) {
     }
 }
 
+/// What the file at `path` holds. Nothing else that may stand there is read: a pipe never answers.
+fn read_file(path: &Path) -> std::io::Result<Vec<u8>> {
+    match fs::metadata(path)?.is_file() {
+        true => fs::read(path),
+        false => Err(ErrorKind::InvalidInput.into()),
+    }
+}
+
 /// The index of a repository, empty before its first `git add`.
 fn index(layout: &Layout) -> Option<Vec<u8>> {
-    match fs::read(&layout.index) {
+    match read_file(&layout.index) {
         Ok(bytes) => Some(bytes),
         Err(error) if error.kind() == ErrorKind::NotFound => Some(Vec::new()),
         Err(_) => None,

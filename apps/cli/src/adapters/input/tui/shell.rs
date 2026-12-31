@@ -187,6 +187,8 @@ pub(super) struct Shell<'a> {
     pub(super) workflow_warnings: Vec<String>,
     /// The open panel of /diff, above the composer.
     pub(super) diff: Option<diff_panel::Panel>,
+    /// What /diff shows in the fullscreen renderer, beside the transcript.
+    pub(super) side: diff_panel::side::Side,
 }
 
 /// What the screen-reader mode keeps between frames: the digits typed into a numbered prompt,
@@ -333,6 +335,8 @@ pub(super) struct Shown {
     opened: Vec<usize>,
     hover: Hover,
     diff: Option<diff_panel::Boxed>,
+    side: usize,
+    beside: Option<diff_panel::beside::Drawn>,
 }
 
 impl Shell<'_> {
@@ -417,7 +421,7 @@ impl Shell<'_> {
         }
         self.conversation.forget_dialog();
         self.conversation.count_running(&mut self.transcript);
-        self.follow_options(width, height);
+        self.follow_options(self.panel_width(width), height);
         // What was typed for a question that this input closed answers no other one.
         if self.conversation.yes_no().is_none() {
             if let Some(state) = &mut self.reader {
@@ -647,10 +651,11 @@ impl Shell<'_> {
         if !named && self.conversation.holds_back(&input, read) {
             return Vec::new();
         }
-        if let Input::Key(key) = &input {
-            if self.diff_key(key, width, height) {
-                return Vec::new();
-            }
+        match &input {
+            // What stops a Turn is not a key of what else is open.
+            Input::Key(key) if !stops && self.diff_key(key, width, height) => return Vec::new(),
+            Input::Paste(_) => self.leave_side(),
+            _ => {}
         }
         if input.paging() {
             let Input::Key(key) = input else {
@@ -710,6 +715,7 @@ impl Shell<'_> {
                 };
             }
         }
+        let across = self.panel_width(width);
         match input {
             Input::Key(Key::CtrlG) if self.conversation.on_other() => {
                 return vec![Effect::EditDraft]
@@ -720,7 +726,7 @@ impl Shell<'_> {
                 if self.conversation.key(
                     key,
                     read,
-                    (width, height),
+                    (across, height),
                     &mut self.transcript,
                     &mut self.queue,
                     &mut self.composer,
@@ -971,6 +977,7 @@ impl Shell<'_> {
                 Effect::Shell(command) if self.queue.is_empty() && self.can_drain() => {
                     self.run_shell(command, now)
                 }
+                Effect::Diff(line) if self.diff_at_once() => self.toggle_diff(line),
                 Effect::Submit(_)
                 | Effect::Shell(_)
                 | Effect::SubmitCommand(_)
@@ -1016,7 +1023,7 @@ impl Shell<'_> {
                         .add_directory(&path, line, &mut self.transcript)
                 }
                 Effect::Switch(target, command) => {
-                    if self.composer.set_renderer(target) {
+                    if self.set_renderer(target) {
                         self.conversation.renderer_changed();
                     }
                     // The relaunch and the result of /tui naming the running renderer both show
@@ -1084,6 +1091,12 @@ impl Shell<'_> {
             }
             if self.conversation.turn_running() {
                 focused.push(Context::Task);
+            }
+            if self.side_open() {
+                focused.push(Context::DiffPanel);
+            }
+            if self.side_focused() {
+                focused.push(Context::Pane);
             }
         } else if self.export.is_none()
             && !self.conversation.panel_open()
@@ -1288,6 +1301,12 @@ impl Shell<'_> {
         if self.conversation.detailed() || self.composer.searching() {
             return Ran::Done;
         }
+        let busy = self.conversation.busy();
+        let stops = busy && !self.conversation.stopping();
+        // What the changes of /diff have marked is no reason to let a Turn run on.
+        if !stops && self.side_interrupt() {
+            return Ran::Done;
+        }
         // In an agent's view the press is that agent's alone, and closes the view; beside a
         // running Turn it is the Turn's too. It arms no exit (draft-interrupt-120x40.json,
         // viewed-*-late and viewedturn-*-late; team-interrupt-120x40.json, t-ctrl-c).
@@ -1299,8 +1318,6 @@ impl Shell<'_> {
         // compacting and shell-mode-ctrlc). Otherwise, also while a stopped Turn still winds
         // down (fixtures/background/second-interrupt-120x40.json), and as the second press
         // after one that armed the exit (a dialog's), the double press.
-        let busy = self.conversation.busy();
-        let stops = busy && !self.conversation.stopping();
         if stops && (viewed || other || !self.composer.exit_armed(read)) {
             return Ran::Stop;
         }
@@ -1334,7 +1351,21 @@ impl Shell<'_> {
         {
             return Ran::Done;
         }
+        if self.export.is_none() && !self.conversation.modal() && self.side_action(action) {
+            return Ran::Done;
+        }
         Ran::Key(match action {
+            // The keys of the changes beside the transcript, which reads them itself.
+            "abovePrompt:next" => Key::Tab,
+            "abovePrompt:previous" => Key::BackTab,
+            "abovePrompt:press" => Key::Enter,
+            "abovePrompt:leave" => Key::Esc,
+            "pane:scrollUp" => Key::Up,
+            "pane:scrollDown" => Key::Down,
+            "pane:pageUp" => Key::PageUp,
+            "pane:pageDown" => Key::PageDown,
+            "pane:top" => Key::Home,
+            "pane:bottom" => Key::End,
             "app:interrupt" => return self.interrupt(key, chord, read, now),
             "app:exit" => Key::CtrlD,
             "app:toggleTranscript" => Key::CtrlO,
@@ -1484,32 +1515,51 @@ impl Shell<'_> {
         {
             return None;
         }
+        let beside = (self.side_cells(width) > 0)
+            .then(|| self.mouse_frame(width, height).beside_rows(width, height))
+            .flatten();
+        if self.side_mouse(beside, mouse, width) {
+            if mouse.action == MouseAction::Move && clicks {
+                self.expanded.hover.update(None);
+            }
+            return None;
+        }
+        // A selection begun on the changes beside the transcript goes on over the rest.
+        let aside = match mouse.action {
+            MouseAction::Press => self.in_side(beside, cell, width),
+            _ => self.selection.held() && self.selection.beside,
+        };
         let frame = self.mouse_frame(width, height);
         let view = frame.transcript_view(width, height)?;
-        let target = frame.target(&view, width, height, mouse);
+        let target = (frame.target(&view, width, height, mouse)).filter(|_| !aside);
         if mouse.action == MouseAction::Move {
             let row = frame.panel_row(mouse.row, height);
             if clicks {
                 self.expanded.hover.update(target);
             }
-            self.point_at(cell, row, read, (width, height));
+            self.point_at(cell, row, read, (self.panel_width(width), height));
             return None;
         }
-        let draft = frame.draft_cell(width, height, mouse.row, mouse.column);
+        let draft = (frame.draft_cell(width, height, mouse.row, mouse.column)).filter(|_| !aside);
         // The jump pill lies over the row under it.
-        let link = (mouse.action == MouseAction::Release && target != Some(Target::Jump))
+        let clicks_text = mouse.action == MouseAction::Release && !aside;
+        let link = (clicks_text && target != Some(Target::Jump))
             .then(|| {
                 let at = (mouse.row, mouse.column);
                 frame.link_at(&view, (width, height), at, &self.conversation)
             })
             .flatten();
-        let option = (self.export.is_none())
+        let option = (self.export.is_none() && !aside)
             .then(|| frame.panel_row(mouse.row, height))
             .flatten()
             .map(|row| {
-                let (first, tall) = self.option_rows(width, height);
+                let (first, tall) = self.option_rows(self.panel_width(width), height);
                 (row + first, tall)
             });
+        let view = match aside {
+            true => (view.0, 0, 0),
+            false => view,
+        };
         let (_, skipped, shown) = &view;
         let cell = Cell {
             row: mouse.row.min(height - 1),
@@ -1541,7 +1591,15 @@ impl Shell<'_> {
                     width,
                     height - *shown,
                 );
-                self.selection.start(cell, at, now, screen, inset, word);
+                // Text beside other text is selected without it.
+                let border = width - self.side_cells(width);
+                let columns = match (aside, beside.is_some_and(|rows| mouse.row < rows)) {
+                    (true, _) => (border + 1, width),
+                    (false, true) => (inset, border - inset),
+                    (false, false) => (inset, width.saturating_sub(inset)),
+                };
+                self.selection.beside = aside;
+                self.selection.start(cell, at, now, screen, columns, word);
             }
             MouseAction::Drag => self.selection.motion(cell, at, word),
             MouseAction::Release => {
@@ -1554,16 +1612,27 @@ impl Shell<'_> {
                     }
                 }
                 // A release that selected nothing is a click (chunk-jejvrp4j.js).
-                if pressed && !self.selection.shown() {
+                if pressed && !self.selection.shown() && aside {
+                    let on = self.in_side(beside, (mouse.row, mouse.column), width);
+                    // One that brought the window to the front presses nothing here either.
+                    let on = on && !self.selection.activating;
+                    if let Some(rows) = beside.filter(|_| on) {
+                        if self.click_side(rows, (mouse.row, mouse.column), width) {
+                            // The next press there is a first click, not one that selects.
+                            self.selection.other_press();
+                        }
+                    }
+                } else if pressed && !self.selection.shown() {
                     // A click whose press brought the window to the front chooses no option
                     // and opens no link (window-activation-clicks-120x40.json).
                     let activating = self.selection.activating;
+                    let across = self.panel_width(width);
                     let clicked = match option {
                         Some((row, height)) => {
                             let read = after_prompt.filter(|_| !activating);
                             self.conversation.click_option(
                                 (row, mouse.column),
-                                (width, height),
+                                (across, height),
                                 read,
                                 &mut self.composer,
                                 &mut self.transcript,
@@ -2063,6 +2132,7 @@ impl Shell<'_> {
         if let Some((_, records)) = &mut self.conversation.mcp_startup {
             *records = opened.reopened.records;
         }
+        self.side.reopened(self.conversation.journal_path());
         self.scroll = 0;
         Ok(true)
     }
@@ -2105,6 +2175,7 @@ impl Shell<'_> {
                 });
                 self.conversation
                     .session_start(Hook::SessionClear, &mut self.transcript);
+                self.side.cleared(self.conversation.journal_path());
                 self.scroll = 0;
                 true
             }
@@ -2369,7 +2440,8 @@ impl Shell<'_> {
         // While /scroll-speed is open the wheel scrolls the transcript above it.
         let panel = frame.panel.is_some() && frame.scroll_test.is_none();
         let Some((rows, limit)) = frame.scroll_bounds(width, height) else {
-            let Some(full) = self.conversation.list_rows(width, self.composer.classic) else {
+            let across = self.panel_width(width);
+            let Some(full) = self.conversation.list_rows(across, self.composer.classic) else {
                 return false;
             };
             let limit = full.len().saturating_sub(height);
@@ -2466,6 +2538,8 @@ impl Shell<'_> {
             &mut self.composer,
         ) {
             self.composer.cancel_chord();
+            // The event loop waits for no longer than these ask it to.
+            self.poll_diff();
             return done;
         }
         let viewed = self.conversation.viewed_agent().map(str::to_owned);
@@ -2797,6 +2871,9 @@ impl Shell<'_> {
         if console.queued() && reports && self.expanded.batch.is_none() {
             let opened = self.expanded.opened().to_vec();
             self.expanded.batch = Some((opened, self.scroll, self.panel_scroll));
+        }
+        if matches!(input, Input::Key(Key::WheelUp | Key::WheelDown)) {
+            self.side.pointer = console.wheel().or(self.side.pointer);
         }
         let effects = self.take_console_input(earlier, console.typing(), input, at, width, height);
         if console.read_complete() {
@@ -3459,6 +3536,17 @@ impl Shell<'_> {
         }
     }
 
+    /// Whether `target` is another renderer than before. The changes of /diff then close, as with
+    /// the relaunch that the reference makes of the switch.
+    fn set_renderer(&mut self, target: Renderer) -> bool {
+        let changed = self.composer.set_renderer(target);
+        if changed {
+            self.diff = None;
+            self.side.retired();
+        }
+        changed
+    }
+
     /// `Yes, try it` on the fullscreen offer. The comparator relaunches itself with the trial
     /// (`RYUZI_TUI_TRIAL` under Ryuzi's name): the offer stays on the main screen, the input modes
     /// are reset and set again below it, and the renderer chosen after the new boot check
@@ -3483,7 +3571,7 @@ impl Shell<'_> {
             }
             drop(terminal);
             console.leave_alternate()?;
-            self.composer.set_renderer(target);
+            self.set_renderer(target);
             self.conversation.renderer_changed();
             return self.open(console, target, None);
         }
@@ -3517,7 +3605,7 @@ impl Shell<'_> {
     ) -> io::Result<Drawing> {
         if let Ok(drawing) = opened {
             if matches!(drawing.screen, Screen::Fullscreen(_)) {
-                self.composer.set_renderer(Renderer::Fullscreen);
+                self.set_renderer(Renderer::Fullscreen);
                 self.conversation.renderer_changed();
                 self.transcript.print_to(0);
             }
@@ -3554,6 +3642,9 @@ impl Shell<'_> {
         now: Instant,
     ) -> (Shown, Frame<'_>) {
         let mut plan = None;
+        // What the transcript has of the width, and what the panel under it.
+        let column = width - self.side_cells(width);
+        let across = self.panel_width(width);
         let (panel, panel_cursor, panel_inverse) = match &self.export {
             Some(dialog) => {
                 let (rows, cursor) = dialog.rows(width);
@@ -3561,9 +3652,9 @@ impl Shell<'_> {
             }
             None => (
                 self.conversation
-                    .panel_rows(width, height, self.composer.classic, &mut plan),
-                self.conversation.panel_cursor(width, height),
-                self.conversation.panel_inverse(width),
+                    .panel_rows(across, height, self.composer.classic, &mut plan),
+                self.conversation.panel_cursor(across, height),
+                self.conversation.panel_inverse(across),
             ),
         };
         // The history search takes the place of the draft and its footer
@@ -3579,7 +3670,7 @@ impl Shell<'_> {
         let list = self.list_start.and_then(|start| {
             Some((
                 start,
-                self.conversation.list_rows(width, self.composer.classic)?,
+                self.conversation.list_rows(across, self.composer.classic)?,
             ))
         });
         let (mut panel, panel_cursor, panel_inverse) = match list {
@@ -3595,7 +3686,7 @@ impl Shell<'_> {
         };
         let mut panel_styles = match &self.export {
             Some(_) => Vec::new(),
-            None => self.conversation.panel_styles(width),
+            None => self.conversation.panel_styles(across),
         };
         if let Some(rows) = &mut panel {
             // A panel hides nothing of the text it shows. The help panel draws its selected tab
@@ -3628,8 +3719,8 @@ impl Shell<'_> {
                 }
             }
             if let Some(name) = self.conversation.name_under_question() {
-                if width > 4 && rows.len() < height {
-                    rows.push(view::named_rule(width, &printable::line(name)));
+                if across > 4 && rows.len() < height {
+                    rows.push(view::named_rule(across, &printable::line(name)));
                 }
             }
         }
@@ -3645,12 +3736,12 @@ impl Shell<'_> {
         };
         let mut group = if self.composer.classic {
             self.conversation
-                .classic_group(now, width, self.transcript.last())
+                .classic_group(now, column, self.transcript.last())
         } else if live.is_some_and(|live| live.call == view::LiveCall::Other) {
             // The summary counts the call.
             None
         } else {
-            self.conversation.group(now, width, self.transcript.last())
+            self.conversation.group(now, column, self.transcript.last())
         };
         let mut placeholder = self.conversation.placeholder();
         let mut queued = false;
@@ -3669,7 +3760,7 @@ impl Shell<'_> {
                             line: command.clone(),
                             result: Vec::new(),
                         }
-                        .laid(width, false, false),
+                        .laid(column, false, false),
                     );
                     continue;
                 }
@@ -3687,7 +3778,7 @@ impl Shell<'_> {
             if !rows.is_empty() {
                 rows.push(String::new());
             }
-            rows.append(view::queued_rows(line, width));
+            rows.append(view::queued_rows(line, column));
         }
         if queued && self.conversation.mcp_startup.is_none() {
             placeholder = Some("Press up to edit queued messages");
@@ -3707,7 +3798,7 @@ impl Shell<'_> {
         let mut agent_head = None;
         let mut spinner = self.conversation.spinner(now);
         let mut tip = self.conversation.tip();
-        if let Some((row, under)) = self.conversation.pause_rows(width) {
+        if let Some((row, under)) = self.conversation.pause_rows(column) {
             (spinner, tip) = (Some(row), under);
         }
         if let Some(task) = agent {
@@ -3719,10 +3810,10 @@ impl Shell<'_> {
                 (spinner, tip) = rows.map_or((None, None), |(row, tip)| (Some(row), tip));
                 let detailed = self.conversation.detailed();
                 let verbose = detailed || self.verbose();
-                let running = self.conversation.agent_running(now, width, verbose);
+                let running = self.conversation.agent_running(now, column, verbose);
                 let (running, counted) = running.map_or((None, false), |(r, c)| (Some(r), c));
                 let entries = self.conversation.agent_entries(counted);
-                agent_head = self.conversation.teammate_head(width);
+                agent_head = self.conversation.teammate_head(column);
                 // The classic renderer prints its own transcript above the frame, so the view
                 // is drawn under it, but for the detailed one, which replaces all of it.
                 if self.composer.classic && !detailed {
@@ -3806,7 +3897,7 @@ impl Shell<'_> {
                 .or_else(|| self.composer.notice())
                 .or_else(|| {
                     let said = self.conversation.dismissal()?;
-                    Some(view::cut(&said, width.saturating_sub(4)))
+                    Some(view::cut(&said, column.saturating_sub(4)))
                 })
                 .or_else(|| self.conversation.teammate_notice())
                 .map(printable::line),
@@ -3852,6 +3943,8 @@ impl Shell<'_> {
             opened: self.expanded.opened().to_vec(),
             hover: self.expanded.hover,
             diff: None,
+            side: self.side_cells(width),
+            beside: None,
         };
         // Without a copy on release, the footer says how to copy a selection
         // (fixtures/terminal/mouse-selection-120x40.json, false).
@@ -3920,10 +4013,15 @@ impl Shell<'_> {
             hover: shown.hover,
             layout: Some(&self.expanded.layout),
             diff: None,
+            side: shown.side,
+            beside: None,
+            panel_beside: across < width,
         };
         shown.diff = self.diff_rows(&frame, width, height);
         frame.diff.clone_from(&shown.diff);
-        shown.mark = self.mark(&frame, width, height);
+        shown.beside = self.side_drawn(&frame, width, height);
+        frame.beside.clone_from(&shown.beside);
+        shown.mark = self.mark(&frame, across, height);
         frame.mark.clone_from(&shown.mark);
         (shown, frame)
     }
@@ -4033,7 +4131,8 @@ impl Shell<'_> {
             self.conversation
                 .shell_footer(mode, empty, width, switching)
         };
-        if self.status_line.is_some() || mode != Mode::Default || self.diff.is_some() {
+        let elsewhere = self.diff.is_some() || self.side_focused();
+        if self.status_line.is_some() || mode != Mode::Default || elsewhere {
             footer = footer.replacen(" · ? for shortcuts", "", 1);
         }
         if taken {
@@ -4114,6 +4213,7 @@ impl Shell<'_> {
             Screen::Fullscreen(_) => drawing.size()?,
             Screen::Classic(_) | Screen::Reader(_) => size()?,
         };
+        self.before_draw(width);
         // A panel replaces the composer. Launch dialogs don't spend its ten seconds.
         if self.export.is_some() || self.conversation.modal() {
             self.composer.post_effort(None);

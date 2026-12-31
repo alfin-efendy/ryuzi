@@ -2397,6 +2397,13 @@ pub struct Frame<'a> {
     pub(super) layout: Option<&'a LayoutCache>,
     /// The panel of /diff, which stands above the composer with a blank row after it.
     pub(super) diff: Option<super::diff_panel::Boxed>,
+    /// How many of the screen's cells, on its right, the changes beside the transcript take, and
+    /// what stands in them ([`super::diff_panel::beside`]). The transcript is laid out in the
+    /// others ([`Frame::column`]); what stands under it has the whole width.
+    pub(super) side: usize,
+    pub(super) beside: Option<super::diff_panel::beside::Drawn>,
+    /// The panel is one that stands under the transcript beside them, not across the screen.
+    pub(super) panel_beside: bool,
 }
 
 /// The numbered rows of /scroll-speed's scroll test (chunk-95501bc6.js `wR`).
@@ -2439,11 +2446,27 @@ pub const CLASSIC_ON: &str = "  Switched back to the classic renderer";
 /// not move it, and hides the rows it covers and the row above it.
 impl Widget for &Frame<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        let above = self.above(usize::from(area.width));
+        let screen = (usize::from(area.width), usize::from(area.height));
+        let above = self.above(screen.0);
         let mut roles = self.draw(area, buf, &above);
         let mut marks = std::borrow::Cow::Borrowed(above.marks.as_slice());
-        self.mark_edits(usize::from(area.width), &mut roles, &mut marks);
-        theme::paint(buf, area, &roles, &marks, self.colours, self.bar.as_deref());
+        self.mark_edits(self.column(screen.0), &mut roles, &mut marks);
+        // Beside the changes a row of the transcript ends at their border.
+        let beside = self.beside_rows(screen.0, screen.1).unwrap_or(0);
+        let (top, under) = roles.split_at(beside);
+        let transcript = Rect {
+            width: self.column(screen.0) as u16,
+            height: beside as u16,
+            ..area
+        };
+        let rest = Rect {
+            y: area.y + beside as u16,
+            height: area.height - beside as u16,
+            ..area
+        };
+        for (area, roles) in [(transcript, top), (rest, under)] {
+            theme::paint(buf, area, roles, &marks, self.colours, self.bar.as_deref());
+        }
         self.paint_own(area, buf, &roles, above);
     }
 }
@@ -2556,10 +2579,41 @@ impl Frame<'_> {
         (top..height).contains(&row).then(|| row - top + hidden)
     }
 
+    /// The cells the transcript has of a screen `width` cells wide.
+    pub(super) fn column(&self, width: usize) -> usize {
+        width.saturating_sub(self.side)
+    }
+
+    /// How many rows the changes beside the transcript have on a screen `width` x `height`: down
+    /// to what stands under the transcript, or to the open list with the blank row above it.
+    pub(super) fn beside_rows(&self, width: usize, height: usize) -> Option<usize> {
+        if self.side == 0 {
+            return None;
+        }
+        if let Some(panel) = &self.panel {
+            let under = if self.panel_beside { 0 } else { panel.len() };
+            return Some(height.saturating_sub(under));
+        }
+        let (top, room) = self.room(width, height)?;
+        Some(match &self.menu {
+            Some(menu) => (room + 1).saturating_sub(menu.fullscreen(width).len() + 1),
+            None => top.saturating_sub(1),
+        })
+    }
+
+    /// Draws the changes beside the transcript over what its rows have there.
+    fn draw_beside(&self, area: Rect, buf: &mut Buffer) {
+        let screen = (usize::from(area.width), usize::from(area.height));
+        if let (Some(beside), Some(rows)) = (&self.beside, self.beside_rows(screen.0, screen.1)) {
+            beside.draw(area, buf, self.column(screen.0), rows);
+        }
+    }
+
     /// Draws the frame's text and inverse cells, and the panel's styled cells, and returns what
     /// each of its rows shows, for the theme's colours.
     fn draw(&self, area: Rect, buf: &mut Buffer, layout: &Above) -> Vec<Role> {
         let width = usize::from(area.width);
+        let column = self.column(width);
         let mut roles = vec![Role::Plain; usize::from(area.height)];
         // A row takes the place of all of what was drawn there: a list's row over the spinner's is
         // often the shorter one.
@@ -2594,7 +2648,11 @@ impl Frame<'_> {
         if let Some(bottom) = bottom {
             let (bottom, hidden) = self.placed(bottom, height);
             if let Some(plan) = &self.plan {
-                plan.rendered(hidden, width, height);
+                plan.rendered(
+                    hidden,
+                    if self.panel_beside { column } else { width },
+                    height,
+                );
             }
             let top = height.saturating_sub(bottom.len());
             let mut skipped = above.len().saturating_sub(top);
@@ -2614,7 +2672,7 @@ impl Frame<'_> {
                 if let Some(&prompt) = prompts.iter().rev().find(|&&at| at <= skipped) {
                     put(
                         0,
-                        &overlay("", 0, &above[prompt], width),
+                        &overlay("", 0, &above[prompt], column),
                         above_roles[prompt],
                     );
                 }
@@ -2624,6 +2682,7 @@ impl Frame<'_> {
             }
             // A selection stays drawn on the transcript rows a dialog leaves above it
             // (fixtures/terminal/scroll-bindings-120x40.json, ask-false).
+            self.draw_beside(area, buf);
             self.draw_selection(area, buf, (above, copying), skipped, top);
             if self.panel.is_some() {
                 for &(row, from, to, style) in &self.panel_styles {
@@ -2776,17 +2835,17 @@ impl Frame<'_> {
         let tip = self.tip.as_deref().filter(|_| self.spinner.is_some());
         let above_tip = top_above.checked_sub(3 + usize::from(tip.is_some()));
         if let (0, Some(spinner), Some(row)) = (scroll, &self.spinner, above_tip) {
-            put(row, spinner, Role::Plain);
+            put(row, &cut(spinner, column), Role::Plain);
         }
         if let (0, Some(tip), Some(row)) = (scroll, tip, top_above.checked_sub(3)) {
-            put(row, tip, Role::Plain);
+            put(row, &cut(tip, column), Role::Plain);
         }
         if let (true, Some(last)) = (scroll > 0, end.checked_sub(1)) {
             // Pin the prompt even when its only row was clipped at row zero.
             if let Some(&prompt) = prompts.iter().rev().find(|&&at| at <= skipped) {
                 put(
                     0,
-                    &overlay("", 0, &above[prompt], width),
+                    &overlay("", 0, &above[prompt], column),
                     above_roles[prompt],
                 );
             }
@@ -2798,13 +2857,13 @@ impl Frame<'_> {
                 skipped,
                 shown: end,
             };
-            if let Some((column, hint)) = self.jump_pill(width, view) {
+            if let Some((start, hint)) = self.jump_pill(column, view) {
                 put(
                     last,
-                    &overlay(under, column, &hint, width),
+                    &overlay(under, start, &hint, column),
                     Role::Jump(
-                        column,
-                        column + wrap::cells(&hint),
+                        start,
+                        start + wrap::cells(&hint),
                         self.hover.target == Some(Target::Jump),
                     ),
                 );
@@ -2820,7 +2879,7 @@ impl Frame<'_> {
                 if let Some(notice) = &self.notice {
                     put(
                         row,
-                        &ending_at(notice, width.saturating_sub(2)),
+                        &ending_at(notice, column.saturating_sub(2)),
                         Role::Notice,
                     );
                 }
@@ -2858,6 +2917,7 @@ impl Frame<'_> {
                 area.width,
             );
         }
+        self.draw_beside(area, buf);
         self.draw_selection(area, buf, (above, copying), skipped, end);
         let drawn_rows = skipped_rows..skipped_rows + shown;
         for &(row, column, count, style) in &self.draft.misspelled {
@@ -3084,11 +3144,13 @@ struct LayoutInputs {
 }
 
 impl Frame<'_> {
-    /// The rows above the composer: a blank row, the header, under what a teammate's view has over
-    /// it (fixtures/background/teammate-view-tools-120x40.json), a blank row, the message, the notice
-    /// under the header, each transcript entry after a blank row and the running Turn's thinking
-    /// group after one; the rows of submitted lines and each entry's exclusive end.
+    /// The rows above the composer on a screen `width` cells wide: a blank row, the header, under
+    /// what a teammate's view has over it (fixtures/background/teammate-view-tools-120x40.json), a
+    /// blank row, the message, the notice under the header, each transcript entry after a blank row
+    /// and the running Turn's thinking group after one; the rows of submitted lines and each
+    /// entry's exclusive end.
     fn above(&self, width: usize) -> Rc<Above> {
+        let width = self.column(width);
         let reveal = hidden::shown();
         let Some(cache) = self.layout else {
             return Rc::new(self.above_with(width, reveal, false));
@@ -3682,12 +3744,17 @@ impl Frame<'_> {
         let width = usize::from(area.width);
         if let Some(selection) = self.selection {
             let range = selection.highlight(selection::View { skipped, shown }, width);
-            let limit = if range.below {
+            let limit = if range.below || range.beside {
                 usize::from(area.height)
             } else {
                 shown
             };
-            for (row, from, to) in range.runs(above, width, skipped + shown, copying) {
+            let bottom = if range.beside {
+                skipped
+            } else {
+                skipped + shown
+            };
+            for (row, from, to) in range.runs(above, width, bottom, copying) {
                 let drawn = row.checked_sub(skipped).filter(|_| row >= range.top);
                 let Some(y) = drawn.filter(|&y| y < limit) else {
                     continue;
@@ -3885,7 +3952,8 @@ impl Frame<'_> {
             // The box of a rejected plan as wide as the screen may have cut a URL that fills it.
             let line = &above.rows[skipped + row];
             let boxed = line.starts_with("     │ ") && line.ends_with(" │");
-            let cut = boxed && wrap::cells(line) == width && found.to + 3 == width;
+            let edge = self.column(width);
+            let cut = boxed && wrap::cells(line) == edge && found.to + 3 == edge;
             return (!cut).then_some(found.url);
         }
         let rows = self.fixed_rows(above, (width, height), *shown);
@@ -3904,6 +3972,10 @@ impl Frame<'_> {
             return String::new();
         };
         let selection = selection.highlight(selection::View { skipped, shown }, screen.0);
+        if selection.beside {
+            let rows = self.fixed_rows(&above, screen, 0);
+            return selection.text(&above.rows, screen.0, skipped, &above.copying, &rows);
+        }
         // The spinner and its tip are drawn over the blank rows the transcript ends with, so
         // those of them on the screen are read as drawn
         // (fixtures/terminal/fixed-selection-scroll-120x40.json, up and down).
@@ -4104,7 +4176,7 @@ impl Frame<'_> {
         height: usize,
         mouse: super::keys::Mouse,
     ) -> Option<(usize, bool)> {
-        if self.panel.is_some() || mouse.column >= width {
+        if self.panel.is_some() || mouse.column >= self.column(width) {
             return None;
         }
         let (skipped, room) = (*skipped, *room);
@@ -4127,7 +4199,7 @@ impl Frame<'_> {
                 skipped,
                 shown: end,
             };
-            if let Some((start, hint)) = self.jump_pill(width, view) {
+            if let Some((start, hint)) = self.jump_pill(self.column(width), view) {
                 if (start..start + wrap::cells(&hint)).contains(&mouse.column) {
                     return Some((row, true));
                 }

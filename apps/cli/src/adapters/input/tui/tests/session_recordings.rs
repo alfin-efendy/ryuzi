@@ -269,6 +269,38 @@ fn print_resume_by_title_in_shell() {
     assert_eq!(provider.requests().len(), 2);
 }
 
+/// Open changes close with the Session that is left for another by /resume, and stay with
+/// /clear (fixtures/terminal/diff-sidebar-120x40.json, resume-bare and clear).
+#[test]
+fn a_resumed_session_closes_the_changes() {
+    let scratch = Scratch::new("resume-changes");
+    let store = project(&scratch);
+    let mut boot = Boot::default();
+    let provider = anthropic().turns(vec![text("Reply one.")]).shared();
+    let id = "11111111-1111-4111-8111-111111111111";
+    launch(&mut boot, &store, id, &provider).prompt("First prompt.");
+    let mut shell = launch(&mut boot, &store, "current", &provider);
+    let unread =
+        |_: &(dyn Fn() -> bool + Sync)| crate::domain::working_diff::WorkingDiff::Unavailable(None);
+    shell.side.open_with(unread);
+    let cleared = shell.enter("/clear").into_iter();
+    let cleared = cleared.filter_map(|effect| match effect {
+        Effect::Clear(line) => Some(line),
+        _ => None,
+    });
+    for line in cleared.collect::<Vec<_>>() {
+        assert!(shell.clear(line));
+    }
+    assert_eq!(shell.side_cells(120), 50);
+    let Some(Effect::Resume(source)) = shell.enter(&format!("/resume {id}")).pop() else {
+        panic!("no resume");
+    };
+    assert!(shell
+        .resume_selected(source, None, |_, _| Ok(super::super::Answer::Proceed))
+        .unwrap());
+    assert_eq!(shell.side_cells(120), 0);
+}
+
 /// Up recalls a draft that Ctrl+C cleared until another Session is resumed, as until /clear
 /// (fixtures/background/draft-interrupt-120x40.json, idle-one-upclear; /resume from
 /// chunk-n6c43ec6.js `keepClearedDraft`, not recorded).

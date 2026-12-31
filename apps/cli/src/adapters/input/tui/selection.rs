@@ -85,7 +85,8 @@ pub struct Selection {
     focus: Option<Cell>,
     dragging: bool,
     anchor_span: Option<(Cell, Cell)>,
-    inset: usize,
+    /// The first column it can take and the one it ends before.
+    columns: (usize, usize),
     /// The anchor is in the transcript's scroll box, so it moves with the transcript's text.
     scrolls: bool,
     /// The view the focus was last left in.
@@ -104,6 +105,8 @@ pub struct Selection {
     pub copy_on_select: Option<bool>,
     /// The automatic copies of this Session whose notice carried [`AUTO_COPY_HINT`].
     pub hinted: usize,
+    /// The press was on the changes beside the transcript, whose rows are read as drawn.
+    pub beside: bool,
     /// The screen's width and height at the press.
     pub screen: (usize, usize),
     /// The press brought the window to the front: it is no click of a double or triple one
@@ -175,20 +178,21 @@ impl Selection {
         }
     }
 
-    /// Start a selection at the screen cell `cell`. A scrollable box can restrict its
-    /// columns. Only a second press needs to read the word under the pointer.
+    /// Start a selection at the screen cell `cell`, which takes only cells of `columns`: a
+    /// scrollable box restricts them, and so does what stands beside another. Only a second press
+    /// needs to read the word under the pointer.
     pub fn start(
         &mut self,
         cell: Cell,
         view: View,
         at: Instant,
         screen: (usize, usize),
-        inset: usize,
+        columns: (usize, usize),
         row: WordRow,
     ) {
         self.clear();
         self.screen = screen;
-        self.inset = inset;
+        self.columns = columns;
         if self.activating {
             self.clicks = 0;
         } else {
@@ -217,7 +221,7 @@ impl Selection {
     }
 
     fn span(&self, cell: Cell, row: WordRow) -> (Cell, Cell) {
-        let end = self.screen.0.saturating_sub(self.inset + 1);
+        let (first, end) = (self.columns.0, self.columns.1.saturating_sub(1));
         let (from, to) = if self.clicks == 2 {
             let (text, gutter, url) = row;
             let start = wrap::cells(text.trim_end_matches(' '));
@@ -229,11 +233,11 @@ impl Selection {
                     .unwrap_or((cell.column, cell.column))
             }
         } else {
-            (self.inset, end)
+            (first, end)
         };
         (
             Cell {
-                column: from.max(self.inset),
+                column: from.max(first),
                 ..cell
             },
             Cell {
@@ -277,7 +281,8 @@ impl Selection {
         Some(Placement {
             anchor: self.anchor?,
             focus: self.focus?,
-            inset: self.inset,
+            columns: self.columns,
+            beside: self.beside,
             left: self.left,
             moves: match (self.scrolls, self.dragging, self.stays) {
                 (false, ..) => Moves::Neither,
@@ -324,7 +329,12 @@ impl Selection {
         let drawn = placement.highlight(view, self.screen.0);
         let (anchor, before) = drawn.ends;
         let in_box = self.scrolls && !drawn.below;
-        let width = self.screen.0;
+        // The transcript's rows end where the changes beside it start.
+        let width = if self.scrolls {
+            self.columns.1
+        } else {
+            self.screen.0
+        };
         let rows = if in_box { rows } else { self.screen.1 };
         let last = first + rows.checked_sub(1)?;
         let can_scroll = in_box && (first..=last).contains(&anchor.row);
@@ -426,7 +436,8 @@ enum Moves {
 pub(super) struct Placement {
     anchor: Cell,
     focus: Cell,
-    inset: usize,
+    columns: (usize, usize),
+    beside: bool,
     left: [Option<(Cell, Cell)>; 2],
     moves: Moves,
 }
@@ -505,7 +516,8 @@ impl Placement {
         Highlight {
             cells: (from.min(to), from.max(to)),
             ends: (from, to),
-            inset: self.inset,
+            columns: self.columns,
+            beside: self.beside,
             below,
             top,
             above,
@@ -572,7 +584,9 @@ pub(super) struct Highlight {
     cells: (Cell, Cell),
     /// The anchor and the focus.
     ends: (Cell, Cell),
-    inset: usize,
+    columns: (usize, usize),
+    /// All of it is on the changes beside the transcript, which are read as drawn.
+    pub beside: bool,
     /// An end is a screen cell below the scroll box.
     pub below: bool,
     /// The rows before this one have scrolled out of the box and are not drawn.
@@ -606,8 +620,8 @@ impl Highlight {
             } else {
                 width
             };
-            let from = from.max(gutter).max(self.inset);
-            let to = to.min(width.saturating_sub(self.inset));
+            let from = from.max(gutter).max(self.columns.0);
+            let to = to.min(self.columns.1);
             (from < to).then_some((row, from, to))
         })
     }
@@ -770,7 +784,7 @@ mod tests {
             let line = rows.get(cell.row).map_or_else(Default::default, |text| {
                 (text.clone(), row_gutter(rows, cell.row), None)
             });
-            self.start(cell, UNSCROLLED, at, screen, 0, line);
+            self.start(cell, UNSCROLLED, at, screen, (0, screen.0), line);
         }
         fn drag(&mut self, cell: Cell) {
             self.motion(cell, UNSCROLLED, Default::default());
@@ -804,7 +818,8 @@ mod tests {
         Highlight {
             cells,
             ends: cells,
-            inset: 0,
+            columns: (0, width),
+            beside: false,
             below: false,
             top: 0,
             above: None,

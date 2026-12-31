@@ -757,6 +757,11 @@ impl Console {
         self.lost = self.lost.max(lost);
     }
 
+    /// The cell of the wheel's last report, by row and column.
+    pub fn wheel(&self) -> Option<(usize, usize)> {
+        self.parser.wheel
+    }
+
     /// Whether keys read together with the last one are still waiting, as when text is typed in
     /// one write.
     pub fn queued(&self) -> bool {

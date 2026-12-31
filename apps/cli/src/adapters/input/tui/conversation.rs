@@ -139,7 +139,7 @@ pub(super) enum PromptFrame {
 /// The Actions a Session's Turns run, shared with the thread that runs a Turn.
 pub type SharedActions = Arc<Mutex<Actions<Box<dyn Effects + Send>>>>;
 pub(super) type Turns = driver::Handle<Box<dyn Effects + Send>>;
-pub(super) use background::{counted_row, settled};
+pub(super) use background::{above_completion, counted_row, settled};
 #[cfg(test)]
 pub(super) use hand_over::Held;
 pub(super) use hand_over::{HandedOff, Service};
@@ -235,6 +235,8 @@ pub type Save =
     Box<dyn FnMut(crate::adapters::output::settings::ModelEdit<'_>) -> Result<(), String>>;
 /// Reads what a prompt's mentions attach from the folder the Session works in.
 pub type Attach = Box<dyn Fn(&str, &std::path::Path) -> Mentioned>;
+/// The rules files were judged by, and the folders these start from: nothing else hides one.
+pub(super) type ReadRules = (permission::Policy, Places);
 
 pub struct Conversation {
     /// Whether a background worker hosts this Session, even while a Client is attached.
@@ -249,6 +251,8 @@ pub struct Conversation {
     job_reports: job::JobReports,
     /// The diff of a file that goes with the next prompt, attached in the panel of /diff.
     pub(super) attached: Option<super::diff_panel::Attached>,
+    /// How often `/rewind` put files back.
+    pub(super) files_restored: usize,
     /// The launch options a handed-over Session takes.
     pub(super) relaunch: Vec<String>,
     /// The rules of the launch options, which the person can take back.
@@ -1294,21 +1298,47 @@ impl Conversation {
         &self.points
     }
 
-    /// Which files a Read deny rule refuses, by their name or by where a link leads.
+    /// Which files the Read rules refuse, by their name or by where a link leads.
     pub(super) fn read_denials(&self) -> impl Fn(&std::path::Path) -> bool {
-        let judged = tools::judged(&self.judgement).clone();
+        let (policy, places) = {
+            let judged = tools::judged(&self.judgement);
+            (judged.policy.refusing_reads(), judged.places.clone())
+        };
         let followed = permission::Places {
-            working: (judged.places.working.iter())
+            working: (places.working.iter())
                 .map(|folder| files::followed(folder))
                 .collect(),
-            home: judged.places.home.clone(),
+            home: places.home.clone(),
         };
+        let ruled = policy != permission::Policy::default();
         move |path| {
             let denied = |path: &std::path::Path, places| {
-                let decided = judged.policy.decide(permission::Call::Read(path), places);
+                let decided = policy.decide(permission::Call::Read(path), places);
                 matches!(decided, permission::Decision::Deny(_))
             };
-            denied(path, &judged.places) || denied(&files::followed(path), &followed)
+            // To follow links takes the disk, which without a rule is for nothing.
+            ruled && (denied(path, &places) || denied(&files::followed(path), &followed))
+        }
+    }
+
+    /// Whether files are hidden by other rules or folders than those last `known`, which it keeps.
+    pub(super) fn rules_changed(&self, known: &mut Option<ReadRules>) -> bool {
+        let judged = tools::judged(&self.judgement);
+        let policy = judged.policy.refusing_reads();
+        let same = |(known, places): &ReadRules| *known == policy && *places == judged.places;
+        if known.as_ref().is_some_and(same) {
+            return false;
+        }
+        known.replace((policy, judged.places.clone())).is_some()
+    }
+
+    /// Drops the diff that waits for the next prompt once a Read rule hides its file.
+    pub(super) fn withhold_attached(&mut self) {
+        if let Some(attached) = &self.attached {
+            let denied = self.read_denials();
+            if attached.files.iter().any(|file| denied(file)) {
+                self.attached = None;
+            }
         }
     }
 
@@ -1829,6 +1859,7 @@ impl Conversation {
             },
             job_reports: Default::default(),
             attached: None,
+            files_restored: 0,
             relaunch: Vec::new(),
             launch_rules: Rules::new(),
             settings_folders: Vec::new(),
@@ -2709,6 +2740,20 @@ impl Conversation {
 
     pub(super) fn panel_open(&self) -> bool {
         self.panel.is_some()
+    }
+
+    /// Whether the open panel is a Turn's question to the person, which stands under the
+    /// transcript with the changes of /diff beside both. The one of a plan stands across the
+    /// screen (tests/fixtures/terminal/diff-sidebar-120x40.json, over and question).
+    pub(super) fn asks_beside(&self) -> bool {
+        use Panel::{Collect, Permission, Switch};
+        let panel = self.panel.as_ref();
+        panel.is_some_and(|panel| matches!(panel, Permission(_) | Collect(_) | Switch(_)))
+    }
+
+    /// The Session's journal, where it is kept.
+    pub(super) fn journal_path(&self) -> Option<std::path::PathBuf> {
+        self.journal.as_ref().and_then(transcript_path)
     }
 
     /// Whether a call's permission prompt or a sub-agent's question about another Provider is
