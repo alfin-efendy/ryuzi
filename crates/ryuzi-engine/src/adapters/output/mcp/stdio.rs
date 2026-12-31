@@ -916,6 +916,7 @@ mod tests {
     /// and answers that listing when Ryuzi has answered a ping sent after them, so after reading
     /// them all; `silent` never answers a listing after the first; `closing` ends, closing its
     /// output, when the second call arrives. `unanswering` never answers a call. `broken` is as
+    /// `deaf` closes its input before it answers the first call, and waits to be ended.
     /// `closing`, and once started again it tells so in the file `again` and ends without an
     /// answer when the file `go` is there.
     fn list_changed_peer(mode: &str) {
@@ -985,6 +986,17 @@ mod tests {
                     }
                     let content = json!([{"type":"text","text":"ECHO:one"}]);
                     let mut replies = vec![answer(json!({ "content": content }))];
+                    #[cfg(unix)]
+                    if mode == "deaf" {
+                        // SAFETY: nothing reads the standard input after this.
+                        unsafe { libc::close(0) };
+                        io::stdout()
+                            .write_all(format!("{}\n", replies[0]).as_bytes())
+                            .unwrap();
+                        io::stdout().flush().unwrap();
+                        thread::sleep(Duration::from_secs(60));
+                        return;
+                    }
                     if calls == 1 || matches!(mode, "declared" | "undeclared") {
                         replies.push(note.clone());
                     }
@@ -1702,6 +1714,19 @@ mod tests {
     fn a_call_apart_restarts_a_server_that_closed_its_output() {
         let scratch = Scratch::new("mcp-apart-closing");
         let mut client = probe_client("closing", &scratch);
+        assert!(answer_apart(&mut client, "t1").is_ok());
+        assert!(answer_apart(&mut client, "t2").is_err());
+        let third = answer_apart(&mut client, "t3").map(|reply| reply.content);
+        assert_eq!(third, Ok(vec![json!({"type":"text","text":"ECHO:one"})]));
+    }
+
+    /// A write can fail before the end of the server's output is read: the server closed its
+    /// input first, or both at once. It is started again all the same.
+    #[cfg(unix)]
+    #[test]
+    fn a_server_that_takes_no_more_input_is_started_again() {
+        let scratch = Scratch::new("mcp-apart-deaf");
+        let mut client = probe_client("deaf", &scratch);
         assert!(answer_apart(&mut client, "t1").is_ok());
         assert!(answer_apart(&mut client, "t2").is_err());
         let third = answer_apart(&mut client, "t3").map(|reply| reply.content);
