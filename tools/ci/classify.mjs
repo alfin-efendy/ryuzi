@@ -13,8 +13,13 @@ const ci = {
   'linux-suite': () => true,
 }
 
+const security = {
+  secrets: () => true,
+}
+
 export const workflows = {
   ci,
+  security,
 }
 
 // What the scripts are told about a run. Nothing here is guessed: a fact that is not given is

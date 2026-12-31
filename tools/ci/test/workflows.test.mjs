@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { test } from 'node:test'
@@ -12,6 +13,7 @@ const read = name => readFileSync(import.meta.dirname + `/../../../.github/workf
 // What each workflow has of its own. Every job has 60 minutes unless `minutes` names it.
 const expected = {
   ci: { gate: 'ci-gate', shownAs: 'CI Gate', minutes: { 'linux-suite': 90 } },
+  security: { gate: 'security-gate', shownAs: 'Security Gate', minutes: {} },
 }
 
 // The rules that every workflow follows, as a list of what breaks them.
@@ -144,4 +146,166 @@ for (const [id, target] of Object.entries(clippy)) {
 test('ci.yml: lint runs the tests of the CI scripts, also after a warning', () => {
   const step = stepsOf('lint').find(step => step.run?.trim() === 'node --test tools/ci/test/*.test.mjs')
   assert.equal(step?.if, '${{ !cancelled() }}')
+})
+
+test('security.yml starts on pull requests into main, on pushes to main, every Saturday and by hand', () => {
+  assert.deepEqual(parse(read('security')).on, {
+    pull_request: { branches: ['main'] },
+    push: { branches: ['main'] },
+    schedule: [{ cron: '30 1 * * 6' }],
+    workflow_dispatch: '',
+  })
+})
+
+const secretsSteps = () => parse(read('security')).jobs.secrets.steps
+
+test('security.yml: secrets reads the tree in every run and the commits in a pull request', () => {
+  const steps = secretsSteps()
+  assert.equal(steps[0].with['fetch-depth'], '0')
+  const scans = steps.filter(step => step.run?.includes('"$RUNNER_TEMP/gitleaks"'))
+  assert.deepEqual(scans.map(step => [/gitleaks" (\w+)/.exec(step.run)[1], step.if]), [
+    ['dir', undefined],
+    ['git', "${{ !cancelled() && github.event_name == 'pull_request' }}"],
+  ])
+  for (const { run } of scans) assert.match(run, / --redact /)
+})
+
+// Runs the step that installs Gitleaks. `curl` is replaced by one that writes a release of the test.
+function install(t, sumOf) {
+  const folder = mkdtempSync(join(tmpdir(), 'install-'))
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  const [bin, temp, release] = ['bin', 'temp', 'release.tar.gz'].map(name => join(folder, name))
+  mkdirSync(bin)
+  mkdirSync(temp)
+  writeFileSync(join(folder, 'gitleaks'), 'the program')
+  assert.equal(spawnSync('tar', ['-czf', release, '-C', folder, 'gitleaks']).status, 0)
+  writeFileSync(join(bin, 'curl'), '#!/bin/sh\nwhile [ "$1" != --output ]; do shift; done\ncp "$RELEASE" "$2"\n')
+  chmodSync(join(bin, 'curl'), 0o755)
+  const step = secretsSteps().find(step => step.env?.SHA256)
+  const { status } = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', step.run], {
+    env: {
+      ...process.env, ...step.env, PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: temp, RELEASE: release,
+      SHA256: createHash('sha256').update(sumOf ?? readFileSync(release)).digest('hex'),
+    },
+  })
+  return { status, installed: existsSync(join(temp, 'gitleaks')) }
+}
+
+test('security.yml: a release with the kept SHA-256 is installed', t => {
+  assert.deepEqual(install(t), { status: 0, installed: true })
+})
+
+test('security.yml: a release with another SHA-256 fails and is not unpacked', t => {
+  assert.deepEqual(install(t, 'another file'), { status: 1, installed: false })
+})
+
+// Runs a scan step on a pull request that git holds as GitHub does: HEAD merges it into main.
+// `commits` has the files of each commit, null for a file that it deletes and { linkTo } for a symbolic
+// link. `conflict` names a file that main adds too, so that the pull request ends in a merge that
+// settles a conflict. Gitleaks is replaced by
+// a program that logs `log`, reads the commits with git log as Gitleaks does, and finds the word PLANTED.
+function scan(t, name, { commits = [{ 'a.txt': 'text\n' }], log = '1 commits scanned.', conflict } = {}) {
+  const folder = mkdtempSync(join(tmpdir(), 'scan-'))
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  const [repository, temp] = ['repository', 'temp'].map(name => join(folder, name))
+  mkdirSync(repository)
+  mkdirSync(temp)
+  writeFileSync(join(temp, 'gitleaks'), `#!/bin/bash
+echo "12:00AM INF $LOG" >&2
+[ "$1" = git ] || exit 0
+while [ "$1" != --log-opts ]; do shift; done
+if git log -p -U0 $2 | LC_ALL=C grep -aq '^+.*PLANTED'; then echo 'planted: rule'; exit 1; fi
+`)
+  chmodSync(join(temp, 'gitleaks'), 0o755)
+  const env = {
+    ...process.env, RUNNER_TEMP: temp, LOG: log, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
+    GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid',
+  }
+  const git = (...args) => {
+    const { status, stderr } = spawnSync('git', args, { cwd: repository, env, encoding: 'utf8' })
+    assert.equal(status, 0, stderr)
+  }
+  const commit = files => {
+    for (const [file, text] of Object.entries(files)) {
+      rmSync(join(repository, file), { force: true })
+      if (text?.linkTo) symlinkSync(text.linkTo, join(repository, file))
+      else if (text !== null) writeFileSync(join(repository, file), text)
+    }
+    git('add', '-A')
+    git('commit', '-qm', 'commit')
+  }
+  git('init', '-q', '-b', 'main')
+  commit({ 'old.txt': 'old\n' })
+  git('checkout', '-q', '-b', 'pull-request')
+  commits.forEach(commit)
+  if (conflict) {
+    commit({ [conflict]: 'branch\n' })
+    git('checkout', '-q', 'main')
+    commit({ [conflict]: 'main\n' })
+    git('checkout', '-q', 'pull-request')
+    git('merge', '-q', '--no-commit', '-s', 'ours', 'main')
+    commit({ [conflict]: 'both\n' })
+  }
+  git('checkout', '-q', '--detach', 'main')
+  git('merge', '-q', '--no-ff', '-m', 'merge', 'pull-request')
+  const { run } = secretsSteps().find(step => step.name === name)
+  const { status, stdout, stderr } = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', run],
+    { cwd: repository, env, encoding: 'utf8' })
+  return { status, output: stdout + stderr }
+}
+
+const theCommits = 'The commits of the pull request'
+
+for (const name of ['The tree', theCommits]) {
+  test(`security.yml: "${name}" is green when Gitleaks read everything and found nothing`, t => {
+    const { status, output } = scan(t, name)
+    assert.equal(status, 0, output)
+  })
+
+  for (const line of ['ERR error="stderr is not empty"', 'WRN skipping file: permission denied path=a.txt']) {
+    test(`security.yml: "${name}" fails when Gitleaks exits 0 after it logged ${line}`, t => {
+      assert.equal(scan(t, name, { log: `1 commits scanned.\n12:00AM ${line}` }).status, 1)
+    })
+  }
+}
+
+test('security.yml: the commits fail when Gitleaks read fewer of them than git has, and say what to repair', t => {
+  const { status, output } = scan(t, theCommits, { commits: [{ 'a.txt': 'a\n' }, { 'b.txt': 'b\n' }] })
+  assert.equal(status, 1)
+  assert.match(output, /file name that ends in a backslash, or for a line over 64 KB in a commit message/)
+})
+
+test('security.yml: a pull request that only deletes a file is green', t => {
+  const { status, output } = scan(t, theCommits, { commits: [{ 'old.txt': null }], log: '0 commits scanned.' })
+  assert.equal(status, 0, output)
+})
+
+test('security.yml: a pull request that turns a symbolic link into an empty file is green', t => {
+  const { status, output } = scan(t, theCommits, { commits: [{ link: { linkTo: 'old.txt' } }, { link: '' }] })
+  assert.equal(status, 0, output)
+})
+
+// The counts are those of Gitleaks 8.30.1. It reads the merge in both cases, but it loses the commit
+// of a diff when git's text about the conflict holds the word commit, and then does not count it.
+for (const [conflict, count] of [['a.txt', 3], ['commit.txt', 2]]) {
+  test(`security.yml: a pull request that settles a conflict in ${conflict} is green`, t => {
+    const { status, output } = scan(t, theCommits, { conflict, log: `${count} commits scanned.` })
+    assert.equal(status, 0, output)
+  })
+}
+
+for (const [kind, files] of Object.entries({
+  'a text file': { 'a.txt': 'PLANTED\n' },
+  'a file with a NUL byte': { 'a.db': 'a\0b\nPLANTED\n' },
+  'a file with the attribute -diff': { 'a.json': 'PLANTED\n', '.gitattributes': '*.json -diff\n' },
+})) {
+  test(`security.yml: a secret in ${kind} that a later commit deletes is found and printed`, t => {
+    const { status, output } = scan(t, theCommits, { commits: [files, { [Object.keys(files)[0]]: null }] })
+    assert.equal(status, 1)
+    assert.match(output, /^planted: rule$/m)
+  })
+}
+
+test('security.yml: a .gitleaksignore fails, because it would accept findings outside .gitleaks.toml', t => {
+  assert.equal(scan(t, 'The tree', { commits: [{ '.gitleaksignore': 'a.txt:rule:1\n' }] }).status, 1)
 })

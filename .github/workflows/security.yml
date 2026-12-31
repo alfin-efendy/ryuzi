@@ -1,0 +1,123 @@
+# Looks for secrets and ends in one check, "Security Gate".
+#
+# It follows the rules of ci.yml, whose comment at the top says what a new job needs.
+name: Security
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    # Every Saturday at 01:30 UTC.
+    - cron: '30 1 * * 6'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  classify:
+    name: Classify
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    outputs:
+      secrets: ${{ steps.classify.outputs.secrets }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Say which jobs have to run
+        id: classify
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: node tools/ci/classify.mjs security | tee -a "$GITHUB_OUTPUT"
+
+  secrets:
+    name: Secrets
+    needs: classify
+    if: needs.classify.outputs.secrets == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The commits of the pull request, not only its last state.
+          fetch-depth: 0
+      - name: Install Gitleaks 8.30.1
+        env:
+          URL: https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          release="$RUNNER_TEMP/${URL##*/}"
+          curl --fail --silent --show-error --location --output "$release" "$URL"
+          echo "$SHA256  $release" | sha256sum -c -
+          tar -xzf "$release" -C "$RUNNER_TEMP" gitleaks
+      # Both scans print each finding with tools/ci/gitleaks.tmpl, which has no field for the value.
+      # The verbose output of Gitleaks hides only the value it found, not the text around it.
+      # Gitleaks can exit 0 after an error, or after it skipped a file, and only log it. So both read its log.
+      - name: The tree
+        run: |
+          if [ -e .gitleaksignore ]; then
+            echo "Accept a finding in .gitleaks.toml, not in .gitleaksignore."
+            exit 1
+          fi
+          log="$RUNNER_TEMP/tree.log"
+          "$RUNNER_TEMP/gitleaks" dir --config .gitleaks.toml --ignore-gitleaks-allow --redact --no-banner --no-color \
+            --report-format template --report-template tools/ci/gitleaks.tmpl --report-path - . 2>&1 | tee "$log"
+          if grep -qE ' ERR | WRN skipping ' "$log"; then
+            echo "Gitleaks did not read everything."
+            exit 1
+          fi
+      # HEAD is GitHub's merge of the pull request (second parent) into main (first parent).
+      # --text shows files that git takes for binary, and --remerge-diff what a merge commit adds of
+      # its own. git log leaves out both. Gitleaks drops what it cannot parse without a word, so git
+      # counts the commits too: those with a changed line in a file that they do not delete.
+      # Gitleaks reads a merge without counting it when git's text about a conflict ("remerge ...")
+      # holds the word commit, in a file name for example. So git does not count such a merge either.
+      - name: The commits of the pull request
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: |
+          log="$RUNNER_TEMP/commits.log"
+          expected=$(git log -p -U0 --text --remerge-diff --format=tformat:commit HEAD^1..HEAD^2 |
+            LC_ALL=C awk '
+              /^commit$/ { open = 1 }
+              /^remerge .*commit/ { open = 0 }
+              /^diff --git / { deleted = 0 }
+              /^deleted file mode / { deleted = 1 }
+              /^@@ -/ && open && !deleted { n++; open = 0 }
+              END { print n + 0 }')
+          "$RUNNER_TEMP/gitleaks" git --config .gitleaks.toml --ignore-gitleaks-allow --redact --no-banner --no-color \
+            --log-opts '--text --remerge-diff HEAD^1..HEAD^2' \
+            --report-format template --report-template tools/ci/gitleaks.tmpl --report-path - . 2>&1 | tee "$log"
+          if grep -qE ' ERR | WRN skipping ' "$log" || ! grep -q " $expected commits scanned" "$log"; then
+            echo "Gitleaks did not read everything. Commits to read: $expected."
+            echo "If no error stands above, look for a file name that ends in a backslash, or for a line over 64 KB in a commit message."
+            echo "Gitleaks cannot read those. Change them and rewrite the branch."
+            exit 1
+          fi
+
+  security-gate:
+    name: Security Gate
+    needs: [classify, secrets]
+    # Without this a failed job would skip the gate, and GitHub takes a skipped check for a passed one.
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Decide from the results of the jobs
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: node tools/ci/gate.mjs
