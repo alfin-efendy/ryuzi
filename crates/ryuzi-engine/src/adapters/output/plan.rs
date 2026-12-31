@@ -442,6 +442,17 @@ pub(super) fn exercise_anthropic(endpoint: Endpoint) {
     client.claude_usage().unwrap();
 }
 
+/// The held lock of a subscription operation. It is released by hand: a process that another
+/// thread starts holds the open file until it runs its program, so closing the file alone would
+/// leave the lock held that long.
+struct Pending(fs::File);
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 struct Client {
     interrupt: Interrupt,
     endpoint: Endpoint,
@@ -630,7 +641,7 @@ impl Client {
     }
 
     // A separate OS lock spans the network operation, including the follow-up read.
-    fn lock(&self) -> Result<fs::File, String> {
+    fn lock(&self) -> Result<Pending, String> {
         let lock = fs::OpenOptions::new()
             .create(true)
             .truncate(false)
@@ -639,7 +650,7 @@ impl Client {
             .map_err(|_| CACHE_ERROR)?;
         lock.try_lock()
             .map_err(|_| "Subscription operation already pending.")?;
-        Ok(lock)
+        Ok(Pending(lock))
     }
 
     fn save(&self, row: &Value) -> Result<(), String> {
