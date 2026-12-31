@@ -129,9 +129,10 @@ test('security.yml: a release with another SHA-256 fails and is not unpacked', t
 })
 
 // Runs a scan step on a pull request that git holds as GitHub does: HEAD merges it into main.
-// `commits` has the files of each commit, null for a file that it deletes. Gitleaks is replaced by
+// `commits` has the files of each commit, null for a file that it deletes. `conflict` names a file that
+// main adds too, so that the pull request ends in a merge that settles a conflict. Gitleaks is replaced by
 // a program that logs `log`, reads the commits with git log as Gitleaks does, and finds the word PLANTED.
-function scan(t, name, { commits = [{ 'a.txt': 'text\n' }], log = '1 commits scanned.' } = {}) {
+function scan(t, name, { commits = [{ 'a.txt': 'text\n' }], log = '1 commits scanned.', conflict } = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'scan-'))
   t.after(() => rmSync(folder, { recursive: true, force: true }))
   const [repository, temp] = ['repository', 'temp'].map(name => join(folder, name))
@@ -164,6 +165,14 @@ if git log -p -U0 $2 | LC_ALL=C grep -aq '^+.*PLANTED'; then echo 'planted: rule
   commit({ 'old.txt': 'old\n' })
   git('checkout', '-q', '-b', 'pull-request')
   commits.forEach(commit)
+  if (conflict) {
+    commit({ [conflict]: 'branch\n' })
+    git('checkout', '-q', 'main')
+    commit({ [conflict]: 'main\n' })
+    git('checkout', '-q', 'pull-request')
+    git('merge', '-q', '--no-commit', '-s', 'ours', 'main')
+    commit({ [conflict]: 'both\n' })
+  }
   git('checkout', '-q', '--detach', 'main')
   git('merge', '-q', '--no-ff', '-m', 'merge', 'pull-request')
   const { run } = secretsSteps().find(step => step.name === name)
@@ -195,6 +204,15 @@ test('security.yml: a pull request that only deletes a file is green', t => {
   const { status, output } = scan(t, theCommits, { commits: [{ 'old.txt': null }], log: '0 commits scanned.' })
   assert.equal(status, 0, output)
 })
+
+// The counts are those of Gitleaks 8.30.1. It reads the merge in both cases, but it loses the commit
+// of a diff when git's text about the conflict holds the word commit, and then does not count it.
+for (const [conflict, count] of [['a.txt', 3], ['commit.txt', 2]]) {
+  test(`security.yml: a pull request that settles a conflict in ${conflict} is green`, t => {
+    const { status, output } = scan(t, theCommits, { conflict, log: `${count} commits scanned.` })
+    assert.equal(status, 0, output)
+  })
+}
 
 for (const [kind, files] of Object.entries({
   'a text file': { 'a.txt': 'PLANTED\n' },

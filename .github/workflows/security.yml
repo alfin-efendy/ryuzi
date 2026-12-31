@@ -82,12 +82,18 @@ jobs:
       # --text shows files that git takes for binary, and --remerge-diff what a merge commit adds of
       # its own. git log leaves out both. Gitleaks drops what it cannot parse without a word, so git
       # counts the commits too: those with a changed line in a file that they do not delete.
+      # Gitleaks reads a merge without counting it when git's text about a conflict ("remerge ...")
+      # holds the word commit, in a file name for example. So git does not count such a merge either.
       - name: The commits of the pull request
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         run: |
           log="$RUNNER_TEMP/commits.log"
           expected=$(git log -p -U0 --text --remerge-diff --diff-filter=d --format=tformat:commit HEAD^1..HEAD^2 |
-            LC_ALL=C awk '/^commit$/ { open = 1 } /^@@ -/ && open { n++; open = 0 } END { print n + 0 }')
+            LC_ALL=C awk '
+              /^commit$/ { open = 1 }
+              /^remerge .*commit/ { open = 0 }
+              /^@@ -/ && open { n++; open = 0 }
+              END { print n + 0 }')
           "$RUNNER_TEMP/gitleaks" git --config .gitleaks.toml --ignore-gitleaks-allow --redact --no-banner --no-color \
             --log-opts '--text --remerge-diff HEAD^1..HEAD^2' \
             --report-format template --report-template tools/ci/gitleaks.tmpl --report-path - . 2>&1 | tee "$log"
