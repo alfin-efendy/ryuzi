@@ -2,7 +2,7 @@
 id: ci-security-pipeline/00
 type: epic
 title: "CI and security pipeline on GitHub Actions"
-status: approved
+status: in-progress
 approved: "2026-12-31 by alfin-efendy"
 approved_digest: "sha256:b2edf2041a1c17e9c5314d80c26197e63253993b9f11bc0fb1f646096d385022"
 spec: docs/specs/2026-12-31-ci-security-pipeline/spec.md

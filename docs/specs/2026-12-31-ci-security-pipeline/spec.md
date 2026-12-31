@@ -1,7 +1,7 @@
 ---
 title: "CI and security pipeline on GitHub Actions"
 spec_id: ci-security-pipeline
-status: approved
+status: in-progress
 size: standard
 created: 2026-12-31
 approved: "2026-12-31 by alfin-efendy"
