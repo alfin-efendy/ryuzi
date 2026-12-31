@@ -213,33 +213,78 @@ test('.jscpd.json counts copies in the product code as R26 says, and fails when 
 })
 
 // Runs a check step of lint with `program` replaced by one that notes its arguments, writes `log`
-// to stderr and ends with `exit`.
-function lintCheck(t, step, program, { log = '', exit = 0 } = {}) {
+// to stderr and ends with `exit`. `cargo` only notes its arguments, and fails when they hold `failing`.
+function lintCheck(t, step, program, { log = '', exit = 0, failing = 'nothing fails' } = {}) {
   const temp = mkdtempSync(join(tmpdir(), 'lint-'))
   t.after(() => rmSync(temp, { recursive: true, force: true }))
   const calls = join(temp, 'calls')
+  writeFileSync(calls, '')
   writeFileSync(join(temp, program),
-    '#!/bin/sh\necho "started $*" >> "$CALLS"\nprintf \'%s\\n\' "$LOG" >&2\nexit "$STATUS"\n', { mode: 0o755 })
+    `#!/bin/sh\necho "${program} $*" >> "$CALLS"\nprintf '%s\\n' "$LOG" >&2\nexit "$STATUS"\n`, { mode: 0o755 })
+  writeFileSync(join(temp, 'cargo'),
+    '#!/bin/sh\necho "cargo $*" >> "$CALLS"\ncase "$*" in *"$FAILING"*) exit 101 ;; esac\n', { mode: 0o755 })
   const { status } = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', lintStep(step)?.run ?? 'exit 127'],
-    { cwd: root, env: { ...process.env, RUNNER_TEMP: temp, CALLS: calls, LOG: log, STATUS: String(exit) } })
-  return { status, calls: existsSync(calls) ? readFileSync(calls, 'utf8').trim() : '' }
+    { cwd: root, env: { ...process.env, PATH: temp + delimiter + process.env.PATH, RUNNER_TEMP: temp, CALLS: calls,
+      LOG: log, STATUS: String(exit), FAILING: failing } })
+  return { status, calls: readFileSync(calls, 'utf8').split('\n').filter(Boolean).map(call => call.trim()) }
 }
 
 test('ci.yml: the copies are counted with the settings of .jscpd.json alone, and jscpd decides the step', t => {
-  assert.deepEqual(lintCheck(t, 'Copies', 'jscpd'), { status: 0, calls: 'started' })
+  assert.deepEqual(lintCheck(t, 'Copies', 'jscpd'), { status: 0, calls: ['jscpd'] })
   assert.equal(lintCheck(t, 'Copies', 'jscpd', { exit: 1 }).status, 1)
 })
 
-// Without arguments cargo-machete reads each Cargo.toml below the folder, the root's and those of tools/.
-test('ci.yml: the unused dependencies are searched from the root, and a finding fails the step', t => {
-  assert.deepEqual(lintCheck(t, 'Unused dependencies', 'cargo-machete'), { status: 0, calls: 'started' })
-  assert.equal(lintCheck(t, 'Unused dependencies', 'cargo-machete', { exit: 1 }).status, 1)
+const unused = (t, options) => lintCheck(t, 'Unused dependencies', 'cargo-machete', options)
+const locked = manifest => `cargo metadata --locked --all-features --format-version 1 --manifest-path ${manifest}`
+const manifests = ['Cargo.toml', ...packages.map(name => `tools/${name}/Cargo.toml`)]
+
+// Without a folder cargo-machete reads each Cargo.toml below the root, those of tools/ too. Only
+// with --with-metadata does it read more than [dependencies], and then it has cargo resolve each
+// package without --locked: a Cargo.lock that is behind its Cargo.toml would be written again.
+test('ci.yml: the unused dependencies of every table are searched, after cargo found each Cargo.lock up to date', t => {
+  assert.deepEqual(unused(t), { status: 0, calls: [...manifests.map(locked), 'cargo-machete --with-metadata'] })
+  assert.equal(unused(t, { exit: 1 }).status, 1)
 })
 
-// cargo-machete 0.10.1 exits 0 after a manifest that it cannot read, and only says so.
+for (const manifest of ['Cargo.toml', 'tools/spell-peer/Cargo.toml']) {
+  test(`ci.yml: cargo-machete does not start when cargo cannot take the Cargo.lock of ${manifest} as it is`, t => {
+    const { status, calls } = unused(t, { failing: `--manifest-path ${manifest}` })
+    assert.notEqual(status, 0)
+    assert.deepEqual(calls, manifests.slice(0, manifests.indexOf(manifest) + 1).map(locked))
+  })
+}
+
+// cargo-machete 0.10.1 exits 0 after a manifest or metadata that it cannot read, and only says so.
 test('ci.yml: the step of cargo-machete fails when it could not read a manifest and exits 0', t => {
-  const log = 'error when handling ./tools/docs-check/Cargo.toml: TOML parse error at line 1, column 9'
-  assert.equal(lintCheck(t, 'Unused dependencies', 'cargo-machete', { log }).status, 1)
+  const log = 'error when handling ./tools/docs-check/Cargo.toml: `cargo metadata` exited with an error'
+  assert.equal(unused(t, { log }).status, 1)
+})
+
+// The names under [workspace.dependencies] of `workspace` that none of the manifests in `members`
+// takes over. cargo-machete reads only the manifests of packages, so it does not see these.
+function untaken(workspace, members) {
+  const table = workspace.split(/^\[/m).find(part => part.startsWith('workspace.dependencies]'))?.replace(/.*/, '') ?? ''
+  const names = [...table.matchAll(/^([\w-]+)\s*[.=]/gm), ...workspace.matchAll(/^\[workspace\.dependencies\.([\w-]+)\]/gm)]
+  return names.map(([, name]) => name).filter(name => {
+    const takes = new RegExp(`^${name}(\\.workspace|\\s*=\\s*\\{[^}]*\\bworkspace)\\s*=\\s*true`, 'm')
+    return !members.some(member => takes.test(member))
+  })
+}
+
+test('a name under [workspace.dependencies] that no member takes over is found', () => {
+  const workspace = '[workspace]\nmembers = []\n\n[workspace.dependencies]\n# url = "1"\ndotted = "1"\n'
+    + 'inline = { version = "1" }\nleft = "1"\nown-version = "1"\n\n[workspace.dependencies.table]\nversion = "1"\n\n[profile.dev]\nopt-level = 1\n'
+  const members = [
+    '[dependencies]\ndotted.workspace = true\n# left.workspace = true\nown-version = "1"\n',
+    '[dev-dependencies]\ninline = { features = [\n  "a",\n], workspace = true }\n',
+  ]
+  assert.deepEqual(untaken(workspace, members), ['left', 'own-version', 'table'])
+})
+
+test('each name under [workspace.dependencies] is taken over by a member', () => {
+  const text = path => readFileSync(path, 'utf8')
+  const members = metadata().packages.map(({ manifest_path }) => text(manifest_path))
+  assert.deepEqual(untaken(text(join(root, 'Cargo.toml')), members), [])
 })
 
 test('ci.yml: lint runs the tests of the CI scripts, also after a warning', () => {

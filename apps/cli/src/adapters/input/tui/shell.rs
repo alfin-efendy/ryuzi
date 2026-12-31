@@ -3153,7 +3153,7 @@ impl Shell<'_> {
     /// Runs the composer until it exits.
     #[expect(
         clippy::cognitive_complexity,
-        reason = "Prepares the composer once and then runs the shell's loop, which draws, waits and carries out each effect until an exit."
+        reason = "Prepares the whole shell once, from its screen, status line and watched files to its settings, spelling, wheel and history, then runs its loop, which draws, waits and carries out each effect until an exit or a hand-off."
     )]
     pub(super) fn run(
         &mut self,

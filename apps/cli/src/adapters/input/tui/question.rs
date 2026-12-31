@@ -1529,7 +1529,7 @@ impl Dialog {
     /// fullscreen one, and the cells of each option in `options`.
     #[expect(
         clippy::cognitive_complexity,
-        reason = "Draws the review, preview or option page and notes the cells of each option as its rows are pushed."
+        reason = "Draws the review, preview or option page, notes the clickable cells of the review and option pages, and keeps the height of the pages before it."
     )]
     pub fn rows_in(
         &self,

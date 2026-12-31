@@ -184,13 +184,20 @@ jobs:
           echo "$SHA256  $release" | sha256sum -c -
           folder=${release##*/}
           tar -xzf "$release" -C "$RUNNER_TEMP" --strip-components=1 "${folder%.tar.gz}/cargo-machete"
-      # It reads each Cargo.toml below the root, those of tools/ too. It can leave one out, only
-      # log it and exit 0, so the step reads its log.
+      # It reads each Cargo.toml below the root, those of tools/ too. --with-metadata has it take
+      # the dependencies from `cargo metadata`, so that those of every table count, but it does not
+      # pass --locked: cargo would write again a Cargo.lock that is behind its Cargo.toml. So each
+      # one is read with --locked first. It can leave a manifest out, only log it and exit 0, so
+      # the step reads its log. The names under [workspace.dependencies] that no package takes over
+      # it does not see: the tests of the CI scripts find them.
       - name: Unused dependencies
         if: ${{ !cancelled() }}
         run: |
+          for manifest in Cargo.toml tools/*/Cargo.toml; do
+            cargo metadata --locked --all-features --format-version 1 --manifest-path "$manifest" > /dev/null
+          done
           log="$RUNNER_TEMP/machete.log"
-          "$RUNNER_TEMP/cargo-machete" 2>&1 | tee "$log"
+          "$RUNNER_TEMP/cargo-machete" --with-metadata 2>&1 | tee "$log"
           if grep -q 'error when handling' "$log"; then
             echo "cargo-machete did not read every manifest."
             exit 1

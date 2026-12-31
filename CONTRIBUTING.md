@@ -34,7 +34,7 @@ rustup installs the Rust version that `rust-toolchain.toml` names when you first
 | Lint | The same for the root as it ships, without the engine's feature `testing`, with the limit on cognitive complexity | `cargo clippy --locked -- -D warnings -D clippy::cognitive_complexity` |
 | Lint | The same for each package in `tools/` | `(for m in tools/*/Cargo.toml; do cargo clippy --locked --manifest-path "$m" -- -D warnings -D clippy::cognitive_complexity \|\| exit; done)` |
 | Lint | Duplicated code | `jscpd` |
-| Lint | Unused dependencies | `cargo-machete` |
+| Lint | Unused dependencies | `cargo-machete --with-metadata` |
 | Lint | The tests of the scripts in `tools/ci/` | `node --test tools/ci/test/*.test.mjs` |
 | Windows code | The same for the Windows code of the root | `cargo clippy --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings` |
 | Windows code | The same for the Windows code of each package in `tools/` | `(for m in tools/*/Cargo.toml; do cargo clippy --all-targets --locked --target x86_64-pc-windows-gnu --manifest-path "$m" -- -D warnings \|\| exit; done)` |
@@ -59,11 +59,13 @@ The scripts in `tools/ci/` decide which jobs run and whether the gate is green. 
 
 ### Copies, unused dependencies and complex functions
 
-CI runs jscpd 5.4.4 and cargo-machete 0.10.1, which their releases on GitHub offer for each system. Run both from the root, without arguments. A run of CI goes on after a finding of one of these checks or of Clippy, so that it names the faults of all three.
+CI runs jscpd 5.4.4 and cargo-machete 0.10.1, which their releases on GitHub offer for each system. Run `jscpd` and `cargo-machete --with-metadata` from the root. A run of CI goes on after a finding of one of these checks or of Clippy, so that it names the faults of all three.
 
 **Copies.** At most 1% of the lines of the Rust code under `apps/`, `crates/` and `tools/` may be copies of one another. `.jscpd.json` says what counts: a copy has at least 5 lines and 70 tokens, comments do not count, and `tests/` folders, `tests.rs` and `*_tests.rs` are left out. A test module inside a product file counts. Above 1% jscpd names both places of every copy, the older ones too, so look for those that your branch brought and move what they share into one place. A copy that is right as it is, for example two Providers' requests that only look alike today, is left out with `// jscpd:ignore-start` and `// jscpd:ignore-end` around each of its places, with the reason in a comment beside the first line.
 
-**Unused dependencies.** cargo-machete reads each `Cargo.toml`, those in `tools/` too, and looks for each dependency's name in the sources of its package. Remove a dependency that it names. One that is used all the same, such as one that only a build script or a macro's output names, is listed in its package's `Cargo.toml` with the reason beside it:
+**Unused dependencies.** `cargo-machete --with-metadata` reads each `Cargo.toml` below the root, those in `tools/` too, and checks what each package names under `[dependencies]`, `[dev-dependencies]`, `[build-dependencies]` and their `[target.….]` forms. It takes the name that the code uses from `cargo metadata`, so a renamed dependency (`package = …`) and a library named differently from its crate are found. It looks for that name, as a path (`name::`) or in `use` or `extern crate`, in the Rust files of the package's targets (`src/`, `tests/`, `benches/` and `examples/`), all of them together: a normal dependency that only a test uses is not reported, and `build.rs` is not read. It runs `cargo metadata` without `--locked`, which writes a `Cargo.lock` that is behind its `Cargo.toml` again, so CI first runs `cargo metadata --locked` for the root and each package under `tools/` and fails if one of them cannot. A name under `[workspace.dependencies]` that no member takes over, written `name.workspace = true` or `name = { workspace = true, … }`, fails the tests of the CI scripts, because cargo-machete does not see it.
+
+Remove a dependency that it names. One that is used all the same, such as one that only `build.rs` or a macro's output names, is listed in its package's `Cargo.toml` with the reason beside it:
 
 ```toml
 [package.metadata.cargo-machete]
@@ -71,7 +73,7 @@ CI runs jscpd 5.4.4 and cargo-machete 0.10.1, which their releases on GitHub off
 ignored = ["name"]
 ```
 
-The check also fails when cargo-machete logs `error when handling` for a manifest that it could not read.
+The check also fails when cargo-machete logs `error when handling` for a manifest, or the metadata of a package, that it could not read.
 
 **Cognitive complexity.** Clippy's `cognitive_complexity` may be at most 25 (`clippy.toml`) for a function of the product code, as counted for Linux and for the Windows target. Only the commands without `--all-targets` switch it on, so tests are not held to it. Split a function that is above it. A new mark is acceptable only when splitting would harm, for example one `match` with a short arm for each kind of thing, or steps in a fixed order that share much state, and the reviewer decides whether the reason is good enough:
 
