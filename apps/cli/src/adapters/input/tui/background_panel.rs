@@ -258,6 +258,10 @@ impl Panel {
         self.lines = lines;
     }
 
+    #[expect(
+        clippy::cognitive_complexity,
+        reason = "Draws the panel's list and its detail of an agent, a call or a shell, each with its rows in the order the screen shows them."
+    )]
     pub fn rows(&self, width: usize) -> Vec<String> {
         let mut rows = vec!["─".repeat(width)];
         if !self.detail && self.len() == 0 {

@@ -797,6 +797,10 @@ fn text_part(text: &str) -> Value {
     json!({"text": text})
 }
 
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "Builds the request body in the order of the wire: system text, turns and their repair, tools and identifiers."
+)]
 fn build_body(request: &Request, follow_up: Option<&str>, project: &str, seed: &str) -> String {
     let context = &request.context;
     let mut system_parts: Vec<Value> = vec![text_part(DEFAULT_SYSTEM)];

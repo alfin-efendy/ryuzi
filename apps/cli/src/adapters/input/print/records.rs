@@ -1041,6 +1041,10 @@ impl Records {
     /// it ran or did not. Keep MCP text blocks intact even on a text-only Provider path
     /// (fixtures/print/stream-json-thinking-and-tool.json, variant tool-then-text;
     /// interrupt-during-tool-call.json).
+    #[expect(
+        clippy::cognitive_complexity,
+        reason = "The record's members depend on the report, the hook, MCP and whether a sub-agent made the call, and their order is part of stream-json."
+    )]
     fn tool_result(
         &self,
         call: &ToolUse,

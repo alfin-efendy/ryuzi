@@ -439,6 +439,10 @@ fn tracks(segments: &mut [Segment], members: &[usize], items: &[Item]) -> Option
 /// than [`MAX_SEGMENTS`] segments or tracks that cannot be ordered; [`Refusal::TooWide`] when a
 /// vertical layout, its channels included, is wider than `budget` across its ranks, or a
 /// horizontal one gets wider along them before its last gap.
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "The numbered steps of the comparator's flow layout, from ranks to return channels, all work on the ranks and items built here."
+)]
 pub(super) fn layout(chart: &Chart, spacing: Spacing, budget: usize) -> Result<Layout, Refusal> {
     let vertical = matches!(chart.direction, Direction::Down | Direction::Up);
     let count = chart.nodes.len();

@@ -119,6 +119,10 @@ pub(super) struct Picker<'a> {
     pub(super) query: Option<&'a str>,
 }
 
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "The picker's own loop: its search, rename and preview state lasts from one key to the next and changes what is drawn."
+)]
 pub(super) fn choose_masked(
     console: &mut Console,
     picker: Picker,

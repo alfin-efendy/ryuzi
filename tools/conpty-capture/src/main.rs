@@ -712,6 +712,10 @@ impl Runner {
         }
     }
 
+    #[expect(
+        clippy::cognitive_complexity,
+        reason = "One arm for each action a capture step can name, then the settling, snapshot and timing that they all share."
+    )]
     fn step(&mut self, step: &Value) -> Result<Value> {
         let label = str_field(step, "label").unwrap_or("").to_string();
         let mut outcome = Map::new();

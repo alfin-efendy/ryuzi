@@ -39,6 +39,10 @@ pub(super) fn decode_records(
 }
 
 /// Follow a chosen prompt's parent even across a summary (rewind-edges-120x40.json).
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "One pass over a journal that has to keep its chain, permission mode, recipient and context anchor together."
+)]
 pub(super) fn decode_through(
     bytes: &[u8],
     through: Option<&str>,

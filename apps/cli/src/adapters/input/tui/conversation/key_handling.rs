@@ -4,6 +4,10 @@ use super::*;
 impl Conversation {
     /// Whether the conversation takes a key before the composer: every key while a panel is open
     /// or the detailed transcript is shown, and Ctrl+O, which toggles that transcript.
+    #[expect(
+        clippy::cognitive_complexity,
+        reason = "Gives each open panel and view its say on a key before the composer does, with an arm for each panel."
+    )]
     pub fn key(
         &mut self,
         key: Key,
