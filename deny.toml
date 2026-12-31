@@ -1,0 +1,45 @@
+# What a dependency of Ryuzi may be. cargo-deny checks each of the seven manifests against this
+# file, in the job "Dependencies" of .github/workflows/security.yml.
+
+[graph]
+# Also the dependencies that only a feature brings in: the lock files hold them.
+all-features = true
+
+[advisories]
+yanked = "deny"
+# Dependencies of dependencies too. The job only warns of these two, with `-W`.
+unmaintained = "all"
+unsound = "all"
+# An accepted advisory, for one that has no fixed version. Give its id, the reason, and the date on
+# which somebody should look at it again:
+#   { id = "RUSTSEC-0000-0000", reason = "No fixed version. Look again on 2027-01-01." },
+ignore = []
+
+[licenses]
+# A crate with a choice of licences passes when one of them is here.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+    "0BSD",
+]
+# No manifest needs all of them.
+unused-allowed-license = "allow"
+# Ryuzi's own crates have no licence yet. Each says `publish = false`.
+private = { ignore = true }
+
+[bans]
+multiple-versions = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

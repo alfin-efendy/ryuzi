@@ -19,7 +19,14 @@ const ci = {
   'linux-suite': code,
 }
 
+// What the dependency check reads, and the workflow that runs it, at any depth.
+const dependencyFile = /(^|\/)(Cargo\.toml|Cargo\.lock|deny\.toml|security\.yml)$/
+
 const security = {
+  // A Saturday run and a run started by hand check too, so that an advisory published later is
+  // found without turning an unrelated pull request red.
+  dependencies: ({ event, changedPaths }) => !['pull_request', 'push'].includes(event)
+    || changedPaths === null || changedPaths.some(path => dependencyFile.test(path)),
   secrets: () => true,
 }
 
