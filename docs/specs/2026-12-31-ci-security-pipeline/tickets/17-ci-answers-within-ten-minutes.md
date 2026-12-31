@@ -38,7 +38,7 @@ Produces (exact, because 18 builds on it):
 ## Acceptance criteria
 
 - [ ] AC1 The Linux suite consists of several jobs. Each test program of the root's default lane runs in exactly one of them, and so does each of the five tools' tests. Verify: a test in `tools/ci/test/` that compares what the jobs select with the programs that `cargo metadata` names, the job for the rest included. It fails when a program runs in no job or in two.
-- [ ] AC2 Given a new file `apps/cli/tests/new_program.rs` that no job names, its tests run in one of the jobs. Verify: the command of that job with such a file.
+- [ ] AC2 Given a new file `new_program.rs` in `apps/cli/tests` that no job names, its tests run in one of the jobs. Verify: the command of that job with such a file.
 - [ ] AC3 The jobs together run as many tests as `./tools/test/test.sh --no-fail-fast` and ignore the same ones. Verify: the counts of both in an Ubuntu 26.04 container.
 - [ ] AC4 The commands of each job take at most 9 minutes in a container with 2 processors and 8 GB of memory on the team's server. This includes compiling, with the dependencies built before. Three runs of each job in a row pass. Verify: the times and results of these runs.
 - [ ] AC5 "CI Gate" is red when any job of the Linux suite failed or was cancelled. It is also red when one was skipped and `classify` did not say `false` for it. Verify: tests of the classify and gate scripts, and the test that reads the workflow files.
