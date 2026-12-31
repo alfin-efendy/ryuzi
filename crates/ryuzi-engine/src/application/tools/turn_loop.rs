@@ -1612,6 +1612,7 @@ mod tests {
 
     /// Runs a Turn whose one reply holds `command` as a Bash call answered with choice 2, and
     /// returns the request after the call's result.
+    #[cfg(windows)]
     fn granted(actions: &mut Actions<&mut Memory>, command: &str) -> Vec<Message> {
         let shared = actions.judgement();
         let bash = call(

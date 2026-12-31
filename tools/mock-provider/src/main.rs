@@ -667,6 +667,9 @@ fn stream_reply(
     (200, written, done)
 }
 
+/// An API error to answer with: its status, response headers and error code.
+type ApiError = (u16, Vec<(String, String)>, Option<String>);
+
 /// How a queued script's directives answer: after the file `gate` exists, `delay` ms after the
 /// request arrived, with the API error `status` in place of the stream: its status, response
 /// headers and error code.
@@ -674,7 +677,7 @@ fn stream_reply(
 struct Answer {
     gate: Option<String>,
     delay: Option<u64>,
-    status: Option<(u16, Vec<(String, String)>, Option<String>)>,
+    status: Option<ApiError>,
 }
 
 /// The ID of the last sub-agent a ListAgents result of the request `body` lists by its ID: a row

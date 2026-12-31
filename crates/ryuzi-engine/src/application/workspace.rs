@@ -119,6 +119,7 @@ mod tests {
     use crate::domain::workspace::SettingsError;
 
     /// The trust roots of a machine with one repository at `D:\o\repo`.
+    #[cfg(windows)]
     fn roots(folder: &Path) -> TrustRoot {
         let repo = Path::new(r"D:\o\repo");
         match folder.starts_with(repo) {
@@ -127,10 +128,12 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
     fn records(list: &'static [&'static str]) -> impl Fn(&Path) -> bool {
         move |folder| list.iter().any(|record| Path::new(record) == folder)
     }
 
+    #[cfg(windows)]
     fn owners(list: &[&str]) -> Vec<PathBuf> {
         list.iter().map(PathBuf::from).collect()
     }

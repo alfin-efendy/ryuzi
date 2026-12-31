@@ -32,12 +32,13 @@ mod permission_check;
 use permission_check::{
     denial_text, read_aliases, Applying, EditText, BASH_CONTROL_ERROR, CURRENT, NO_CELLS,
 };
-#[cfg(test)]
+#[cfg(all(test, windows))]
 use permission_check::{
-    many_matches, CHANGED_SINCE_READ, DANGEROUS_REMOVAL, DANGEROUS_REMOVAL_PROSE, MODIFIED,
-    NOT_A_NOTEBOOK_PATH, NO_CHANGE, STALE,
+    many_matches, CHANGED_SINCE_READ, MODIFIED, NOT_A_NOTEBOOK_PATH, NO_CHANGE, STALE,
 };
 pub use permission_check::{refusal, unanswered_text, MISSING_FILE, NOT_READ, UNCLEAR_ARITHMETIC};
+#[cfg(test)]
+use permission_check::{DANGEROUS_REMOVAL, DANGEROUS_REMOVAL_PROSE};
 pub mod plan;
 pub use plan::PlanEntry;
 pub mod question;
@@ -302,7 +303,9 @@ mod tests {
         )
     }
     use crate::domain::action::Outcome;
-    use crate::domain::permission::{Launch, SourceSettings};
+    use crate::domain::permission::Launch;
+    #[cfg(windows)]
+    use crate::domain::permission::SourceSettings;
     use crate::domain::turn::{Timeline, Usage};
     use std::collections::HashMap;
     use std::time::Instant;
@@ -8443,6 +8446,7 @@ mod tests {
     }
 
     /// `own` and the three folders above it, up to `projects`.
+    #[cfg(windows)]
     fn own_levels(own: &Path) -> Vec<PathBuf> {
         own.ancestors().take(4).map(Path::to_path_buf).collect()
     }

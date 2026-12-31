@@ -13,8 +13,10 @@ use ratatui::backend::TestBackend;
 use ratatui::Terminal;
 
 use self::session_setup::{shell_actions, shell_permissions, shell_policy};
+#[cfg(windows)]
+use super::building::unsaved;
 use super::building::{
-    confirm_bypass, launched, requested_folders, save_rule, unsaved, SettingsFiles, WorkspaceFiles,
+    confirm_bypass, launched, requested_folders, save_rule, SettingsFiles, WorkspaceFiles,
 };
 use super::composer::{Paths, Resume};
 use super::conversation::{Conversation, Pin, Save, SaveRule};
@@ -8937,6 +8939,7 @@ pub(super) fn recorded_permission(boot: &mut Boot) -> (Shell<'_>, ToolRecord) {
 }
 
 /// The review of a Workflow call, whose choices are Yes, View raw script and No.
+#[cfg(windows)]
 pub(super) fn workflow_review(boot: &mut Boot) -> (Shell<'_>, ToolRecord) {
     let script = "export const meta = {\n  name: 'one',\n  description: 'Ask one agent',\n  \
                   phases: [{ title: 'Ask' }],\n}\nphase('Ask')\nreturn await agent('Hi')\n";
@@ -8960,6 +8963,7 @@ pub(super) fn agent_permission(boot: &mut Boot) -> (Shell<'_>, ToolRecord) {
 }
 
 /// The question of a sub-agent that is to go to another Provider, which is returned too.
+#[cfg(windows)]
 pub(super) fn agent_elsewhere(boot: &mut Boot) -> (Shell<'_>, Arc<Recording>) {
     subagent_recordings::elsewhere::undrawn(boot)
 }
@@ -9128,11 +9132,13 @@ fn planning_with<'a>(boot: &'a mut Boot, plan: &str, policy: Policy) -> Shell<'a
 }
 
 /// The question whether to switch the Model of a conversation that the Provider has cached.
+#[cfg(windows)]
 pub(super) fn model_switch(boot: &mut Boot) -> Shell<'_> {
     dialog_clicks::switching(boot).0
 }
 
 /// The choices of /rewind for the last of two prompts, before a frame showed them.
+#[cfg(windows)]
 pub(super) fn rewind_choices<'a>(boot: &'a mut Boot, scratch: &Scratch) -> Shell<'a> {
     dialog_clicks::rewinding(boot, scratch, 1)
 }
@@ -11732,6 +11738,7 @@ fn read_places() -> Places {
 /// The outside notes of fixtures/authorization/read-outside-prompt-120x40.json.
 const OUTSIDE: &str = fixture_path!("outside", "notes.txt");
 
+#[cfg(windows)]
 fn outside_files() -> Vec<(PathBuf, Vec<u8>)> {
     vec![(
         PathBuf::from(OUTSIDE),
@@ -11744,6 +11751,7 @@ fn outside_files() -> Vec<(PathBuf, Vec<u8>)> {
 /// settings/webfetch-read-ask-prompt-120x40.json): no description row and no row between the
 /// question and the choices. The hint leaves out ' · Tab to amend', which waits for the amend
 /// input.
+#[cfg(windows)]
 fn read_prompt(path: &str, choices: &[&str], focus: usize) -> Vec<String> {
     let marker = |index| if index == focus { '❯' } else { ' ' };
     let choices: Vec<String> = choices
@@ -11755,6 +11763,7 @@ fn read_prompt(path: &str, choices: &[&str], focus: usize) -> Vec<String> {
 }
 
 /// The outside Read's three choices: choice 2 names the file's folder in POSIX form.
+#[cfg(windows)]
 const OUTSIDE_CHOICES: [&str; 3] = [
     "Yes",
     "Yes, allow reading from /d/p/outside during this session",
@@ -12085,6 +12094,7 @@ fn a_choice_wider_than_the_row_wraps_its_words_six_cells_in() {
 /// The Read prompt's rows from its rule to its hint for `path`, its choices drawn as `choices`,
 /// with the blank rows around the dashed rules when `margins`
 /// (settings/webfetch-read-ask-prompt-120x40.json, readOutsidePrompt.rootLength).
+#[cfg(windows)]
 fn read_prompt_rows(path: &str, choices: &[String], margins: bool) -> Vec<String> {
     let mut rows = vec!["─".repeat(WIDTH), " Read file".to_owned()];
     rows.extend(margins.then(String::new));
@@ -12106,6 +12116,7 @@ fn read_prompt_rows(path: &str, choices: &[String], margins: bool) -> Vec<String
 }
 
 /// A probe root of `length` characters, as the fixtures' {home}, and its POSIX form.
+#[cfg(windows)]
 fn root_of(length: usize) -> (String, String) {
     let name = "p".repeat(length - 3);
     (format!(r"D:\{name}"), format!("/d/{name}"))
@@ -12243,6 +12254,7 @@ fn the_ask_rule_read_prompt_leaves_out_its_blank_rows_for_a_long_path() {
 }
 
 /// A Read call with `input`: its file_path and any of offset, limit and pages.
+#[cfg(windows)]
 fn read_call_with(id: &str, input: serde_json::Value) -> Content {
     let serde_json::Value::Object(input) = input else {
         unreachable!()
@@ -12269,6 +12281,7 @@ fn tool_call(id: &str, name: &str, input: serde_json::Value) -> Content {
 /// The Read prompt's rows from its rule to its hint on a screen `width` columns wide: the call's
 /// rows `call` between the dashed rules, the choices as drawn, and the blank rows around the call
 /// when `margins`. Yes has focus, so the hint offers ' · Tab to amend' (amend.json).
+#[cfg(windows)]
 fn read_prompt_layout(
     width: usize,
     call: &[String],
@@ -12326,6 +12339,7 @@ fn edit_files() -> Vec<(PathBuf, Vec<u8>)> {
 
 /// A shell with the files of [`edit_files`], in the default mode, in the workspace D:\p\ws in
 /// the home directory D:\p, as the fixtures' run directory holds their workspace.
+#[cfg(windows)]
 fn edit_shell(boot: &mut Boot, turns: Vec<Vec<Content>>) -> (Shell<'_>, ToolRecord) {
     tool_shell_in(
         boot,
@@ -12339,6 +12353,7 @@ fn edit_shell(boot: &mut Boot, turns: Vec<Vec<Content>>) -> (Shell<'_>, ToolReco
 
 /// Choice 2 of a file prompt (fixtures/authorization/write-over-and-edit-failures-120x40.json
 /// and edit-write-remaining-120x40.json).
+#[cfg(windows)]
 const ACCEPT_EDITS: &str = "Yes, and switch to accept edits (auto-approve file edits and common \
                             file commands) for this session";
 
@@ -12348,6 +12363,7 @@ const ACCEPT_EDITS: &str = "Yes, and switch to accept edits (auto-approve file e
 /// a blank row, the question and the choices, each further row of a choice six cells in, with
 /// `focus` on a choice from 0. Choice 2 shows its Shift+Tab shortcut. The
 /// hint offers ' · Tab to amend' while Yes or No has focus (amend.json).
+#[cfg(windows)]
 fn file_prompt(
     title: &str,
     file: &str,
@@ -14269,6 +14285,7 @@ fn a_prompt_the_journal_cannot_record_is_not_sent() {
 }
 
 /// The Overwrite prompt of existing.txt: its preview a line diff against the file on disk.
+#[cfg(windows)]
 fn overwrite_prompt() -> Vec<String> {
     file_prompt(
         "Overwrite file",
@@ -14282,6 +14299,7 @@ fn overwrite_prompt() -> Vec<String> {
 
 /// The rows a rejected Write of existing.txt leaves: its call, the rejection and the content it
 /// would have written, numbered.
+#[cfg(windows)]
 const REJECTED_WRITE: [&str; 3] = [
     "● Write(existing.txt)",
     "  ⎿ \u{a0}Rejected write to existing.txt",
@@ -14821,12 +14839,14 @@ fn yes_on_an_overwrite_of_an_unread_file_writes_it() {
 }
 
 /// Lines `first` to `last` of a long file, '{prefix} {n}' each, LF line ends.
+#[cfg(windows)]
 fn numbered_lines(prefix: &str, first: usize, last: usize) -> String {
     (first..=last).map(|n| format!("{prefix} {n}\n")).collect()
 }
 
 /// The long files of evidence a703ae8a-1015-41a4-8a0f-2d7f964fc76e, beside [`edit_files`]:
 /// edit.txt and over.txt of 60 lines each.
+#[cfg(windows)]
 fn long_shell(boot: &mut Boot, turns: Vec<Vec<Content>>) -> (Shell<'_>, ToolRecord) {
     let mut files = edit_files();
     for (name, prefix) in [("edit.txt", "edit line"), ("over.txt", "old line")] {
@@ -14837,6 +14857,7 @@ fn long_shell(boot: &mut Boot, turns: Vec<Vec<Content>>) -> (Shell<'_>, ToolReco
 }
 
 /// The Edit of edit.txt that replaces its lines 5 to 44 'edit line {n}' with 'edited line {n}'.
+#[cfg(windows)]
 fn long_edit(id: &str) -> Content {
     let block = |prefix: &str| {
         (5..=44)
@@ -14859,6 +14880,7 @@ fn long_edit(id: &str) -> Content {
 /// a703ae8a-1015-41a4-8a0f-2d7f964fc76e, cases long-yes and long-no). The new Write's
 /// choice 2 includes '(shift+tab)' (fixtures/authorization/turn-keys-120x40.json,
 /// s-bash-during). Yes has focus, so the hint offers ' · Tab to amend' (amend.json).
+#[cfg(windows)]
 fn long_prompt(preview: Vec<String>, question: &str, more: usize) -> Vec<String> {
     let mut rows = preview;
     rows.extend([
@@ -14875,6 +14897,7 @@ fn long_prompt(preview: Vec<String>, question: &str, more: usize) -> Vec<String>
 }
 
 /// The rows of the transcript entry that starts with `row`.
+#[cfg(windows)]
 fn entry_rows(shell: &Shell, row: &str) -> Vec<String> {
     shell
         .transcript
@@ -14892,6 +14915,7 @@ fn entry_rows(shell: &Shell, row: &str) -> Vec<String> {
 
 /// The rows of the Edit of [`long_edit`] under its row: three lines of context, the 40 removed
 /// lines, the 40 added ones and three more lines of context, five cells in.
+#[cfg(windows)]
 fn long_edit_rows() -> Vec<String> {
     let mut rows: Vec<String> = (2..=4)
         .map(|n| format!("     {n:>3}  edit line {n}"))
@@ -14903,6 +14927,7 @@ fn long_edit_rows() -> Vec<String> {
 }
 
 /// The rows of a 60-line Write under its row: the first ten lines and '… +50 lines'.
+#[cfg(windows)]
 fn long_write_rows() -> Vec<String> {
     let mut rows: Vec<String> = (1..=10)
         .map(|n| format!("     {n:>3} create line {n}"))
@@ -15050,6 +15075,7 @@ fn a_rejected_long_write_draws_its_first_ten_lines_and_an_edit_every_row() {
 
 /// The Edit prompt of the replace_all call of multi.txt: every replaced line in the preview, the
 /// removed ones first.
+#[cfg(windows)]
 fn multi_prompt() -> Vec<String> {
     file_prompt(
         "Edit file",
@@ -16067,11 +16093,13 @@ const CONTROLS: &str =
 
 /// Whether a row of the recording's lines is one of `ctl.txt`'s, or one a permission prompt
 /// breaks off.
+#[cfg(windows)]
 fn control_row(row: &str) -> bool {
     row.contains(" k0") || row.contains(" k1") || row.contains("[line break]")
 }
 
 /// The recording's rows of `ctl.txt`'s lines in `case` at `step`.
+#[cfg(windows)]
 fn recorded_controls(case: &str, step: &str) -> Vec<String> {
     let fixture: serde_json::Value = serde_json::from_str(CONTROLS).unwrap();
     let steps = fixture["cases"][case]["steps"].as_array().unwrap();
@@ -16091,6 +16119,7 @@ fn recorded_controls(case: &str, step: &str) -> Vec<String> {
 
 /// Asserts that `drawn` holds the recording's rows of `case` at `step` one after the other, and
 /// no control character or direction mark in any row, past the styles the shell adds itself.
+#[cfg(windows)]
 fn assert_controls_drawn(drawn: &[String], case: &str, step: &str) {
     let style = regex::Regex::new(r"\x1b\[[0-9;]*m").unwrap();
     let drawn: Vec<String> = (drawn.iter())

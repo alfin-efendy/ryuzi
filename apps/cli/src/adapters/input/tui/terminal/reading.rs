@@ -100,7 +100,7 @@ pub(super) struct Arrival {
 
 impl Arrival {
     /// Input that woke the reader at `woke`.
-    #[cfg(test)]
+    #[cfg(all(test, windows))]
     pub(super) fn at(woke: Instant) -> Self {
         Self {
             from: woke,
@@ -781,7 +781,7 @@ impl Console {
     }
 
     /// Draws the first frame of a prompt.
-    #[cfg(test)]
+    #[cfg(all(test, windows))]
     pub fn draw_prompt(&mut self, draw: impl FnOnce() -> io::Result<()>) -> io::Result<bool> {
         self.redraw_prompt(true, draw)
     }
