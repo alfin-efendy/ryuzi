@@ -916,9 +916,9 @@ mod tests {
     /// and answers that listing when Ryuzi has answered a ping sent after them, so after reading
     /// them all; `silent` never answers a listing after the first; `closing` ends, closing its
     /// output, when the second call arrives. `unanswering` never answers a call. `broken` is as
-    /// `deaf` closes its input before it answers the first call, and waits to be ended.
     /// `closing`, and once started again it tells so in the file `again` and ends without an
-    /// answer when the file `go` is there.
+    /// answer when the file `go` is there. `deaf` closes its input before it answers the first
+    /// call, and waits to be ended.
     fn list_changed_peer(mode: &str) {
         if mode == "broken" && Path::new("requests").exists() {
             let mut options = fs::OpenOptions::new();

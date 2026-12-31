@@ -439,7 +439,7 @@ test('ci.yml: a test program that no job names runs in exactly one job of the Li
 
 test('ci.yml: on a push the Linux suite compiles each test program in one job and runs none', t => {
   const calls = parts().flatMap(part => stepsRunBy(t, part, 'push').flatMap(step => step.calls))
-  assert.deepEqual(calls.filter(call => !call.startsWith('test --locked --no-fail-fast --no-run ')), [])
+  assert.deepEqual(calls.filter(call => !/^test --locked --no-fail-fast (.* )?--no-run( |$)/.test(call)), [])
   // Cargo cannot compile the doc tests without running them.
   assert.deepEqual(notOnce(counted(t, 'push')), [['ryuzi-engine doc ryuzi_engine', 0]])
 })
@@ -452,6 +452,32 @@ test('ci.yml: a failing command makes its step of the Linux suite fail and keeps
       assert.deepEqual(failing.map(step => step.calls), passing.map(step => step.calls), part)
       assert.deepEqual(failing.map(step => step.status === 0), passing.map(() => false), part)
     }
+  }
+})
+
+test('ci.yml: one failing command alone makes its step of the Linux suite fail', t => {
+  for (const event of ['pull_request', 'push']) {
+    for (const part of parts()) {
+      const passing = stepsRunBy(t, part, event)
+      for (const call of passing.flatMap(step => step.calls)) {
+        const statuses = stepsRunBy(t, part, event, { failing: call }).map(step => step.status === 0)
+        assert.deepEqual(statuses, passing.map(step => !step.calls.includes(call)), `${part}: ${call}`)
+      }
+    }
+  }
+})
+
+test('linux-suite.mjs gives cargo the arguments after what the part selects, those after -- too', t => {
+  const home = mkdtempSync(join(tmpdir(), 'home-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const file = join(home, 'metadata.json')
+  writeFileSync(file, JSON.stringify(metadata()))
+  const env = { HOME: home, RYUZI_TEST_ROOT: join(home, 'root'), TEMP: join(home, 'root/tmp'), METADATA: file }
+  for (const part of parts()) {
+    const run = args => runWithCargo(t, `node tools/ci/linux-suite.mjs ${part}${args}`, 'nothing fails', env)
+    const [alone, given] = [run(''), run(' -- --nocapture')]
+    assert.equal(given.status, 0, part)
+    assert.deepEqual(given.calls, alone.calls.map(call => `${call} -- --nocapture`), part)
   }
 })
 

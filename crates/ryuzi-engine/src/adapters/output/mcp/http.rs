@@ -307,6 +307,18 @@ struct Retries {
     /// Held while a failed attempt is logged and told, so that whoever saw it in the log and
     /// then waits, waits for the next one.
     telling: std::sync::Arc<std::sync::Mutex<()>>,
+    #[cfg(test)]
+    step: Option<Step>,
+}
+
+/// Told where an attempt and a wait are, so that a test can hold them there.
+#[cfg(test)]
+type Step = Arc<dyn Fn(&'static str) + Send + Sync>;
+
+#[cfg(test)]
+thread_local! {
+    /// Taken by the next [`Retries`] that this thread starts.
+    static STEP: std::cell::RefCell<Option<Step>> = const { std::cell::RefCell::new(None) };
 }
 
 impl Drop for Retries {
@@ -326,6 +338,10 @@ impl Retries {
         let (send, finished) = std::sync::mpsc::channel();
         let telling = std::sync::Arc::new(std::sync::Mutex::new(()));
         let told = telling.clone();
+        #[cfg(test)]
+        let step = STEP.take();
+        #[cfg(test)]
+        let worker_step = step.clone();
         let _ = thread::Builder::new().spawn(move || {
             for (index, delay) in [500, 1500, 4000].into_iter().enumerate() {
                 let until = Instant::now() + Duration::from_millis(delay);
@@ -350,6 +366,10 @@ impl Retries {
                     &name,
                     &Error::Failed(format!("Retry attempt {} failed", index + 1)),
                 );
+                #[cfg(test)]
+                if let Some(step) = &worker_step {
+                    step("logged");
+                }
                 if send.send(()).is_err() {
                     break;
                 }
@@ -359,13 +379,23 @@ impl Retries {
             cancel,
             finished,
             telling,
+            #[cfg(test)]
+            step,
         }
     }
 
     fn wait(&self, cancel: &Cancel) {
         {
+            #[cfg(test)]
+            if let (Some(step), Err(_)) = (&self.step, self.telling.try_lock()) {
+                step("held back");
+            }
             let _told = self.telling.lock().unwrap_or_else(|e| e.into_inner());
             while self.finished.try_recv().is_ok() {}
+        }
+        #[cfg(test)]
+        if let Some(step) = &self.step {
+            step("looks for the next");
         }
         while !cancel.is_cancelled() {
             match self.finished.recv_timeout(Duration::from_millis(50)) {
@@ -2664,6 +2694,41 @@ mod tests {
             ),
             _ => return None,
         })
+    }
+
+    /// A call that starts once the log line of an attempt is there waits for the next attempt,
+    /// also while that attempt has not been told yet.
+    #[test]
+    fn a_wait_begun_after_the_line_of_an_attempt_waits_for_the_next_one() {
+        let (at, steps) = mpsc::channel();
+        let (go_on, held) = mpsc::channel::<()>();
+        let held = Mutex::new(held);
+        let step: Step = Arc::new(move |step| {
+            let _ = at.send(step);
+            if step == "logged" {
+                // Held here until the test lets go of `go_on`, for every attempt.
+                let _ = lock(&held).recv_timeout(Duration::from_secs(20));
+            }
+        });
+        STEP.set(Some(step));
+        let attempts = Arc::new(AtomicU64::new(0));
+        let made = attempts.clone();
+        let retries = Retries::start("peer".into(), false, move |_| {
+            made.fetch_add(1, Ordering::SeqCst);
+            true
+        });
+        let next = || steps.recv_timeout(Duration::from_secs(20)).unwrap();
+        assert_eq!(next(), "logged");
+        let after = attempts.clone();
+        let waiter = thread::spawn(move || {
+            retries.wait(&Cancel::default());
+            after.load(Ordering::SeqCst)
+        });
+        // The wait is either held back until the attempt is told, or it has already passed
+        // over all that was told and would take this attempt for the next one.
+        next();
+        drop(go_on);
+        assert_eq!(waiter.join().unwrap(), 2);
     }
 
     fn wait(mut condition: impl FnMut() -> bool) {

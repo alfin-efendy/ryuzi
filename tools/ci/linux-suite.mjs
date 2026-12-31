@@ -35,7 +35,7 @@ const runs = part === 'rest' ? rest() : [named[part]]
 let failed = false
 for (const selection of runs) {
   const script = join(import.meta.dirname, '../test/test.sh')
-  const { status } = spawnSync('bash', [script, '--no-fail-fast', ...flags, ...selection], { stdio: 'inherit' })
+  const { status } = spawnSync('bash', [script, '--no-fail-fast', ...selection, ...flags], { stdio: 'inherit' })
   if (status !== 0) failed = true
 }
 process.exitCode = failed ? 1 : 0
