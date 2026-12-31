@@ -304,6 +304,9 @@ fn session_for(name: String, config: Config) -> Result<Session, Error> {
 struct Retries {
     cancel: Cancel,
     finished: std::sync::mpsc::Receiver<()>,
+    /// Held while a failed attempt is logged and told, so that whoever saw it in the log and
+    /// then waits, waits for the next one.
+    telling: std::sync::Arc<std::sync::Mutex<()>>,
 }
 
 impl Drop for Retries {
@@ -321,6 +324,8 @@ impl Retries {
         let cancel = Cancel::default();
         let stop = cancel.clone();
         let (send, finished) = std::sync::mpsc::channel();
+        let telling = std::sync::Arc::new(std::sync::Mutex::new(()));
+        let told = telling.clone();
         let _ = thread::Builder::new().spawn(move || {
             for (index, delay) in [500, 1500, 4000].into_iter().enumerate() {
                 let until = Instant::now() + Duration::from_millis(delay);
@@ -340,6 +345,7 @@ impl Retries {
                 if stop.is_cancelled() || !attempt(&stop) {
                     break;
                 }
+                let _telling = told.lock().unwrap_or_else(|e| e.into_inner());
                 super::stdio::record(
                     &name,
                     &Error::Failed(format!("Retry attempt {} failed", index + 1)),
@@ -349,11 +355,18 @@ impl Retries {
                 }
             }
         });
-        Self { cancel, finished }
+        Self {
+            cancel,
+            finished,
+            telling,
+        }
     }
 
     fn wait(&self, cancel: &Cancel) {
-        while self.finished.try_recv().is_ok() {}
+        {
+            let _told = self.telling.lock().unwrap_or_else(|e| e.into_inner());
+            while self.finished.try_recv().is_ok() {}
+        }
         while !cancel.is_cancelled() {
             match self.finished.recv_timeout(Duration::from_millis(50)) {
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
