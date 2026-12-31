@@ -88,11 +88,13 @@ jobs:
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         run: |
           log="$RUNNER_TEMP/commits.log"
-          expected=$(git log -p -U0 --text --remerge-diff --diff-filter=d --format=tformat:commit HEAD^1..HEAD^2 |
+          expected=$(git log -p -U0 --text --remerge-diff --format=tformat:commit HEAD^1..HEAD^2 |
             LC_ALL=C awk '
               /^commit$/ { open = 1 }
               /^remerge .*commit/ { open = 0 }
-              /^@@ -/ && open { n++; open = 0 }
+              /^diff --git / { deleted = 0 }
+              /^deleted file mode / { deleted = 1 }
+              /^@@ -/ && open && !deleted { n++; open = 0 }
               END { print n + 0 }')
           "$RUNNER_TEMP/gitleaks" git --config .gitleaks.toml --ignore-gitleaks-allow --redact --no-banner --no-color \
             --log-opts '--text --remerge-diff HEAD^1..HEAD^2' \

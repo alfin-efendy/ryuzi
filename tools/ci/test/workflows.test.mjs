@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -129,8 +129,9 @@ test('security.yml: a release with another SHA-256 fails and is not unpacked', t
 })
 
 // Runs a scan step on a pull request that git holds as GitHub does: HEAD merges it into main.
-// `commits` has the files of each commit, null for a file that it deletes. `conflict` names a file that
-// main adds too, so that the pull request ends in a merge that settles a conflict. Gitleaks is replaced by
+// `commits` has the files of each commit, null for a file that it deletes and { linkTo } for a symbolic
+// link. `conflict` names a file that main adds too, so that the pull request ends in a merge that
+// settles a conflict. Gitleaks is replaced by
 // a program that logs `log`, reads the commits with git log as Gitleaks does, and finds the word PLANTED.
 function scan(t, name, { commits = [{ 'a.txt': 'text\n' }], log = '1 commits scanned.', conflict } = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'scan-'))
@@ -155,8 +156,9 @@ if git log -p -U0 $2 | LC_ALL=C grep -aq '^+.*PLANTED'; then echo 'planted: rule
   }
   const commit = files => {
     for (const [file, text] of Object.entries(files)) {
-      if (text === null) rmSync(join(repository, file))
-      else writeFileSync(join(repository, file), text)
+      rmSync(join(repository, file), { force: true })
+      if (text?.linkTo) symlinkSync(text.linkTo, join(repository, file))
+      else if (text !== null) writeFileSync(join(repository, file), text)
     }
     git('add', '-A')
     git('commit', '-qm', 'commit')
@@ -202,6 +204,11 @@ test('security.yml: the commits fail when Gitleaks read fewer of them than git h
 
 test('security.yml: a pull request that only deletes a file is green', t => {
   const { status, output } = scan(t, theCommits, { commits: [{ 'old.txt': null }], log: '0 commits scanned.' })
+  assert.equal(status, 0, output)
+})
+
+test('security.yml: a pull request that turns a symbolic link into an empty file is green', t => {
+  const { status, output } = scan(t, theCommits, { commits: [{ link: { linkTo: 'old.txt' } }, { link: '' }] })
   assert.equal(status, 0, output)
 })
 
