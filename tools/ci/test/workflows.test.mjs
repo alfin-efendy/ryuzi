@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { test } from 'node:test'
@@ -379,3 +379,37 @@ test('ci.yml: no other job of the workflow keeps a cache', () => {
   const others = Object.entries(parse(read('ci')).jobs).filter(([id]) => !built.includes(id))
   for (const [id, job] of others) assert.ok(!job.steps.some(step => step.uses?.startsWith('actions/cache')), id)
 })
+
+// Cargo takes a result for current when it is newer than its sources. A restored cache can hold
+// results of Ryuzi's own crates that are newer than the checkout of this run.
+for (const id of built) {
+  test(`ci.yml: ${id} gives every tracked file the time of now right after it restored the cache`, t => {
+    const steps = stepsOf(id)
+    const step = steps[steps.findIndex(step => step.uses?.startsWith('actions/cache/restore@')) + 1]
+    const folder = mkdtempSync(join(tmpdir(), 'times-'))
+    t.after(() => rmSync(folder, { recursive: true, force: true }))
+    // What cargo may read: sources, a build script and included files, also with names that a shell splits.
+    const tracked = ['build.rs', 'src/lib.rs', 'tools/a tool/src/main.rs', 'tests/fixtures/with space.json',
+      'tests/fixtures/grün.txt', '-dash.txt']
+    // What the cache brought. A newer time here would hide a changed source again.
+    const restored = ['target/debug/built', 'tools/a tool/target/built']
+    const before = new Date('2001-01-01T00:00:00Z')
+    for (const file of [...tracked, ...restored]) {
+      mkdirSync(join(folder, file, '..'), { recursive: true })
+      writeFileSync(join(folder, file), 'x\n')
+      utimesSync(join(folder, file), before, before)
+    }
+    const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }
+    for (const args of [['init', '-q'], ['add', '--', ...tracked]]) {
+      assert.equal(spawnSync('git', args, { cwd: folder, env }).status, 0)
+    }
+    const began = Date.now()
+    assert.equal(step?.if, undefined)
+    const { status } = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', step?.run ?? 'exit 127'],
+      { cwd: folder, env })
+    assert.equal(status, 0, `the step after the restore, ${step?.name}, fails here`)
+    const isNow = file => statSync(join(folder, file)).mtimeMs > began - 1000
+    assert.deepEqual(tracked.filter(file => !isNow(file)), [])
+    assert.deepEqual(restored.filter(isNow), [])
+  })
+}
