@@ -813,6 +813,10 @@ impl<E: Effects> Actions<E> {
         }
     }
 
+    #[expect(
+        clippy::cognitive_complexity,
+        reason = "One call's permission decision: each tool's input checks, then the rules, in an order where the first that applies answers."
+    )]
     fn decide(
         &mut self,
         call: &ToolUse,

@@ -617,10 +617,18 @@ macro_rules! strings {
     };
 }
 
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "`strings!` writes the body: an arm for each kind of entry, so that no new kind can keep a string from this pass."
+)]
 fn read_strings(entry: &Entry, each: &mut dyn FnMut(&String, Source)) {
     strings!(entry, each, read_strings, Box::as_ref)
 }
 
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "The arms of `read_strings` from the same macro, here lending each string to be changed."
+)]
 fn write_strings(entry: &mut Entry, each: &mut dyn FnMut(&mut String, Source)) {
     strings!(entry, each, write_strings, Box::as_mut)
 }

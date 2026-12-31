@@ -31,11 +31,15 @@ rustup installs the Rust version that `rust-toolchain.toml` names when you first
 | Checks | Specs, ledgers and decisions | `make docs-check` |
 | Lint | Clippy without warnings for the root | `cargo clippy --all-targets --locked -- -D warnings` |
 | Lint | Clippy without warnings for each package in `tools/` | `(for m in tools/*/Cargo.toml; do cargo clippy --all-targets --locked --manifest-path "$m" -- -D warnings \|\| exit; done)` |
-| Lint | The same for the root as it ships, without the engine's feature `testing` | `cargo clippy --locked -- -D warnings` |
+| Lint | The same for the root as it ships, without the engine's feature `testing`, with the limit on cognitive complexity | `cargo clippy --locked -- -D warnings -D clippy::cognitive_complexity` |
+| Lint | The same for each package in `tools/` | `(for m in tools/*/Cargo.toml; do cargo clippy --locked --manifest-path "$m" -- -D warnings -D clippy::cognitive_complexity \|\| exit; done)` |
+| Lint | Duplicated code | `jscpd` |
+| Lint | Unused dependencies | `cargo-machete` |
 | Lint | The tests of the scripts in `tools/ci/` | `node --test tools/ci/test/*.test.mjs` |
 | Windows code | The same for the Windows code of the root | `cargo clippy --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings` |
 | Windows code | The same for the Windows code of each package in `tools/` | `(for m in tools/*/Cargo.toml; do cargo clippy --all-targets --locked --target x86_64-pc-windows-gnu --manifest-path "$m" -- -D warnings \|\| exit; done)` |
-| Windows code | The same for the Windows code of the root as it ships | `cargo clippy --locked --target x86_64-pc-windows-gnu -- -D warnings` |
+| Windows code | The same for the Windows code of the root as it ships, with the limit on cognitive complexity | `cargo clippy --locked --target x86_64-pc-windows-gnu -- -D warnings -D clippy::cognitive_complexity` |
+| Windows code | The same for the Windows code of each package in `tools/` | `(for m in tools/*/Cargo.toml; do cargo clippy --locked --target x86_64-pc-windows-gnu --manifest-path "$m" -- -D warnings -D clippy::cognitive_complexity \|\| exit; done)` |
 | Linux suite | Every test of the root that is not ignored by default | `./tools/test/test.sh --no-fail-fast` |
 | Linux suite | The tests of `clipboard-stand-in`, `docs-check`, `mcp-peer`, `mock-provider` and `spell-peer` | `cargo test --locked --no-fail-fast --manifest-path tools/<name>/Cargo.toml` for each |
 
@@ -52,6 +56,33 @@ Clippy checks the code of the system that it builds for. The commands for the Wi
 The tests of `mcp-peer` need `RYUZI_TEST_ROOT` to name an existing folder. `tools/conpty-capture` links on Windows only, so its tests run on neither Linux nor macOS.
 
 The scripts in `tools/ci/` decide which jobs run and whether the gate is green. The comment at the top of `ci.yml` says what a new job needs.
+
+### Copies, unused dependencies and complex functions
+
+CI runs jscpd 5.4.4 and cargo-machete 0.10.1, which their releases on GitHub offer for each system. Run both from the root, without arguments. A run of CI goes on after a finding of one of these checks or of Clippy, so that it names the faults of all three.
+
+**Copies.** At most 1% of the lines of the Rust code under `apps/`, `crates/` and `tools/` may be copies of one another. `.jscpd.json` says what counts: a copy has at least 5 lines and 70 tokens, comments do not count, and `tests/` folders, `tests.rs` and `*_tests.rs` are left out. A test module inside a product file counts. Above 1% jscpd names both places of every copy, the older ones too, so look for those that your branch brought and move what they share into one place. A copy that is right as it is, for example two Providers' requests that only look alike today, is left out with `// jscpd:ignore-start` and `// jscpd:ignore-end` around each of its places, with the reason in a comment beside the first line.
+
+**Unused dependencies.** cargo-machete reads each `Cargo.toml`, those in `tools/` too, and looks for each dependency's name in the sources of its package. Remove a dependency that it names. One that is used all the same, such as one that only a build script or a macro's output names, is listed in its package's `Cargo.toml` with the reason beside it:
+
+```toml
+[package.metadata.cargo-machete]
+# Only the code that the macro of `other-crate` writes names it.
+ignored = ["name"]
+```
+
+The check also fails when cargo-machete logs `error when handling` for a manifest that it could not read.
+
+**Cognitive complexity.** Clippy's `cognitive_complexity` may be at most 25 (`clippy.toml`) for a function of the product code, as counted for Linux and for the Windows target. Only the commands without `--all-targets` switch it on, so tests are not held to it. Split a function that is above it. A new mark is acceptable only when splitting would harm, for example one `match` with a short arm for each kind of thing, or steps in a fixed order that share much state, and the reviewer decides whether the reason is good enough:
+
+```rust
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "why this function is as long as it is"
+)]
+```
+
+Use `expect`, never `allow`: once the function is at 25 or less, Clippy says that the expectation is unfulfilled, and the mark goes. When code for one system makes the number differ, mark it with `cfg_attr` for the systems where the function is above 25. CI compiles code for macOS alone without the limit.
 
 ### The Windows and macOS suites
 

@@ -18,6 +18,10 @@ impl Conversation {
     /// fixtures/terminal/no-content-block-120x40.json). A permission prompt that waited for a
     /// panel opens once no panel is open. With no Turn running, a background command that ended
     /// starts one ([`Conversation::notify`]).
+    #[expect(
+        clippy::cognitive_complexity,
+        reason = "The shell's one idle step: all that can change without a key, then the running Turn's events and its end, in an order that matters."
+    )]
     pub fn poll(
         &mut self,
         now: Instant,

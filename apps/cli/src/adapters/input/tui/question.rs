@@ -821,6 +821,10 @@ impl Dialog {
         self.press(key, press, size, transcript)
     }
 
+    #[expect(
+        clippy::cognitive_complexity,
+        reason = "What a key does in a question dialog depends on the page, the focused row, the Other input and a selected image."
+    )]
     pub fn press(
         &mut self,
         key: Key,
@@ -1523,6 +1527,10 @@ impl Dialog {
 
     /// The rows as [`Dialog::rows`] draws them, in a pane of `pane` rows when the frame is the
     /// fullscreen one, and the cells of each option in `options`.
+    #[expect(
+        clippy::cognitive_complexity,
+        reason = "Draws the review, preview or option page and notes the cells of each option as its rows are pushed."
+    )]
     pub fn rows_in(
         &self,
         width: usize,

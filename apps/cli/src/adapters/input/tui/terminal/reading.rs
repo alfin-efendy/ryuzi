@@ -341,6 +341,10 @@ impl Console {
 
     /// Waits for the next key, paste or resize. `None` once `deadline` has passed. A lone ESC is
     /// held for [`ESCAPE_HOLD`] in case it starts a sequence.
+    #[expect(
+        clippy::cognitive_complexity,
+        reason = "The one wait for input, where deadlines, a held ESC and each kind of message from the reader meet."
+    )]
     pub fn next(&mut self, deadline: Option<Instant>) -> io::Result<Option<Event>> {
         loop {
             if let Some(input) = self.inputs.pop_front() {

@@ -1003,6 +1003,10 @@ impl<E: Effects> Turn<E> {
 /// fallback Model takes its first request once, as print mode ends and falls back. The Turn
 /// records the prompt with the Turn's permission mode.
 #[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "A Turn from its prompt hooks to its recorded end: the closures it hands the tool loop share the journal, budget and events."
+)]
 fn run<E: Effects>(
     turn: Turn<E>,
     interrupt: Interrupt,

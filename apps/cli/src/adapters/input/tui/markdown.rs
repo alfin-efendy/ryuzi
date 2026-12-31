@@ -743,6 +743,10 @@ struct Open {
 /// directly after an item's text belong to it ([`held`]): text stands under the item's, a block
 /// quote and a table at the list's edge, and a blank row parts a table from the next item of an
 /// open list (list-continuation-120x40.json; chunk-jqy333nh.js, `Ki` and `io`).
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "One walk over the list's lines with a stack of open lists, which numbering, markers, code blocks and blank rows all change."
+)]
 fn list(
     lines: &[&str],
     at: usize,

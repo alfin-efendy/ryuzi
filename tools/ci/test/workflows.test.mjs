@@ -117,16 +117,21 @@ function runWithCargo(t, script, failing, extra = {}) {
   return { status, calls: readFileSync(log, 'utf8').split('\n').filter(Boolean) }
 }
 
+// Ticket 18: the limit of R28 is switched on in the commands without --all-targets alone, so that
+// no test is held to it.
+const limit = ' -D clippy::cognitive_complexity'
+
 for (const [id, target] of Object.entries(clippy)) {
   // The root twice: the second time the engine is built without its feature `testing`.
-  const roots = ['--all-targets --locked', '--locked'].map(flags => `clippy ${flags} --keep-going${target}`)
-  const ofPackages = packages.map(name =>
-    `clippy --all-targets --locked --keep-going${target} --manifest-path tools/${name}/Cargo.toml -- -D warnings`)
+  const roots = [['--all-targets --locked', ''], ['--locked', limit]]
+    .map(([flags, denied]) => ({ command: `clippy ${flags} --keep-going${target}`, denied: `-D warnings${denied}` }))
+  const ofPackages = packages.flatMap(name => [['--all-targets --locked', ''], ['--locked', limit]].map(([flags, denied]) =>
+    `clippy ${flags} --keep-going${target} --manifest-path tools/${name}/Cargo.toml -- -D warnings${denied}`))
   // The calls when the root commands in `failed` fail: each is followed by one for the cli alone.
   const calls = (failed = []) => [
-    ...roots.flatMap(command => [
-      `${command} -- -D warnings`,
-      ...failed.includes(command) ? [`${command} -p ryuzi --no-deps -- -D warnings`] : [],
+    ...roots.flatMap(({ command, denied }) => [
+      `${command} -- ${denied}`,
+      ...failed.includes(command) ? [`${command} -p ryuzi --no-deps -- ${denied}`] : [],
     ]),
     ...ofPackages,
   ]
@@ -135,25 +140,107 @@ for (const [id, target] of Object.entries(clippy)) {
     .find(step => step.if === undefined && step.run?.includes('cargo clippy'))?.run ?? 'exit 127'
   const run = (t, failing) => runWithCargo(t, script(), failing)
 
-  test(`ci.yml: ${id} runs Clippy for the root, with and without all targets, and for each package under tools/`, t => {
+  test(`ci.yml: ${id} runs Clippy for the root and each package under tools/, with all targets and with the limit of R28 without them`, t => {
     assert.deepEqual(run(t, 'nothing fails'), { status: 0, calls: calls() })
   })
 
   // `${command} -- ` stands for one root command: no other call ends its flags so.
-  for (const command of roots) {
+  for (const { command } of roots) {
     test(`ci.yml: ${id} also checks the cli alone, and everything else, when '${command}' fails`, t => {
       assert.deepEqual(run(t, `${command} -- `), { status: 1, calls: calls([command]) })
     })
   }
 
-  test(`ci.yml: ${id} fails after checking every package when Clippy fails for tools/spell-peer`, t => {
-    assert.deepEqual(run(t, 'tools/spell-peer'), { status: 1, calls: calls() })
-  })
+  // Each of the two commands of a package alone.
+  for (const command of ofPackages.filter(command => command.includes('tools/spell-peer'))) {
+    test(`ci.yml: ${id} fails after checking every package when '${command}' fails`, t => {
+      assert.deepEqual(run(t, command), { status: 1, calls: calls() })
+    })
+  }
 
   test(`ci.yml: ${id} runs every command when each of them fails`, t => {
-    assert.deepEqual(run(t, ''), { status: 1, calls: calls(roots) })
+    assert.deepEqual(run(t, ''), { status: 1, calls: calls(roots.map(root => root.command)) })
   })
 }
+
+test('clippy.toml holds the limit of R28', () => {
+  assert.match(readFileSync(join(root, 'clippy.toml'), 'utf8'), /^cognitive-complexity-threshold = 25$/m)
+})
+
+// Ticket 18: copies (R26) and unused dependencies (R27) in the job `lint`.
+const lintStep = name => stepsOf('lint').find(step => step.name === name)
+
+test('ci.yml: lint installs jscpd 5.4.4 and cargo-machete 0.10.1 with the SHA-256 kept for them', () => {
+  assert.deepEqual(stepsOf('lint').filter(step => step.env?.SHA256).map(step => [step.env.URL, step.env.SHA256]), [
+    ['https://github.com/kucherenko/jscpd/releases/download/v5.4.4/jscpd-linux-x64-gnu.tar.gz',
+      '14c45e3a679b358548d7c27b2c495bb24cd11bd2619b65cbe4dacffca9655941'],
+    ['https://github.com/bnjbvr/cargo-machete/releases/download/v0.10.1/cargo-machete-v0.10.1-x86_64-unknown-linux-musl.tar.gz',
+      '785d381985140ffa172246d82089adeb7f2eb9c774d961c48f77a4494023afb5'],
+  ])
+})
+
+// The release of cargo-machete holds its program in a folder with the name of the release.
+for (const [program, folder] of [['jscpd', false], ['cargo-machete', true]]) {
+  test(`ci.yml: a release of ${program} with the kept SHA-256 is installed`, t => {
+    assert.deepEqual(install(t, undefined, 'lint', program, { workflow: 'ci', folder }), { status: 0, installed: true })
+  })
+
+  test(`ci.yml: a release of ${program} with another SHA-256 fails and is not unpacked`, t => {
+    assert.deepEqual(install(t, 'another file', 'lint', program, { workflow: 'ci', folder }), { status: 1, installed: false })
+  })
+}
+
+test('ci.yml: a finding of one check of lint keeps no other check of the job from running', () => {
+  const steps = stepsOf('lint')
+  const after = steps.slice(steps.findIndex(step => step.run?.includes('cargo clippy')) + 1)
+    .filter(step => !step.uses?.startsWith('actions/cache/'))
+  assert.deepEqual(after.map(step => [step.name, step.if]), [
+    'Install jscpd 5.4.4', 'Copies', 'Install cargo-machete 0.10.1', 'Unused dependencies', 'Tests of the CI scripts',
+  ].map(name => [name, '${{ !cancelled() }}']))
+})
+
+// jscpd reads .jscpd.json of the folder that it starts in.
+test('.jscpd.json counts copies in the product code as R26 says, and fails when it finds no file', () => {
+  const { ignore, ...settings } = JSON.parse(readFileSync(join(root, '.jscpd.json'), 'utf8'))
+  assert.deepEqual(settings, {
+    path: ['apps', 'crates', 'tools'], format: ['rust'], minLines: 5, minTokens: 70, mode: 'weak', threshold: 1,
+    reporters: ['console'],
+    // Above 1 MB jscpd leaves a file out without a word.
+    maxSize: '10mb',
+    failOnEmpty: true,
+  })
+  assert.deepEqual(ignore, ['**/tests/**', '**/tests.rs', '**/*_tests.rs', '**/target/**'])
+})
+
+// Runs a check step of lint with `program` replaced by one that notes its arguments, writes `log`
+// to stderr and ends with `exit`.
+function lintCheck(t, step, program, { log = '', exit = 0 } = {}) {
+  const temp = mkdtempSync(join(tmpdir(), 'lint-'))
+  t.after(() => rmSync(temp, { recursive: true, force: true }))
+  const calls = join(temp, 'calls')
+  writeFileSync(join(temp, program),
+    '#!/bin/sh\necho "started $*" >> "$CALLS"\nprintf \'%s\\n\' "$LOG" >&2\nexit "$STATUS"\n', { mode: 0o755 })
+  const { status } = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', lintStep(step)?.run ?? 'exit 127'],
+    { cwd: root, env: { ...process.env, RUNNER_TEMP: temp, CALLS: calls, LOG: log, STATUS: String(exit) } })
+  return { status, calls: existsSync(calls) ? readFileSync(calls, 'utf8').trim() : '' }
+}
+
+test('ci.yml: the copies are counted with the settings of .jscpd.json alone, and jscpd decides the step', t => {
+  assert.deepEqual(lintCheck(t, 'Copies', 'jscpd'), { status: 0, calls: 'started' })
+  assert.equal(lintCheck(t, 'Copies', 'jscpd', { exit: 1 }).status, 1)
+})
+
+// Without arguments cargo-machete reads each Cargo.toml below the folder, the root's and those of tools/.
+test('ci.yml: the unused dependencies are searched from the root, and a finding fails the step', t => {
+  assert.deepEqual(lintCheck(t, 'Unused dependencies', 'cargo-machete'), { status: 0, calls: 'started' })
+  assert.equal(lintCheck(t, 'Unused dependencies', 'cargo-machete', { exit: 1 }).status, 1)
+})
+
+// cargo-machete 0.10.1 exits 0 after a manifest that it cannot read, and only says so.
+test('ci.yml: the step of cargo-machete fails when it could not read a manifest and exits 0', t => {
+  const log = 'error when handling ./tools/docs-check/Cargo.toml: TOML parse error at line 1, column 9'
+  assert.equal(lintCheck(t, 'Unused dependencies', 'cargo-machete', { log }).status, 1)
+})
 
 test('ci.yml: lint runs the tests of the CI scripts, also after a warning', () => {
   const step = stepsOf('lint').find(step => step.run?.trim() === 'node --test tools/ci/test/*.test.mjs')
@@ -183,18 +270,25 @@ test('security.yml: secrets reads the tree in every run and the commits in a pul
 })
 
 // Runs the step that installs a program, by default Gitleaks. `curl` is replaced by one that writes a release of the test.
-function install(t, sumOf, job = 'secrets', program = 'gitleaks') {
+// `folder` says that the release holds the program in a folder with the name of the release.
+function install(t, sumOf, job = 'secrets', program = 'gitleaks', { workflow = 'security', folder: inFolder = false } = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'install-'))
   t.after(() => rmSync(folder, { recursive: true, force: true }))
   const [bin, temp, release] = ['bin', 'temp', 'release.tar.gz'].map(name => join(folder, name))
   mkdirSync(bin)
   mkdirSync(temp)
   writeFileSync(join(folder, program), 'the program')
-  assert.equal(spawnSync('tar', ['-czf', release, '-C', folder, program]).status, 0)
+  // A release with a folder holds it under the name of its file.
+  const step = parse(read(workflow)).jobs[job]?.steps.find(step => step.env?.SHA256 && step.env.URL.includes(program))
+    ?? { run: 'exit 127', env: { URL: '' } }
+  const entry = inFolder ? `${step.env.URL.split('/').at(-1).replace('.tar.gz', '')}/${program}` : program
+  if (inFolder) {
+    mkdirSync(join(folder, entry, '..'), { recursive: true })
+    writeFileSync(join(folder, entry), 'the program')
+  }
+  assert.equal(spawnSync('tar', ['-czf', release, '-C', folder, entry]).status, 0)
   writeFileSync(join(bin, 'curl'), '#!/bin/sh\nwhile [ "$1" != --output ]; do shift; done\ncp "$RELEASE" "$2"\n')
   chmodSync(join(bin, 'curl'), 0o755)
-  const step = parse(read('security')).jobs[job]?.steps.find(step => step.env?.SHA256 && step.env.URL.includes(program))
-    ?? { run: 'exit 127' }
   const { status } = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', step.run], {
     env: {
       ...process.env, ...step.env, PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: temp, RELEASE: release,

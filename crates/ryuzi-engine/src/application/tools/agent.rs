@@ -2759,6 +2759,10 @@ impl Runner {
 /// tools. Otherwise the refusal's text: for an unknown or ambiguous type, which counts nothing,
 /// or for an agent file whose tools list resolves to nothing, which counts as failed. A fork
 /// carries `history`, the conversation of the call so far.
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "Checks each refusal and settles each setting of the child in the comparator's order, which decides what is counted."
+)]
 fn prepare<E: Effects>(
     actions: &mut Actions<E>,
     call: &ToolUse,
@@ -3807,6 +3811,10 @@ fn was_refused(message: &Message) -> bool {
 /// replies ask for is told to `observe` as the reply arrives, before the call runs
 /// (fixtures/background/task-records-print.json, task_progress).
 #[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "Puts the child's judgement and state in place of the parent's, runs its Turns and puts them back, by how the child runs."
+)]
 fn drive<E: Effects>(
     actions: &mut Actions<E>,
     child: &mut Child,
