@@ -53,3 +53,11 @@ test('fails and prints no job when the file of the changed paths is missing', ()
   assert.equal(status, 1)
   assert.deepEqual(lines, [])
 })
+
+for (const event of ['pull_request', 'push', 'schedule', 'workflow_dispatch']) {
+  test(`security: the event ${event} runs the secret check`, () => {
+    const { status, lines } = classify(['security'], { EVENT_NAME: event })
+    assert.equal(status, 0)
+    assert.ok(lines.includes('secrets=true'), lines.join('\n'))
+  })
+}

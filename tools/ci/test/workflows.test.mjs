@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { workflows } from '../classify.mjs'
 import { parse } from './yaml.mjs'
@@ -9,6 +13,7 @@ const read = name => readFileSync(import.meta.dirname + `/../../../.github/workf
 // What each workflow has of its own. Every job has 60 minutes unless `minutes` names it.
 const expected = {
   ci: { gate: 'ci-gate', shownAs: 'CI Gate', minutes: { 'linux-suite': 90 } },
+  security: { gate: 'security-gate', shownAs: 'Security Gate', minutes: {} },
 }
 
 // The rules that every workflow follows, as a list of what breaks them.
@@ -70,4 +75,55 @@ test('ci.yml: a job that is added to the file alone is found', () => {
 
 test('ci.yml starts on every pull request into main', () => {
   assert.deepEqual(parse(read('ci')).on.pull_request, { branches: ['main'] })
+})
+
+test('security.yml starts on pull requests into main, on pushes to main, every Saturday and by hand', () => {
+  assert.deepEqual(parse(read('security')).on, {
+    pull_request: { branches: ['main'] },
+    push: { branches: ['main'] },
+    schedule: [{ cron: '30 1 * * 6' }],
+    workflow_dispatch: '',
+  })
+})
+
+const secretsSteps = () => parse(read('security')).jobs.secrets.steps
+
+test('security.yml: secrets reads the tree in every run and the commits in a pull request', () => {
+  const steps = secretsSteps()
+  assert.equal(steps[0].with['fetch-depth'], '0')
+  const scans = steps.filter(step => step.run?.includes('"$RUNNER_TEMP/gitleaks"'))
+  assert.deepEqual(scans.map(step => [/gitleaks" (\w+)/.exec(step.run)[1], step.if]), [
+    ['dir', undefined],
+    ['git', "${{ !cancelled() && github.event_name == 'pull_request' }}"],
+  ])
+  for (const { run } of scans) assert.match(run, / --redact /)
+})
+
+// Runs the step that installs Gitleaks. `curl` is replaced by one that writes a release of the test.
+function install(t, sumOf) {
+  const folder = mkdtempSync(join(tmpdir(), 'install-'))
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  const [bin, temp, release] = ['bin', 'temp', 'release.tar.gz'].map(name => join(folder, name))
+  mkdirSync(bin)
+  mkdirSync(temp)
+  writeFileSync(join(folder, 'gitleaks'), 'the program')
+  assert.equal(spawnSync('tar', ['-czf', release, '-C', folder, 'gitleaks']).status, 0)
+  writeFileSync(join(bin, 'curl'), '#!/bin/sh\nwhile [ "$1" != --output ]; do shift; done\ncp "$RELEASE" "$2"\n')
+  chmodSync(join(bin, 'curl'), 0o755)
+  const step = secretsSteps().find(step => step.env?.SHA256)
+  const { status } = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', step.run], {
+    env: {
+      ...process.env, ...step.env, PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: temp, RELEASE: release,
+      SHA256: createHash('sha256').update(sumOf ?? readFileSync(release)).digest('hex'),
+    },
+  })
+  return { status, installed: existsSync(join(temp, 'gitleaks')) }
+}
+
+test('security.yml: a release with the kept SHA-256 is installed', t => {
+  assert.deepEqual(install(t), { status: 0, installed: true })
+})
+
+test('security.yml: a release with another SHA-256 fails and is not unpacked', t => {
+  assert.deepEqual(install(t, 'another file'), { status: 1, installed: false })
 })
