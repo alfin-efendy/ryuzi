@@ -2,7 +2,7 @@
 id: ci-security-pipeline/03
 type: bug
 title: "Tests that need a fast computer fail on two processors"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R19]
 areas: [suite-timing]
@@ -12,7 +12,7 @@ human_gate: review
 runs: isolated
 tracker_key: ""
 tracker_url: ""
-pr: ""
+pr: "https://github.com/alfin-efendy/ryuzi/pull/230"
 ---
 
 # 03: Tests that need a fast computer fail on two processors

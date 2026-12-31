@@ -2,7 +2,7 @@
 id: ci-security-pipeline/04
 type: story
 title: "A pull request gets one CI Gate over formatting, docs and the Linux tests"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R1, R3, R6, R8, R16, R17]
 areas: [ci/workflow, ci/gate-scripts, toolchain-pin]
@@ -12,7 +12,7 @@ human_gate: review
 runs: isolated
 tracker_key: ""
 tracker_url: ""
-pr: ""
+pr: "https://github.com/alfin-efendy/ryuzi/pull/230"
 ---
 
 # 04: A pull request gets one CI Gate over formatting, docs and the Linux tests

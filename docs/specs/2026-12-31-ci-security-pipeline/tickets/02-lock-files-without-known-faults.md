@@ -2,7 +2,7 @@
 id: ci-security-pipeline/02
 type: task
 title: "The lock files hold no vulnerable or yanked version"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R19]
 areas: [dependencies/lock-files]
@@ -12,7 +12,7 @@ human_gate: review
 runs: isolated
 tracker_key: ""
 tracker_url: ""
-pr: ""
+pr: "https://github.com/alfin-efendy/ryuzi/pull/230"
 ---
 
 # 02: The lock files hold no vulnerable or yanked version

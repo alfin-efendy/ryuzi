@@ -2,7 +2,7 @@
 id: ci-security-pipeline/08
 type: story
 title: "A pull request that adds a secret turns the Security Gate red"
-status: ready-for-agent
+status: done
 blocked_by: [04]
 covers: [R11, R12, R14, R15, R16, R17]
 areas: [security/workflow, security/secret-rules]
@@ -12,7 +12,7 @@ human_gate: review
 runs: isolated
 tracker_key: ""
 tracker_url: ""
-pr: ""
+pr: "https://github.com/alfin-efendy/ryuzi/pull/230"
 ---
 
 # 08: A pull request that adds a secret turns the Security Gate red

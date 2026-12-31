@@ -2,7 +2,7 @@
 id: ci-security-pipeline/06
 type: story
 title: "CI runs what a change needs, and checks main after each merge"
-status: ready-for-agent
+status: done
 blocked_by: [05]
 covers: [R2, R7]
 areas: [ci/workflow, ci/gate-scripts]
@@ -12,7 +12,7 @@ human_gate: review
 runs: isolated
 tracker_key: ""
 tracker_url: ""
-pr: ""
+pr: "https://github.com/alfin-efendy/ryuzi/pull/230"
 ---
 
 # 06: CI runs what a change needs, and checks main after each merge

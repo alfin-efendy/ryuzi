@@ -2,7 +2,7 @@
 id: ci-security-pipeline/09
 type: story
 title: "A pull request that adds a vulnerable dependency turns the Security Gate red"
-status: ready-for-agent
+status: done
 blocked_by: [02, 06, 08]
 covers: [R9, R10]
 areas: [security/workflow, security/dependency-policy]
@@ -12,7 +12,7 @@ human_gate: review
 runs: isolated
 tracker_key: ""
 tracker_url: ""
-pr: ""
+pr: "https://github.com/alfin-efendy/ryuzi/pull/230"
 ---
 
 # 09: A pull request that adds a vulnerable dependency turns the Security Gate red

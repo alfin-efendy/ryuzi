@@ -2,7 +2,7 @@
 id: ci-security-pipeline/12
 type: story
 title: "Dependabot opens grouped version updates every Saturday"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R18]
 areas: [dependabot]
@@ -12,7 +12,7 @@ human_gate: review
 runs: isolated
 tracker_key: ""
 tracker_url: ""
-pr: ""
+pr: "https://github.com/alfin-efendy/ryuzi/pull/230"
 ---
 
 # 12: Dependabot opens grouped version updates every Saturday

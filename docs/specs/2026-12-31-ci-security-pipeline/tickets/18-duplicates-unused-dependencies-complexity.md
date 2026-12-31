@@ -2,7 +2,7 @@
 id: ci-security-pipeline/18
 type: story
 title: "Duplicated code, unused dependencies and overly complex functions turn the CI Gate red"
-status: ready-for-agent
+status: done
 blocked_by: [05, 17]
 covers: [R26, R27, R28]
 areas: [ci/workflow, clippy/complexity]
@@ -12,7 +12,7 @@ human_gate: review
 runs: isolated
 tracker_key: ""
 tracker_url: ""
-pr: ""
+pr: "https://github.com/alfin-efendy/ryuzi/pull/230"
 ---
 
 # 18: Duplicated code, unused dependencies and overly complex functions turn the CI Gate red

@@ -2,7 +2,7 @@
 id: ci-security-pipeline/17
 type: story
 title: "A pull request gets its CI answer within 10 minutes"
-status: ready-for-agent
+status: done
 blocked_by: [03, 07, 11]
 covers: [R25, R6]
 areas: [ci/workflow]
@@ -12,7 +12,7 @@ human_gate: review
 runs: isolated
 tracker_key: ""
 tracker_url: ""
-pr: ""
+pr: "https://github.com/alfin-efendy/ryuzi/pull/230"
 ---
 
 # 17: A pull request gets its CI answer within 10 minutes

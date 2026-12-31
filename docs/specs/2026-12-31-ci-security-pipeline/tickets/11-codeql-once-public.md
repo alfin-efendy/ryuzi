@@ -2,7 +2,7 @@
 id: ci-security-pipeline/11
 type: story
 title: "CodeQL checks the code as soon as the repository is public"
-status: ready-for-agent
+status: done
 blocked_by: [10]
 covers: [R21, R17]
 areas: [security/workflow]
@@ -12,7 +12,7 @@ human_gate: review
 runs: isolated
 tracker_key: ""
 tracker_url: ""
-pr: ""
+pr: "https://github.com/alfin-efendy/ryuzi/pull/230"
 ---
 
 # 11: CodeQL checks the code as soon as the repository is public

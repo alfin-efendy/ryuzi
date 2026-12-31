@@ -2,7 +2,7 @@
 id: ci-security-pipeline/10
 type: story
 title: "A faulty or unsafe workflow file turns the Security Gate red"
-status: ready-for-agent
+status: done
 blocked_by: [07, 09]
 covers: [R13]
 areas: [security/workflow]
@@ -12,7 +12,7 @@ human_gate: review
 runs: isolated
 tracker_key: ""
 tracker_url: ""
-pr: ""
+pr: "https://github.com/alfin-efendy/ryuzi/pull/230"
 ---
 
 # 10: A faulty or unsafe workflow file turns the Security Gate red

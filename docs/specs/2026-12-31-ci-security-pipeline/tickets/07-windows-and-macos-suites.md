@@ -2,7 +2,7 @@
 id: ci-security-pipeline/07
 type: story
 title: "The owner runs the Windows and macOS suites by hand, and one switch adds them to pull requests"
-status: ready-for-agent
+status: done
 blocked_by: [06]
 covers: [R4, R5, R6]
 areas: [ci/workflow, ci/gate-scripts]
@@ -12,7 +12,7 @@ human_gate: review
 runs: isolated
 tracker_key: ""
 tracker_url: ""
-pr: ""
+pr: "https://github.com/alfin-efendy/ryuzi/pull/230"
 ---
 
 # 07: The owner runs the Windows and macOS suites by hand, and one switch adds them to pull requests

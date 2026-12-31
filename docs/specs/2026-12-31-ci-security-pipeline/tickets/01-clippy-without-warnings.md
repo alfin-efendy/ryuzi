@@ -2,7 +2,7 @@
 id: ci-security-pipeline/01
 type: task
 title: "Clippy finds nothing on Linux, macOS and in the Windows code"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R19]
 areas: [clippy-cleanup]
@@ -12,7 +12,7 @@ human_gate: review
 runs: isolated
 tracker_key: ""
 tracker_url: ""
-pr: ""
+pr: "https://github.com/alfin-efendy/ryuzi/pull/230"
 ---
 
 # 01: Clippy finds nothing on Linux, macOS and in the Windows code

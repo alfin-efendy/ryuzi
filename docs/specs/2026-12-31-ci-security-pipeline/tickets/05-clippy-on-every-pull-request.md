@@ -2,7 +2,7 @@
 id: ci-security-pipeline/05
 type: story
 title: "Clippy warnings and type errors in Windows code turn the CI Gate red"
-status: ready-for-agent
+status: done
 blocked_by: [01, 04]
 covers: [R1]
 areas: [ci/workflow]
@@ -12,7 +12,7 @@ human_gate: review
 runs: isolated
 tracker_key: ""
 tracker_url: ""
-pr: ""
+pr: "https://github.com/alfin-efendy/ryuzi/pull/230"
 ---
 
 # 05: Clippy warnings and type errors in Windows code turn the CI Gate red
