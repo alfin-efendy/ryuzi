@@ -1309,7 +1309,13 @@ mod tests {
             let cancels = sent(&requests, "tasks/cancel");
             assert_eq!(cancels.len(), usize::from(!left), "{left}");
             assert!(cancels.iter().all(|c| c["params"]["taskId"] == "task-1"));
-            assert!(sent(&requests, "notifications/cancelled").is_empty());
+            // A stop that comes while a question is out also gives that question up, unless the
+            // Task is left. The call, answered with its Task, is never given up.
+            let questions = sent(&requests, "tasks/get");
+            for gave_up in sent(&requests, "notifications/cancelled") {
+                let id = &gave_up["params"]["requestId"];
+                assert!(!left && questions.iter().any(|asked| asked["id"] == *id));
+            }
         }
     }
 
