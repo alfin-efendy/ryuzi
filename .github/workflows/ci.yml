@@ -10,9 +10,9 @@
 # of tools/ci/classify.mjs, an output of `classify` and a place in the `needs` of `ci-gate`;
 # tools/ci/test/workflows.test.mjs fails when one of them is missing.
 #
-# The caches: lint, windows-code and linux-suite each keep what cargo built for the crates that
-# Ryuzi depends on. Only a push to main writes them, and every run reads them. The key names the
-# job, the image ubuntu-26.04, rust-toolchain.toml, each Cargo.toml and Cargo.lock, this file and
+# The caches: lint, windows-code and each job of linux-suite keep what cargo built for the crates
+# that Ryuzi depends on. Only a push to main writes them, and every run reads them. The key names
+# the job, the image ubuntu-26.04, rust-toolchain.toml, each Cargo.toml and Cargo.lock, this file and
 # tools/test/test.sh: a change to one of them builds afresh, and the next push keeps the result.
 # It does not name the sources, so each job has cargo read Ryuzi's own again after the restore.
 # Nor does it name what the image and apt install, such as the C compiler and the system
@@ -231,12 +231,22 @@ jobs:
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
   linux-suite:
-    name: Linux suite
+    name: Linux suite (${{ matrix.part }})
     needs: classify
     if: needs.classify.outputs.linux-suite == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 90
+    # One job for each part of the default lane, so that "CI Gate" answers within 10 minutes. A new
+    # test program needs no entry: the part `rest` of tools/ci/linux-suite.mjs runs what no other names.
+    strategy:
+      # A failing test in one part does not cancel the others, so that one run names every failing test.
+      fail-fast: false
+      matrix:
+        part: [cli-units, streams, commands, rest]
     env:
+      # Most programs spend their time waiting, so more threads than the runner's 2 processors
+      # shorten them. Past 16 none gains.
+      RUST_TEST_THREADS: "16"
       # Smaller and faster to build, and nobody debugs or rebuilds here.
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -259,20 +269,22 @@ jobs:
           path: |
             target
             tools/*/target
-          key: linux-suite-ubuntu-26.04-${{ hashFiles('rust-toolchain.toml', '**/Cargo.toml', '**/Cargo.lock', '.github/workflows/ci.yml', 'tools/test/test.sh') }}
+          key: linux-suite-ubuntu-26.04-${{ hashFiles('rust-toolchain.toml', '**/Cargo.toml', '**/Cargo.lock', '.github/workflows/ci.yml', 'tools/test/test.sh') }}-${{ matrix.part }}
       # Cargo takes a result for current when it is newer than its sources, and the restored cache
       # can hold results for Ryuzi's own crates that are newer than this checkout.
       - name: Give the sources the time of now
         run: git ls-files -z | xargs -0 touch --
-      - name: Default lane of the root
+      - name: Default lane of the root, the part of this job
+        env:
+          PART: ${{ matrix.part }}
         # On a push to main the tests are only compiled.
         run: |
-          flags=(--no-fail-fast)
+          flags=()
           if [ "$GITHUB_EVENT_NAME" = push ]; then flags+=(--no-run); fi
-          bash tools/test/test.sh "${flags[@]}"
+          node tools/ci/linux-suite.mjs "$PART" "${flags[@]}"
       # Also after a failure above, so that one run names every failing test.
       - name: Tests of the tools
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'rest' }}
         env:
           RYUZI_TEST_ROOT: /tmp/ryuzi-tools-test-root
         run: |
