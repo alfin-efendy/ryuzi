@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { test } from 'node:test'
@@ -92,15 +92,15 @@ const root = import.meta.dirname + '/../../..'
 const stepsOf = id => parse(read('ci')).jobs[id]?.steps ?? []
 
 // Runs a `run` text of the workflow in the shell that GitHub uses for `shell: bash`, with a
-// `cargo` that only notes its arguments. It fails when they hold `failing`.
-function runWithCargo(t, script, failing) {
+// `cargo` that only notes its arguments. It fails when they hold `failing`. `extra` adds variables.
+function runWithCargo(t, script, failing, extra = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'cargo-'))
   t.after(() => rmSync(folder, { recursive: true, force: true }))
   const log = join(folder, 'calls')
   writeFileSync(log, '')
   writeFileSync(join(folder, 'cargo'),
     '#!/bin/sh\necho "$*" >> "$CALLS"\ncase "$*" in *"$FAILING"*) exit 101 ;; esac\n', { mode: 0o755 })
-  const env = { ...process.env, PATH: folder + delimiter + process.env.PATH, CALLS: log, FAILING: failing }
+  const env = { ...process.env, PATH: folder + delimiter + process.env.PATH, CALLS: log, FAILING: failing, ...extra }
   const { status } = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', script], { cwd: root, env })
   return { status, calls: readFileSync(log, 'utf8').split('\n').filter(Boolean) }
 }
@@ -309,3 +309,107 @@ for (const [kind, files] of Object.entries({
 test('security.yml: a .gitleaksignore fails, because it would accept findings outside .gitleaks.toml', t => {
   assert.equal(scan(t, 'The tree', { commits: [{ '.gitleaksignore': 'a.txt:rule:1\n' }] }).status, 1)
 })
+
+// Ticket 06: what a push to main does, and what the classification needs.
+test('ci.yml starts on a push to main too', () => {
+  assert.deepEqual(parse(read('ci')).on.push, { branches: ['main'] })
+})
+
+test('ci.yml: classify has the history and names the commit to compare with', () => {
+  const [checkout, step] = stepsOf('classify')
+  assert.equal(checkout.with['fetch-depth'], '0')
+  // In a pull request the checkout is GitHub's merge into main, whose first parent is main.
+  assert.equal(step.env.BASE_COMMIT, "${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}")
+})
+
+// The calls of cargo that the steps of the Linux suite make for an event.
+function suiteCalls(t, event, failing = 'nothing fails') {
+  const home = mkdtempSync(join(tmpdir(), 'home-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  // test.sh puts the folders of HOME before PATH, so HOME must not be the real one.
+  const env = { GITHUB_EVENT_NAME: event, HOME: home, RYUZI_TEST_ROOT: join(home, 'root'), TEMP: join(home, 'root/tmp') }
+  return stepsOf('linux-suite').filter(step => /test\.sh|cargo test/.test(step.run))
+    .map(step => runWithCargo(t, step.run, failing, env))
+}
+
+const tested = packages.filter(name => name !== 'conpty-capture')
+const suite = flags => [
+  { status: 0, calls: [`test --locked ${flags}`] },
+  { status: 0, calls: tested.map(name => `test --locked ${flags} --manifest-path tools/${name}/Cargo.toml`) },
+]
+
+test('ci.yml: on a push the Linux suite compiles every test program and runs none', t => {
+  assert.deepEqual(suiteCalls(t, 'push'), suite('--no-fail-fast --no-run'))
+})
+
+test('ci.yml: in a pull request the Linux suite runs the tests', t => {
+  assert.deepEqual(suiteCalls(t, 'pull_request'), suite('--no-fail-fast'))
+})
+
+test('ci.yml: on a push a test that does not compile makes its step of the Linux suite fail', t => {
+  assert.deepEqual(suiteCalls(t, 'push', '').map(step => step.status), [101, 1])
+})
+
+// What each job that builds keeps for the next run.
+const built = ['lint', 'windows-code', 'linux-suite']
+
+for (const id of built) {
+  test(`ci.yml: ${id} restores its build cache in every run, and only a push to main saves it`, () => {
+    const steps = stepsOf(id)
+    const caches = steps.filter(step => step.uses?.startsWith('actions/cache'))
+    assert.deepEqual(caches.map(step => step.uses.split('@')[0]), ['actions/cache/restore', 'actions/cache/save'])
+    const [restore, save] = caches
+    assert.equal(restore.if, undefined)
+    assert.equal(restore.id, 'cache')
+    assert.equal(restore.with.path, 'target\ntools/*/target\n')
+    assert.ok(restore.with.key.startsWith(`${id}-ubuntu-26.04-\${{ hashFiles(`), restore.with.key)
+    // A cache under this key is never written again, so the key has to hold all that the build reads.
+    for (const file of ['rust-toolchain.toml', '**/Cargo.lock', '**/Cargo.toml', '.github/workflows/ci.yml', 'tools/test/test.sh']) {
+      assert.ok(restore.with.key.includes(`'${file}'`), `the key does not change with ${file}`)
+    }
+    assert.equal(save.if, "github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'")
+    assert.deepEqual(save.with, { path: restore.with.path, key: '${{ steps.cache.outputs.cache-primary-key }}' })
+    // Restored before the first build, and saved after the last step that builds.
+    const builds = steps.map((step, i) => /cargo (clippy|test)|test\.sh/.test(step.run ?? '') ? i : -1).filter(i => i >= 0)
+    assert.ok(steps.indexOf(restore) < builds[0] && steps.indexOf(save) > builds.at(-1))
+  })
+}
+
+test('ci.yml: no other job of the workflow keeps a cache', () => {
+  const others = Object.entries(parse(read('ci')).jobs).filter(([id]) => !built.includes(id))
+  for (const [id, job] of others) assert.ok(!job.steps.some(step => step.uses?.startsWith('actions/cache')), id)
+})
+
+// Cargo takes a result for current when it is newer than its sources. A restored cache can hold
+// results of Ryuzi's own crates that are newer than the checkout of this run.
+for (const id of built) {
+  test(`ci.yml: ${id} gives every tracked file the time of now right after it restored the cache`, t => {
+    const steps = stepsOf(id)
+    const step = steps[steps.findIndex(step => step.uses?.startsWith('actions/cache/restore@')) + 1]
+    const folder = mkdtempSync(join(tmpdir(), 'times-'))
+    t.after(() => rmSync(folder, { recursive: true, force: true }))
+    // What cargo may read: sources, a build script and included files, also with names that a shell splits.
+    const tracked = ['build.rs', 'src/lib.rs', 'tools/a tool/src/main.rs', 'tests/fixtures/with space.json',
+      'tests/fixtures/grün.txt', '-dash.txt']
+    // What the cache brought. A newer time here would hide a changed source again.
+    const restored = ['target/debug/built', 'tools/a tool/target/built']
+    const before = new Date('2001-01-01T00:00:00Z')
+    for (const file of [...tracked, ...restored]) {
+      mkdirSync(join(folder, file, '..'), { recursive: true })
+      writeFileSync(join(folder, file), 'x\n')
+      utimesSync(join(folder, file), before, before)
+    }
+    const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }
+    for (const args of [['init', '-q'], ['add', '--', ...tracked]]) {
+      assert.equal(spawnSync('git', args, { cwd: folder, env }).status, 0)
+    }
+    const began = Date.now()
+    assert.equal(step?.if, undefined)
+    const { status } = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', step?.run ?? 'exit 127'],
+      { cwd: folder, env })
+    assert.equal(status, 0, `the step after the restore, ${step?.name}, fails here`)
+    const isNow = file => statSync(join(folder, file)).mtimeMs > began - 1000
+    assert.deepEqual(tracked.filter(file => !isNow(file)), [])
+    assert.deepEqual(restored.filter(isNow), [])
+  })
+}

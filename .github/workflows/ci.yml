@@ -1,12 +1,24 @@
-# Checks the code of a pull request and ends in one check, "CI Gate".
+# Checks the code of a pull request and ends in one check, "CI Gate". A push to main is checked
+# the same way, except that its tests are only compiled. It also leaves the build caches.
 #
 # `classify` says for each other job whether it has to run. A new job needs an entry in the list
 # of tools/ci/classify.mjs, an output of `classify` and a place in the `needs` of `ci-gate`;
 # tools/ci/test/workflows.test.mjs fails when one of them is missing.
+#
+# The caches: lint, windows-code and linux-suite each keep what cargo built for the crates that
+# Ryuzi depends on. Only a push to main writes them, and every run reads them. The key names the
+# job, the image ubuntu-26.04, rust-toolchain.toml, each Cargo.toml and Cargo.lock, this file and
+# tools/test/test.sh: a change to one of them builds afresh, and the next push keeps the result.
+# It does not name the sources, so each job has cargo read Ryuzi's own again after the restore.
+# Nor does it name what the image and apt install, such as the C compiler and the system
+# libraries: a cache is never written again under its key, so what was built with the older ones
+# stays in use until one of those files changes. GitHub removes the oldest caches above 10 GB.
 name: CI
 
 on:
   pull_request:
+    branches: [main]
+  push:
     branches: [main]
 
 permissions:
@@ -34,15 +46,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The commit to compare with.
+          fetch-depth: 0
       - name: Say which jobs have to run
         id: classify
         env:
+          BASE_COMMIT: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
           EVENT_NAME: ${{ github.event_name }}
           SYSTEMS: ${{ github.event.inputs.systems }}
           CI_ALL_SYSTEMS: ${{ vars.CI_ALL_SYSTEMS }}
           REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
           FROM_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
-        run: node tools/ci/classify.mjs ci | tee -a "$GITHUB_OUTPUT"
+        # Without the file the changed paths are unknown, and every job runs.
+        run: |
+          if node tools/ci/changed-paths.mjs > "$RUNNER_TEMP/changed-paths"; then
+            export CHANGED_PATHS_FILE="$RUNNER_TEMP/changed-paths"
+          fi
+          node tools/ci/classify.mjs ci | tee -a "$GITHUB_OUTPUT"
 
   checks:
     name: Checks
@@ -89,6 +109,18 @@ jobs:
             clang libclang-dev cmake ninja-build golang perl libssl-dev binutils pkg-config ripgrep iputils-ping
       - name: Install the Rust of rust-toolchain.toml
         run: rustup toolchain install
+      - name: Restore the build cache
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target
+            tools/*/target
+          key: lint-ubuntu-26.04-${{ hashFiles('rust-toolchain.toml', '**/Cargo.toml', '**/Cargo.lock', '.github/workflows/ci.yml', 'tools/test/test.sh') }}
+      # Cargo takes a result for current when it is newer than its sources, and the restored cache
+      # can hold results for Ryuzi's own crates that are newer than this checkout.
+      - name: Give the sources the time of now
+        run: git ls-files -z | xargs -0 touch --
       # Each package also after a failure, so that one run names every fault. When the engine's
       # library fails, cargo leaves the cli unchecked, so a failed run of the root then checks it
       # alone. The root is checked a second time without --all-targets: the tests turn the
@@ -111,6 +143,14 @@ jobs:
       - name: Tests of the CI scripts
         if: ${{ !cancelled() }}
         run: node --test tools/ci/test/*.test.mjs
+      - name: Save the build cache
+        if: github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target
+            tools/*/target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   windows-code:
     name: Windows code
@@ -136,6 +176,18 @@ jobs:
         run: |
           rustup toolchain install
           rustup target add x86_64-pc-windows-gnu
+      - name: Restore the build cache
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target
+            tools/*/target
+          key: windows-code-ubuntu-26.04-${{ hashFiles('rust-toolchain.toml', '**/Cargo.toml', '**/Cargo.lock', '.github/workflows/ci.yml', 'tools/test/test.sh') }}
+      # Cargo takes a result for current when it is newer than its sources, and the restored cache
+      # can hold results for Ryuzi's own crates that are newer than this checkout.
+      - name: Give the sources the time of now
+        run: git ls-files -z | xargs -0 touch --
       # Each package also after a failure, so that one run names every fault. When the engine's
       # library fails, cargo leaves the cli unchecked, so a failed run of the root then checks it
       # alone. The root is checked a second time without --all-targets: the tests turn the
@@ -155,6 +207,14 @@ jobs:
             cargo clippy --all-targets --locked --keep-going --target x86_64-pc-windows-gnu --manifest-path "$manifest" -- -D warnings || failed=1
           done
           exit "$failed"
+      - name: Save the build cache
+        if: github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target
+            tools/*/target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   linux-suite:
     name: Linux suite
@@ -178,8 +238,24 @@ jobs:
             clang libclang-dev cmake ninja-build golang perl libssl-dev binutils pkg-config ripgrep iputils-ping
       - name: Install the Rust of rust-toolchain.toml
         run: rustup toolchain install
+      - name: Restore the build cache
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target
+            tools/*/target
+          key: linux-suite-ubuntu-26.04-${{ hashFiles('rust-toolchain.toml', '**/Cargo.toml', '**/Cargo.lock', '.github/workflows/ci.yml', 'tools/test/test.sh') }}
+      # Cargo takes a result for current when it is newer than its sources, and the restored cache
+      # can hold results for Ryuzi's own crates that are newer than this checkout.
+      - name: Give the sources the time of now
+        run: git ls-files -z | xargs -0 touch --
       - name: Default lane of the root
-        run: bash tools/test/test.sh --no-fail-fast
+        # On a push to main the tests are only compiled.
+        run: |
+          flags=(--no-fail-fast)
+          if [ "$GITHUB_EVENT_NAME" = push ]; then flags+=(--no-run); fi
+          bash tools/test/test.sh "${flags[@]}"
       # Also after a failure above, so that one run names every failing test.
       - name: Tests of the tools
         if: ${{ !cancelled() }}
@@ -187,12 +263,27 @@ jobs:
           RYUZI_TEST_ROOT: /tmp/ryuzi-tools-test-root
         run: |
           mkdir -p "$RYUZI_TEST_ROOT"
+          flags=(--no-fail-fast)
+          if [ "$GITHUB_EVENT_NAME" = push ]; then flags+=(--no-run); fi
           failed=0
           # conpty-capture is missing here: it links on Windows only.
           for tool in clipboard-stand-in docs-check mcp-peer mock-provider spell-peer; do
-            cargo test --locked --no-fail-fast --manifest-path "tools/$tool/Cargo.toml" || failed=1
+            cargo test --locked "${flags[@]}" --manifest-path "tools/$tool/Cargo.toml" || failed=1
           done
           exit "$failed"
+      # Cargo builds Ryuzi's own crates again after every checkout. Their test programs are more
+      # than a third of the compressed cache, so they are left out.
+      - name: Leave Ryuzi's own crates out of the build cache
+        if: github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'
+        run: cargo clean -p ryuzi -p ryuzi-engine
+      - name: Save the build cache
+        if: github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target
+            tools/*/target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   ci-gate:
     name: CI Gate
