@@ -82,3 +82,28 @@ test('one line for each job that made it red', () => {
 for (const [name, needs] of [['missing', undefined], ['empty', ''], ['not JSON', '{'], ['null', 'null']]) {
   test(`red when NEEDS is ${name}`, () => assert.equal(gate(needs).status, 1))
 }
+
+// Ticket 11: what the gate says when the job codeql was skipped, with what classify really says.
+function gateOfSecurity(facts, skipped) {
+  const script = import.meta.dirname + '/../classify.mjs'
+  const { status, stdout } = spawnSync(process.execPath, [script, 'security'], { env: facts, encoding: 'utf8' })
+  assert.equal(status, 0)
+  const outputs = Object.fromEntries(stdout.split('\n').filter(Boolean).map(line => line.split('=')))
+  const jobs = ['dependencies', 'secrets', 'workflows', 'codeql']
+  return gate({
+    classify: classify(outputs),
+    ...Object.fromEntries(jobs.map(id => [id, job(id === skipped ? 'skipped' : 'success')])),
+  })
+}
+
+for (const event of ['pull_request', 'push', 'schedule', 'workflow_dispatch']) {
+  test(`security: in a private repository the gate is green with a skipped codeql, event ${event}`, () => {
+    const run = gateOfSecurity({ EVENT_NAME: event, REPOSITORY_PRIVATE: 'true' }, 'codeql')
+    assert.deepEqual(run, { status: 0, lines: [] })
+  })
+}
+
+test('security: in a public repository the gate is red for a skipped codeql in a pull request', () => {
+  const run = gateOfSecurity({ EVENT_NAME: 'pull_request', REPOSITORY_PRIVATE: 'false' }, 'codeql')
+  assert.deepEqual(run, { status: 1, lines: ['codeql: skipped, and classify said "true"'] })
+})
