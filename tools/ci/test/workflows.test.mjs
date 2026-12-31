@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { test } from 'node:test'
@@ -67,6 +67,12 @@ function faults(name, text) {
 for (const name of Object.keys(workflows)) {
   test(`${name}.yml follows the rules of the workflows`, () => assert.deepEqual(faults(name, read(name)), []))
 }
+
+// The rules run over the workflows of classify.mjs alone, and GitHub runs every file of the folder.
+test('.github/workflows holds no workflow file that the rules do not check', () => {
+  const files = readdirSync(import.meta.dirname + '/../../../.github/workflows').filter(file => /\.ya?ml$/.test(file))
+  assert.deepEqual(files.sort(), Object.keys(workflows).map(name => `${name}.yml`).sort())
+})
 
 test('ci.yml: a job that is added to the file alone is found', () => {
   const added = read('ci') + '\n  extra:\n    runs-on: ubuntu-26.04\n    timeout-minutes: 60\n    steps:\n      - run: exit 1\n'
