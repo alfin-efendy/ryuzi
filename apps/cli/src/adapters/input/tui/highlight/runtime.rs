@@ -631,4 +631,4 @@ pub(super) fn module_default<'js>(
 }
 
 #[cfg(test)]
-pub(super) mod tests;
+pub(in crate::adapters::input::tui) mod tests;

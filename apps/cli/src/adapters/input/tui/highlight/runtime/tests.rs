@@ -171,7 +171,7 @@ fn on_the_main_threads_stack(test: impl FnOnce() + Send + 'static) {
 /// The processor time this thread has spent: how long a call of it takes on a machine that does
 /// nothing else, whatever runs beside it.
 #[cfg(windows)]
-pub(in super::super) fn processor_time() -> Duration {
+pub(in crate::adapters::input::tui) fn processor_time() -> Duration {
     use std::ffi::c_void;
     #[link(name = "kernel32")]
     extern "system" {
@@ -202,7 +202,7 @@ pub(in super::super) fn processor_time() -> Duration {
 
 /// The processor time this thread has spent.
 #[cfg(unix)]
-pub(in super::super) fn processor_time() -> Duration {
+pub(in crate::adapters::input::tui) fn processor_time() -> Duration {
     let mut spent = std::mem::MaybeUninit::<libc::timespec>::uninit();
     // SAFETY: `spent` is valid for one structure, which the call fills when it succeeds.
     let spent = unsafe {
