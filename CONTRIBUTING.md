@@ -20,6 +20,8 @@ The suite refuses a test root inside the home directory, at a drive root, or bel
 
 A pull request into `main` starts the workflow `.github/workflows/ci.yml`. Its result is one check, "CI Gate", which is green only when every job that had to run passed. A new push cancels the older run. Nothing repeats a failed test: a test that fails now and then is a defect to fix.
 
+A pull request whose changed paths all lie under `docs/specs/` runs only the job Checks. The old path of a moved file counts too. A push to `main` runs every job, but it only compiles the tests of the Linux suite. It also saves the build caches of Lint, Windows code and Linux suite, which pull requests restore and never write.
+
 rustup installs the Rust version that `rust-toolchain.toml` names when you first run `cargo` in the repository. Run the same checks from the root of the repository, in a POSIX shell:
 
 | Job | What it checks | Command |

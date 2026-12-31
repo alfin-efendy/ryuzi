@@ -6,11 +6,17 @@ import { readFileSync, realpathSync } from 'node:fs'
 
 // Each list holds every job of its workflow except `classify` and the gate. The function gets
 // the facts below and answers whether the job has to run.
+// A pull request that only changes specs cannot break the build. No path at all, or paths that are
+// unknown, say nothing about what changed, and a push to main is checked whatever it changed.
+const specsOnly = ({ event, changedPaths }) => event === 'pull_request'
+  && changedPaths?.length > 0 && changedPaths.every(path => path.startsWith('docs/specs/'))
+const code = facts => !specsOnly(facts)
+
 const ci = {
   checks: () => true,
-  lint: () => true,
-  'windows-code': () => true,
-  'linux-suite': () => true,
+  lint: code,
+  'windows-code': code,
+  'linux-suite': code,
 }
 
 const security = {
@@ -27,7 +33,7 @@ export const workflows = {
 function factsFrom(env) {
   return {
     event: env.EVENT_NAME ?? '',
-    // As `git diff --name-only --no-renames -z` writes them.
+    // As tools/ci/changed-paths.mjs writes them.
     changedPaths: env.CHANGED_PATHS_FILE
       ? readFileSync(env.CHANGED_PATHS_FILE, 'utf8').split('\0').filter(Boolean)
       : null,
