@@ -3,6 +3,8 @@
 //! (fixtures/background/agent-view-actions-120x40.json and agent-view-leaving-120x40.json). What
 //! it opens is checked in tests/terminal_agents.rs and tests/background.
 
+use std::cell::RefCell;
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::Value;
@@ -96,32 +98,46 @@ fn stays(shell: &mut Shell, at: Instant) {
     assert!(!shell.conversation.modal(), "{:#?}", shell.screen());
 }
 
-/// The Session that the service is asked for once the shell is left, which it refuses.
-pub(super) fn asked_for(shell: &mut Shell) -> Launch {
-    let until = Instant::now() + Duration::from_secs(10);
-    let moving = |shell: &Shell| {
-        shell
-            .screen()
-            .iter()
-            .any(|row| row.contains("Moving to the"))
-    };
-    while !moving(shell) {
-        assert!(Instant::now() < until, "not left: {:#?}", shell.screen());
-        shell.tick(Instant::now());
-        assert_eq!(shell.departed(Instant::now()), None);
-        thread::sleep(Duration::from_millis(2));
-    }
-    while shell.conversation.modal() {
-        assert!(Instant::now() < until, "no answer: {:#?}", shell.screen());
-        assert_eq!(shell.departed(Instant::now()), None);
-        thread::sleep(Duration::from_millis(2));
-    }
+/// Whether the screen says that the Session moves, as it does until the service's answer is taken.
+fn moving(shell: &Shell) -> bool {
+    let screen = shell.screen();
+    screen.iter().any(|row| row.contains("Moving to the"))
+}
+
+thread_local! {
+    /// The ids of the Sessions that [`asked_for`] has given.
+    static GIVEN: RefCell<HashSet<String>> = RefCell::default();
+}
+
+/// The Session that the service last refused, unless [`asked_for`] has given it.
+fn refusal(shell: &Shell) -> Option<Launch> {
     let why = (shell.transcript.iter().rev()).find_map(|entry| match entry {
         Entry::Notice(why) => why.strip_prefix("Couldn't open the agent view: "),
         _ => None,
-    });
-    let launch = serde_json::from_str(why.expect("the service's reason")).unwrap();
-    Launch::from_json(&launch).unwrap()
+    })?;
+    let launch = Launch::from_json(&serde_json::from_str(why).unwrap()).unwrap();
+    GIVEN
+        .with_borrow(|given| !given.contains(&launch.session_id))
+        .then_some(launch)
+}
+
+/// The Session that the service is asked for once the shell is left, which it refuses. The service
+/// can answer within the call that asks it: its refusal stays, the row that says the Session moves
+/// does not.
+pub(super) fn asked_for(shell: &mut Shell) -> Launch {
+    let until = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(launch) = refusal(shell) {
+            GIVEN.with_borrow_mut(|given| given.insert(launch.session_id.clone()));
+            return launch;
+        }
+        assert!(Instant::now() < until, "not left: {:#?}", shell.screen());
+        if !moving(shell) {
+            shell.tick(Instant::now());
+        }
+        assert_eq!(shell.departed(Instant::now()), None);
+        thread::sleep(Duration::from_millis(2));
+    }
 }
 
 pub(super) fn asks_again(launch: &Launch) -> bool {
@@ -196,6 +212,7 @@ fn left_waits_for_a_reply_but_not_for_its_words() {
     release.send(()).unwrap();
     shell.wait(|shell| shell.conversation.replying());
     shell.key(Key::Left);
+    assert!(moving(&shell), "{:#?}", shell.screen());
     let launch = asked_for(&mut shell);
     assert!(asks_again(&launch));
     let words = launch.carried.as_ref().unwrap().words.as_deref();
@@ -575,7 +592,9 @@ fn a_second_left_or_ten_seconds_end_the_wait() {
         } else {
             assert_eq!(shell.departed(start + Duration::from_secs(10)), None);
         }
-        assert!(shell.conversation.modal(), "again: {again}");
+        // After ten seconds the service is asked, and may have answered, within that one call.
+        let asked = shell.conversation.modal() || refusal(&shell).is_some();
+        assert!(asked, "again: {again}");
         assert!(asks_again(&asked_for(&mut shell)));
         release.store(true, Ordering::SeqCst);
         shell.wait(|shell| !shell.conversation.busy());

@@ -905,10 +905,12 @@ fn a_sub_agents_messages_reopen_as_they_showed() {
     child
         .send(vec![tool_call("s1", "ToolSearch", offer)])
         .unwrap();
-    offered.send(send("m1", words)).unwrap();
     shell.enter("Run it.");
-    // The message waits for the main conversation, whose Turn has a round to run yet.
-    shell.wait(|_| sent("m1") && sent("a1"));
+    // The message waits for the main conversation, whose Turn has a round to run yet: it is sent
+    // once the request with the launch's result is out, which it would join if sent before.
+    shell.wait(|_| sent("a1"));
+    offered.send(send("m1", words)).unwrap();
+    shell.wait(|_| sent("m1"));
     launched.send(vec![read_call("r1", "note.txt")]).unwrap();
     shell.wait(|shell| idle(shell, "JOINED."));
     first.send(send("m2", words)).unwrap();

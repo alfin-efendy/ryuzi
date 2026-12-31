@@ -378,6 +378,8 @@ fn url_clicks(name: &str) {
     let mut boot = Boot::default();
     let case = url_case(name);
     let mut shell = recorded(&mut boot, &case);
+    // A running call's dot would blink on the computer's clock, a change that no click made.
+    shell.conversation = shell.conversation.with_reduced_motion(true);
     shell.links.vscode = false;
     replay_clicks(&mut shell, &case);
 }

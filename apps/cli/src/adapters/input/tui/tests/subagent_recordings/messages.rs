@@ -161,11 +161,13 @@ fn a_sub_agents_message_joins_the_running_turn_after_its_tool_round() {
         Path::new(fixture_path!("ws", "note.txt")),
         b"NOTE_CONTENT_94\n",
     );
-    for (n, reply_to) in alpha.iter().take(2).enumerate() {
-        reply_to.send(reply(&launch, "CHILD_ALPHA", n)).unwrap();
-    }
+    alpha[0].send(reply(&launch, "CHILD_ALPHA", 0)).unwrap();
     shell.enter("Start the workers.");
-    // Alpha's request after its send, and the main conversation's after the launch.
+    // The main conversation's request after the launch, and alpha's after its search. A message
+    // sent before that request is made would join it, ahead of the Read.
+    shell.wait(|_| record.provider.requests().len() == 4);
+    alpha[1].send(reply(&launch, "CHILD_ALPHA", 1)).unwrap();
+    // Alpha's request after its send.
     shell.wait(|_| record.provider.requests().len() == 5);
     read.send(reply(&launch, "main", 1)).unwrap();
     shell.wait(|shell| idle(shell, "JOINED_DONE"));

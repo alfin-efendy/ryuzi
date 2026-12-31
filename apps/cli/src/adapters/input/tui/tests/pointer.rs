@@ -1134,6 +1134,8 @@ fn a_selection_in_the_help_panel_stays_while_the_reply_scrolls_under_it() {
 fn a_copy_over_the_spinner_row_reads_the_spinner() {
     let mut boot = Boot::default();
     let mut shell = followed(&mut boot);
+    // The spinner's glyph would change between the two looks at it.
+    shell.conversation = shell.conversation.with_reduced_motion(true);
     shell.enter("Go on.");
     type_text(&mut shell, "Alpha bravo charlie");
     let spinner = row_of(&shell, "…");
