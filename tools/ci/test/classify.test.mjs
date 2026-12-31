@@ -24,6 +24,13 @@ test('ci: a pull request runs the checks and the Linux suite', () => {
   assert.ok(lines.includes('linux-suite=true'), lines.join('\n'))
 })
 
+test('ci: a pull request runs Clippy for Linux and for the Windows code', () => {
+  const { status, lines } = classify(['ci'], pullRequest)
+  assert.equal(status, 0)
+  assert.ok(lines.includes('lint=true'), lines.join('\n'))
+  assert.ok(lines.includes('windows-code=true'), lines.join('\n'))
+})
+
 test('ci: a pull request with known changed paths runs them too', t => {
   const folder = mkdtempSync(join(tmpdir(), 'classify-'))
   t.after(() => rmSync(folder, { recursive: true, force: true }))

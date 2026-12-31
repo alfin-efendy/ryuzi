@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { delimiter, join } from 'node:path'
 import { test } from 'node:test'
 import { workflows } from '../classify.mjs'
 import { parse } from './yaml.mjs'
@@ -33,7 +36,8 @@ function faults(name, text) {
   check(last.needs.includes('classify'), `${gate} does not need classify`)
   check(last.name === shownAs, `${gate} is not shown as ${shownAs}`)
   check(last.if === 'always()', `${gate} does not run when a needed job failed or was cancelled`)
-  check(last.steps.some(step => step.env?.NEEDS === '${{ toJSON(needs) }}' && step.run === 'node tools/ci/gate.mjs'),
+  check(last.steps.some(step => step.if === undefined && step.env?.NEEDS === '${{ toJSON(needs) }}'
+    && step.run === 'node tools/ci/gate.mjs'),
     `${gate} does not run the gate script`)
 
   for (const [, action] of text.matchAll(/^\s*(?:- )?uses:\s*(.*)$/gm)) {
@@ -70,4 +74,60 @@ test('ci.yml: a job that is added to the file alone is found', () => {
 
 test('ci.yml starts on every pull request into main', () => {
   assert.deepEqual(parse(read('ci')).on.pull_request, { branches: ['main'] })
+})
+
+test('ci.yml: a gate whose deciding step has a condition of its own is found', () => {
+  const step = '      - name: Decide from the results of the jobs\n'
+  const skipped = read('ci').replace(step, step + '        if: failure()\n')
+  assert.deepEqual(faults('ci', skipped), ['ci-gate does not run the gate script'])
+})
+
+// The jobs that run Clippy, and what each adds to the command.
+const clippy = { lint: '', 'windows-code': ' --target x86_64-pc-windows-gnu' }
+const packages = ['clipboard-stand-in', 'conpty-capture', 'docs-check', 'mcp-peer', 'mock-provider', 'spell-peer']
+const root = import.meta.dirname + '/../../..'
+
+const stepsOf = id => parse(read('ci')).jobs[id]?.steps ?? []
+
+// Runs a `run` text of the workflow in the shell that GitHub uses for `shell: bash`, with a
+// `cargo` that only notes its arguments. It fails when they hold `failing`.
+function runWithCargo(t, script, failing) {
+  const folder = mkdtempSync(join(tmpdir(), 'cargo-'))
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  const log = join(folder, 'calls')
+  writeFileSync(log, '')
+  writeFileSync(join(folder, 'cargo'),
+    '#!/bin/sh\necho "$*" >> "$CALLS"\ncase "$*" in *"$FAILING"*) exit 101 ;; esac\n', { mode: 0o755 })
+  const env = { ...process.env, PATH: folder + delimiter + process.env.PATH, CALLS: log, FAILING: failing }
+  const { status } = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', script], { cwd: root, env })
+  return { status, calls: readFileSync(log, 'utf8').split('\n').filter(Boolean) }
+}
+
+for (const [id, target] of Object.entries(clippy)) {
+  const command = 'clippy --all-targets --locked --keep-going' + target
+  const all = [
+    `${command} -- -D warnings`,
+    ...packages.map(name => `${command} --manifest-path tools/${name}/Cargo.toml -- -D warnings`),
+  ]
+  const script = () => stepsOf(id).find(step => step.run?.includes('cargo clippy'))?.run ?? 'exit 127'
+
+  test(`ci.yml: ${id} runs Clippy for the root and for each package under tools/`, t => {
+    const { status, calls } = runWithCargo(t, script(), 'nothing fails')
+    assert.deepEqual(calls, all)
+    assert.equal(status, 0)
+  })
+
+  // `${command} -- ` stands for the root: only its call has no --manifest-path.
+  for (const [where, failing] of [['the root', `${command} -- `], ['tools/spell-peer', 'tools/spell-peer']]) {
+    test(`ci.yml: ${id} fails after checking every package when Clippy fails for ${where}`, t => {
+      const { status, calls } = runWithCargo(t, script(), failing)
+      assert.deepEqual(calls, all)
+      assert.equal(status, 1)
+    })
+  }
+}
+
+test('ci.yml: lint runs the tests of the CI scripts, also after a warning', () => {
+  const step = stepsOf('lint').find(step => step.run?.trim() === 'node --test tools/ci/test/*.test.mjs')
+  assert.equal(step?.if, '${{ !cancelled() }}')
 })

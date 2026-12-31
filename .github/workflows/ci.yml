@@ -27,6 +27,8 @@ jobs:
     timeout-minutes: 60
     outputs:
       checks: ${{ steps.classify.outputs.checks }}
+      lint: ${{ steps.classify.outputs.lint }}
+      windows-code: ${{ steps.classify.outputs.windows-code }}
       linux-suite: ${{ steps.classify.outputs.linux-suite }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -65,6 +67,74 @@ jobs:
       - name: Documents
         if: ${{ !cancelled() }}
         run: make docs-check
+
+  lint:
+    name: Lint
+    needs: classify
+    if: needs.classify.outputs.lint == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the packages that the build needs
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            clang libclang-dev cmake ninja-build golang perl libssl-dev binutils pkg-config ripgrep iputils-ping
+      - name: Install the Rust of rust-toolchain.toml
+        run: rustup toolchain install
+      # Each package also after a failure, so that one run names every fault.
+      - name: Clippy
+        run: |
+          failed=0
+          cargo clippy --all-targets --locked --keep-going -- -D warnings || failed=1
+          for manifest in tools/*/Cargo.toml; do
+            cargo clippy --all-targets --locked --keep-going --manifest-path "$manifest" -- -D warnings || failed=1
+          done
+          exit "$failed"
+      - name: Tests of the CI scripts
+        if: ${{ !cancelled() }}
+        run: node --test tools/ci/test/*.test.mjs
+
+  windows-code:
+    name: Windows code
+    needs: classify
+    if: needs.classify.outputs.windows-code == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the packages that the build for Windows needs
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            clang libclang-dev cmake ninja-build golang perl libssl-dev binutils pkg-config ripgrep iputils-ping \
+            gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix nasm
+      - name: Install the Rust of rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustup target add x86_64-pc-windows-gnu
+      # Each package also after a failure, so that one run names every fault.
+      - name: Clippy for the Windows code
+        run: |
+          failed=0
+          cargo clippy --all-targets --locked --keep-going --target x86_64-pc-windows-gnu -- -D warnings || failed=1
+          for manifest in tools/*/Cargo.toml; do
+            cargo clippy --all-targets --locked --keep-going --target x86_64-pc-windows-gnu --manifest-path "$manifest" -- -D warnings || failed=1
+          done
+          exit "$failed"
 
   linux-suite:
     name: Linux suite
@@ -106,7 +176,7 @@ jobs:
 
   ci-gate:
     name: CI Gate
-    needs: [classify, checks, linux-suite]
+    needs: [classify, checks, lint, windows-code, linux-suite]
     # Without this a failed job would skip the gate, and GitHub takes a skipped check for a passed one.
     if: always()
     runs-on: ubuntu-26.04

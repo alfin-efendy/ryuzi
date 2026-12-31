@@ -8,6 +8,8 @@ import { readFileSync, realpathSync } from 'node:fs'
 // the facts below and answers whether the job has to run.
 const ci = {
   checks: () => true,
+  lint: () => true,
+  'windows-code': () => true,
   'linux-suite': () => true,
 }
 
