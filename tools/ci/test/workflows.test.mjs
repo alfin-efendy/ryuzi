@@ -127,3 +127,87 @@ test('security.yml: a release with the kept SHA-256 is installed', t => {
 test('security.yml: a release with another SHA-256 fails and is not unpacked', t => {
   assert.deepEqual(install(t, 'another file'), { status: 1, installed: false })
 })
+
+// Runs a scan step on a pull request that git holds as GitHub does: HEAD merges it into main.
+// `commits` has the files of each commit, null for a file that it deletes. Gitleaks is replaced by
+// a program that logs `log`, reads the commits with git log as Gitleaks does, and finds the word PLANTED.
+function scan(t, name, { commits = [{ 'a.txt': 'text\n' }], log = '1 commits scanned.' } = {}) {
+  const folder = mkdtempSync(join(tmpdir(), 'scan-'))
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  const [repository, temp] = ['repository', 'temp'].map(name => join(folder, name))
+  mkdirSync(repository)
+  mkdirSync(temp)
+  writeFileSync(join(temp, 'gitleaks'), `#!/bin/bash
+echo "12:00AM INF $LOG" >&2
+[ "$1" = git ] || exit 0
+while [ "$1" != --log-opts ]; do shift; done
+if git log -p -U0 $2 | LC_ALL=C grep -aq '^+.*PLANTED'; then echo 'planted: rule'; exit 1; fi
+`)
+  chmodSync(join(temp, 'gitleaks'), 0o755)
+  const env = {
+    ...process.env, RUNNER_TEMP: temp, LOG: log, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
+    GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid',
+  }
+  const git = (...args) => {
+    const { status, stderr } = spawnSync('git', args, { cwd: repository, env, encoding: 'utf8' })
+    assert.equal(status, 0, stderr)
+  }
+  const commit = files => {
+    for (const [file, text] of Object.entries(files)) {
+      if (text === null) rmSync(join(repository, file))
+      else writeFileSync(join(repository, file), text)
+    }
+    git('add', '-A')
+    git('commit', '-qm', 'commit')
+  }
+  git('init', '-q', '-b', 'main')
+  commit({ 'old.txt': 'old\n' })
+  git('checkout', '-q', '-b', 'pull-request')
+  commits.forEach(commit)
+  git('checkout', '-q', '--detach', 'main')
+  git('merge', '-q', '--no-ff', '-m', 'merge', 'pull-request')
+  const { run } = secretsSteps().find(step => step.name === name)
+  const { status, stdout, stderr } = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', run],
+    { cwd: repository, env, encoding: 'utf8' })
+  return { status, output: stdout + stderr }
+}
+
+const theCommits = 'The commits of the pull request'
+
+for (const name of ['The tree', theCommits]) {
+  test(`security.yml: "${name}" is green when Gitleaks read everything and found nothing`, t => {
+    const { status, output } = scan(t, name)
+    assert.equal(status, 0, output)
+  })
+
+  for (const line of ['ERR error="stderr is not empty"', 'WRN skipping file: permission denied path=a.txt']) {
+    test(`security.yml: "${name}" fails when Gitleaks exits 0 after it logged ${line}`, t => {
+      assert.equal(scan(t, name, { log: `1 commits scanned.\n12:00AM ${line}` }).status, 1)
+    })
+  }
+}
+
+test('security.yml: the commits fail when Gitleaks read fewer of them than git has', t => {
+  assert.equal(scan(t, theCommits, { commits: [{ 'a.txt': 'a\n' }, { 'b.txt': 'b\n' }] }).status, 1)
+})
+
+test('security.yml: a pull request that only deletes a file is green', t => {
+  const { status, output } = scan(t, theCommits, { commits: [{ 'old.txt': null }], log: '0 commits scanned.' })
+  assert.equal(status, 0, output)
+})
+
+for (const [kind, files] of Object.entries({
+  'a text file': { 'a.txt': 'PLANTED\n' },
+  'a file with a NUL byte': { 'a.db': 'a\0b\nPLANTED\n' },
+  'a file with the attribute -diff': { 'a.json': 'PLANTED\n', '.gitattributes': '*.json -diff\n' },
+})) {
+  test(`security.yml: a secret in ${kind} that a later commit deletes is found and printed`, t => {
+    const { status, output } = scan(t, theCommits, { commits: [files, { [Object.keys(files)[0]]: null }] })
+    assert.equal(status, 1)
+    assert.match(output, /^planted: rule$/m)
+  })
+}
+
+test('security.yml: a .gitleaksignore fails, because it would accept findings outside .gitleaks.toml', t => {
+  assert.equal(scan(t, 'The tree', { commits: [{ '.gitleaksignore': 'a.txt:rule:1\n' }] }).status, 1)
+})

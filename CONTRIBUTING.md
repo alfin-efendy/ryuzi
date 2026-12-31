@@ -36,14 +36,15 @@ The scripts in `tools/ci/` decide which jobs run and whether the gate is green. 
 
 ### The secret check
 
-[The Security workflow](.github/workflows/security.yml) ends in the check "Security Gate". Its job Secrets runs Gitleaks 8.30.1 over the tree and over the commits that a pull request adds. The log names the file, the line and the rule of a finding, never the value. To see the same on your computer (it reads ignored folders such as `target/` too, so use a fresh clone if they are full):
+[The Security workflow](.github/workflows/security.yml) ends in the check "Security Gate". Its job Secrets runs Gitleaks 8.30.1 over the tree and over the commits that a pull request adds. The log names the file, the line and the rule of a finding, never the value. It does not read commit messages, and it skips archives, some other binary files and the paths that the default rules of Gitleaks leave out, such as `node_modules/` and `.gitleaks.toml` itself. To see the same on your computer (it reads ignored folders such as `target/` too, so use a fresh clone if they are full):
 
 ```bash
-gitleaks dir --config .gitleaks.toml --ignore-gitleaks-allow --redact --verbose .
+gitleaks dir --config .gitleaks.toml --ignore-gitleaks-allow --redact \
+  --report-format template --report-template tools/ci/gitleaks.tmpl --report-path - .
 ```
 
 - A real secret: revoke it, then rewrite the branch. Removing it in a later commit is not enough.
-- A made-up value: add it to `.gitleaks.toml` under its rule, with the reason. A `gitleaks:allow` comment has no effect.
+- A made-up value: add it to `.gitleaks.toml` under its rule, with the reason. A `gitleaks:allow` comment has no effect, and a `.gitleaksignore` file turns the check red.
 - A test that needs a value of a forbidden form builds it from two parts.
 
 ## Where things live

@@ -64,20 +64,37 @@ jobs:
           tar -xzf "$release" -C "$RUNNER_TEMP" gitleaks
       # Both scans print each finding with tools/ci/gitleaks.tmpl, which has no field for the value.
       # The verbose output of Gitleaks hides only the value it found, not the text around it.
+      # Gitleaks can exit 0 after an error, or after it skipped a file, and only log it. So both read its log.
       - name: The tree
         run: |
+          if [ -e .gitleaksignore ]; then
+            echo "Accept a finding in .gitleaks.toml, not in .gitleaksignore."
+            exit 1
+          fi
+          log="$RUNNER_TEMP/tree.log"
           "$RUNNER_TEMP/gitleaks" dir --config .gitleaks.toml --ignore-gitleaks-allow --redact --no-banner --no-color \
-            --report-format template --report-template tools/ci/gitleaks.tmpl --report-path - .
+            --report-format template --report-template tools/ci/gitleaks.tmpl --report-path - . 2>&1 | tee "$log"
+          if grep -qE ' ERR | WRN skipping ' "$log"; then
+            echo "Gitleaks did not read everything."
+            exit 1
+          fi
       # HEAD is GitHub's merge of the pull request (second parent) into main (first parent).
-      # Gitleaks calls a range that git does not know clean, so git counts its commits first.
-      # --remerge-diff shows what a merge commit adds of its own, which git log leaves out.
+      # --text shows files that git takes for binary, and --remerge-diff what a merge commit adds of
+      # its own. git log leaves out both. Gitleaks drops what it cannot parse without a word, so git
+      # counts the commits too: those with a changed line in a file that they do not delete.
       - name: The commits of the pull request
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         run: |
-          git rev-list --count HEAD^1..HEAD^2
+          log="$RUNNER_TEMP/commits.log"
+          expected=$(git log -p -U0 --text --remerge-diff --diff-filter=d --format=tformat:commit HEAD^1..HEAD^2 |
+            LC_ALL=C awk '/^commit$/ { open = 1 } /^@@ -/ && open { n++; open = 0 } END { print n + 0 }')
           "$RUNNER_TEMP/gitleaks" git --config .gitleaks.toml --ignore-gitleaks-allow --redact --no-banner --no-color \
-            --log-opts '--remerge-diff HEAD^1..HEAD^2' \
-            --report-format template --report-template tools/ci/gitleaks.tmpl --report-path - .
+            --log-opts '--text --remerge-diff HEAD^1..HEAD^2' \
+            --report-format template --report-template tools/ci/gitleaks.tmpl --report-path - . 2>&1 | tee "$log"
+          if grep -qE ' ERR | WRN skipping ' "$log" || ! grep -q " $expected commits scanned" "$log"; then
+            echo "Gitleaks did not read everything. Commits to read: $expected."
+            exit 1
+          fi
 
   security-gate:
     name: Security Gate
