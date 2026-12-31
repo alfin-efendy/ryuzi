@@ -13,7 +13,7 @@ A failure line is `<repository path>:<line>: <check number>: <message>`. The com
 - Check 2, ledger: each `in` or `own` requirement has one ledger row, test and fixture proofs exist, an open row's ticket exists and covers it, and cited ADRs exist.
 - Check 3, surface: each item names a requirement of its own spec.
 - Check 7, index: the committed `index.md` equals what `docs-check index` writes.
-- Check 4, paths: each repository path cited in backticks, and each relative link, in a Markdown file under `docs/` exists. The folder of the docs-restructure-parity-audit spec is skipped.
+- Check 4, paths: each repository path cited in backticks, and each relative link, in a Markdown file under `docs/` exists. A citation in backticks whose first folder is `.github` is not checked. The folder of the docs-restructure-parity-audit spec is skipped.
 - Check 5, ADRs: the numbers of `docs/adr/` are consecutive, each ADR has the nine lines and five sections of the ADR form, `Superseded by` names an existing ADR, and ADR 0020 keeps the sentence that `apps/cli/tests/print.rs` reads (when ADR 0020 exists).
 - Check 6, old ids: every tracked text file is free of old ticket ids and old documentation paths, except where a row of the root spec's allowlist permits it.
 

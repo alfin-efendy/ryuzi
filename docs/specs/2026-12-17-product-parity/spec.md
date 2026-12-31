@@ -4,8 +4,8 @@ spec_id: product-parity
 status: approved
 size: standard
 created: 2026-12-17
-approved: "2026-12-21 by alfin-efendy (delegated to the orchestrator: fourth ticket pass after the final review, tickets 78 to 85, decision D48 on the ledger's ticket cell, 2026-12-21)"
-approved_digest: "sha256:d10f7964139273ecdc3f915df87ae31022d0b9617a4b8c0fd729a55e23a5eeda"
+approved: "2026-12-31 by alfin-efendy"
+approved_digest: "sha256:6feaf1d05adeeadc89b2a12fb097c2db4178b55b8822272cb4acd4f1a6a3f80a"
 language: id
 published: []
 tickets: ""
@@ -520,7 +520,7 @@ The milestones order the work. They are not gates: a ticket whose own prerequisi
 1. Format: `spec.mjs check` on every spec and `tickets.mjs check` on every ticket set (run with the skills).
 2. Ledger: every requirement whose scope is `in` or `own` has one ledger row. Every test and fixture proof exists. Every open row's ticket exists and covers it. Every ADR a row cites exists.
 3. Surface: every item names a requirement, withdrawn or not, that exists in the same spec.
-4. Paths: every repository path cited in `docs/` exists, outside the docs-restructure-parity-audit spec's folder. A test function named in a proof is in the named file.
+4. Paths: every repository path cited in `docs/` exists, outside the docs-restructure-parity-audit spec's folder. A citation in backticks that starts with `.github/` is not checked, because it can name a file that a ticket still creates or a file in a user's project. A test function named in a proof is in the named file.
 5. ADRs: numbers are consecutive, the required lines and sections are present, every `Superseded by` names an existing ADR, and the ADR 0020 sentence that `apps/cli/tests/print.rs` reads is present.
 6. Old ids and paths: none outside the allowlist below.
 7. Index: the committed `index.md` equals the one `make docs-index` would write.
@@ -712,6 +712,7 @@ Backing out: until the cutover, nothing outside `docs/specs/` depends on this sp
 | D46 | An item that the reference registers but disables (such as `/version`, with `isEnabled:()=>!1`) is `not-copied: not applicable` under D23, because no user or script can reach it | not-copied under D23; `in` | not-copied under D23 | agent's call |
 | D47 | A searched name that is no product item is listed once, with its reason, in the root table `research/not-product-items.md`; a root option goes to the family of its effect even where a family ruling gave it to F01 (the final review of the docs-restructure-parity-audit plan) | one root table; a row in each family; left out | one root table | agent's call |
 | D48 | The ticket cell records delivery or points to the work on the gap, as the ledger format specifies. A gap may cite evidence in sections below the table. | Follow the family ledgers or require a dash for every delivery and move the evidence elsewhere | follow the family ledgers | the orchestrator's ruling under the owner's delegation, 2026-12-21 |
+| D49 | Check 4 leaves out citations in backticks that start with `.github/`. The folder came with the ci-security-pipeline spec, whose tickets cite workflow files that a later ticket creates, and a ticket of F07 cites `.github/copilot-instructions.md`, which lies in a user's project. | leave them out; reword the approved tickets of two specs | leave them out | user |
 
 ## Left to the builder
 

@@ -1,0 +1,47 @@
+# Version updates every Saturday: one pull request for the minor and patch
+# updates of each ecosystem, and one for each major update. The cooldown does
+# not hold back security updates.
+version: 2
+updates:
+  - package-ecosystem: "cargo"
+    # The root and each package under tools/. A new package is added here by hand.
+    directories:
+      - "/"
+      - "/tools/clipboard-stand-in"
+      - "/tools/conpty-capture"
+      - "/tools/docs-check"
+      - "/tools/mcp-peer"
+      - "/tools/mock-provider"
+      - "/tools/spell-peer"
+    schedule:
+      interval: "weekly"
+      day: "saturday"
+    # No group-by: that would open one pull request for each dependency.
+    groups:
+      minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: "chore(deps)" # Dependabot adds ": "
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "saturday"
+    groups:
+      minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: "chore(deps)"
