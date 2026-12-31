@@ -4,6 +4,11 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
+[package.metadata.cargo-machete]
+# `rustls`: only apps/cli/tests/common/fetch.rs names it, which the unit tests of
+# adapters/output/web_fetch.rs take in with #[path]. cargo-machete reads the files of this package alone.
+ignored = ["rustls"]
+
 [features]
 testing = []
 
@@ -102,4 +107,5 @@ wreq = { version = "=6.0.0-rc.31", features = ["stream", "prefix-symbols"] }
 
 [dev-dependencies]
 rcgen.workspace = true
+rustls.workspace = true
 socket2 = "0.6"

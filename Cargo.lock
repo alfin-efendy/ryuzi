@@ -1638,6 +1638,7 @@ dependencies = [
  "ring",
  "rquickjs",
  "rustix 1.1.6",
+ "rustls",
  "security-framework",
  "security-framework-sys",
  "serde_json",
