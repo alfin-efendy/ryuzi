@@ -16,6 +16,24 @@ Run `./tools/test/test.ps1` on Windows or `./tools/test/test.sh` on Linux (extra
 
 The suite refuses a test root inside the home directory, at a drive root, or below a folder holding a workspace marker; the scripts default `RYUZI_TEST_ROOT`, `TEMP` and `TMP` outside the home directory. Set `RYUZI_TEST_ROOT` to override. The unit tests get a scratch home folder of the test process, so no unit test reads or writes the home or the profile of the person who runs them; a test that needs something there puts it there (`crates/ryuzi-engine/src/adapters/output/profile.rs`, `test_home`).
 
+## Checks on a pull request
+
+A pull request into `main` starts the workflow `.github/workflows/ci.yml`. Its result is one check, "CI Gate", which is green only when every job that had to run passed. A new push cancels the older run. Nothing repeats a failed test: a test that fails now and then is a defect to fix.
+
+rustup installs the Rust version that `rust-toolchain.toml` names when you first run `cargo` in the repository. Run the same checks from the root of the repository, in a POSIX shell:
+
+| Job | What it checks | Command |
+|---|---|---|
+| Checks | Formatting of the root | `cargo fmt --all --check` |
+| Checks | Formatting of each package in `tools/` | `for m in tools/*/Cargo.toml; do cargo fmt --check --manifest-path "$m"; done` |
+| Checks | Specs, ledgers and decisions | `make docs-check` |
+| Linux suite | Every test of the root that is not ignored by default | `./tools/test/test.sh --no-fail-fast` |
+| Linux suite | The tests of `clipboard-stand-in`, `docs-check`, `mcp-peer`, `mock-provider` and `spell-peer` | `cargo test --locked --no-fail-fast --manifest-path tools/<name>/Cargo.toml` for each |
+
+The tests of `mcp-peer` need `RYUZI_TEST_ROOT` to name an existing folder. `tools/conpty-capture` links on Windows only, so its tests run on neither Linux nor macOS.
+
+The scripts in `tools/ci/` decide which jobs run and whether the gate is green. Test them with `node --test tools/ci/test/*.test.mjs`. The comment at the top of `ci.yml` says what a new job needs.
+
 ## Where things live
 
 The module comments under `apps/cli/src/` and `crates/ryuzi-engine/src/` give the boundaries. [ADR 0057](docs/adr/0057-send-web-search-to-a-named-search-service-for-every-model.md) shows how they work for web search.
