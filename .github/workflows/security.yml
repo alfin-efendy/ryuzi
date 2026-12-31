@@ -1,4 +1,5 @@
-# Looks for faulty dependencies and for secrets, and ends in one check, "Security Gate".
+# Looks for faulty dependencies, secrets, and faulty or unsafe workflow files, and ends in one
+# check, "Security Gate".
 #
 # It follows the rules of ci.yml, whose comment at the top says what a new job needs.
 name: Security
@@ -32,6 +33,7 @@ jobs:
     outputs:
       dependencies: ${{ steps.classify.outputs.dependencies }}
       secrets: ${{ steps.classify.outputs.secrets }}
+      workflows: ${{ steps.classify.outputs.workflows }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -159,9 +161,79 @@ jobs:
             exit 1
           fi
 
+  workflows:
+    name: Workflows
+    needs: classify
+    if: needs.classify.outputs.workflows == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # actionlint gives the shell of each `run:` to shellcheck. Its version follows the image.
+      - name: Install shellcheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends shellcheck
+      - name: Install actionlint 1.7.12
+        env:
+          URL: https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          release="$RUNNER_TEMP/${URL##*/}"
+          curl --fail --silent --show-error --location --output "$release" "$URL"
+          echo "$SHA256  $release" | sha256sum -c -
+          tar -xzf "$release" -C "$RUNNER_TEMP" actionlint
+      # Without shellcheck actionlint leaves out the shell of `run:` without a word. pyflakes is off,
+      # so that the result does not change with what the image holds.
+      - name: actionlint
+        run: |
+          if ! command -v shellcheck >/dev/null; then
+            echo "shellcheck is missing, so actionlint would not check the shell of each run."
+            exit 1
+          fi
+          "$RUNNER_TEMP/actionlint" -pyflakes=
+      # Each program also after a failure of the other, so that one run names every fault.
+      - name: Install zizmor 1.34.0
+        if: ${{ !cancelled() }}
+        env:
+          URL: https://github.com/zizmorcore/zizmor/releases/download/v1.34.0/zizmor-x86_64-unknown-linux-gnu.tar.gz
+          SHA256: 00033f081cb32597a3b65c1eb127d463fa2ea3a568ff3f0c0a0b7eeb4c0fed50
+        run: |
+          release="$RUNNER_TEMP/${URL##*/}"
+          curl --fail --silent --show-error --location --output "$release" "$URL"
+          echo "$SHA256  $release" | sha256sum -c -
+          tar -xzf "$release" -C "$RUNNER_TEMP" zizmor
+      # Every workflow file and composite action. The persona "auditor" hides no finding. Accept one
+      # that cannot be repaired at its line, with `# zizmor: ignore[<rule>]` and the reason. A
+      # zizmor.yml is not read. Some audits ask GitHub, for example whether a SHA belongs to the
+      # version in its comment. They need a token: the run's own, which can only read (no secret).
+      # zizmor ends with 1 when it could not finish, and can exit 0 after it left out audits and
+      # only logged it.
+      - name: zizmor
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files=()
+          while IFS= read -r -d '' file; do
+            files+=("$file")
+          done < <(git ls-files -z ':(glob).github/workflows/*.yml' ':(glob).github/workflows/*.yaml' \
+            ':(glob)**/action.yml' ':(glob)**/action.yaml')
+          log="$RUNNER_TEMP/zizmor.log"
+          status=0
+          "$RUNNER_TEMP/zizmor" --no-config --strict-collection --persona=auditor --no-progress --color=never \
+            "${files[@]}" 2>&1 | tee "$log" || status=$?
+          if [ "$status" = 1 ] || grep -qE '^ *(WARN|ERROR) ' "$log"; then
+            echo "zizmor did not check everything. If a call to GitHub failed above, start the job again."
+            exit 1
+          fi
+          exit "$status"
+
   security-gate:
     name: Security Gate
-    needs: [classify, dependencies, secrets]
+    needs: [classify, dependencies, secrets, workflows]
     # Without this a failed job would skip the gate, and GitHub takes a skipped check for a passed one.
     if: always()
     runs-on: ubuntu-26.04
