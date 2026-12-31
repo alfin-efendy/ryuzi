@@ -81,8 +81,10 @@ fn citations(line: &str, tree: &Tree) -> Vec<Cited> {
             }
             let path = file.trim_end_matches('/');
             let first = path.split('/').next().unwrap_or(path);
-            // A `.github` citation names either a workflow file that a ticket still creates,
-            // or a file in a user's project.
+            // All citations below `.github` are left out, because one can name a workflow file
+            // that a ticket still creates, or a file in a user's project, and the text alone
+            // does not tell those apart from a wrong path. So a citation of a file that exists
+            // there goes unchecked too.
             if path.is_empty() || first == ".github" || !tree.top.iter().any(|t| t == first) {
                 continue;
             }
