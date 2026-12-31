@@ -3366,6 +3366,7 @@ fn a_reply_streams_at_80x24() {
     shell.login_recording("anthropic");
     shell.transcript.clear();
     shell.enter("Say hello.");
+    shell.conversation.freeze_turn_clock();
     let screen = shell.screen_at(width, height);
     assert_eq!(screen[6], "❯ Say hello.");
     assert!(screen[18].ends_with(" Working…"), "{:?}", screen[18]);
@@ -3400,16 +3401,8 @@ fn scripted(
     (shell, release)
 }
 
-/// As [`scripted`], a reply that thinks and greets, its thinking delta reported in two parts: to
-/// the Client and as the stream's event, which counts it.
-fn greeting(boot: &mut Boot) -> (Shell<'_>, Sender<()>) {
-    let (anthropic, release) = anthropic().streaming(greeting_script(), None);
-    let mut shell = shell(boot, talk(chat(&[anthropic.shared()])).0);
-    shell.login_recording("anthropic");
-    shell.transcript.clear();
-    (shell, release)
-}
-
+/// A reply that thinks and greets, its thinking delta reported in two parts: to the Client and
+/// as the stream's event, which counts it.
 fn greeting_script() -> Vec<Piece> {
     let thought = "The user wants a short greeting.";
     vec![
@@ -3434,44 +3427,48 @@ fn greeting_script() -> Vec<Piece> {
 #[test]
 fn a_thinking_block_shows_in_the_spinner_and_as_a_group_that_collapses() {
     let mut boot = Boot::default();
-    let (mut shell, release) = greeting(&mut boot);
-    shell.enter("Think, then say hello.");
-    let spinner = |shell: &Shell, after: Duration| {
-        shell.conversation.spinner(Instant::now() + after).unwrap()
+    // Each part is taken at the time given here, so that no time depends on the computer's speed.
+    let mut turn = thinking_count::Paced::new(&mut boot, greeting_script());
+    let spinner =
+        |turn: &thinking_count::Paced, ms| turn.shell.conversation.spinner(turn.at(ms)).unwrap();
+    let ends = |turn: &thinking_count::Paced, ms, text: &str| {
+        let row = spinner(turn, ms);
+        assert!(row.ends_with(text), "{row:?}");
     };
-    let step = |shell: &mut Shell, text: &str| {
-        release.send(()).unwrap();
-        shell.wait(|shell| spinner(shell, Duration::ZERO).ends_with(text));
-    };
-    step(&mut shell, "Working… (0s · thinking)");
-    release.send(()).unwrap();
-    step(&mut shell, "Working… (0s · ↓ 8 tokens · thinking)");
-    assert!(!shell.screen().iter().any(|row| row.contains("greeting")));
+    turn.take(50, 1);
+    ends(&turn, 50, "Working… (0s · thinking)");
+    turn.take(100, 2);
+    // The token count runs up to its number in less than a second.
+    ends(&turn, 900, "Working… (0s · ↓ 8 tokens · thinking)");
+    assert!(!turn
+        .shell
+        .screen()
+        .iter()
+        .any(|row| row.contains("greeting")));
 
-    release.send(()).unwrap();
-    shell.wait(|shell| shell.screen()[9] == "  ⎿  The user wants a short greeting.");
-    let row = &shell.screen()[8];
+    turn.take(450, 1);
+    let group = turn.group(450);
     assert!(
-        row == "● Thinking for 1s…" || row == "  Thinking for 1s…",
-        "{row:?}"
+        group[0] == "● Thinking for 1s…" || group[0] == "  Thinking for 1s…",
+        "{group:?}"
     );
-    assert!(spinner(&shell, Duration::ZERO).ends_with("(0s · ↓ 8 tokens · thinking)"));
+    assert_eq!(group[1], "  ⎿  The user wants a short greeting.");
+    ends(&turn, 900, "(0s · ↓ 8 tokens · thinking)");
 
     // A thinking shorter than two seconds shows for two, and then how long it took for two.
-    let after = |shell: &Shell, ms| spinner(shell, Duration::from_millis(ms));
-    release.send(()).unwrap();
-    shell.wait(|shell| after(shell, 2_500).ends_with(" · ↓ 8 tokens · thought for 1s)"));
-    assert!(after(&shell, 0).ends_with("Working… (0s · ↓ 8 tokens · thinking)"));
-    assert!(after(&shell, 5_000).ends_with("(5s · ↓ 8 tokens)"));
-    step(&mut shell, " · ↓ 11 tokens · thinking)");
+    turn.take(500, 1);
+    ends(&turn, 900, "Working… (0s · ↓ 8 tokens · thinking)");
+    ends(&turn, 3_000, " · ↓ 8 tokens · thought for 1s)");
+    ends(&turn, 5_500, "(5s · ↓ 8 tokens)");
+    turn.take(550, 1);
+    ends(&turn, 900, " · ↓ 11 tokens · thinking)");
 
-    release.send(()).unwrap();
-    shell.wait(|shell| shell.screen()[10] == "● Hello world.");
-    assert_eq!(shell.screen()[8..=9], ["  Thought for 1s", ""]);
-    release.send(()).unwrap();
-    shell.wait(|shell| !shell.conversation.busy());
+    turn.take(900, 1);
+    assert_eq!(turn.shell.screen()[10], "● Hello world.");
+    assert_eq!(turn.shell.screen()[8..=9], ["  Thought for 1s", ""]);
+    let shell = turn.end(950);
     let screen = shell.screen();
-    assert_eq!(screen[6], "❯ Think, then say hello.");
+    assert_eq!(screen[6], "❯ Look at the note.");
     assert_eq!(screen[8..=10], ["  Thought for 1s", "", "● Hello world."]);
     assert!(screen[12].starts_with("✻ Worked for "), "{:?}", screen[12]);
 }

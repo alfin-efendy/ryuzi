@@ -882,7 +882,7 @@ fn the_task_list_opens_an_observers_view() {
     assert!(
         screen
             .iter()
-            .any(|row| row.starts_with("  watcher · 0s · anthropic-default")),
+            .any(|row| bare(row).starts_with("  watcher · Ns · anthropic-default")),
         "{screen:#?}"
     );
     run.compare(&screen, "tasks", [39]);

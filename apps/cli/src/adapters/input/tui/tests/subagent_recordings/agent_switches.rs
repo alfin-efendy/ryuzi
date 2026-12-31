@@ -772,7 +772,13 @@ fn a_sub_agent_within_its_call_reopens_as_it_showed() {
         serde_json::from_value(recorded("agents")["detail"].clone()).unwrap();
     let recorded = (recorded.iter()).filter_map(|row| Some(&row[row.find("Done (")?..]));
     let expected: Vec<&str> = recorded.take(3).collect();
-    assert_eq!(live.iter().filter_map(done).collect::<Vec<_>>(), expected);
+    // A line ends with the sub-agent's seconds once it ran for one, which the recorded ones did
+    // not.
+    let seconds = regex::Regex::new(r" · \d+s\)$").unwrap();
+    let counted = (live.iter().filter_map(done))
+        .map(|line| seconds.replace(&line, ")").into_owned())
+        .collect::<Vec<_>>();
+    assert_eq!(counted, expected);
     drop(shell);
 
     let (journal, reopened) = store.open(&store.find(ID).unwrap()).unwrap();
