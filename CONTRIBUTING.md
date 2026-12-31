@@ -47,7 +47,7 @@ The scripts in `tools/ci/` decide which jobs run and whether the gate is green. 
 
 ### The secret check
 
-[The Security workflow](.github/workflows/security.yml) ends in the check "Security Gate". Its job Secrets runs Gitleaks 8.30.1 over the tree and over the commits that a pull request adds. The log names the file, the line and the rule of a finding, never the value. It does not read commit messages, and it skips archives, some other binary files and the paths that the default rules of Gitleaks leave out, such as `node_modules/` and `.gitleaks.toml` itself. To see the same on your computer (it reads ignored folders such as `target/` too, so use a fresh clone if they are full):
+[The Security workflow](.github/workflows/security.yml) ends in the check "Security Gate". Its job Dependencies runs cargo-deny 0.22.3 with `deny.toml` over the root and each package under `tools/`; to run the same on your computer: `for m in Cargo.toml tools/*/Cargo.toml; do cargo deny --manifest-path "$m" --locked --config deny.toml check -W unmaintained -W unsound; done`. If the job could not download cargo-deny, the advisory database or the crate index, start it again. Its job Secrets runs Gitleaks 8.30.1 over the tree and over the commits that a pull request adds. The log names the file, the line and the rule of a finding, never the value. It does not read commit messages, and it skips archives, some other binary files and the paths that the default rules of Gitleaks leave out, such as `node_modules/` and `.gitleaks.toml` itself. To see the same on your computer (it reads ignored folders such as `target/` too, so use a fresh clone if they are full):
 
 ```bash
 gitleaks dir --config .gitleaks.toml --ignore-gitleaks-allow --redact \

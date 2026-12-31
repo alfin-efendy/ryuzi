@@ -16,6 +16,8 @@ unsound = "all"
 ignore = []
 
 [licenses]
+# Without this the licences of dev-dependencies are not checked.
+include-dev = true
 # A crate with a choice of licences passes when one of them is here.
 allow = [
     "MIT",

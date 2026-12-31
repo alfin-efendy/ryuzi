@@ -1,11 +1,12 @@
 // The job "Dependencies" of security.yml, and when it runs. The rules that every job follows are
-// in workflows.test.mjs. What cargo-deny itself finds with deny.toml is not tested here.
+// in workflows.test.mjs. What cargo-deny itself finds with deny.toml is not tested here, only that
+// deny.toml still asks for it.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { parse } from './yaml.mjs'
 
@@ -60,6 +61,13 @@ for (const event of ['schedule', 'workflow_dispatch']) {
   test(`security: the event ${event} runs the dependency check whatever changed`, t => {
     assert.equal(classify(t, event, ['docs/a.md']), 'dependencies=true')
     assert.equal(classify(t, event, null), 'dependencies=true')
+  })
+}
+
+// The step refuses these files, so a change to one selects the job.
+for (const path of ['deny.exceptions.toml', '.cargo/deny.exceptions.toml', 'tools/spell-peer/.deny.exceptions.toml']) {
+  test(`security: a pull_request that changes ${path} runs the dependency check`, t => {
+    assert.equal(classify(t, 'pull_request', [path]), 'dependencies=true')
   })
 }
 
@@ -191,4 +199,47 @@ test('security.yml: dependencies installs the Rust of rust-toolchain.toml before
   const runs = stepsOf('dependencies').map(step => step.run?.trim() ?? '')
   const rust = runs.indexOf('rustup toolchain install')
   assert.ok(rust >= 0 && rust < runs.findIndex(run => run.includes('"$RUNNER_TEMP/cargo-deny"')), runs.join('\n'))
+})
+
+// A workspace of its own has its own lock file, and the step has to name its manifest.
+test('security.yml: the step checks the manifest of every tracked Cargo.lock', t => {
+  const { status, stdout } = spawnSync('git', ['ls-files', '-z', '*Cargo.toml', '*Cargo.lock'], { cwd: root, encoding: 'utf8' })
+  assert.equal(status, 0)
+  const tracked = stdout.split('\0').filter(Boolean)
+  const checked = check(t, { files: tracked }).calls.map(args => args.split(' ')[3])
+  const locked = tracked.filter(path => /(^|\/)Cargo\.lock$/.test(path)).map(path => join(dirname(path), 'Cargo.toml'))
+  assert.ok(locked.includes('Cargo.toml'))
+  assert.deepEqual(locked.filter(manifest => !checked.includes(manifest)), [])
+})
+
+// Every setting, so that no line can be dropped, changed or added in silence: without include-dev
+// the licence of a dev-dependency is not checked. The licences are those of the ticket set's epic.
+test('deny.toml: the settings of the dependency check are the agreed ones', () => {
+  const settings = readFileSync(root + '/deny.toml', 'utf8').split('\n').map(line => line.trim())
+    .filter(line => line && !line.startsWith('#'))
+  assert.deepEqual(settings, [
+    '[graph]',
+    'all-features = true',
+    '[advisories]',
+    'yanked = "deny"',
+    'unmaintained = "all"',
+    'unsound = "all"',
+    // No advisory is accepted. One that is gets its id and reason here too.
+    'ignore = []',
+    '[licenses]',
+    'include-dev = true',
+    'allow = [',
+    ...['MIT', 'Apache-2.0', 'Apache-2.0 WITH LLVM-exception', 'BSD-3-Clause', 'BSL-1.0', 'CDLA-Permissive-2.0',
+      'ISC', 'Unicode-3.0', 'Unlicense', 'Zlib', '0BSD'].map(licence => `"${licence}",`),
+    ']',
+    'unused-allowed-license = "allow"',
+    'private = { ignore = true }',
+    '[bans]',
+    'multiple-versions = "warn"',
+    '[sources]',
+    'unknown-registry = "deny"',
+    'unknown-git = "deny"',
+    'allow-registry = ["https://github.com/rust-lang/crates.io-index"]',
+    'allow-git = []',
+  ])
 })

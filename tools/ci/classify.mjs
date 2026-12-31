@@ -19,8 +19,9 @@ const ci = {
   'linux-suite': code,
 }
 
-// What the dependency check reads, and the workflow that runs it, at any depth.
-const dependencyFile = /(^|\/)(Cargo\.toml|Cargo\.lock|deny\.toml|security\.yml)$/
+// What the dependency check reads, and the workflow that runs it, at any depth. Also every name that
+// ends in deny.exceptions.toml, because the check refuses such a file.
+const dependencyFile = /(^|\/)(Cargo\.toml|Cargo\.lock|deny\.toml|security\.yml)$|deny\.exceptions\.toml$/
 
 const security = {
   // A Saturday run and a run started by hand check too, so that an advisory published later is
