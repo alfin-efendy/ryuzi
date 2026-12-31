@@ -69,6 +69,18 @@ for (const event of ['pull_request', 'push', 'schedule', 'workflow_dispatch']) {
   })
 }
 
+// Ticket 10: the check of the workflow files.
+for (const event of ['pull_request', 'push', 'schedule', 'workflow_dispatch']) {
+  test(`security: the event ${event} runs the check of the workflow files`, t => {
+    // Also when only specs changed: the check does not depend on the changed paths.
+    for (const facts of [{}, changed(t, 'docs/specs/a.md')]) {
+      const { status, lines } = classify(['security'], { EVENT_NAME: event, ...facts })
+      assert.equal(status, 0)
+      assert.ok(lines.includes('workflows=true'), lines.join('\n'))
+    }
+  })
+}
+
 // Ticket 07: the Windows and macOS suites.
 const suites = ['windows-suite', 'macos-suite']
 

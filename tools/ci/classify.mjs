@@ -41,6 +41,7 @@ const security = {
   dependencies: ({ event, changedPaths }) => !['pull_request', 'push'].includes(event)
     || changedPaths === null || changedPaths.some(path => dependencyFile.test(path)),
   secrets: () => true,
+  workflows: () => true,
 }
 
 export const workflows = {

@@ -170,25 +170,26 @@ test('security.yml: secrets reads the tree in every run and the commits in a pul
   for (const { run } of scans) assert.match(run, / --redact /)
 })
 
-// Runs the step that installs Gitleaks. `curl` is replaced by one that writes a release of the test.
-function install(t, sumOf) {
+// Runs the step that installs a program, by default Gitleaks. `curl` is replaced by one that writes a release of the test.
+function install(t, sumOf, job = 'secrets', program = 'gitleaks') {
   const folder = mkdtempSync(join(tmpdir(), 'install-'))
   t.after(() => rmSync(folder, { recursive: true, force: true }))
   const [bin, temp, release] = ['bin', 'temp', 'release.tar.gz'].map(name => join(folder, name))
   mkdirSync(bin)
   mkdirSync(temp)
-  writeFileSync(join(folder, 'gitleaks'), 'the program')
-  assert.equal(spawnSync('tar', ['-czf', release, '-C', folder, 'gitleaks']).status, 0)
+  writeFileSync(join(folder, program), 'the program')
+  assert.equal(spawnSync('tar', ['-czf', release, '-C', folder, program]).status, 0)
   writeFileSync(join(bin, 'curl'), '#!/bin/sh\nwhile [ "$1" != --output ]; do shift; done\ncp "$RELEASE" "$2"\n')
   chmodSync(join(bin, 'curl'), 0o755)
-  const step = secretsSteps().find(step => step.env?.SHA256)
+  const step = parse(read('security')).jobs[job]?.steps.find(step => step.env?.SHA256 && step.env.URL.includes(program))
+    ?? { run: 'exit 127' }
   const { status } = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', step.run], {
     env: {
       ...process.env, ...step.env, PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: temp, RELEASE: release,
       SHA256: createHash('sha256').update(sumOf ?? readFileSync(release)).digest('hex'),
     },
   })
-  return { status, installed: existsSync(join(temp, 'gitleaks')) }
+  return { status, installed: existsSync(join(temp, program)) }
 }
 
 test('security.yml: a release with the kept SHA-256 is installed', t => {
@@ -451,4 +452,111 @@ test('ci.yml: macos-suite runs the default lane and then, also after a failure, 
   assert.deepEqual(steps.map(step => runWithCargo(t, step.run, 'nothing fails', env)), calls.map(call => ({ status: 0, calls: [call] })))
   // Each step fails with its command, and so does the job.
   assert.deepEqual(steps.map(step => runWithCargo(t, step.run, '', env).status), [101, 101])
+})
+
+// Ticket 10: the check of the workflow files.
+const workflowSteps = () => parse(read('security')).jobs.workflows?.steps ?? []
+const stepNamed = name => workflowSteps().find(step => step.name === name)
+
+test('security.yml: workflows installs actionlint 1.7.12 and zizmor 1.34.0 with the SHA-256 kept for them', () => {
+  assert.deepEqual(workflowSteps().filter(step => step.env?.SHA256).map(step => [step.env.URL, step.env.SHA256]), [
+    ['https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz',
+      '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8'],
+    ['https://github.com/zizmorcore/zizmor/releases/download/v1.34.0/zizmor-x86_64-unknown-linux-gnu.tar.gz',
+      '00033f081cb32597a3b65c1eb127d463fa2ea3a568ff3f0c0a0b7eeb4c0fed50'],
+  ])
+})
+
+for (const program of ['actionlint', 'zizmor']) {
+  test(`security.yml: a release of ${program} with the kept SHA-256 is installed`, t => {
+    assert.deepEqual(install(t, undefined, 'workflows', program), { status: 0, installed: true })
+  })
+
+  test(`security.yml: a release of ${program} with another SHA-256 fails and is not unpacked`, t => {
+    assert.deepEqual(install(t, 'another file', 'workflows', program), { status: 1, installed: false })
+  })
+}
+
+test('security.yml: a failure of one program of workflows, or of its download, does not keep the other from running', () => {
+  assert.deepEqual(workflowSteps().slice(1).map(step => [step.name, step.if]), [
+    ['Install actionlint 1.7.12', undefined],
+    ['actionlint', undefined],
+    ['Install zizmor 1.34.0', '${{ !cancelled() }}'],
+    ['zizmor', '${{ !cancelled() }}'],
+  ])
+})
+
+// Runs a check step of workflows in a repository that tracks `files`. The program of the step is
+// replaced by one that notes its arguments, writes `log` and ends with `exit`.
+function check(t, program, { files = ['.github/workflows/ci.yml'], log = '', exit = 0 } = {}) {
+  const folder = mkdtempSync(join(tmpdir(), 'check-'))
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  const [repository, temp, calls] = ['repository', 'temp', 'calls'].map(name => join(folder, name))
+  mkdirSync(temp)
+  writeFileSync(calls, '')
+  writeFileSync(join(temp, program),
+    '#!/bin/sh\nfor a in "$@"; do echo "$a" >> "$CALLS"; done\nprintf \'%s\\n\' "$LOG" >&2\nexit "$STATUS"\n', { mode: 0o755 })
+  for (const file of files) {
+    mkdirSync(join(repository, file, '..'), { recursive: true })
+    writeFileSync(join(repository, file), 'x\n')
+  }
+  const env = {
+    ...process.env, RUNNER_TEMP: temp, CALLS: calls, LOG: log, STATUS: String(exit), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
+  }
+  for (const args of [['init', '-q'], ['add', '-f', '-A']]) assert.equal(spawnSync('git', args, { cwd: repository, env }).status, 0)
+  const { status } = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', stepNamed(program)?.run ?? 'exit 127'],
+    { cwd: repository, env })
+  return { status, args: readFileSync(calls, 'utf8').split('\n').filter(Boolean) }
+}
+
+// Without arguments actionlint reads every file in .github/workflows. It would also run shellcheck
+// and pyflakes if the image holds them.
+test('security.yml: actionlint reads every workflow file, with no program of the image', t => {
+  assert.deepEqual(check(t, 'actionlint'), { status: 0, args: ['-shellcheck=', '-pyflakes='] })
+})
+
+test('security.yml: a finding of actionlint fails its step', t => {
+  assert.equal(check(t, 'actionlint', { exit: 1 }).status, 1)
+})
+
+test('security.yml: zizmor reads every workflow file and composite action, and no other file', t => {
+  const read = ['.github/actions/a/action.yml', '.github/workflows/a b.yaml', '.github/workflows/ci.yml', 'action.yaml', 'tools/x/action.yml']
+  const { status, args } = check(t, 'zizmor', { files: [...read, '.github/dependabot.yml', '.github/actionlint.yaml', 'my-action.yml'] })
+  assert.equal(status, 0)
+  assert.deepEqual(args.filter(arg => /\.ya?ml$/.test(arg)).sort(), read)
+})
+
+test('security.yml: zizmor hides no finding, takes no list of accepted ones and asks nothing of GitHub', t => {
+  const { args } = check(t, 'zizmor')
+  for (const flag of ['--persona=auditor', '--no-config', '--offline', '--strict-collection']) assert.ok(args.includes(flag), flag)
+  assert.deepEqual(args.filter(arg => /^--(min-|no-exit|gh-)/.test(arg)), [])
+  assert.equal(stepNamed('zizmor')?.env, undefined)
+})
+
+test('security.yml: a finding of zizmor fails its step', t => {
+  assert.equal(check(t, 'zizmor', { exit: 14 }).status, 14)
+})
+
+// zizmor 1.34.0 exits 0 after it left out audits of an expression that it cannot parse.
+for (const line of [' WARN audit: zizmor::audit: couldn\'t parse expression', 'ERROR collect_inputs: malformed']) {
+  test(`security.yml: zizmor fails when it exits 0 after it logged ${line.trim().split(' ')[0]}`, t => {
+    assert.equal(check(t, 'zizmor', { log: line }).status, 1)
+  })
+}
+
+test('security.yml: zizmor is green when its lines of information and a finding\'s text hold those words', t => {
+  assert.equal(check(t, 'zizmor', { log: ' INFO audit: zizmor: completed a.yml\n10 |   run: echo WARN ERROR ' }).status, 0)
+})
+
+// The classification gets every fact of a run from here. Without SYSTEMS or FROM_FORK a run started
+// by hand, or the pull request of a fork, would be green with no suite run.
+test('ci.yml: classify is told every fact of the run', () => {
+  assert.deepEqual(stepsOf('classify')[1].env, {
+    BASE_COMMIT: "${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}",
+    EVENT_NAME: '${{ github.event_name }}',
+    SYSTEMS: '${{ github.event.inputs.systems }}',
+    CI_ALL_SYSTEMS: '${{ vars.CI_ALL_SYSTEMS }}',
+    REPOSITORY_PRIVATE: '${{ github.event.repository.private }}',
+    FROM_FORK: "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}",
+  })
 })
