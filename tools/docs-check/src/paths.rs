@@ -81,7 +81,9 @@ fn citations(line: &str, tree: &Tree) -> Vec<Cited> {
             }
             let path = file.trim_end_matches('/');
             let first = path.split('/').next().unwrap_or(path);
-            if path.is_empty() || !tree.top.iter().any(|t| t == first) {
+            // A `.github` citation names either a workflow file that a ticket still creates,
+            // or a file in a user's project.
+            if path.is_empty() || first == ".github" || !tree.top.iter().any(|t| t == first) {
                 continue;
             }
             out.push(Cited {

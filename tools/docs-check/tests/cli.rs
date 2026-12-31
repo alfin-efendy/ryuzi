@@ -420,6 +420,20 @@ fn ac1_a_proof_with_a_test_function_checks_only_its_file_part() {
 }
 
 #[test]
+fn ac1_a_github_citation_in_backticks_is_not_checked_and_a_link_is() {
+    let root = tree();
+    put(&root, ".github/dependabot.yml", "");
+    put(
+        &root,
+        "docs/notes.md",
+        "`.github/workflows/later.yml` `.github/workflows`\n\n[bad](../.github/missing.md)\n",
+    );
+    let l = lines(&run(&root, "check"));
+    assert_eq!(l.len(), 1, "{l:?}");
+    assert!(has(&l, "docs/notes.md:3: ", 4), "{l:?}");
+}
+
+#[test]
 fn ac2_this_specs_folder_may_cite_old_paths_and_missing_files() {
     let root = tree();
     put(
