@@ -20,7 +20,7 @@ The suite refuses a test root inside the home directory, at a drive root, or bel
 
 A pull request into `main` starts the workflow `.github/workflows/ci.yml`. Its result is one check, "CI Gate", which is green only when every job that had to run passed. A new push cancels the older run. Nothing repeats a failed test: a test that fails now and then is a defect to fix.
 
-A pull request whose changed paths all lie under `docs/specs/` runs only the job Checks. The old path of a moved file counts too. A push to `main` runs every job, but it only compiles the tests of the Linux suite. It also saves the build caches of Lint, Windows code and Linux suite, which pull requests restore and never write.
+A pull request whose changed paths all lie under `docs/specs/` runs only the job Checks. The old path of a moved file counts too. A push to `main` runs every job but the Windows and macOS suites below, and it only compiles the tests of the Linux suite. It also saves the build caches of Lint, Windows code and Linux suite, which pull requests restore and never write.
 
 rustup installs the Rust version that `rust-toolchain.toml` names when you first run `cargo` in the repository. Run the same checks from the root of the repository, in a POSIX shell:
 
@@ -44,6 +44,18 @@ Clippy checks the code of the system that it builds for. The commands for the Wi
 The tests of `mcp-peer` need `RYUZI_TEST_ROOT` to name an existing folder. `tools/conpty-capture` links on Windows only, so its tests run on neither Linux nor macOS.
 
 The scripts in `tools/ci/` decide which jobs run and whether the gate is green. The comment at the top of `ci.yml` says what a new job needs.
+
+### The Windows and macOS suites
+
+A pull request does not run these two suites by itself: while the repository is private, its minutes do not cover them. Start them for a branch on the Actions page (workflow CI, "Run workflow", then choose the branch and `systems`) or with the GitHub CLI:
+
+```bash
+gh workflow run ci.yml --ref <branch> -f systems=windows   # or macos, or both
+```
+
+GitHub offers this once the workflow with this input is on `main`, and the branch has to hold that workflow too. The run has only the chosen suites and "CI Gate". Windows suite runs `./tools/test/test.ps1 --no-fail-fast` and the tests of `tools/conpty-capture`. macOS suite runs `./tools/test/test.sh --no-fail-fast` and `cargo clippy --all-targets --locked -- -D warnings`.
+
+Code for macOS alone (`cfg(target_os = "macos")`) is compiled by no job of a pull request, so while the repository is private a branch that changes it needs a run with `systems=macos`. With the repository variable `CI_ALL_SYSTEMS` set to `true`, each pull request that runs the Linux suite runs both suites too, and "CI Gate" needs both. A fork's pull request into the public repository always does.
 
 ### The secret check
 

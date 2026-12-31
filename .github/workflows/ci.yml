@@ -1,6 +1,11 @@
 # Checks the code of a pull request and ends in one check, "CI Gate". A push to main is checked
 # the same way, except that its tests are only compiled. It also leaves the build caches.
 #
+# windows-suite and macos-suite run the default lane on those systems. A run started by hand names
+# one of them or both, and runs no other job. A pull request that runs the Linux suite runs them
+# too when the repository variable CI_ALL_SYSTEMS is `true`, or when it comes from a fork of the
+# public repository. They keep no build cache.
+#
 # `classify` says for each other job whether it has to run. A new job needs an entry in the list
 # of tools/ci/classify.mjs, an output of `classify` and a place in the `needs` of `ci-gate`;
 # tools/ci/test/workflows.test.mjs fails when one of them is missing.
@@ -20,6 +25,13 @@ on:
     branches: [main]
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      systems:
+        description: The systems whose full default test lane runs
+        type: choice
+        required: true
+        options: [windows, macos, both]
 
 permissions:
   contents: read
@@ -42,6 +54,8 @@ jobs:
       lint: ${{ steps.classify.outputs.lint }}
       windows-code: ${{ steps.classify.outputs.windows-code }}
       linux-suite: ${{ steps.classify.outputs.linux-suite }}
+      windows-suite: ${{ steps.classify.outputs.windows-suite }}
+      macos-suite: ${{ steps.classify.outputs.macos-suite }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -285,9 +299,64 @@ jobs:
             tools/*/target
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
+  windows-suite:
+    name: Windows suite
+    needs: classify
+    if: needs.classify.outputs.windows-suite == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 120
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the Rust of rust-toolchain.toml
+        run: rustup toolchain install
+      # The runner's own temporary folder lies in the home folder, on C:, under a short name that
+      # test.ps1 does not recognise. The tests refuse it, so both steps take the job's.
+      - name: Default lane of the root
+        shell: pwsh
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: ./tools/test/test.ps1 --no-fail-fast
+      # This package links on Windows only. Also after a failure above.
+      - name: Tests of conpty-capture
+        if: ${{ !cancelled() }}
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: cargo test --locked --no-fail-fast --manifest-path tools/conpty-capture/Cargo.toml
+
+  macos-suite:
+    name: macOS suite
+    needs: classify
+    if: needs.classify.outputs.macos-suite == 'true'
+    runs-on: macos-26
+    timeout-minutes: 120
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the Rust of rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Default lane of the root
+        run: bash tools/test/test.sh --no-fail-fast
+      # Only here does the code for macOS alone compile. Also after a failing test.
+      - name: Clippy for the root
+        if: ${{ !cancelled() }}
+        run: cargo clippy --all-targets --locked -- -D warnings
+
   ci-gate:
     name: CI Gate
-    needs: [classify, checks, lint, windows-code, linux-suite]
+    needs: [classify, checks, lint, windows-code, linux-suite, windows-suite, macos-suite]
     # Without this a failed job would skip the gate, and GitHub takes a skipped check for a passed one.
     if: always()
     runs-on: ubuntu-26.04

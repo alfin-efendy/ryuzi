@@ -10,13 +10,25 @@ import { readFileSync, realpathSync } from 'node:fs'
 // unknown, say nothing about what changed, and a push to main is checked whatever it changed.
 const specsOnly = ({ event, changedPaths }) => event === 'pull_request'
   && changedPaths?.length > 0 && changedPaths.every(path => path.startsWith('docs/specs/'))
-const code = facts => !specsOnly(facts)
+// A run started by hand runs only the suites that its input names.
+const byHand = ({ event }) => event === 'workflow_dispatch'
+const code = facts => !byHand(facts) && !specsOnly(facts)
+
+// The Windows and macOS suites. A pull request runs them beside the Linux suite when the variable
+// CI_ALL_SYSTEMS asks for it. GitHub hides the variable from a fork's pull request, so one into
+// the public repository always runs them.
+const suite = system => facts => byHand(facts)
+  ? facts.systems === system || facts.systems === 'both'
+  : facts.event === 'pull_request' && code(facts)
+    && (facts.allSystems || (facts.fromFork && !facts.privateRepository))
 
 const ci = {
-  checks: () => true,
+  checks: facts => !byHand(facts),
   lint: code,
   'windows-code': code,
   'linux-suite': code,
+  'windows-suite': suite('windows'),
+  'macos-suite': suite('macos'),
 }
 
 const security = {
