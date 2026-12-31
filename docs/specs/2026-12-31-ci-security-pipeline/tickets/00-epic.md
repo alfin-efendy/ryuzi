@@ -4,9 +4,9 @@ type: epic
 title: "CI and security pipeline on GitHub Actions"
 status: in-progress
 approved: "2026-12-31 by alfin-efendy"
-approved_digest: "sha256:b2edf2041a1c17e9c5314d80c26197e63253993b9f11bc0fb1f646096d385022"
+approved_digest: "sha256:8886acdc06504fe6e2bd2abc43cbcfbbcd2fd4cc08c367d20cd065a4632a80f1"
 spec: docs/specs/2026-12-31-ci-security-pipeline/spec.md
-spec_digest: "sha256:aaf4b46029a02881e398872f5fa508f155eee2ae088d6cd775d8b80e10238b7a"
+spec_digest: "sha256:8c20d17c46c6d6c62ad53dd66a882c4556bfc50830c68a1419d856044d96e5a3"
 method: flow
 tracker: local
 tracker_container: ""
@@ -31,6 +31,7 @@ Today the repository has no workflow, so every check depends on somebody running
 - SC3: "Security Gate" is red for a dependency version with a published advisory (ticket 13).
 - SC4: the first Windows run started by hand names every failing test of the default lane (ticket 15).
 - SC5: a pull request with a code change uses at most 100 Linux minutes over both workflows (ticket 15).
+- SC6: "CI Gate" and "Security Gate" each answer at most 10 minutes after the run of a pull request with a code change starts (ticket 15).
 
 ## Binding constraints
 
@@ -51,6 +52,8 @@ Today the repository has no workflow, so every check depends on somebody running
 | Gitleaks | 8.30.1 | `551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb` |
 | zizmor | 1.34.0 | `00033f081cb32597a3b65c1eb127d463fa2ea3a568ff3f0c0a0b7eeb4c0fed50` |
 | actionlint | 1.7.12 | `8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8` |
+| jscpd | 5.4.4 | `14c45e3a679b358548d7c27b2c495bb24cd11bd2619b65cbe4dacffca9655941` |
+| cargo-machete | 0.10.1 | `785d381985140ffa172246d82089adeb7f2eb9c774d961c48f77a4494023afb5` |
 
 ## Plan
 
@@ -68,12 +71,14 @@ Today the repository has no workflow, so every check depends on somebody running
 | 4 | 09 A pull request that adds a vulnerable dependency turns the Security Gate red | story | 02, 06, 08 | M | medium | review |
 | 5 | 10 A faulty or unsafe workflow file turns the Security Gate red | story | 07, 09 | S | medium | review |
 | 6 | 11 CodeQL checks the code as soon as the repository is public | story | 10 | S | medium | review |
-| 7 | 13 Five faulty pull requests show both gates red on GitHub | task | 03, 11 | S | medium | apply |
 | 7 | 14 The repository's settings on GitHub allow only what the workflows need | task | 11 | XS | high | apply |
-| 7 | 15 The first runs on main give the Windows failures and the real minutes | task | 07, 11, 12 | S | medium | apply |
-| 8 | 16 The public repository enforces both gates and scans for secrets | task | 14, 15 | S | high | apply |
+| 7 | 17 A pull request gets its CI answer within 10 minutes | story | 03, 07, 11 | M | medium | review |
+| 8 | 18 Duplicated code, unused dependencies and overly complex functions turn the CI Gate red | story | 05, 17 | M | low | review |
+| 9 | 13 Five faulty pull requests show both gates red on GitHub | task | 03, 11, 18 | S | medium | apply |
+| 9 | 15 The first runs on main give the Windows failures and the real minutes | task | 07, 11, 12, 18 | S | medium | apply |
+| 10 | 16 The public repository enforces both gates and scans for secrets | task | 14, 15 | S | high | apply |
 
-8 waves; at most 5 tickets to build at the same time.
+10 waves; at most 5 tickets to build at the same time.
 
 ## Coverage
 
@@ -84,7 +89,7 @@ Today the repository has no workflow, so every check depends on somebody running
 | R3 | 04 |
 | R4 | 07 |
 | R5 | 07 |
-| R6 | 04, 07 |
+| R6 | 04, 07, 17 |
 | R7 | 06 |
 | R8 | 04 |
 | R9 | 09 |
@@ -103,11 +108,16 @@ Today the repository has no workflow, so every check depends on somebody running
 | R22 | 16 |
 | R23 | 16 |
 | R24 | 16 |
+| R25 | 17 |
+| R26 | 18 |
+| R27 | 18 |
+| R28 | 18 |
 | SC1 | 13 |
 | SC2 | 13 |
 | SC3 | 13 |
 | SC4 | 15 |
 | SC5 | 15 |
+| SC6 | 15 |
 
 ## Risks and gates
 
@@ -116,6 +126,7 @@ Today the repository has no workflow, so every check depends on somebody running
 - 13, 14, 15 and 16 change things on GitHub. An agent prepares them, and the owner carries them out or agrees to each step. 15 also needs the work of this set on `main`.
 - 16 stays `draft`. It waits until the repository is public, which a later spec settles, and until the Windows and macOS suites passed once.
 - Agent's call: the CI tickets 04 to 07 follow one another, and so do the Security tickets 08 to 11, because each changes the same workflow file.
+- Agent's call: 17 and 18 were added on 2026-12-31, while the first tickets were being built. 17 follows 11, so that the workflow files are complete, and 18 follows 17, because both change `ci.yml`.
 - Agent's call: the names of the jobs and of the environment variable that the gate reads are fixed in 04 and 08, because the later tickets build on them.
 - Agent's call: a run of the Security workflow started by hand checks everything that the Saturday run checks, CodeQL included once the repository is public.
 - The spec asks for the cleanup of `main` before the workflows. 01, 02 and 03 can go to `main` in a pull request of their own.

@@ -5,7 +5,7 @@ status: in-progress
 size: standard
 created: 2026-12-31
 approved: "2026-12-31 by alfin-efendy"
-approved_digest: "sha256:aaf4b46029a02881e398872f5fa508f155eee2ae088d6cd775d8b80e10238b7a"
+approved_digest: "sha256:8c20d17c46c6d6c62ad53dd66a882c4556bfc50830c68a1419d856044d96e5a3"
 language: id
 published: []
 tickets: docs/specs/2026-12-31-ci-security-pipeline/tickets/
@@ -28,12 +28,13 @@ The owner asked for "CI dan security pipline di github action seperti repo medic
 - **SC3** A pull request that adds a dependency version with a published advisory turns "Security Gate" red.
 - **SC4** The first Windows run started by hand names every test of the default lane that fails. No such list exists for the present `main`.
 - **SC5** A pull request with a code change uses at most 100 Linux minutes over both workflows, so that 20 of them fit into one month of the present plan. These are billed minutes, with each job rounded up and with the caches of `main` in place.
+- **SC6** "CI Gate" and "Security Gate" each answer at most 10 minutes after the run of a pull request with a code change starts. Three such runs in a row show it, under the conditions of R25 and while the repository is private. The owner on a longer wait: "karena sangat lama kalau lebih dari 10 menit".
 
 ## Goals, non-goals, anti-goals
 
 - Goal: a merge into `main` without a person having run the checks by hand.
 - Goal: the same workflows before and after the repository becomes public.
-- Non-goal: speed for its own sake. A run may take long as long as SC5 holds.
+- Non-goal: speed beyond SC6, and speed of the Windows and macOS suites. Both run by hand while the repository is private.
 - Anti-goal: a green gate that did not run what it stands for.
 - Anti-goal: an automatic retry of a failed test. It hides the failure and keeps its cause.
 
@@ -46,6 +47,7 @@ The owner asked for "CI dan security pipline di github action seperti repo medic
   - `cargo clippy --all-targets --locked -- -D warnings` for the root workspace and for each of those packages.
   - The same Clippy command for the Windows code of the root workspace and of the six packages, with the target `x86_64-pc-windows-gnu`, on a Linux runner.
   - `make docs-check`.
+  - The checks of R26, R27 and R28.
   - The full default test lane on Linux with `tools/test/test.sh`, and the tests of five packages under `tools/`. The sixth, `tools/conpty-capture`, calls Windows functions, so its tests link only on Windows.
 - **R2** A pull request whose changed paths all lie under `docs/specs/` runs only the formatting check and `make docs-check`. Every other pull request runs everything of R1.
   - Given a pull request that moves a file from `crates/` to `docs/specs/`, when CI classifies it, then it runs everything, because the old path counts too.
@@ -59,6 +61,12 @@ The owner asked for "CI dan security pipline di github action seperti repo medic
 - **R6** No workflow retries a test. No workflow leaves out a test that the default lane runs on a developer's computer.
 - **R7** A push to `main` runs everything of R1 except the tests, which it only compiles. It does so for every push, also when only documents changed. It saves the build caches that pull requests read.
 - **R8** The Rust version is pinned to 1.101.0 in `rust-toolchain.toml`, with `rustfmt` and `clippy`. The owner moves to a new version with a pull request of its own.
+- **R25** A pull request gets the answer of "CI Gate" at most 10 minutes after the run starts. The Linux suite is split into jobs that run side by side, and each test program of the default lane belongs to exactly one of them. A test program that nobody assigned still runs.
+  - The limit counts when the caches of `main` fit, which means that the pull request changes no `Cargo.toml`, no `Cargo.lock`, not `rust-toolchain.toml`, not `tools/test/test.sh` and not the CI workflow. A pull request that does builds the dependencies again and may take longer.
+  - It does not count for a run with the Windows or macOS suite in it (R5).
+- **R26** Duplicated lines make up at most 1% of the product code in Rust. A copy counts from 5 lines and 70 tokens on, and comments do not count. Test files are left out, which are `tests/` folders, `tests.rs` and `*_tests.rs`. A test module inside a product file counts. Above 1% the check is red and names both places of each copy.
+- **R27** A dependency that a `Cargo.toml` names and no code uses turns the check red. This holds for the root and the six packages under `tools/`.
+- **R28** A function of the product code whose cognitive complexity is above 25, as Clippy counts it on Linux and for the Windows target, turns the check red. Tests are left out, and so is code that only macOS has. The 38 functions that are above it on the day this check starts carry a mark with a reason and pass. Clippy asks for the mark to go once such a function is at 25 or less.
 
 ### Security
 
@@ -93,7 +101,7 @@ The owner asked for "CI dan security pipline di github action seperti repo medic
 - **R21** CodeQL checks the Rust code and the workflows on every pull request and every week, and "Security Gate" needs it. While the repository is private the job is skipped, and the gate accepts that only then.
 - **R22** A ruleset on `main` requires a pull request and both gates. It refuses a force push and the deletion of the branch.
 - **R23** Secret scanning, push protection and private vulnerability reporting are on.
-- **R24** `CI_ALL_SYSTEMS` is `true`. It must not be set before the Windows and macOS suites have passed on `main` at least once.
+- **R24** `CI_ALL_SYSTEMS` is `true`. It must not be set before the Windows and macOS suites have passed on `main` at least once. Their time and that of CodeQL are measured by then, and the owner decides whether the 10 minutes of SC6 shall hold for them too.
 
 ## Current state
 
@@ -105,7 +113,9 @@ The owner asked for "CI dan security pipline di github action seperti repo medic
 - The Windows code type-checks from Ubuntu 26.04 for `x86_64-pc-windows-gnu`.
 - [ADR 0011](../../adr/0011-tools-clearances-records-and-raw-captures.md) and the [product-parity spec](../2026-12-17-product-parity/spec.md) already ask for Clippy without warnings. `main` does not meet that yet.
 - A clean build of all test programs, without debug information and incremental data, takes 1.4 GB and 239 seconds of processor time on an Apple silicon Mac. The tests themselves took 550 to 965 seconds on computers with 10 to 18 processors.
-- In a container with 2 processors and 8 GB of memory on the team's server, compiling took 6 minutes and the default lane 35 minutes. The tests in `stream_json` alone took 13 of them. 2 of the 7,493 tests failed, and both pass on faster computers. Nobody has measured a GitHub runner yet.
+- In a container with 2 processors and 8 GB of memory on the team's server, compiling took 6 minutes and the default lane 35 minutes. The tests in `stream_json` alone took 13 of them. 2 of the 7,493 tests failed, and both pass on faster computers.
+- The first run of "CI Gate" on GitHub, on 2026-12-31, took 35 minutes. The Linux suite compiled for 4 minutes and tested for 30, of which `stream_json` alone took 13. That program mostly waits: on 2 processors it takes 798 seconds with 2 test threads and 189 with 16. [The measurements](research/speed-and-code-quality.md) name each part.
+- Outside the test files there are 170 copies, which are 0.49% of 374,350 lines. No dependency is unused. 38 functions have a cognitive complexity above 25: 37 in the root workspace and 1 in `tools/conpty-capture`. The highest is 158.
 - In `tools/`, Clippy without warnings fails only for `tools/mock-provider`, for both targets, with one complaint about a complex type. The tests of the five packages of R1 pass on macOS. Those of `tools/mcp-peer` need `RYUZI_TEST_ROOT` to name an existing directory.
 - cargo-deny 0.22.3 reports three vulnerabilities, all in `serde_json` 1.0.154: RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659. The root, `tools/conpty-capture` and `tools/mcp-peer` hold that version. The two tool packages also hold a yanked `serde_core`. The root holds the unmaintained `paste`, and `lru` 0.12.5 with two notices that it is unsound. It comes in through `ratatui` 0.29.0, and one Dependabot alert for it is open.
 - Gitleaks 8.30.1 reports 23 findings in the tree. The files are tests, recorded fixtures and research registers, and earlier review judged their values made up.
@@ -130,6 +140,8 @@ The owner asked for "CI dan security pipline di github action seperti repo medic
 | Gitleaks | 8.30.1 | `551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb` |
 | zizmor | 1.34.0 | `00033f081cb32597a3b65c1eb127d463fa2ea3a568ff3f0c0a0b7eeb4c0fed50` |
 | actionlint | 1.7.12 | `8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8` |
+| jscpd | 5.4.4 | `14c45e3a679b358548d7c27b2c495bb24cd11bd2619b65cbe4dacffca9655941` |
+| cargo-machete | 0.10.1 | `785d381985140ffa172246d82089adeb7f2eb9c774d961c48f77a4494023afb5` |
 
 ## Approaches considered
 
@@ -148,9 +160,9 @@ CI starts on a pull request into `main`, on a push to `main`, and by hand with o
 |---|---|---|---|
 | Classify | Linux | Says for each other job whether it has to run (R3) | always |
 | Checks | Linux | Formatting and `make docs-check` | pull request and push |
-| Lint | Linux | Clippy for the root and the tools, and the tests of the CI scripts | R2, R7 |
-| Windows code | Linux | Clippy for `x86_64-pc-windows-gnu`, root and tools | R2, R7 |
-| Linux suite | Linux | `tools/test/test.sh --no-fail-fast`, then the tests of the tools; on a push it only compiles | R2, R7 |
+| Lint | Linux | Clippy for the root and the tools with the limit of R28, jscpd (R26), cargo-machete (R27), and the tests of the CI scripts | R2, R7 |
+| Windows code | Linux | Clippy for `x86_64-pc-windows-gnu`, root and tools, with the limit of R28 | R2, R7 |
+| Linux suite, several jobs | Linux | Each runs its part of `tools/test/test.sh --no-fail-fast` or of the tests of the tools (R25); on a push it only compiles | R2, R7 |
 | Windows suite | Windows | `tools/test/test.ps1 --no-fail-fast`, then the tests of `tools/conpty-capture` | R4, R5 |
 | macOS suite | macOS | `tools/test/test.sh --no-fail-fast`, then Clippy for the root | R4, R5 |
 | CI Gate | Linux | R3 | always |
@@ -168,7 +180,7 @@ Security starts on a pull request into `main`, on a push to `main`, every Saturd
 | CodeQL | Rust and GitHub Actions | R21 |
 | Security Gate | R14 | always |
 
-A new push to a pull request cancels the older run of the same workflow. The Linux suite ends after 90 minutes at the latest, the Windows and macOS suites after 120, and every other job after 60. A job that reaches its limit has failed.
+A new push to a pull request cancels the older run of the same workflow. Each job of the Linux suite ends after 90 minutes at the latest, the Windows and macOS suites after 120, and every other job after 60. A job that reaches its limit has failed.
 
 ### Policies in the repository
 
@@ -198,11 +210,15 @@ No API contract, no data model and no user interface are part of this work.
 - A pull request comes from Dependabot or, later, from a fork. The workflows still work, because they need no secret and only read.
 - The month's minutes are used up. No run starts and no gate reports. While the repository is private the owner can still merge, and decides that himself.
 - An advisory is published for a version that `main` already holds. Open pull requests that change no dependency stay green. The next Saturday run turns red, and GitHub sends the owner a mail.
+- A test program is added and nobody assigns it to a job of the Linux suite. One of these jobs runs every program that the others do not name, so it runs there.
+- A copy is right as it is, for example two tables that only look alike. As long as the share stays below 1%, nothing has to be done.
+- cargo-machete takes a dependency for unused that a build script or a macro uses. It is listed in that package's `Cargo.toml` as an exception, with the reason.
+- A new function is above the limit of R28 and cannot be split without harm. It gets the mark with a reason, and the reviewer decides whether the reason is good enough.
 - The first Windows or macOS run reaches its limit. The builder splits that suite into several jobs, so that the list of SC4 is complete.
 - A pull request changes code that only macOS has, while the repository is private. "CI Gate" does not cover it. The owner starts the macOS suite by hand for such a branch.
 - A pull request adds a secret in one commit and removes it in a later one. "Security Gate" stays red, because the value is still in the commits. The author revokes the secret and rewrites the branch.
 - A download fails, such as the advisory database or a tool's release file. The job fails, and a person starts it again.
-- A new version of cargo-deny, Gitleaks, zizmor or actionlint appears. Dependabot does not see these programs, so a person changes the version and the SHA-256 by hand.
+- A new version of cargo-deny, Gitleaks, zizmor, actionlint, jscpd or cargo-machete appears. Dependabot does not see these programs, so a person changes the version and the SHA-256 by hand.
 - An advisory has no fixed version. It is accepted in `deny.toml` with a reason and a date.
 - A test passes on a fast computer and fails on a runner with 2 processors. It counts as a defect of the test or the program and is fixed. A longer limit or a retry in the workflow is not the answer (R6).
 - Two pull requests are green by themselves and break `main` together. The push to `main` still compiles and lints them. The tests run again with the next pull request. The ruleset of R22 later requires a branch to be up to date before the merge.
@@ -216,7 +232,7 @@ No API contract, no data model and no user interface are part of this work.
 ## Rollout
 
 1. Clean `main` (R8, R19), in pull requests that change no behaviour.
-2. Add CI. Record the minutes of its first complete run in this spec's folder and compare them with SC5.
+2. Add CI. Record the minutes of its first complete run in this spec's folder and compare them with SC5 and SC6.
 3. Add Security, the policies and Dependabot.
 4. Change the settings (R20).
 5. Start the Windows and macOS suites by hand and record the failures (SC4). Each failure is then fixed as separate work.
@@ -224,7 +240,7 @@ No API contract, no data model and no user interface are part of this work.
 
 To back out, delete the workflow file or disable the workflow on the Actions page. Nothing else in the repository depends on it.
 
-If step 2 shows more than 100 minutes, the owner decides between a paid plan and fewer checks for each pull request. The builder does not drop a check to fit.
+If step 2 shows more than 100 minutes, the owner decides between a paid plan and fewer checks for each pull request. The builder does not drop a check to fit. If a run takes more than 10 minutes, the builder splits the slowest job further, as long as SC5 holds.
 
 ## Decision log
 
@@ -249,6 +265,13 @@ If step 2 shows more than 100 minutes, the owner decides between a paid plan and
 | D17 | The weekly Security run and Dependabot's version updates come on Saturday | Monday, Saturday | Monday | user: "jangan setiap senin tapi sabtu" |
 | D18 | The Windows suite runs the tests of `tools/conpty-capture` | there, nowhere | there: ADR 0011 asks for the tests of each tool package | agent's call |
 | D19 | A fork's pull request into the public repository always runs the Windows and macOS suites | always, never, by hand | always: GitHub hides the variable from it, and "CI Gate" would be green without them | agent's call |
+| D20 | A pull request gets its answer within 10 minutes | 10 minutes, as long as it takes | as long as it takes, for the minutes | user: "ya karena sangat lama kalau lebih dari 10 menit" |
+| D21 | How to get there | more test threads and parallel jobs by test program, larger runners, a runner of our own, one job that builds and others that only test | more threads and parallel jobs: larger runners cost money at once, a runner of our own is rejected above, and the built programs do not fit into 500 MB of artifacts for several pull requests | agent's call |
+| D22 | Duplicated code is limited | none, 1%, 5% as in medicore | 1%: the code is at 0.49%, and 5% would let 17,000 more duplicated lines in | agent's call |
+| D23 | Unused dependencies turn the check red | yes, no | yes: there is none today, and the check takes a second | agent's call |
+| D24 | Complexity is limited to 25, and the 38 functions above it stay | reject only new ones, simplify the 38 first, no limit | reject only new ones: the 38 hold the turn loop and the key handling, and rewriting them is work of its own with a risk of its own | agent's call |
+| D25 | The limit counts cognitive complexity by Clippy, not cyclomatic complexity as in medicore | Clippy, lizard | Clippy: lizard counts each arm of a `match` and each `?`, and finds 303 functions above 20 | agent's call |
+| D26 | No check for `pub` items that nobody uses | with, without | without: the compiler finds unused private items already, and 1,232 items would have to change first | agent's call |
 
 ## Left to the builder
 
@@ -256,7 +279,7 @@ If step 2 shows more than 100 minutes, the owner decides between a paid plan and
 - The names of the jobs, except "CI Gate" and "Security Gate".
 - The language and place of the classifier and gate scripts.
 - Whether build steps shared by jobs become a composite action.
-- The number of test threads on a runner.
+- The number of test threads on a runner, and how many jobs the Linux suite has, as long as R25 and SC5 hold.
 
 ## Out of scope
 
@@ -274,5 +297,5 @@ None.
 
 - [ADR 0011](../../adr/0011-tools-clearances-records-and-raw-captures.md): the checks that the root crate and the tools must pass
 - [Product parity](../2026-12-17-product-parity/spec.md): the release gates
-- Research notes: [GitHub's limits](research/github-limits.md), [security tools](research/rust-security-tools.md), [test readiness](research/test-readiness.md)
+- Research notes: [GitHub's limits](research/github-limits.md), [security tools](research/rust-security-tools.md), [test readiness](research/test-readiness.md), [speed and code quality](research/speed-and-code-quality.md)
 - Published copy: none yet

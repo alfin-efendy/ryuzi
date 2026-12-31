@@ -3,8 +3,8 @@ id: ci-security-pipeline/15
 type: task
 title: "The first runs on main give the Windows failures and the real minutes"
 status: ready-for-agent
-blocked_by: [07, 11, 12]
-covers: [SC4, SC5]
+blocked_by: [07, 11, 12, 18]
+covers: [SC4, SC5, SC6]
 areas: [proof/first-runs]
 size: S
 risk: medium
@@ -23,7 +23,7 @@ The owner has the list of tests that fail on Windows and on macOS for the presen
 
 ## Why
 
-No such list exists, and nobody has measured the suite on a hosted runner. Spec: ci-security-pipeline SC4, SC5, Rollout steps 2 and 5.
+No such list exists, and nobody has seen a run with the caches of `main` yet. Spec: ci-security-pipeline SC4, SC5, SC6, Rollout steps 2 and 5.
 
 ## Interfaces
 
@@ -41,6 +41,7 @@ Produces: nothing that another ticket builds on.
 - [ ] AC3 The file says whether the caches of `main` were found and how large they are together. Verify: `gh cache list` and the runs' logs.
 - [ ] AC4 The first Saturday run of the Security workflow and the first Dependabot run took place, or the file names their error. Verify: `gh run list --workflow security.yml --event schedule` and the Dependabot page.
 - [ ] AC5 With a sum above 100 the owner has chosen between a paid plan and fewer checks, and the choice is in the file. Verify: the owner's words in the run's notes.
+- [ ] AC6 The file holds the time from the start of the run to the end of "CI Gate" and of "Security Gate". It does so for three pull request runs in a row with a code change and with the caches of `main`. Each is at most 10 minutes. Above that, SC6 stays open, the file names the slowest job, and splitting it further is a ticket of its own. Verify: the times against the runs' pages.
 
 ## Test seam
 
