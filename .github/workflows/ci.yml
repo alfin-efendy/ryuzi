@@ -1,0 +1,211 @@
+# Checks the code of a pull request and ends in one check, "CI Gate".
+#
+# `classify` says for each other job whether it has to run. A new job needs an entry in the list
+# of tools/ci/classify.mjs, an output of `classify` and a place in the `needs` of `ci-gate`;
+# tools/ci/test/workflows.test.mjs fails when one of them is missing.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  classify:
+    name: Classify
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    outputs:
+      checks: ${{ steps.classify.outputs.checks }}
+      lint: ${{ steps.classify.outputs.lint }}
+      windows-code: ${{ steps.classify.outputs.windows-code }}
+      linux-suite: ${{ steps.classify.outputs.linux-suite }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Say which jobs have to run
+        id: classify
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SYSTEMS: ${{ github.event.inputs.systems }}
+          CI_ALL_SYSTEMS: ${{ vars.CI_ALL_SYSTEMS }}
+          REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+          FROM_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        run: node tools/ci/classify.mjs ci | tee -a "$GITHUB_OUTPUT"
+
+  checks:
+    name: Checks
+    needs: classify
+    if: needs.classify.outputs.checks == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the Rust of rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Formatting
+        run: |
+          failed=0
+          cargo fmt --all --check || failed=1
+          for manifest in tools/*/Cargo.toml; do
+            cargo fmt --check --manifest-path "$manifest" || failed=1
+          done
+          exit "$failed"
+      - name: Documents
+        if: ${{ !cancelled() }}
+        run: make docs-check
+
+  lint:
+    name: Lint
+    needs: classify
+    if: needs.classify.outputs.lint == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the packages that the build needs
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            clang libclang-dev cmake ninja-build golang perl libssl-dev binutils pkg-config ripgrep iputils-ping
+      - name: Install the Rust of rust-toolchain.toml
+        run: rustup toolchain install
+      # Each package also after a failure, so that one run names every fault. When the engine's
+      # library fails, cargo leaves the cli unchecked, so a failed run of the root then checks it
+      # alone. The root is checked a second time without --all-targets: the tests turn the
+      # engine's feature `testing` on, which hides the code that only a build without it has.
+      - name: Clippy
+        run: |
+          failed=0
+          cargo clippy --all-targets --locked --keep-going -- -D warnings || {
+            failed=1
+            cargo clippy --all-targets --locked --keep-going -p ryuzi --no-deps -- -D warnings || true
+          }
+          cargo clippy --locked --keep-going -- -D warnings || {
+            failed=1
+            cargo clippy --locked --keep-going -p ryuzi --no-deps -- -D warnings || true
+          }
+          for manifest in tools/*/Cargo.toml; do
+            cargo clippy --all-targets --locked --keep-going --manifest-path "$manifest" -- -D warnings || failed=1
+          done
+          exit "$failed"
+      - name: Tests of the CI scripts
+        if: ${{ !cancelled() }}
+        run: node --test tools/ci/test/*.test.mjs
+
+  windows-code:
+    name: Windows code
+    needs: classify
+    if: needs.classify.outputs.windows-code == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the packages that the build for Windows needs
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            clang libclang-dev cmake ninja-build golang perl libssl-dev binutils pkg-config ripgrep iputils-ping \
+            gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix nasm
+      - name: Install the Rust of rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustup target add x86_64-pc-windows-gnu
+      # Each package also after a failure, so that one run names every fault. When the engine's
+      # library fails, cargo leaves the cli unchecked, so a failed run of the root then checks it
+      # alone. The root is checked a second time without --all-targets: the tests turn the
+      # engine's feature `testing` on, which hides the code that only a build without it has.
+      - name: Clippy for the Windows code
+        run: |
+          failed=0
+          cargo clippy --all-targets --locked --keep-going --target x86_64-pc-windows-gnu -- -D warnings || {
+            failed=1
+            cargo clippy --all-targets --locked --keep-going --target x86_64-pc-windows-gnu -p ryuzi --no-deps -- -D warnings || true
+          }
+          cargo clippy --locked --keep-going --target x86_64-pc-windows-gnu -- -D warnings || {
+            failed=1
+            cargo clippy --locked --keep-going --target x86_64-pc-windows-gnu -p ryuzi --no-deps -- -D warnings || true
+          }
+          for manifest in tools/*/Cargo.toml; do
+            cargo clippy --all-targets --locked --keep-going --target x86_64-pc-windows-gnu --manifest-path "$manifest" -- -D warnings || failed=1
+          done
+          exit "$failed"
+
+  linux-suite:
+    name: Linux suite
+    needs: classify
+    if: needs.classify.outputs.linux-suite == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    env:
+      # Smaller and faster to build, and nobody debugs or rebuilds here.
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the packages that the build and the tests need
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            clang libclang-dev cmake ninja-build golang perl libssl-dev binutils pkg-config ripgrep iputils-ping
+      - name: Install the Rust of rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Default lane of the root
+        run: bash tools/test/test.sh --no-fail-fast
+      # Also after a failure above, so that one run names every failing test.
+      - name: Tests of the tools
+        if: ${{ !cancelled() }}
+        env:
+          RYUZI_TEST_ROOT: /tmp/ryuzi-tools-test-root
+        run: |
+          mkdir -p "$RYUZI_TEST_ROOT"
+          failed=0
+          # conpty-capture is missing here: it links on Windows only.
+          for tool in clipboard-stand-in docs-check mcp-peer mock-provider spell-peer; do
+            cargo test --locked --no-fail-fast --manifest-path "tools/$tool/Cargo.toml" || failed=1
+          done
+          exit "$failed"
+
+  ci-gate:
+    name: CI Gate
+    needs: [classify, checks, lint, windows-code, linux-suite]
+    # Without this a failed job would skip the gate, and GitHub takes a skipped check for a passed one.
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Decide from the results of the jobs
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: node tools/ci/gate.mjs

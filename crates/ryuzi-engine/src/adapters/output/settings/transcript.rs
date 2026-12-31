@@ -65,7 +65,8 @@ fn preferences(settings: &[Value], global: &Value) -> Preferences {
         focus: mode == ViewMode::Focus || global["briefTranscript"] == true,
         format: string("timeFormat"),
         zone: string("timeZone"),
-        ..Default::default()
+        #[cfg(feature = "testing")]
+        stopped_at: None,
     }
 }
 

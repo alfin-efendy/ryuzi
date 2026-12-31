@@ -1,0 +1,50 @@
+// Says for each job of a workflow whether it has to run: node tools/ci/classify.mjs <workflow>
+// prints one line `<job id>=true` or `<job id>=false` for each, as $GITHUB_OUTPUT takes them.
+// The workflow's gate accepts a skipped job only when the line here said `false`.
+
+import { readFileSync, realpathSync } from 'node:fs'
+
+// Each list holds every job of its workflow except `classify` and the gate. The function gets
+// the facts below and answers whether the job has to run.
+const ci = {
+  checks: () => true,
+  lint: () => true,
+  'windows-code': () => true,
+  'linux-suite': () => true,
+}
+
+const security = {
+  secrets: () => true,
+}
+
+export const workflows = {
+  ci,
+  security,
+}
+
+// What the scripts are told about a run. Nothing here is guessed: a fact that is not given is
+// empty, and unknown changed paths are null, which must select every job.
+function factsFrom(env) {
+  return {
+    event: env.EVENT_NAME ?? '',
+    // As `git diff --name-only --no-renames -z` writes them.
+    changedPaths: env.CHANGED_PATHS_FILE
+      ? readFileSync(env.CHANGED_PATHS_FILE, 'utf8').split('\0').filter(Boolean)
+      : null,
+    // The input of a run started by hand.
+    systems: env.SYSTEMS ?? '',
+    allSystems: env.CI_ALL_SYSTEMS === 'true',
+    privateRepository: env.REPOSITORY_PRIVATE === 'true',
+    fromFork: env.FROM_FORK === 'true',
+  }
+}
+
+function main(name) {
+  if (!Object.hasOwn(workflows, name ?? '')) throw new Error(`no workflow is named ${name}`)
+  const facts = factsFrom(process.env)
+  const lines = Object.entries(workflows[name]).map(([id, hasToRun]) => `${id}=${hasToRun(facts)}`)
+  console.log(lines.join('\n'))
+}
+
+// The tests also import the lists.
+if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) main(process.argv[2])

@@ -16,6 +16,46 @@ Run `./tools/test/test.ps1` on Windows or `./tools/test/test.sh` on Linux (extra
 
 The suite refuses a test root inside the home directory, at a drive root, or below a folder holding a workspace marker; the scripts default `RYUZI_TEST_ROOT`, `TEMP` and `TMP` outside the home directory. Set `RYUZI_TEST_ROOT` to override. The unit tests get a scratch home folder of the test process, so no unit test reads or writes the home or the profile of the person who runs them; a test that needs something there puts it there (`crates/ryuzi-engine/src/adapters/output/profile.rs`, `test_home`).
 
+## Checks on a pull request
+
+A pull request into `main` starts the workflow `.github/workflows/ci.yml`. Its result is one check, "CI Gate", which is green only when every job that had to run passed. A new push cancels the older run. Nothing repeats a failed test: a test that fails now and then is a defect to fix.
+
+rustup installs the Rust version that `rust-toolchain.toml` names when you first run `cargo` in the repository. Run the same checks from the root of the repository, in a POSIX shell:
+
+| Job | What it checks | Command |
+|---|---|---|
+| Checks | Formatting of the root | `cargo fmt --all --check` |
+| Checks | Formatting of each package in `tools/` | `(for m in tools/*/Cargo.toml; do cargo fmt --check --manifest-path "$m" \|\| exit; done)` |
+| Checks | Specs, ledgers and decisions | `make docs-check` |
+| Lint | Clippy without warnings for the root | `cargo clippy --all-targets --locked -- -D warnings` |
+| Lint | Clippy without warnings for each package in `tools/` | `(for m in tools/*/Cargo.toml; do cargo clippy --all-targets --locked --manifest-path "$m" -- -D warnings \|\| exit; done)` |
+| Lint | The same for the root as it ships, without the engine's feature `testing` | `cargo clippy --locked -- -D warnings` |
+| Lint | The tests of the scripts in `tools/ci/` | `node --test tools/ci/test/*.test.mjs` |
+| Windows code | The same for the Windows code of the root | `cargo clippy --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings` |
+| Windows code | The same for the Windows code of each package in `tools/` | `(for m in tools/*/Cargo.toml; do cargo clippy --all-targets --locked --target x86_64-pc-windows-gnu --manifest-path "$m" -- -D warnings \|\| exit; done)` |
+| Windows code | The same for the Windows code of the root as it ships | `cargo clippy --locked --target x86_64-pc-windows-gnu -- -D warnings` |
+| Linux suite | Every test of the root that is not ignored by default | `./tools/test/test.sh --no-fail-fast` |
+| Linux suite | The tests of `clipboard-stand-in`, `docs-check`, `mcp-peer`, `mock-provider` and `spell-peer` | `cargo test --locked --no-fail-fast --manifest-path tools/<name>/Cargo.toml` for each |
+
+Clippy checks the code of the system that it builds for. The commands for the Windows code need `rustup target add x86_64-pc-windows-gnu` and a MinGW-w64 compiler with nasm; on Ubuntu these are the packages `gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix nasm`. `--all-targets` turns the engine's feature `testing` on, so only the command without it compiles what the shipped build alone has. CI adds `--keep-going`, so that one run names more faults, and checks the cli alone (`-p ryuzi --no-deps`) when a command for the root fails.
+
+The tests of `mcp-peer` need `RYUZI_TEST_ROOT` to name an existing folder. `tools/conpty-capture` links on Windows only, so its tests run on neither Linux nor macOS.
+
+The scripts in `tools/ci/` decide which jobs run and whether the gate is green. The comment at the top of `ci.yml` says what a new job needs.
+
+### The secret check
+
+[The Security workflow](.github/workflows/security.yml) ends in the check "Security Gate". Its job Secrets runs Gitleaks 8.30.1 over the tree and over the commits that a pull request adds. The log names the file, the line and the rule of a finding, never the value. It does not read commit messages, and it skips archives, some other binary files and the paths that the default rules of Gitleaks leave out, such as `node_modules/` and `.gitleaks.toml` itself. To see the same on your computer (it reads ignored folders such as `target/` too, so use a fresh clone if they are full):
+
+```bash
+gitleaks dir --config .gitleaks.toml --ignore-gitleaks-allow --redact \
+  --report-format template --report-template tools/ci/gitleaks.tmpl --report-path - .
+```
+
+- A real secret: revoke it, then rewrite the branch. Removing it in a later commit is not enough.
+- A made-up value: add it to `.gitleaks.toml` under its rule, with the reason. A `gitleaks:allow` comment has no effect, and a `.gitleaksignore` file turns the check red.
+- A test that needs a value of a forbidden form builds it from two parts.
+
 ## Where things live
 
 The module comments under `apps/cli/src/` and `crates/ryuzi-engine/src/` give the boundaries. [ADR 0057](docs/adr/0057-send-web-search-to-a-named-search-service-for-every-model.md) shows how they work for web search.

@@ -1,0 +1,63 @@
+# What the secret check of .github/workflows/security.yml looks for and what it accepts.
+#
+# Accept a finding here only after a review showed that its value is made up. Name its rule and
+# its whole value, not its file or line, because lines move. Revoke a real secret instead.
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "google-oauth-client-secret"
+description = "Google OAuth client secret"
+# Google's have 28 characters after the prefix. Text that only names the prefix has none.
+regex = '''GOCSPX-[A-Za-z0-9_-]{20,}'''
+keywords = ["gocspx-"]
+
+[[allowlists]]
+description = "The client secret of the Antigravity adapter, by file, so that its value stands in one place"
+targetRules = ["google-oauth-client-secret"]
+paths = ['''^crates/ryuzi-engine/src/adapters/output/antigravity/identity\.rs$''']
+
+[[allowlists]]
+description = "Made-up keys in tests"
+targetRules = ["generic-api-key"]
+regexes = [
+    '''^SECRET12345678901234567890$''',
+    '''^test-go-key-rejected-by-protector-0001$''',
+]
+
+[[allowlists]]
+description = "Names and ids that stand near the word key or api: a script, a recorded message, the runs of research registers"
+targetRules = ["generic-api-key"]
+regexes = [
+    '''^chunk-7efwbsvy\.js$''',
+    '''^msg_c05w3_thinking$''',
+    '''^08447610-07ac-4665-9cc8-438d24119783$''',
+    '''^2e4e5da6-32c8-48c8-b6c2-db8e3687d6ae$''',
+    '''^549f9f72-77f9-4dbb-8e96-73bda4656476$''',
+    '''^58b2db97-a7b8-4563-a674-0e0b96ce9fe3$''',
+    '''^8af8faff-01bb-4f47-8379-978e3d64d84f$''',
+]
+
+[[allowlists]]
+description = "Made-up tokens in tests: their subject is fixture, and their signature is the word fixtureSignature"
+targetRules = ["jwt"]
+regexes = [
+    '''^eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiJmaXh0dXJlIn0\.fixtureSignature$''',
+    '''^eyAiYWxnIjogIkhTMjU2IiB9\.eyJzdWIiOiJmaXh0dXJlIn0\.fixtureSignature$''',
+]
+
+[[allowlists]]
+description = "A made-up bearer token in a test"
+targetRules = ["curl-auth-header"]
+regexes = ['''^abcdefgh$''']
+
+[[allowlists]]
+description = "A made-up AWS key id in a test"
+targetRules = ["aws-access-token"]
+regexes = ['''^ASIAABCDEFGHIJKLMNOP$''']
+
+[[allowlists]]
+description = "The key that a test made for localhost, by one line of its public modulus, so that the key is not copied"
+targetRules = ["private-key"]
+regexes = ['''\nb3GaLD\+GhoDUBr1qLgjL421Rfgt49cVvyPceRv7X7WpU0EZEGgo62lITfsCWvnxY\n''']
