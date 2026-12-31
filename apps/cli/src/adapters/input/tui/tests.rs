@@ -10623,6 +10623,7 @@ fn continue_shows_a_killed_call_and_sends_its_unknown_outcome_once() {
     assert_eq!(screen[12], "❯ Next prompt.");
     assert_eq!(screen[14], "● Next reply.");
     assert!(screen[16].starts_with("✻ Worked for "), "{:?}", screen[16]);
+    let completed = screen[16].clone();
     let unknown = Message::UserBlocks(vec![Content::ToolResult(ToolResult::unknown(
         "toolu_c06w8_000001",
     ))]);
@@ -10667,11 +10668,7 @@ fn continue_shows_a_killed_call_and_sends_its_unknown_outcome_once() {
     assert_eq!(screen[8..=10], no_result_rows(command));
     assert_eq!(screen[12], "❯ Next prompt.");
     assert_eq!(screen[14], "● Next reply.");
-    assert!(
-        screen[16].starts_with("✻ Worked for 0s · done "),
-        "{:?}",
-        screen[16]
-    );
+    assert_eq!(screen[16], completed, "the row as it was drawn live");
     shell.prompt("Third prompt.");
     let requests = record.provider.requests();
     assert_eq!(
@@ -10802,6 +10799,7 @@ fn a_reopened_esc_interrupted_call_is_shown_as_live_and_closed_once() {
     assert_eq!(screen[12], "❯ After continue.");
     assert_eq!(screen[14], "● Later reply.");
     assert!(screen[16].starts_with("✻ Worked for "), "{:?}", screen[16]);
+    let completed = screen[16].clone();
     let history = record.provider.requests()[0].messages.clone();
     check_reopened_interruption(
         records,
@@ -10824,11 +10822,7 @@ fn a_reopened_esc_interrupted_call_is_shown_as_live_and_closed_once() {
     assert_eq!(screen[8..=10], no_result_rows(command));
     assert_eq!(screen[12], "❯ After continue.");
     assert_eq!(screen[14], "● Later reply.");
-    assert!(
-        screen[16].starts_with("✻ Worked for 0s · done "),
-        "{:?}",
-        screen[16]
-    );
+    assert_eq!(screen[16], completed, "the row as it was drawn live");
     shell.prompt("After resume.");
     let screen = shell.screen();
     assert_eq!(screen[18], "❯ After resume.");
