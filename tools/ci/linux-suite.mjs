@@ -9,8 +9,9 @@ const [part, ...flags] = process.argv.slice(2)
 // Each part names what it runs, and `rest` takes the libraries and every other program.
 const named = {
   'cli-units': ['--bins'],
-  streams: ['--test', 'stream_json', '--test', 'tool_loop'],
-  commands: ['--test', 'cli_root', '--test', 'print'],
+  print: ['--test', 'stream_json', '--test', 'print'],
+  // Builds copies of the program, so more threads do not shorten it.
+  'cli-root': ['--test', 'cli_root'],
 }
 
 // Read from cargo itself, so that a new test program runs without an entry above.

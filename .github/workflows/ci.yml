@@ -242,7 +242,7 @@ jobs:
       # A failing test in one part does not cancel the others, so that one run names every failing test.
       fail-fast: false
       matrix:
-        part: [cli-units, streams, commands, rest]
+        part: [cli-units, print, cli-root, rest]
     env:
       # Most programs spend their time waiting, so more threads than the runner's 2 processors
       # shorten them. Past 16 none gains.
