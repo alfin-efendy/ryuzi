@@ -1314,6 +1314,9 @@ mod tests {
     /// Runs PowerShell, which draws an `X` at the top left with the first of the two `styles`,
     /// redraws it with the second 1.5 s later and then waits, with `steps` after its first output,
     /// and returns the steps' records.
+    ///
+    /// The scripts of these tests pause with `[Threading.Thread]::Sleep`: in an environment this
+    /// small, a first cmdlet such as `Start-Sleep` can take half a minute to load.
     fn redrawn_cell(
         name: &str,
         [first, second]: [&str; 2],
@@ -1326,8 +1329,8 @@ mod tests {
         let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
         let powershell = format!(r"{system_root}\System32\WindowsPowerShell\v1.0\powershell.exe");
         let script = format!(
-            "$e=[char]27;[Console]::Write($e+'[{first}mX');Start-Sleep -Milliseconds 1500;\
-             [Console]::Write($e+'[1;1H'+$e+'[{second}mX');Start-Sleep 10"
+            "$e=[char]27;[Console]::Write($e+'[{first}mX');[Threading.Thread]::Sleep(1500);\
+             [Console]::Write($e+'[1;1H'+$e+'[{second}mX');[Threading.Thread]::Sleep(10000)"
         );
         let scenario = serde_json::json!({
             "executable": powershell,
@@ -1426,7 +1429,7 @@ mod tests {
     /// Types a key to PowerShell, which answers it a second later, and returns the screen the key's
     /// step took with `settle`.
     fn screen_of_a_late_answer(name: &str, settle: serde_json::Value) -> String {
-        let answer = "Start-Sleep -Milliseconds 1000;[Console]::Write(' late')";
+        let answer = "[Threading.Thread]::Sleep(1000);[Console]::Write(' late')";
         screen_of_an_answer(name, answer, settle)
     }
 
@@ -1450,7 +1453,7 @@ mod tests {
         let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
         let powershell = format!(r"{system_root}\System32\WindowsPowerShell\v1.0\powershell.exe");
         let script = format!(
-            "[Console]::Write('ready');$null=[Console]::ReadKey($true);{answer};Start-Sleep 10"
+            "[Console]::Write('ready');$null=[Console]::ReadKey($true);{answer};[Threading.Thread]::Sleep(10000)"
         );
         let mut steps = vec![
             serde_json::json!({
@@ -1497,7 +1500,7 @@ mod tests {
             format!("[IO.File]::AppendAllText('{path}', \"1 {what} 5`n\")")
         };
         let answer = format!(
-            "{};Start-Sleep -Milliseconds 2500;[Console]::Write(' late');{}",
+            "{};[Threading.Thread]::Sleep(2500);[Console]::Write(' late');{}",
             report("read"),
             report("done")
         );
@@ -1527,7 +1530,7 @@ mod tests {
         // The key of the step before was read by the script's own first line.
         let answer = format!(
             "[IO.File]::AppendAllText('{path}', \"1 read 1 1`n1 done 1`n\");{}\
-             [Console]::Write(' b');Start-Sleep -Milliseconds 1500;{}[Console]::Write(' cd')",
+             [Console]::Write(' b');[Threading.Thread]::Sleep(1500);{}[Console]::Write(' cd')",
             read(2, 1),
             read(3, 2)
         );
@@ -1551,7 +1554,7 @@ mod tests {
         let path = log.to_string_lossy().replace('\'', "''");
         let line = |line: &str| format!("[IO.File]::AppendAllText('{path}', \"{line}`n\");");
         let answer = format!(
-            "{}Start-Sleep -Milliseconds 2500;{}[Console]::Write(' resized')",
+            "{}[Threading.Thread]::Sleep(2500);{}[Console]::Write(' resized')",
             line("1 read 1 1`n1 done 1"),
             line("1 read 2 0`n1 done 2")
         );
@@ -1597,7 +1600,7 @@ mod tests {
         let line = |line: &str| format!("[IO.File]::AppendAllText('{path}', \"{line}`n\");");
         // The first key is read 1.5 s late, then the ones that came until then are counted.
         let answer = format!(
-            "{}{}[Console]::Write(' go');Start-Sleep -Milliseconds 1500;$n=0;\
+            "{}{}[Console]::Write(' go');[Threading.Thread]::Sleep(1500);$n=0;\
              while([Console]::KeyAvailable){{$null=[Console]::ReadKey($true);$n++}};\
              {}{}[Console]::Write(\" taken $n\")",
             line("1 read 1 1"),

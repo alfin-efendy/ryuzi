@@ -630,7 +630,7 @@ fn stream_reply(
         }
         if let Some((_, ending)) = cut_at.filter(|&(index, _)| index == written) {
             log_dropped(shared, seq, written);
-            end_connection(writer, ending);
+            cut_stream(writer, ending);
             return (200, written, false);
         }
         let data = format!("{event}\n\n");
@@ -657,7 +657,7 @@ fn stream_reply(
             return (200, written, false);
         }
         log_dropped(shared, seq, written);
-        end_connection(writer, ending);
+        cut_stream(writer, ending);
         return (200, written, false);
     }
     let done = writer
@@ -818,6 +818,31 @@ fn peer_closed(stream: &TcpStream) -> bool {
     closed
 }
 
+/// Ends a stream that a plan cuts short.
+fn cut_stream(writer: &TcpStream, ending: Ending) {
+    #[cfg(windows)]
+    if ending == Ending::Reset {
+        if let Err(error) = pad_reset(writer) {
+            eprintln!("mock-provider: cannot send what precedes a reset: {error}");
+            return;
+        }
+    }
+    end_connection(writer, ending);
+}
+
+/// Sends comment lines, which a client skips, before a reset. On Windows a
+/// reset discards what the client has not taken yet, the status line too, so
+/// the padding is more than the client's socket holds. Without a send buffer
+/// the write ends once the client's side has all of it, and by then the client
+/// has taken what precedes.
+#[cfg(windows)]
+fn pad_reset(mut writer: &TcpStream) -> io::Result<()> {
+    const SO_SNDBUF: i32 = 0x1001;
+    set_socket_option(writer, SO_SNDBUF, &0i32)?;
+    let lines = format!(":{}\n", " ".repeat(64 * 1024 - 2)).repeat(64);
+    writer.write_all(format!("{:x}\r\n{lines}\r\n", lines.len()).as_bytes())
+}
+
 /// Ends a connection that a plan cuts short. A reset is sent when the caller
 /// drops the last handle to the socket.
 fn end_connection(writer: &TcpStream, ending: Ending) {
@@ -837,34 +862,40 @@ fn end_connection(writer: &TcpStream, ending: Ending) {
 /// reset instead of a FIN. `TcpStream::set_linger` is not stable yet.
 #[cfg(windows)]
 fn set_linger_zero(stream: &TcpStream) -> io::Result<()> {
-    use std::os::windows::io::AsRawSocket;
-
     #[repr(C)]
     struct Linger {
         l_onoff: u16,
         l_linger: u16,
     }
-    #[link(name = "ws2_32")]
-    extern "system" {
-        fn setsockopt(socket: usize, level: i32, name: i32, value: *const Linger, len: i32) -> i32;
-        fn WSAGetLastError() -> i32;
-    }
-    const SOL_SOCKET: i32 = 0xffff;
     const SO_LINGER: i32 = 0x0080;
     let linger = Linger {
         l_onoff: 1,
         l_linger: 0,
     };
-    let size = std::mem::size_of::<Linger>() as i32;
+    set_socket_option(stream, SO_LINGER, &linger)
+}
+
+/// Sets the option `name` of the socket level to `value`, a C value of the type
+/// that the option takes.
+#[cfg(windows)]
+fn set_socket_option<T>(stream: &TcpStream, name: i32, value: &T) -> io::Result<()> {
+    use std::os::windows::io::AsRawSocket;
+
+    #[link(name = "ws2_32")]
+    extern "system" {
+        fn setsockopt(socket: usize, level: i32, name: i32, value: *const u8, len: i32) -> i32;
+        fn WSAGetLastError() -> i32;
+    }
+    const SOL_SOCKET: i32 = 0xffff;
     // SAFETY: the socket handle is open for the borrow, and the option value
-    // is a live `linger` struct of the size passed.
+    // is a live `T` of the size passed.
     let result = unsafe {
         setsockopt(
             stream.as_raw_socket() as usize,
             SOL_SOCKET,
-            SO_LINGER,
-            &linger,
-            size,
+            name,
+            std::ptr::from_ref(value).cast(),
+            std::mem::size_of::<T>() as i32,
         )
     };
     if result == 0 {

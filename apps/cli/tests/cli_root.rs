@@ -164,9 +164,9 @@ fn version_verbose_without_git_metadata() {
         .arg(&target);
     if cfg!(windows) {
         // A fresh BoringSSL configure fails on Windows with CMake 4.x whether
-        // nasm is present or not; see tools/cmake/no-asm-toolchain.cmake.
-        let toolchain =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/cmake/no-asm-toolchain.cmake");
+        // nasm is present or not; see tools/cmake/no-asm-toolchain.cmake. The path holds no
+        // `..`: with one, CMake 4.5 takes this variable for a changed toolchain and stops.
+        let toolchain = workspace_root().join(r"tools\cmake\no-asm-toolchain.cmake");
         command.env("CMAKE_TOOLCHAIN_FILE", toolchain);
     }
     let status = command.status().expect("run cargo to build the copy");

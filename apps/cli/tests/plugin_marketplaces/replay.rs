@@ -443,7 +443,7 @@ impl<'a> Run<'a> {
     /// What a run wrote or said with its paths, times and other changing parts as the recordings'
     /// placeholders.
     pub fn shown(&self, text: &str) -> String {
-        static CHANGING: LazyLock<[(Regex, &str); 9]> = LazyLock::new(|| {
+        static CHANGING: LazyLock<[(Regex, &str); 10]> = LazyLock::new(|| {
             [
                 (
                     r"(plugin-session-)[0-9a-f]{16}(\\+[\w@-]+-)[0-9a-f]{8}\b",
@@ -460,6 +460,11 @@ impl<'a> Run<'a> {
                 (r"\btemp_\d+", "temp_{millis}"),
                 (r#"("gitCommitSha": ")[0-9a-f]{40}""#, "$1{commit}\""),
                 (r"after \d+ ms", "after {n} ms"),
+                // curl 8.21 writes the address as `host:port`.
+                (
+                    r"(Failed to connect to [\d.]+):(\d+) after",
+                    "$1 port $2 after",
+                ),
             ]
             .map(|(pattern, name)| (Regex::new(pattern).unwrap(), name))
         });

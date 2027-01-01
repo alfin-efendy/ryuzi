@@ -1981,6 +1981,10 @@ fn check_bash_shape(case: &Json) {
             .replace("{ws}", &ws.to_string_lossy())
             .replace("{productName}", "Ryuzi")
             .replace("{assistantName}", "Ryuzi")
+            .replace(
+                "git version 2.50.1.windows.1",
+                &in_git_bash("git --version"),
+            )
     };
     // Git Bash can mount the test root as /tmp. Compare the same home under either spelling.
     let home = run.dirs.harness();
@@ -6100,6 +6104,22 @@ fn print_additional_directories_add_up_as_measured() {
     }
 }
 
+/// What `command` prints in this machine's Git Bash, without the last line end: for a text that
+/// its version decides.
+#[cfg(windows)]
+fn in_git_bash(command: &str) -> String {
+    // The process that holds Git Bash's /tmp for the runs has to start before any other bash.
+    common::test_root();
+    let bash = [r"C:\Program Files\Git", r"C:\Program Files (x86)\Git"]
+        .map(|git| Path::new(git).join(r"bin\bash.exe"))
+        .into_iter()
+        .find(|bash| bash.exists())
+        .expect("Git Bash");
+    let run = Command::new(bash).args(["-c", command]).output().unwrap();
+    assert!(run.status.success(), "{command}: {run:?}");
+    String::from_utf8(run.stdout).unwrap().trim_end().to_owned()
+}
+
 /// `path` in Git Bash's form, as the fixtures' `{homePosix}` writes the probe root: `/d/…` for
 /// `D:\…`.
 #[cfg(windows)]
@@ -8213,6 +8233,14 @@ fn print_bash_ended_by_a_signal_returns_the_measured_results() {
         trusted: true,
         ..Setup::default()
     };
+    // From 5.3 on, Bash names the command after the signal.
+    let version = in_git_bash("echo ${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}");
+    let (major, minor) = version.split_once('.').unwrap();
+    let (major, minor): (u32, u32) = (major.parse().unwrap(), minor.parse().unwrap());
+    let terminated = match (major, minor) >= (5, 3) {
+        true => "Exit code 143\nsp-before\nTerminated                 bash -c 'kill -TERM $$'",
+        false => "Exit code 143\nsp-before\nTerminated",
+    };
     let cases = [
         (
             "echo sp-before; kill -INT $$; echo sp-after",
@@ -8225,11 +8253,7 @@ fn print_bash_ended_by_a_signal_returns_the_measured_results() {
             "sp-before",
         ),
         ("kill -TERM $$", false, "(Bash completed with no output)"),
-        (
-            "echo sp-before; bash -c 'kill -TERM $$'",
-            true,
-            "Exit code 143\nsp-before\nTerminated",
-        ),
+        ("echo sp-before; bash -c 'kill -TERM $$'", true, terminated),
         (
             "echo sp-before; bash -c 'kill -INT $$'",
             true,
