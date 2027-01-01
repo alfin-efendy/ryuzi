@@ -651,10 +651,10 @@ test('suite.mjs starts test.ps1 in PowerShell on Windows, and fails when it fail
   const onWindows = "data:text/javascript,Object.defineProperty(process,'platform',{value:'win32'})"
   for (const exit of [0, 101]) {
     writeFileSync(calls, '')
-    const { status } = spawnSync(process.execPath, ['--import', onWindows, join(root, 'tools/ci/suite.mjs'), 'cli-root', '--no-run'],
+    const { status } = spawnSync(process.execPath, ['--import', onWindows, join(root, 'tools/ci/suite.mjs'), 'background', '--no-run'],
       { env: { ...process.env, PATH: folder + delimiter + process.env.PATH, CALLS: calls, STATUS: String(exit) } })
     assert.equal(status, exit === 0 ? 0 : 1)
-    assert.equal(readFileSync(calls, 'utf8'), `-File ${join(root, 'tools/test/test.ps1')} --no-fail-fast --test cli_root --no-run\n`)
+    assert.equal(readFileSync(calls, 'utf8'), `-File ${join(root, 'tools/test/test.ps1')} --no-fail-fast --bins --test background --no-run\n`)
   }
 })
 

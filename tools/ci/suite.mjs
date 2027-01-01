@@ -6,12 +6,13 @@ import { join } from 'node:path'
 
 const [part, ...flags] = process.argv.slice(2)
 
-// Each part names what it runs, and `rest` takes the libraries and every other program.
+// Each part names what it runs, and `rest` takes every other program, of which `print` is the longest.
+// They are divided so that no part takes much longer than another on Windows and on macOS, where
+// the tests take longest. `background` has tests on Windows only.
 const named = {
-  'cli-units': ['--bins'],
-  print: ['--test', 'stream_json', '--test', 'print'],
-  // Builds copies of the program, so more threads do not shorten it.
-  'cli-root': ['--test', 'cli_root'],
+  'stream-json': ['--lib', '--test', 'stream_json'],
+  background: ['--bins', '--test', 'background'],
+  'cli-root': ['--test', 'cli_root', '--test', 'tool_loop'],
 }
 
 // Read from cargo itself, so that a new test program runs without an entry above.
@@ -26,7 +27,7 @@ function rest() {
     .flatMap(({ kind, name }) => [`--${kind[0]}`, name])
   // Cargo takes the doc tests only in a command of their own, and cannot compile them without
   // running them.
-  return [['--lib', ...others], ...flags.includes('--no-run') ? [] : [['--doc']]]
+  return [others, ...flags.includes('--no-run') ? [] : [['--doc']]]
 }
 
 if (part !== 'rest' && !Object.hasOwn(named, part ?? '')) throw new Error(`no part is named ${part}`)
