@@ -6,11 +6,11 @@ use crate::adapters::input::tui::keys::{Input, Key, MouseAction, ESCAPE_HOLD};
 use crate::adapters::input::tui::shell::{Drawing, Screen, Shell};
 use crate::adapters::input::tui::{
     conversation::PromptFrame,
-    tests::{history_shell, user},
+    tests::{history_shell, user, TestBackend},
     Boot, Effect,
 };
 use ratatui::{
-    backend::{Backend, TestBackend, WindowSize},
+    backend::{Backend, WindowSize},
     buffer::Cell,
     layout::{Position, Size},
     Terminal, TerminalOptions, Viewport,
@@ -1407,6 +1407,8 @@ fn the_keys_of_one_read_ask_for_the_size_once() {
 struct Resizing(Size, Size, Rc<std::cell::Cell<usize>>);
 
 impl Backend for Resizing {
+    type Error = io::Error;
+
     fn draw<'a, I>(&mut self, content: I) -> io::Result<()>
     where
         I: Iterator<Item = (u16, u16, &'a Cell)>,

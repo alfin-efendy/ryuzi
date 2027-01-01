@@ -16,6 +16,7 @@ use ratatui::{Terminal, TerminalOptions, Viewport};
 use super::building::approved_with;
 use super::composer::EXIT_WINDOW;
 use super::dialogs::{ask_with, expire_hint, hinted, second_press};
+use super::joined::erase_inline;
 use super::keybindings::{self, file::Profile as Bindings, Chords, Context, Resolved};
 use super::keys::{Input, Key};
 use super::powerup;
@@ -105,7 +106,7 @@ pub(super) fn run<P: Profile>(
         })?;
         console.dialog_interrupt = None;
         if let Err(ending) = answered {
-            terminal.clear()?;
+            erase_inline(&mut terminal)?;
             return Ok(Some(ending));
         }
     }
@@ -116,7 +117,7 @@ pub(super) fn run<P: Profile>(
     }
     console.dialog_interrupt = None;
     // The trust dialog starts where the first-run screens started, with them erased.
-    terminal.clear()?;
+    erase_inline(&mut terminal)?;
     opening.complete_onboarding(view::VERSION)?;
     Ok(None)
 }
@@ -125,7 +126,7 @@ pub(super) fn run<P: Profile>(
 /// when Ctrl+C was pressed twice.
 pub(super) fn choose_theme(
     console: &mut Console,
-    terminal: &mut Terminal<impl Backend>,
+    terminal: &mut Terminal<impl Backend<Error = io::Error>>,
     (header, width): (&[String], usize),
     theme: &mut Theme,
     picker: &mut Picker,
@@ -181,7 +182,7 @@ pub(super) fn choose_theme(
 /// false when Ctrl+C was pressed twice.
 pub(super) fn read_notes(
     console: &mut Console,
-    terminal: &mut Terminal<impl Backend>,
+    terminal: &mut Terminal<impl Backend<Error = io::Error>>,
     header: &[String],
     notes: &[String],
 ) -> io::Result<bool> {
@@ -256,7 +257,7 @@ pub(super) fn offer_step(console: &mut Console) -> io::Result<Option<Ending>> {
         }
         console.dialog_interrupt = None;
     }
-    terminal.clear()?;
+    erase_inline(&mut terminal)?;
     Ok(None)
 }
 
@@ -264,7 +265,7 @@ pub(super) fn offer_step(console: &mut Console) -> io::Result<Option<Ending>> {
 /// twice.
 pub(super) fn take_tour(
     console: &mut Console,
-    terminal: &mut Terminal<impl Backend>,
+    terminal: &mut Terminal<impl Backend<Error = io::Error>>,
     (header, width): (&[String], usize),
     (keybindings, chords): (&mut Option<Bindings>, &mut Chords),
 ) -> io::Result<Option<bool>> {
@@ -370,7 +371,7 @@ fn security_notes() -> Vec<String> {
 /// Draws `rows` below `header`; the rows of the screen before them that they do not cover are
 /// erased.
 fn draw(
-    terminal: &mut Terminal<impl Backend>,
+    terminal: &mut Terminal<impl Backend<Error = io::Error>>,
     header: &[String],
     rows: Vec<impl Into<Line<'static>>>,
     armed: bool,
@@ -413,7 +414,7 @@ fn next_key_by(console: &mut Console, tick: Option<Instant>) -> io::Result<Optio
 }
 
 /// Ctrl+C twice clears onboarding and restores the main screen.
-fn ended(terminal: &mut Terminal<impl Backend>) -> io::Result<Option<Ending>> {
-    terminal.clear()?;
+fn ended(terminal: &mut Terminal<impl Backend<Error = io::Error>>) -> io::Result<Option<Ending>> {
+    erase_inline(terminal)?;
     Ok(Some(quit(1)))
 }

@@ -11,6 +11,7 @@ use ratatui::widgets::Paragraph;
 use ratatui::{Terminal, TerminalOptions, Viewport};
 
 use super::composer::EXIT_WINDOW;
+use super::joined::erase_inline;
 use super::keys::{Input, Key};
 use super::shell::{backend, size};
 use super::terminal::{Console, Event};
@@ -224,7 +225,7 @@ pub(super) fn ask(console: &mut Console, dialog: &Dialog) -> io::Result<Answer> 
 pub(super) fn ask_on(
     console: &mut Console,
     dialog: &Dialog,
-    terminal: &mut Terminal<impl Backend>,
+    terminal: &mut Terminal<impl Backend<Error = io::Error>>,
 ) -> io::Result<Answer> {
     let answer = if matches!(dialog, Dialog::Transfer(_)) {
         ask_transfer(console, dialog, terminal)?
@@ -241,7 +242,7 @@ pub(super) fn ask_on(
     console.dialog_interrupt = None;
     match answer {
         Answer::Proceed | Answer::Approve(_) | Answer::Mcp(_) | Answer::Erase(_) => {
-            terminal.clear()?
+            erase_inline(terminal)?
         }
         Answer::End(_) => {
             let area = terminal.get_frame().area();
@@ -316,7 +317,7 @@ pub(super) fn ask_with(
 fn ask_transfer(
     console: &mut Console,
     dialog: &Dialog,
-    terminal: &mut Terminal<impl Backend>,
+    terminal: &mut Terminal<impl Backend<Error = io::Error>>,
 ) -> io::Result<Answer> {
     let mut focus = dialog.first_focus();
     let mut drawn = None;
@@ -361,7 +362,7 @@ fn ask_transfer(
             || Some(size) != history_size
             || matches!(event, Some(Event::Resize))
         {
-            terminal.clear()?;
+            erase_inline(terminal)?;
             history_size = None;
             drawn = None;
             if !matches!(&event, Some(Event::Input(input)) if input.cancels()) {

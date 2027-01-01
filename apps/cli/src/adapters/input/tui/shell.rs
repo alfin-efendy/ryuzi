@@ -17,7 +17,7 @@ use super::composer::{self, Composer, Effect, Resume};
 use super::conversation::{self, Conversation, HandedOff, PromptFrame};
 use super::dialogs::{ask_with, history_fits, Answer, Dialog};
 use super::grouped;
-use super::joined::Joined;
+use super::joined::{erase, Joined};
 use super::keybindings::{file::Profile, Context, Resolved};
 use super::keys::{Input, Key, Mouse, MouseAction, Name};
 use super::menu::Menu;
@@ -258,7 +258,7 @@ pub(super) fn queued_prompt(effect: &Effect) -> Option<draft::Draft> {
 }
 
 /// Where the composer is drawn.
-pub(super) enum Screen<B: Backend> {
+pub(super) enum Screen<B: Backend<Error = io::Error>> {
     Fullscreen(Box<Terminal<B>>),
     /// Inline on the main screen; the number of rows the frame took when last drawn, with the
     /// cursor on the row below it.
@@ -268,18 +268,18 @@ pub(super) enum Screen<B: Backend> {
 }
 
 /// A drawn screen: what the composer showed and the message under the header.
-pub(super) struct Drawing<B: Backend = Joined<CrosstermBackend<Stdout>>> {
+pub(super) struct Drawing<B: Backend<Error = io::Error> = Joined<CrosstermBackend<Stdout>>> {
     pub(super) screen: Screen<B>,
     pub(super) message: Option<&'static str>,
     pub(super) shown: Option<Shown>,
 }
 
-impl<B: Backend> Drawing<B> {
+impl<B: Backend<Error = io::Error>> Drawing<B> {
     fn invalidate(&mut self) -> io::Result<()> {
         self.shown = None;
         // A shrink and restore can erase cells ratatui considers unchanged.
         if let Screen::Fullscreen(terminal) = &mut self.screen {
-            terminal.clear()?;
+            erase(terminal)?;
         }
         Ok(())
     }
@@ -2924,7 +2924,7 @@ impl Shell<'_> {
     pub(super) fn draw_prompt(
         &mut self,
         console: &mut Console,
-        drawing: &mut Drawing<impl Backend>,
+        drawing: &mut Drawing<impl Backend<Error = io::Error>>,
     ) -> io::Result<()> {
         if let Some(previous) = self.history_frame() {
             console.cancel_prompt_wait();
@@ -2972,7 +2972,7 @@ impl Shell<'_> {
     pub(super) fn read_effects(
         &mut self,
         console: &mut Console,
-        drawing: &mut Drawing<impl Backend>,
+        drawing: &mut Drawing<impl Backend<Error = io::Error>>,
         first: &mut bool,
     ) -> io::Result<Option<(usize, Vec<Effect>)>> {
         if let Some((at, _)) = console.dialog_interrupt.take() {
@@ -4208,7 +4208,10 @@ impl Shell<'_> {
     /// which takes keys from then on: a permission prompt opened by the Turn's events, which the
     /// loop takes just before the key it read, never takes a key read before it was drawn.
     /// Returns true on the first frame showing the current command's Ctrl+B hint.
-    pub(super) fn draw(&mut self, drawing: &mut Drawing<impl Backend>) -> io::Result<bool> {
+    pub(super) fn draw(
+        &mut self,
+        drawing: &mut Drawing<impl Backend<Error = io::Error>>,
+    ) -> io::Result<bool> {
         self.draw_with(drawing, size, rewrite_inline)
     }
 
@@ -4218,7 +4221,7 @@ impl Shell<'_> {
     )]
     pub(super) fn draw_with(
         &mut self,
-        drawing: &mut Drawing<impl Backend>,
+        drawing: &mut Drawing<impl Backend<Error = io::Error>>,
         mut size: impl FnMut() -> io::Result<(usize, usize)>,
         rewrite_inline: impl FnOnce(&mut usize, &[String], &[String]) -> io::Result<()>,
     ) -> io::Result<bool> {
