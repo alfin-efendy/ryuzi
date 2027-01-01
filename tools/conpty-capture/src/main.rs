@@ -1621,7 +1621,7 @@ mod tests {
         });
         let _ = std::fs::remove_file(&log);
         assert_eq!(
-            screen_after("late", &answer, settle, &steps),
+            screen_after("unread", &answer, settle, &steps),
             "ready go taken 1"
         );
         let _ = std::fs::remove_file(&log);
