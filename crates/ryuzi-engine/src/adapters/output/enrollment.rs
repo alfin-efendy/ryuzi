@@ -1944,9 +1944,12 @@ pub(super) mod tests {
     fn chatgpt_logout_deletes_and_warns_when_the_service_is_unreachable() {
         let (_scratch, _, mut store) = scratch_store("chatgpt-logout-unreachable");
         save_account(&mut store, "openai", "work", fake_codex());
-        let closed = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let issuer = format!("http://127.0.0.1:{}", closed.local_addr().unwrap().port());
-        drop(closed);
+        // The server's port of an open connection: nothing listens on it, and no other test gets it.
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let _client = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (server, _) = listener.accept().unwrap();
+        drop(listener);
+        let issuer = format!("http://{}", server.local_addr().unwrap());
         let warning = logout_with(&[codex_at(&issuer)], &mut store, "openai", "work")
             .unwrap()
             .unwrap();
