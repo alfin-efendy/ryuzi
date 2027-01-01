@@ -52,8 +52,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
 use ratatui::backend::{Backend, ClearType, WindowSize};
-use ratatui::buffer::Cell;
+use ratatui::buffer::{Buffer, Cell, CellDiffOption, CellWidth};
 use ratatui::layout::{Position, Size};
+use ratatui::{CompletedFrame, Frame, Terminal};
 use unicode_width::UnicodeWidthStr;
 
 use super::draft;
@@ -178,6 +179,48 @@ fn within(mut cell: Cell, room: u16) -> Cell {
     cell
 }
 
+/// Marks each cell that a wide one of `frame` covers. A frame's changes are found by comparing it
+/// with the last one, where a covered cell holds what it will hold once nothing covers it, its
+/// style included; marked, it differs then and is written.
+pub(super) fn mark_covered(frame: &mut Buffer) {
+    let mut covered = 0;
+    for cell in &mut frame.content {
+        if covered > 0 {
+            cell.set_diff_option(CellDiffOption::AlwaysUpdate);
+            covered -= 1;
+        } else {
+            covered = cell.cell_width().saturating_sub(1);
+        }
+    }
+}
+
+/// [`Terminal::draw`], with the frame's covered cells marked. Every frame of a `Terminal` is drawn
+/// through this.
+pub(super) fn draw_frame<B: Backend>(
+    terminal: &mut Terminal<B>,
+    render: impl FnOnce(&mut Frame),
+) -> Result<CompletedFrame<'_>, B::Error> {
+    terminal.draw(|frame| {
+        render(frame);
+        mark_covered(frame.buffer_mut());
+    })
+}
+
+/// The changed cells of a frame by row and column, without those a wide one of them covers.
+fn frame_cells<'a>(
+    content: impl Iterator<Item = (u16, u16, &'a Cell)>,
+) -> BTreeMap<(u16, u16), Cell> {
+    let mut frame: BTreeMap<_, _> = content.map(|(x, y, cell)| ((y, x), cell.clone())).collect();
+    let covered: BTreeSet<(u16, u16)> = frame
+        .iter()
+        .flat_map(|(&(y, x), cell)| {
+            (1..cells(cell.symbol())).map(move |n| (y, x.saturating_add(n)))
+        })
+        .collect();
+    frame.retain(|at, _| !covered.contains(at));
+    frame
+}
+
 /// `cell` as the console is sent it: a space U+FE0F joins without the selector.
 fn sent(mut cell: Cell) -> Cell {
     if cell.symbol().starts_with(' ') && cell.symbol().contains('\u{fe0f}') {
@@ -187,19 +230,29 @@ fn sent(mut cell: Cell) -> Cell {
     cell
 }
 
-impl<B: Backend> Backend for Joined<B> {
+/// Erases a fullscreen viewport and forgets its last frame. `Terminal::clear` would also ask the
+/// console where its cursor is, and the answer arrives in the input the shell's key reader takes.
+/// Call it between frames only.
+pub(super) fn erase<B: Backend>(terminal: &mut Terminal<B>) -> Result<(), B::Error> {
+    terminal.backend_mut().clear_region(ClearType::All)?;
+    // Between frames the buffer being filled is blank, so this leaves both blank.
+    terminal.swap_buffers();
+    Ok(())
+}
+
+impl<B: Backend<Error = io::Error>> Backend for Joined<B> {
+    type Error = io::Error;
+
     fn draw<'a, I>(&mut self, content: I) -> io::Result<()>
     where
         I: Iterator<Item = (u16, u16, &'a Cell)>,
     {
-        let content: Vec<(u16, u16, &Cell)> = content.collect();
-        let rows: BTreeSet<u16> = content.iter().map(|(_, y, _)| *y).collect();
+        let mut pending = frame_cells(content);
+        let rows: BTreeSet<u16> = pending.keys().map(|(y, _)| *y).collect();
         let drawn = self.showing(&rows, true);
         let mut whole = self.showing(&rows, false);
-        let mut pending = BTreeMap::new();
-        for (x, y, cell) in content {
+        for (&(y, x), cell) in &pending {
             self.remember(x, y, cell);
-            pending.insert((y, x), cell.clone());
         }
         let flags = self.showing(&rows, false);
         whole.extend(&flags);
@@ -341,14 +394,20 @@ impl<B: Backend> Backend for Joined<B> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adapters::input::tui::tests::TestBackend;
+    use ratatui::style::{Color, Style};
+    use ratatui::text::Line;
 
     /// A backend that records what it is asked to write, in order.
     struct Recorder {
         written: Vec<(u16, u16, String)>,
         columns: u16,
+        cursor_queries: usize,
     }
 
     impl Backend for Recorder {
+        type Error = io::Error;
+
         fn draw<'a, I>(&mut self, content: I) -> io::Result<()>
         where
             I: Iterator<Item = (u16, u16, &'a Cell)>,
@@ -365,12 +424,16 @@ mod tests {
             Ok(())
         }
         fn get_cursor_position(&mut self) -> io::Result<Position> {
+            self.cursor_queries += 1;
             Ok(Position::new(0, 0))
         }
         fn set_cursor_position<P: Into<Position>>(&mut self, _: P) -> io::Result<()> {
             Ok(())
         }
         fn clear(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+        fn clear_region(&mut self, _: ClearType) -> io::Result<()> {
             Ok(())
         }
         fn size(&self) -> io::Result<Size> {
@@ -391,6 +454,7 @@ mod tests {
         Joined::new(Recorder {
             written: Vec::new(),
             columns,
+            cursor_queries: 0,
         })
     }
 
@@ -644,5 +708,67 @@ mod tests {
             .draw(third.iter().map(|(x, y, cell)| (*x, *y, cell)))
             .unwrap();
         assert_eq!(backend.inner.written.len(), 4);
+    }
+
+    /// Renders `rows` one after the other and returns what each frame wrote.
+    fn frames(rows: &[&str]) -> Vec<Vec<(u16, String)>> {
+        let mut terminal = Terminal::new(joined(8)).unwrap();
+        rows.iter()
+            .map(|row| {
+                terminal.backend_mut().inner.written.clear();
+                draw_frame(&mut terminal, |frame| {
+                    frame.render_widget(Line::raw(*row), frame.area());
+                })
+                .unwrap();
+                let written = terminal.backend().inner.written.iter();
+                written.map(|(x, _, symbol)| (*x, symbol.clone())).collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_cell_a_wide_character_leaves_is_written_again() {
+        let narrowed = frames(&["\u{6f22}z", "a z"]);
+        assert_eq!(narrowed[1], cells_of(&[(0, "a"), (1, " ")]));
+        let moved = frames(&["z \u{6f22}y", "z\u{6f22} y"]);
+        assert_eq!(moved[1], cells_of(&[(1, "\u{6f22}"), (3, " ")]));
+    }
+
+    #[test]
+    fn a_cell_a_wide_character_covers_is_not_written() {
+        let heart = "\u{2764}\u{fe0f}";
+        let covered = frames(&["ab", heart]);
+        assert_eq!(covered[1], cells_of(&[(0, heart)]));
+    }
+
+    #[test]
+    fn a_cell_a_wide_character_leaves_keeps_its_style() {
+        let mut terminal = Terminal::new(Joined::new(TestBackend::new(8, 1))).unwrap();
+        for row in ["a\u{6f22}", "\u{6f22}"] {
+            draw_frame(&mut terminal, |frame| {
+                let area = frame.area();
+                frame.render_widget(Line::raw(row), area);
+                // As the shell's rows are styled: after the text, over the covered cells too.
+                let grey = Style::new().bg(Color::Gray);
+                frame.buffer_mut().set_style(area, grey);
+            })
+            .unwrap();
+        }
+        let screen = terminal.backend().inner.buffer();
+        assert_eq!(screen[(2, 0)].bg, Color::Gray);
+    }
+
+    #[test]
+    fn erasing_asks_for_no_cursor_position_and_the_next_frame_is_written_anew() {
+        let mut terminal = Terminal::new(joined(8)).unwrap();
+        let render = |frame: &mut ratatui::Frame| {
+            frame.render_widget(Line::raw("a"), frame.area());
+        };
+        terminal.draw(render).unwrap();
+        erase(&mut terminal).unwrap();
+        terminal.backend_mut().inner.written.clear();
+        terminal.draw(render).unwrap();
+        assert_eq!(terminal.backend().inner.written, [(0, 0, "a".to_owned())]);
+        assert_eq!(terminal.backend().inner.cursor_queries, 0);
     }
 }

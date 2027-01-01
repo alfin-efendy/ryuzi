@@ -4,6 +4,7 @@
 use super::cancellation::{Action, Cancellation, Dismiss};
 use super::draft::Draft;
 use super::grouped;
+use super::joined::draw_frame;
 use super::keybindings::{self, file::Profile, Chords, Context, Resolved};
 use super::shell::backend;
 use super::{conversation, printable, process, profile, settings, terminal, view, wrap};
@@ -48,7 +49,7 @@ pub(super) fn pick(
         },
         |saved| preview_model(chat, Some(&sources), saved),
         |rows, _| {
-            terminal.draw(|frame| {
+            draw_frame(&mut terminal, |frame| {
                 let lines: Vec<Line> = rows.into_iter().map(Line::raw).collect();
                 frame.render_widget(Paragraph::new(lines), frame.area());
             })?;
@@ -70,7 +71,7 @@ pub(super) fn draw(
     else {
         return shell.resume_panel(drawing, rows);
     };
-    terminal.draw(|area| {
+    draw_frame(terminal, |area| {
         let rect = area.area();
         let (_, mut frame) = shell.frame(drawing.message, rect.width.into(), rect.height.into());
         frame.panel = Some(rows);

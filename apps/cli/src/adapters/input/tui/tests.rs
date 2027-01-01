@@ -9,10 +9,10 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ratatui::backend::TestBackend;
 use ratatui::Terminal;
 
 use self::session_setup::{shell_actions, shell_permissions, shell_policy};
+pub(super) use self::test_backend::TestBackend;
 #[cfg(windows)]
 use super::building::unsaved;
 use super::building::{
@@ -123,6 +123,7 @@ mod status;
 mod statusline_command;
 mod subagent_recordings;
 mod table_wraps;
+mod test_backend;
 mod thinking_count;
 mod thinking_with_calls;
 mod unfinished_reply;

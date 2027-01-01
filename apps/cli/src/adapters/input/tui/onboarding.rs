@@ -10,12 +10,12 @@ use std::time::{Instant, SystemTime};
 use crossterm::style::{force_color_output, Colored};
 use ratatui::backend::Backend;
 use ratatui::text::Line;
-use ratatui::widgets::Paragraph;
-use ratatui::{Terminal, TerminalOptions, Viewport};
+use ratatui::widgets::{Paragraph, Widget};
 
 use super::building::approved_with;
 use super::composer::EXIT_WINDOW;
 use super::dialogs::{ask_with, expire_hint, hinted, second_press};
+use super::inline::Inline;
 use super::keybindings::{self, file::Profile as Bindings, Chords, Context, Resolved};
 use super::keys::{Input, Key};
 use super::powerup;
@@ -75,9 +75,8 @@ pub(super) fn run<P: Profile>(
     let mut picker = Picker::new(&theme, String::new());
     // Reserve the hint's blank line and text, bottom padding and the cursor row.
     let tallest = (header.len() + picker.first_run_rows(width, &theme).len() + 4).min(height);
-    let viewport = Viewport::Inline(u16::try_from(tallest).unwrap_or(u16::MAX));
-    let mut terminal =
-        Terminal::with_options(backend().inline(console), TerminalOptions { viewport })?;
+    let tallest = u16::try_from(tallest).unwrap_or(u16::MAX);
+    let mut terminal = Inline::new(backend().inline(console), tallest)?;
 
     let screen = (header.as_slice(), width);
     let Some(chosen) = choose_theme(console, &mut terminal, screen, &mut theme, &mut picker)?
@@ -105,7 +104,7 @@ pub(super) fn run<P: Profile>(
         })?;
         console.dialog_interrupt = None;
         if let Err(ending) = answered {
-            terminal.clear()?;
+            terminal.erase()?;
             return Ok(Some(ending));
         }
     }
@@ -116,7 +115,7 @@ pub(super) fn run<P: Profile>(
     }
     console.dialog_interrupt = None;
     // The trust dialog starts where the first-run screens started, with them erased.
-    terminal.clear()?;
+    terminal.erase()?;
     opening.complete_onboarding(view::VERSION)?;
     Ok(None)
 }
@@ -125,7 +124,7 @@ pub(super) fn run<P: Profile>(
 /// when Ctrl+C was pressed twice.
 pub(super) fn choose_theme(
     console: &mut Console,
-    terminal: &mut Terminal<impl Backend>,
+    terminal: &mut Inline<impl Backend<Error = io::Error>>,
     (header, width): (&[String], usize),
     theme: &mut Theme,
     picker: &mut Picker,
@@ -181,7 +180,7 @@ pub(super) fn choose_theme(
 /// false when Ctrl+C was pressed twice.
 pub(super) fn read_notes(
     console: &mut Console,
-    terminal: &mut Terminal<impl Backend>,
+    terminal: &mut Inline<impl Backend<Error = io::Error>>,
     header: &[String],
     notes: &[String],
 ) -> io::Result<bool> {
@@ -212,9 +211,8 @@ pub(super) fn read_notes(
 pub(super) fn offer_step(console: &mut Console) -> io::Result<Option<Ending>> {
     let (width, height) = size()?;
     let header = welcome(width, height);
-    let viewport = Viewport::Inline(u16::try_from(height).unwrap_or(u16::MAX));
-    let mut terminal =
-        Terminal::with_options(backend().inline(console), TerminalOptions { viewport })?;
+    let height = u16::try_from(height).unwrap_or(u16::MAX);
+    let mut terminal = Inline::new(backend().inline(console), height)?;
     let mut keybindings = Bindings::in_profile();
     let mut chords = Chords::default();
     let screen = (header.as_slice(), width);
@@ -256,7 +254,7 @@ pub(super) fn offer_step(console: &mut Console) -> io::Result<Option<Ending>> {
         }
         console.dialog_interrupt = None;
     }
-    terminal.clear()?;
+    terminal.erase()?;
     Ok(None)
 }
 
@@ -264,7 +262,7 @@ pub(super) fn offer_step(console: &mut Console) -> io::Result<Option<Ending>> {
 /// twice.
 pub(super) fn take_tour(
     console: &mut Console,
-    terminal: &mut Terminal<impl Backend>,
+    terminal: &mut Inline<impl Backend<Error = io::Error>>,
     (header, width): (&[String], usize),
     (keybindings, chords): (&mut Option<Bindings>, &mut Chords),
 ) -> io::Result<Option<bool>> {
@@ -370,12 +368,12 @@ fn security_notes() -> Vec<String> {
 /// Draws `rows` below `header`; the rows of the screen before them that they do not cover are
 /// erased.
 fn draw(
-    terminal: &mut Terminal<impl Backend>,
+    terminal: &mut Inline<impl Backend<Error = io::Error>>,
     header: &[String],
     rows: Vec<impl Into<Line<'static>>>,
     armed: bool,
 ) -> io::Result<()> {
-    terminal.draw(|frame| {
+    terminal.draw(|area, buffer| {
         let mut lines: Vec<_> = header.iter().cloned().map(Line::raw).collect();
         lines.extend(rows.into_iter().map(Into::into));
         if armed {
@@ -384,10 +382,10 @@ fn draw(
                 Line::default(),
                 Line::raw(format!(" {}", view::CTRL_C_HINT)),
             ]);
-            let overflow = (lines.len() + 2).saturating_sub(usize::from(frame.area().height));
+            let overflow = (lines.len() + 2).saturating_sub(usize::from(area.height));
             lines.drain(..overflow.min(lines.len()));
         }
-        frame.render_widget(Paragraph::new(lines), frame.area());
+        Paragraph::new(lines).render(area, buffer);
     })?;
     Ok(())
 }
@@ -413,7 +411,7 @@ fn next_key_by(console: &mut Console, tick: Option<Instant>) -> io::Result<Optio
 }
 
 /// Ctrl+C twice clears onboarding and restores the main screen.
-fn ended(terminal: &mut Terminal<impl Backend>) -> io::Result<Option<Ending>> {
-    terminal.clear()?;
+fn ended(terminal: &mut Inline<impl Backend<Error = io::Error>>) -> io::Result<Option<Ending>> {
+    terminal.erase()?;
     Ok(Some(quit(1)))
 }

@@ -162,7 +162,7 @@ fn consent_keeps_its_quiet_when_a_read_is_held_back() {
 #[test]
 fn start_up_dialogs_pair_presses_by_their_arrival() {
     let asked = |console: &mut Console, dialog| {
-        let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+        let mut terminal = Inline::new(TestBackend::new(120, 40), 40).unwrap();
         let answer = ask_on(console, &dialog, &mut terminal);
         matches!(answer, Ok(Answer::Erase(ending)) if ending.code == 1)
     };

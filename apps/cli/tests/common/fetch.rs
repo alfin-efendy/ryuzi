@@ -13,10 +13,17 @@ pub struct FetchReceiver {
 
 impl FetchReceiver {
     pub fn new() -> Self {
-        let rcgen::CertifiedKey { cert, key_pair } =
+        let rcgen::CertifiedKey { cert, signing_key } =
             rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).unwrap();
-        let key = rustls::pki_types::PrivatePkcs8KeyDer::from(key_pair.serialize_der());
-        let config = rustls::ServerConfig::builder()
+        let key = rustls::pki_types::PrivatePkcs8KeyDer::from(signing_key.serialize_der());
+        #[expect(
+            deprecated,
+            reason = "rustls deprecates its ring provider for the lack of post-quantum key exchange, which this loopback receiver does not need"
+        )]
+        let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+        let config = rustls::ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
             .with_no_client_auth()
             .with_single_cert(vec![cert.der().clone()], key.into())
             .unwrap();
