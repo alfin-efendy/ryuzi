@@ -2493,7 +2493,7 @@ mod tests {
         let _service = Listener::bind(&keys.pipe("control")).unwrap();
         let pid = std::process::id();
         let holder = json!({"pid": pid, "procStartFt": process::started(pid)});
-        write_json(&profile.lock(), &holder).unwrap();
+        super::super::private::write(&profile.lock(), &holder.to_string()).unwrap();
         let mut launch = launch();
         launch.prompt = Some("a".repeat(8 << 20));
         let refused = dispatch(&profile, &launch).err();
