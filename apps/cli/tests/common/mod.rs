@@ -34,7 +34,8 @@ use json::Json;
 /// a connection the test holds, with its listener closed. The system hands a port in use to no
 /// other socket that binds port 0, as the mocks of the same run do. A port taken and closed again
 /// is free for them: one was handed out again within some 13,000 binds. The client end is no
-/// substitute: Linux can give its port to a later connection too, which then connects to itself.
+/// substitute: on Linux, a connection to its port can take that same port as its source, and then
+/// connects to itself.
 pub fn held_refused_port() -> (u16, TcpStream, TcpStream) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
