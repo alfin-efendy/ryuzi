@@ -1125,6 +1125,10 @@ fn login_with(
 #[cfg(any(test, feature = "testing"))]
 pub use tests::with_panel_revoke;
 
+#[cfg(test)]
+#[path = "../../../../../apps/cli/tests/common/refused_port.rs"]
+mod refused_port;
+
 #[cfg(any(test, feature = "testing"))]
 pub(super) mod tests {
     use super::*;
@@ -1944,12 +1948,8 @@ pub(super) mod tests {
     fn chatgpt_logout_deletes_and_warns_when_the_service_is_unreachable() {
         let (_scratch, _, mut store) = scratch_store("chatgpt-logout-unreachable");
         save_account(&mut store, "openai", "work", fake_codex());
-        // The server's port of an open connection: nothing listens on it, and no other test gets it.
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let _client = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-        let (server, _) = listener.accept().unwrap();
-        drop(listener);
-        let issuer = format!("http://{}", server.local_addr().unwrap());
+        let (port, _client, _server) = refused_port::held();
+        let issuer = format!("http://127.0.0.1:{port}");
         let warning = logout_with(&[codex_at(&issuer)], &mut store, "openai", "work")
             .unwrap()
             .unwrap();
