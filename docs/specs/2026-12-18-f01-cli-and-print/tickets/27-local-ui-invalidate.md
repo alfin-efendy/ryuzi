@@ -53,7 +53,7 @@ Use the demo arguments with `CLAUDE_CODE_SIMPLE=1` and `CLAUDE_CODE_SYNC_PLUGIN_
 
 ## Scope
 
-Owns the local startup record and its comparison under R38. Retain the existing waits for elicitation (f11-peer-and-control-protocols/13) and side questions (f11-peer-and-control-protocols/02 and f11-peer-and-control-protocols/41). Peer delivery waits for f12-background-and-delegated-work/10 and the scheduled prompt comparison for f12-background-and-delegated-work/33 and f12-background-and-delegated-work/34.
+Owns the local startup record and its comparison under R38. Retain the existing waits for elicitation (f11-peer-and-control-protocols/60) and side questions (f11-peer-and-control-protocols/02 and f11-peer-and-control-protocols/41). Peer delivery waits for f12-background-and-delegated-work/10 and the scheduled prompt comparison for f12-background-and-delegated-work/33 and f12-background-and-delegated-work/34.
 
 Out of scope: every other `ui_*` record (R39, D36), `--bare` itself and the optional members `prompts_screened`, `unhooked` and `instances` absent from the recorded startup. Do not add a host or a plugin to cause a write.
 

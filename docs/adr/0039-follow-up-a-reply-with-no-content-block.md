@@ -5,7 +5,7 @@
 - Decided by: under owner delegation, as an owner ruling
 - Kind: parity, next to [ADR 0009](0009-retry-only-before-response-content.md)'s retry rules
 - Deviates from reference: no
-- Spec: none
+- Spec: f05/R8
 - Amends: none
 - Amended by: none
 - Superseded by: none
@@ -37,6 +37,8 @@ The Anthropic-stream ticket's wave 7 cycle observed a case outside any fixture (
 | text alone | The text is the agent's result, with a line of Ryuzi's own behind it: `[This reply was cut at the output limit.]` |
 
 Before, each of the first two ended the agent as completed, with a file it had announced never written, and text cut in the middle was handed back without a word. A call counts as cut when the Provider ended it before its input was whole JSON, or, as the last block of such a reply, before any of it came; the adapters of the Responses API and of Gemini, which take up no call of a cut reply, count any call as cut. One that owes a structured output is reminded of it as before.
+
+**Amended 2027-01-01 (a long answer in the main conversation).** In the main conversation a reply with text, or with a call the output limit cut, is gone on from as on the comparator: up to three times in a Turn, each time with a request that ends with a note about the cut. It is no re-send under ADR 0009, because the request was answered to its end. The bound of one follow-up stays for a reply with no content block, and the table above stays for a sub-agent, a workflow's agent and a teammate. Kind: parity.
 
 Rationale: an answered request with no visible output leaves the user with nothing. The comparator's follow-up turns that into a reply, and a script sees the same bytes and status from both programs. The text is a short instruction to the model, not prose that ADR 0025 has Ryuzi write itself. Bounding the follow-ups keeps F05's rule against duplicate chargeable requests until the repeated case is measured.
 

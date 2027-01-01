@@ -25,6 +25,8 @@ The two deferred rows (the compaction settings that a desktop host sends, and ac
 
 Both rows are deferred to the server and web-app phase (D5, D6 of the spec). Spec: f07-context-and-memory R41, R45.
 
+The ticket also holds one variable of R30, `ENABLE_PROMPT_CACHING_1H_BEDROCK`. It acts on Amazon Bedrock alone, so it is built with that platform after the first release (D22 of `../spec.md`, product-parity/D52).
+
 ## Interfaces
 
 Consumes (exists at this ticket's base):

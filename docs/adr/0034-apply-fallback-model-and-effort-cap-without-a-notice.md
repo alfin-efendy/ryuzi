@@ -5,7 +5,7 @@
 - Decided by: under owner delegation, as an owner ruling
 - Kind: parity
 - Deviates from reference: no
-- Spec: none
+- Spec: f05/R36
 - Amends: none
 - Amended by: none
 - Superseded by: none
@@ -32,6 +32,8 @@ Rationale: the option is the user's own instruction for this case. Scripts that 
 
 **Amended 2026-12-16 (owner ruling: effort follows the comparator's own rule).** What was wrong: in print mode the levels were known only from `modelSettings` in the user's settings, and a Provider's listing reached the effort table only through the shell's Model picker; in a fresh profile neither exists, so `--effort` was refused for every Model with `Effort not supported for <name>`. The rule now, for the Provider `anthropic` and Model IDs beginning `claude-`, when neither settings nor a listing names any level (settings and listings still win): the levels are `low`, `medium`, `high`, `xhigh` and `max` (`med` is an alias of `medium`); the 3.x Models, Opus 4 and 4.1, Sonnet 4 and 4.5 and Haiku 4.5 take no effort; Opus 4.5, Opus 4.6 and Sonnet 4.6 lack `xhigh`, and Opus 4.5 lacks `max`; a level a Model lacks is sent as `high` with no text. A Model that takes no effort gets no effort member in the request and no refusal in print mode: the run goes on, as `tests/fixtures/print/effort-and-budget.json` records. The text `Effort not supported for <name>` remains only as a row of the Model picker. Models of other Providers keep the earlier behaviour. When the user names no level and neither settings nor a listing gives a default, the Model's built-in default is sent: `medium` for Opus 5.5, Sonnet 5.5, Haiku 5.5, Fable 5.2 and Mythos 5.2, `xhigh` for Opus 4.7, `high` for every other Model that takes effort (`tests/fixtures/print/effort-levels.json` records `medium` for the Opus Model with no option). On a subscription with adaptive thinking, `high` is the last resort when no default is known. The warning for an unknown value ends `Valid values: low, medium, high, xhigh, max.` as recorded. Evidence: the rule was read from the comparator's own program (static reading of its effort module, the same in the original executable and in the extracted modules), and agrees with the two recordings named; a Model ID on that Provider that does not begin `claude-` stays without levels, which differs from the comparator and is left open.
 
+**Amended 2027-01-01 (a list, and a Model that is not available).** `--fallback-model` and `fallbackModel` name Models in order, and the option wins over the setting. A Turn goes on with the next one after the third consecutive overload, and also when a Model is not found, denied or blocked, or answers with an error that is not retried, before any content. Text output says nothing, as before. The shell shows the comparator's row with the reason. Every Model of the list belongs to the Turn's Provider, and the consent rule above stays. Kind: parity.
+
 ## Options not chosen
 
 None recorded.
@@ -40,7 +42,7 @@ None recorded.
 
 - The Turn-bounds ticket's Delivery line ("No silent retry, reroute or unsupported option reported as applied") reads with this decision: applying the fallback or the cap silently is parity. Reporting a level as applied when the Provider did not apply it is still ruled out. The spec's F05 row ("no implicit reroute") is unchanged.
 - The fixtures' `multiProvider` notes are superseded where they say the Turn-bounds ticket requires a report. The register's fallback and effort rows point here.
-- The session file's `model_fallback` record belongs to the session entries (M3). Interactive fallback, a comma-separated fallback list and `--max-budget-usd`'s cost basis are not decided here.
+- The session file's `model_fallback` record belongs to the session entries (M3). Interactive fallback and `--max-budget-usd`'s cost basis are not decided here.
 
 ## Evidence
 

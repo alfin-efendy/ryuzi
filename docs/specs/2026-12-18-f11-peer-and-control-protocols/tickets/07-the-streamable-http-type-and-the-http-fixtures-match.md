@@ -19,11 +19,11 @@ pr: ""
 
 ## Outcome
 
-`--mcp-config` accepts the `streamable-http` type as an alias of `http`: the server is read as an `http` server and spoken to as one. Demo path: run a print turn with a `streamable-http` entry and read its tool call in the peer's log.
+A server entry may have the type `streamable-http` as an alias of `http`, in `--mcp-config`, in every saved scope and in a plugin: the server is read as an `http` server and spoken to as one. Demo path: run a print turn with a `streamable-http` entry and read its tool call in the peer's log.
 
 ## Why
 
-The `streamable-http` type is not accepted from `--mcp-config`. The reference's schema reads `type` as `http` or `streamable-http` and turns both into `http` (`chunk-w5hzhzjk.js`, `type:B(["http","streamable-http"]).transform(()=>"http")`). The other parts of R7 (sessions, event-stream answers, the replay after an expired session, 403, 404, 500 and malformed answers) are built and compared by the tests named in the ledger row of R7, among them `apps/cli/tests/mcp_http.rs::mcp_http_stateless_tool_print`, which compares `tests/fixtures/protocols/mcp-http-stateless-tool-print.json`. Spec: f11-peer-and-control-protocols R7.
+The `streamable-http` type is not accepted from `--mcp-config`, and an entry of that type in the user, project or local scope or in a plugin is left out without a word (`file_config` in `crates/ryuzi-engine/src/adapters/output/mcp.rs`). The reference's schema reads `type` as `http` or `streamable-http` and turns both into `http` (`chunk-w5hzhzjk.js`, `type:B(["http","streamable-http"]).transform(()=>"http")`). The other parts of R7 (sessions, event-stream answers, the replay after an expired session, 403, 404, 500 and malformed answers) are built and compared by the tests named in the ledger row of R7, among them `apps/cli/tests/mcp_http.rs::mcp_http_stateless_tool_print`, which compares `tests/fixtures/protocols/mcp-http-stateless-tool-print.json`. Spec: f11-peer-and-control-protocols R7.
 
 ## Interfaces
 
@@ -37,7 +37,8 @@ Produces:
 
 - [ ] AC1 Given a `--mcp-config` entry of type `streamable-http` with a `url`, when a print run starts, then the server starts and appears in `system/init` as a connected server, and its tool can be called. Verify: a test at AS5 with the controlled peer in Streamable HTTP mode.
 - [ ] AC2 Given two runs that differ only in the entry's `type`, `streamable-http` in one and `http` in the other, then the peer's request log (methods, paths, headers and bodies) is the same for both. Verify: a test at AS5 runs both and compares the two logs.
-- [ ] AC3 The ledger row of R7 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC3 The ledger row of R7 in `ledger.md` names the new tests as proof, and its gap loses the type name. What is left of the gap is ticket 50's. When nothing is left of the gap, the state is `delivered`. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC4 Given a `streamable-http` entry in the user scope, the local scope, an approved `.mcp.json` and a plugin's `mcpServers`, when a print run and the shell start, then each server starts and is listed as the same entry with the type `http` is. Verify: a test at AS5 with one server for each source, and a test at AS2 that reads `/mcp`.
 
 ## Test seam
 

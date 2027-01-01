@@ -5,6 +5,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | Item | Kind | Reference evidence | Requirement |
 |---|---|---|---|
 | `--advisor` | option | chunk-ht86dyvc.js: "new wi("--advisor <model>","Turn on the advisor tool with this model" | R44 |
+| `--allow-account-switch` | option | strings 2.1.358: "To continue on the current sign-in, add --allow-account-switch (same session)" | R70 |
 | `--allow-other-models` | option | chunk-ht86dyvc.js: "new wi("--allow-other-models","With --client-data-url: start on a model" | R31 |
 | `--betas` | option | chunk-ht86dyvc.js: ".option("--betas <betas...>","Beta headers to include in API requests" | R40 |
 | `--client-data-url` | option | chunk-ht86dyvc.js: "new wi("--client-data-url <url>","URL for a signed configuration document" | R31 |
@@ -57,6 +58,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `availableModelsMatch` | setting-key | chunk-w5hzhzjk.js: "availableModelsMatch:()=>B(["prefix" | R28 |
 | `awsAuthRefresh` | setting-key | chunk-w5hzhzjk.js: "awsAuthRefresh:()=>n().optional().describe("Path to a script that refreshes AWS authentication" | R17 |
 | `awsCredentialExport` | setting-key | chunk-w5hzhzjk.js: "awsCredentialExport:()=>n().optional().describe("Path to a script that exports AWS credentials" | R17 |
+| `customHeadersHelper` | setting-key | changelog 2.1.341: "Added `customHeadersHelper`, a setting for a command that adds HTTP headers to model requests" | R69 |
 | `deniedModels` | setting-key | chunk-w5hzhzjk.js: "deniedModels:()=>P(n()).optional().describe('Models users cannot select, even when availableModels allows them. A family alias ("opus" | R28 |
 | `effortLevel` | setting-key | chunk-w5hzhzjk.js: "effortLevel:()=>B(["low" | R36 |
 | `enforceAvailableModels` | setting-key | chunk-w5hzhzjk.js: "enforceAvailableModels:()=>M().optional().describe("When true and availableModels is a non-empty array, the Default model " | R28 |
@@ -66,11 +68,13 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `forceLoginMethod` | setting-key | chunk-w5hzhzjk.js: "forceLoginMethod:()=>B(["claudeai" | R16 |
 | `forceLoginOrgUUID` | setting-key | chunk-w5hzhzjk.js: "forceLoginOrgUUID:()=>ct([Oi(),P(Oi())]).optional().describe("Organization UUID to require for OAuth login. Accepts a single UUID st" | R16 |
 | `gcpAuthRefresh` | setting-key | chunk-w5hzhzjk.js: "gcpAuthRefresh:()=>n().optional().describe("Command to refresh GCP authentication (e.g., gcloud auth application-d" | R17 |
+| `inferenceIdpOidc` | setting-key | changelog 2.1.347: "set `inferenceIdpOidc` and `ANTHROPIC_BASE_URL` in managed settings" | R21 |
+| `lockedEffortLevel` | setting-key | changelog 2.1.340: "Added `lockedEffortLevel` to managed settings, so admins can lock the effort level" | R71 |
 | `maxEffortLevel` | setting-key | chunk-w5hzhzjk.js: "maxEffortLevel:()=>B(tl).optional().catch(void 0).describe("Maximum effort level. Anything above it (an /effort or /model pick, --" | R37 |
 | `model` | setting-key | chunk-w5hzhzjk.js: "model:()=>n().optional().describe("Override the default model used by Claude Code" | R23 |
 | `modelCatalogPublicKey` | setting-key | chunk-w5hzhzjk.js: "modelCatalogPublicKey:()=>n().optional().describe('@internal PEM-encoded RSA public key (SubjectPublicKeyInfo, "-----BEGIN PUBLIC KEY-----" | R31 |
 | `modelCatalogUrl` | setting-key | chunk-w5hzhzjk.js: "modelCatalogUrl:()=>n().optional().describe("@internal URL of the published model-catalog document Claude Code read" | R31 |
-| `modelOverrides` | setting-key | chunk-w5hzhzjk.js: "modelOverrides:()=>Te(n(),n()).optional().describe('Override mapping from Anthropic model ID (e.g. "claude-opus-4-6" | R28 |
+| `modelOverrides` | setting-key | chunk-w5hzhzjk.js: "modelOverrides:()=>Te(n(),n()).optional().describe('Override mapping from Anthropic model ID (e.g. "claude-opus-4-6" | R17 |
 | `modelPicker` | setting-key | chunk-w5hzhzjk.js: "modelPicker:()=>u({options:P(dwr()).describe("Rows to show in the /model picker, in order." | R28 |
 | `modelPricing` | setting-key | chunk-w5hzhzjk.js: "modelPricing:()=>u({multiplier:Tyl(),overrides:Te(n(),Eyl()).optional()}).optional().describe("Price usage at your organization's contracted rates instead of list pr" | R42 |
 | `modelSettings` | setting-key | chunk-w5hzhzjk.js: "modelSettings:()=>iu((l)=>typeof l==="object" | R36 |
@@ -96,19 +100,24 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `ANTHROPIC_CUSTOM_MODEL_OPTION` | env-var | chunk-gw03y702.js: "ANTHROPIC_CUSTOM_MODEL_OPTION:()=>xP" | R26 |
 | `ANTHROPIC_CUSTOM_MODEL_OPTION_DESCRIPTION` | env-var | chunk-gw03y702.js: "ANTHROPIC_CUSTOM_MODEL_OPTION_DESCRIPTION:()=>lP" | R26 |
 | `ANTHROPIC_CUSTOM_MODEL_OPTION_NAME` | env-var | chunk-gw03y702.js: "ANTHROPIC_CUSTOM_MODEL_OPTION_NAME:()=>NP" | R26 |
+| `ANTHROPIC_CUSTOM_MODEL_OPTION_SUPPORTED_CAPABILITIES` | env-var | chunk-48dbct1s.js: "capabilitiesEnvVar:"ANTHROPIC_CUSTOM_MODEL_OPTION_SUPPORTED_CAPABILITIES"" | R26 |
 | `ANTHROPIC_DEFAULT_FABLE_MODEL` | env-var | chunk-gw03y702.js: "ANTHROPIC_DEFAULT_FABLE_MODEL:()=>EP" | R26 |
 | `ANTHROPIC_DEFAULT_FABLE_MODEL_DESCRIPTION` | env-var | chunk-gw03y702.js: "ANTHROPIC_DEFAULT_FABLE_MODEL_DESCRIPTION:()=>eP" | R26 |
 | `ANTHROPIC_DEFAULT_FABLE_MODEL_NAME` | env-var | chunk-gw03y702.js: "ANTHROPIC_DEFAULT_FABLE_MODEL_NAME:()=>rP" | R26 |
+| `ANTHROPIC_DEFAULT_FABLE_MODEL_SUPPORTED_CAPABILITIES` | env-var | chunk-48dbct1s.js: "capabilitiesEnvVar:"ANTHROPIC_DEFAULT_FABLE_MODEL_SUPPORTED_CAPABILITIES"" | R26 |
 | `ANTHROPIC_DEFAULT_HAIKU_MODEL` | env-var | chunk-gw03y702.js: "ANTHROPIC_DEFAULT_HAIKU_MODEL:()=>LP" | R26 |
 | `ANTHROPIC_DEFAULT_HAIKU_MODEL_DESCRIPTION` | env-var | chunk-gw03y702.js: "ANTHROPIC_DEFAULT_HAIKU_MODEL_DESCRIPTION:()=>SP" | R26 |
 | `ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME` | env-var | chunk-gw03y702.js: "ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME:()=>TP" | R26 |
+| `ANTHROPIC_DEFAULT_HAIKU_MODEL_SUPPORTED_CAPABILITIES` | env-var | chunk-48dbct1s.js: "capabilitiesEnvVar:"ANTHROPIC_DEFAULT_HAIKU_MODEL_SUPPORTED_CAPABILITIES"" | R26 |
 | `ANTHROPIC_DEFAULT_MODEL` | env-var | chunk-gw03y702.js: "ANTHROPIC_DEFAULT_MODEL:()=>_P" | R26 |
 | `ANTHROPIC_DEFAULT_OPUS_MODEL` | env-var | chunk-gw03y702.js: "ANTHROPIC_DEFAULT_OPUS_MODEL:()=>sP" | R26 |
 | `ANTHROPIC_DEFAULT_OPUS_MODEL_DESCRIPTION` | env-var | chunk-gw03y702.js: "ANTHROPIC_DEFAULT_OPUS_MODEL_DESCRIPTION:()=>CP" | R26 |
 | `ANTHROPIC_DEFAULT_OPUS_MODEL_NAME` | env-var | chunk-gw03y702.js: "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME:()=>nP" | R26 |
+| `ANTHROPIC_DEFAULT_OPUS_MODEL_SUPPORTED_CAPABILITIES` | env-var | chunk-48dbct1s.js: "capabilitiesEnvVar:"ANTHROPIC_DEFAULT_OPUS_MODEL_SUPPORTED_CAPABILITIES"" | R26 |
 | `ANTHROPIC_DEFAULT_SONNET_MODEL` | env-var | chunk-gw03y702.js: "ANTHROPIC_DEFAULT_SONNET_MODEL:()=>DP" | R26 |
 | `ANTHROPIC_DEFAULT_SONNET_MODEL_DESCRIPTION` | env-var | chunk-gw03y702.js: "ANTHROPIC_DEFAULT_SONNET_MODEL_DESCRIPTION:()=>AP" | R26 |
 | `ANTHROPIC_DEFAULT_SONNET_MODEL_NAME` | env-var | chunk-gw03y702.js: "ANTHROPIC_DEFAULT_SONNET_MODEL_NAME:()=>OP" | R26 |
+| `ANTHROPIC_DEFAULT_SONNET_MODEL_SUPPORTED_CAPABILITIES` | env-var | chunk-48dbct1s.js: "capabilitiesEnvVar:"ANTHROPIC_DEFAULT_SONNET_MODEL_SUPPORTED_CAPABILITIES"" | R26 |
 | `ANTHROPIC_FEDERATION_RULE_ID` | env-var | chunk-gw03y702.js: "ANTHROPIC_FEDERATION_RULE_ID:()=>A_" | R12 |
 | `ANTHROPIC_FOUNDRY_API_KEY` | env-var | chunk-gw03y702.js: "ANTHROPIC_FOUNDRY_API_KEY:()=>Do" | R17 |
 | `ANTHROPIC_FOUNDRY_AUTH_TOKEN` | env-var | chunk-gw03y702.js: "ANTHROPIC_FOUNDRY_AUTH_TOKEN:()=>Oo" | R17 |
@@ -146,6 +155,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `AWS_SECRET_ACCESS_KEY` | env-var | chunk-gw03y702.js: "AWS_SECRET_ACCESS_KEY:()=>va" | R17 |
 | `AWS_SESSION_TOKEN` | env-var | chunk-gw03y702.js: "AWS_SESSION_TOKEN:()=>Va" | R17 |
 | `AWS_SHARED_CREDENTIALS_FILE` | env-var | chunk-gw03y702.js: "AWS_SHARED_CREDENTIALS_FILE:()=>ga" | R17 |
+| `AWS_USE_DUALSTACK_ENDPOINT` | env-var | chunk-apeq4vjx.js: ""AWS_USE_DUALSTACK_ENDPOINT","AWS_USE_FIPS_ENDPOINT"" | R17 |
 | `AWS_USE_FIPS_ENDPOINT` | env-var | chunk-gw03y702.js: "AWS_USE_FIPS_ENDPOINT:()=>ja" | R17 |
 | `AWS_WEB_IDENTITY_TOKEN_FILE` | env-var | chunk-gw03y702.js: "AWS_WEB_IDENTITY_TOKEN_FILE:()=>Ao" | R17 |
 | `AZURE_ADDITIONALLY_ALLOWED_TENANTS` | env-var | chunk-fe0de598.js: "process.env.AZURE_ADDITIONALLY_ALLOWED_TENANTS" | R17 |
@@ -177,15 +187,15 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_API_KEY_HELPER_TTL_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_API_KEY_HELPER_TTL_MS:()=>o_" | R10 |
 | `CLAUDE_CODE_AUTH_FAIL_EXIT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_AUTH_FAIL_EXIT_MS:()=>qo" | R56 |
 | `CLAUDE_CODE_AWS_CHAIN_RESOLVE_TIMEOUT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_AWS_CHAIN_RESOLVE_TIMEOUT_MS:()=>O_" | R17 |
-| `CLAUDE_CODE_BLOCKING_LIMIT_OVERRIDE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_BLOCKING_LIMIT_OVERRIDE:()=>mR" | R54 |
 | `CLAUDE_CODE_CERT_STORE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_CERT_STORE:()=>OM" | R57 |
 | `CLAUDE_CODE_CLIENT_CERT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_CLIENT_CERT:()=>eM" | R57 |
 | `CLAUDE_CODE_CLIENT_DATA_URL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_CLIENT_DATA_URL:()=>jP" | R31 |
 | `CLAUDE_CODE_CLIENT_KEY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_CLIENT_KEY:()=>sM" | R57 |
 | `CLAUDE_CODE_CLIENT_KEY_PASSPHRASE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_CLIENT_KEY_PASSPHRASE:()=>nM" | R57 |
+| `CLAUDE_CODE_CUSTOM_HEADERS_HELPER_TTL_MS` | env-var | strings 2.1.358: "It runs again in the background after 5 minutes (or CLAUDE_CODE_CUSTOM_HEADERS_HELPER_TTL_MS)" | R69 |
 | `CLAUDE_CODE_CUSTOM_OAUTH_URL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_CUSTOM_OAUTH_URL:()=>Go" | R45 |
 | `CLAUDE_CODE_DISABLE_1M_CONTEXT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_1M_CONTEXT:()=>VP" | R30 |
-| `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG:()=>dr" | R56 |
+| `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG:()=>dr" | R70 |
 | `CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING:()=>Wr" | R38 |
 | `CLAUDE_CODE_DISABLE_ADVISOR_TOOL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_ADVISOR_TOOL:()=>Yr" | R44 |
 | `CLAUDE_CODE_DISABLE_AUTH_REFRESH_LOCK` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_AUTH_REFRESH_LOCK:()=>kr" | R11 |
@@ -217,6 +227,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_FULL_SIGN_IN_LINK` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_FULL_SIGN_IN_LINK:()=>mo" | R56 |
 | `CLAUDE_CODE_GATEWAY_MODEL_DISCOVERY_TIMEOUT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_GATEWAY_MODEL_DISCOVERY_TIMEOUT_MS:()=>nB" | R21 |
 | `CLAUDE_CODE_GATEWAY_TOKEN_FILE_DESCRIPTOR` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_GATEWAY_TOKEN_FILE_DESCRIPTOR:()=>lo" | R21 |
+| `CLAUDE_CODE_GOOGLE_CREDENTIAL_HOSTS` | env-var | changelog 2.1.341: "set `CLAUDE_CODE_GOOGLE_CREDENTIAL_HOSTS` to its host in the environment" | R17 |
 | `CLAUDE_CODE_GZIP_REQUEST_BODIES` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_GZIP_REQUEST_BODIES:()=>gM" | R56 |
 | `CLAUDE_CODE_GZIP_REQUEST_BODY_BLOCKS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_GZIP_REQUEST_BODY_BLOCKS:()=>wM" | R56 |
 | `CLAUDE_CODE_GZIP_REQUEST_BODY_LEVEL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_GZIP_REQUEST_BODY_LEVEL:()=>VM" | R56 |
@@ -234,7 +245,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_MODEL_CAPABILITIES` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MODEL_CAPABILITIES:()=>an" | R31 |
 | `CLAUDE_CODE_MODEL_CATALOG` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MODEL_CATALOG:()=>XP" | R31 |
 | `CLAUDE_CODE_MODEL_CATALOG_URL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MODEL_CATALOG_URL:()=>kP" | R31 |
-| `CLAUDE_CODE_MODEL_NOBODY_CHOSE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MODEL_NOBODY_CHOSE:()=>NI" | R29 |
+| `CLAUDE_CODE_MODEL_NOBODY_CHOSE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MODEL_NOBODY_CHOSE:()=>NI" | R56 |
 | `CLAUDE_CODE_OAUTH_401_WAIT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_OAUTH_401_WAIT_MS:()=>$o" | R11 |
 | `CLAUDE_CODE_OAUTH_CLIENT_ID` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_OAUTH_CLIENT_ID:()=>uo" | R45 |
 | `CLAUDE_CODE_OAUTH_REFRESH_TOKEN` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_OAUTH_REFRESH_TOKEN:()=>Bo" | R11 |
@@ -279,7 +290,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLOUDSDK_CONFIG` | env-var | chunk-gw03y702.js: "CLOUDSDK_CONFIG:()=>qS" | R17 |
 | `CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE` | env-var | chunk-gw03y702.js: "CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE:()=>KL" | R17 |
 | `DETECT_GCP_RETRIES` | env-var | chunk-8122j025.js: "process.env.DETECT_GCP_RETRIES" | R17 |
-| `DISABLE_COST_WARNINGS` | env-var | chunk-gw03y702.js: "DISABLE_COST_WARNINGS:()=>KO" | R41 |
+| `DISABLE_COST_WARNINGS` | env-var | chunk-gw03y702.js: "DISABLE_COST_WARNINGS:()=>KO" | R56 |
 | `DISABLE_EXTRA_USAGE_COMMAND` | env-var | chunk-gw03y702.js: "DISABLE_EXTRA_USAGE_COMMAND:()=>gO" | R43 |
 | `DISABLE_INTERLEAVED_THINKING` | env-var | chunk-gw03y702.js: "DISABLE_INTERLEAVED_THINKING:()=>wO" | R38 |
 | `DISABLE_LOGIN_COMMAND` | env-var | chunk-gw03y702.js: "DISABLE_LOGIN_COMMAND:()=>hO" | R16 |
@@ -298,13 +309,40 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `SSL_CERT_FILE` | env-var | chunk-gw03y702.js: "SSL_CERT_FILE:()=>mL" | R57 |
 | `USE_LOCAL_OAUTH` | env-var | chunk-gw03y702.js: "USE_LOCAL_OAUTH:()=>jo" | R45 |
 | `USE_STAGING_OAUTH` | env-var | chunk-gw03y702.js: "USE_STAGING_OAUTH:()=>Zo" | R45 |
+| `VERTEX_REGION_CLAUDE_3_5_HAIKU` | env-var | chunk-wtg44rwx.js: "VERTEX_REGION_CLAUDE_3_5_HAIKU" | R17 |
+| `VERTEX_REGION_CLAUDE_3_5_SONNET` | env-var | chunk-wtg44rwx.js: "VERTEX_REGION_CLAUDE_3_5_SONNET" | R17 |
+| `VERTEX_REGION_CLAUDE_3_7_SONNET` | env-var | chunk-wtg44rwx.js: "VERTEX_REGION_CLAUDE_3_7_SONNET" | R17 |
+| `VERTEX_REGION_CLAUDE_4_0_OPUS` | env-var | chunk-wtg44rwx.js: "VERTEX_REGION_CLAUDE_4_0_OPUS" | R17 |
+| `VERTEX_REGION_CLAUDE_4_0_SONNET` | env-var | chunk-wtg44rwx.js: "VERTEX_REGION_CLAUDE_4_0_SONNET" | R17 |
+| `VERTEX_REGION_CLAUDE_4_1_OPUS` | env-var | chunk-wtg44rwx.js: "VERTEX_REGION_CLAUDE_4_1_OPUS" | R17 |
+| `VERTEX_REGION_CLAUDE_4_5_OPUS` | env-var | chunk-wtg44rwx.js: "VERTEX_REGION_CLAUDE_4_5_OPUS" | R17 |
+| `VERTEX_REGION_CLAUDE_4_5_SONNET` | env-var | chunk-wtg44rwx.js: "VERTEX_REGION_CLAUDE_4_5_SONNET" | R17 |
+| `VERTEX_REGION_CLAUDE_4_6_OPUS` | env-var | chunk-wtg44rwx.js: "VERTEX_REGION_CLAUDE_4_6_OPUS" | R17 |
+| `VERTEX_REGION_CLAUDE_4_6_SONNET` | env-var | chunk-wtg44rwx.js: "VERTEX_REGION_CLAUDE_4_6_SONNET" | R17 |
+| `VERTEX_REGION_CLAUDE_4_7_OPUS` | env-var | chunk-wtg44rwx.js: "VERTEX_REGION_CLAUDE_4_7_OPUS" | R17 |
+| `VERTEX_REGION_CLAUDE_4_8_OPUS` | env-var | chunk-wtg44rwx.js: "VERTEX_REGION_CLAUDE_4_8_OPUS" | R17 |
+| `VERTEX_REGION_CLAUDE_5_5_OPUS` | env-var | chunk-wtg44rwx.js: "VERTEX_REGION_CLAUDE_5_5_OPUS" | R17 |
+| `VERTEX_REGION_CLAUDE_5_5_SONNET` | env-var | chunk-wtg44rwx.js: "VERTEX_REGION_CLAUDE_5_5_SONNET" | R17 |
+| `VERTEX_REGION_CLAUDE_5_6_OPUS` | env-var | changelog 2.1.354: "unless `VERTEX_REGION_CLAUDE_5_6_OPUS` or `VERTEX_REGION_CLAUDE_5_6_SONNET` is set" | R17 |
+| `VERTEX_REGION_CLAUDE_5_6_SONNET` | env-var | changelog 2.1.354: "unless `VERTEX_REGION_CLAUDE_5_6_OPUS` or `VERTEX_REGION_CLAUDE_5_6_SONNET` is set" | R17 |
+| `VERTEX_REGION_CLAUDE_5_OPUS` | env-var | chunk-wtg44rwx.js: "VERTEX_REGION_CLAUDE_5_OPUS" | R17 |
+| `VERTEX_REGION_CLAUDE_5_SONNET` | env-var | chunk-wtg44rwx.js: "VERTEX_REGION_CLAUDE_5_SONNET" | R17 |
+| `VERTEX_REGION_CLAUDE_FABLE_5` | env-var | chunk-wtg44rwx.js: "VERTEX_REGION_CLAUDE_FABLE_5" | R17 |
+| `VERTEX_REGION_CLAUDE_FABLE_5_1` | env-var | chunk-wtg44rwx.js: "VERTEX_REGION_CLAUDE_FABLE_5_1" | R17 |
+| `VERTEX_REGION_CLAUDE_FABLE_5_2` | env-var | chunk-wtg44rwx.js: "VERTEX_REGION_CLAUDE_FABLE_5_2" | R17 |
+| `VERTEX_REGION_CLAUDE_HAIKU_4_5` | env-var | chunk-wtg44rwx.js: "VERTEX_REGION_CLAUDE_HAIKU_4_5" | R17 |
+| `VERTEX_REGION_CLAUDE_HAIKU_5_5` | env-var | chunk-wtg44rwx.js: "VERTEX_REGION_CLAUDE_HAIKU_5_5" | R17 |
+| `customHeadersHelper failed:` | other | strings 2.1.358: "customHeadersHelper failed: it printed an invalid HTTP header name or value" | R69 |
 | `Do you want to use this API key?` | other | chunk-nc8spxrb.js: "children:"Do you want to use this API key?"" | R9 |
 | `Not logged in · Please run /login` | other | chunk-apeq4vjx.js: "GXs="Not logged in \xB7 Please run /login"" | R14 |
+| `to make {to} your default.` | other | chunk-95501bc6.js: "HT="Press `{key}` to make {to} your default."" | R73 |
 | `Select login method:` | other | chunk-qs179zhm.js: "children:"Select login method:"" | R6 |
 | `Set model to` | other | chunk-apeq4vjx.js: "i6e="Set model to ",a6e=" and saved as your default for new sessions"" | R25 |
 | `so it assumes a context window of` | other | chunk-dwrsmw7f.js: "so it assumes a context window of ${ir(d)} tokens" | R30 |
 | `Successfully logged out from your Anthropic account.` | other | chunk-7v9jayet.js: "var s="Successfully logged out from your Anthropic account."" | R4 |
 | `Switch model?` | other | chunk-7efwbsvy.js: "Et=At?"Switch model?":"Change effort level?"" | R24 |
+| `This session belongs to another account` | other | strings 2.1.358: "This session belongs to another account. Send a message to see your options." | R70 |
+| `will be retired on` | other | chunk-48dbct1s.js: "s=o.copy.isPast?"was retired on":"will be retired on"" | R72 |
 
 ## Completeness
 
@@ -329,3 +367,4 @@ Not reached:
 - The nested members of `modelPicker` and `modelSettings` were not listed as items; the member search returns only their top-level keys.
 - The `/usage` panel's internals and the reference's signed-in states were not read; they stay unmeasured until the end-of-parity pass (product-parity/D35).
 - The final review of 2026-12-18 compared every name the searches print, and every boundary item, with the fifteen surface lists (product-parity D47). It added 56 rows here (1 `setting-key`, 55 `env-var`) under R19, R40, R41, R43, R54, R56, R57. Names that are no product item are listed in [not-product-items.md](../../2026-12-17-product-parity/research/not-product-items.md) of the root spec.
+- Reading of 2027-01-01 against 2.1.358 (product-parity D50), from its changelog and the strings of its executable: 5 new items of 2.1.358 (`--allow-account-switch`, `customHeadersHelper`, `lockedEffortLevel`, `CLAUDE_CODE_CUSTOM_HEADERS_HELPER_TTL_MS`, `CLAUDE_CODE_GOOGLE_CREDENTIAL_HOSTS`), two region variables for the 5.6 Models, and `inferenceIdpOidc`, which 2.1.337 holds for the desktop app only. The same reading added 27 variables of 2.1.337 that the searches print only as part of a longer name or a list: 21 `VERTEX_REGION_CLAUDE_*`, `AWS_USE_DUALSTACK_ENDPOINT` and five `*_SUPPORTED_CAPABILITIES`. It gave `CLAUDE_CODE_BLOCKING_LIMIT_OVERRIDE` to F07, because it is read in the compaction threshold (`chunk-apeq4vjx.js`, `N5`).

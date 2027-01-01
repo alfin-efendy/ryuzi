@@ -65,6 +65,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `disableDirectMcpSkills` | setting-key | chunk-w5hzhzjk.js: "disableDirectMcpSkills:()=>M().optional().describe("When true in managed settings, Claude Code lists and loads no skill of" | R31 |
 | `disabledMcpjsonServers` | setting-key | chunk-w5hzhzjk.js: "disabledMcpjsonServers:()=>P(n()).optional().describe("List of rejected MCP servers from .mcp.json" | R4 |
 | `disableLocalMcpServers` | setting-key | chunk-w5hzhzjk.js: "disableLocalMcpServers:()=>M().optional().describe("@internal When true in an administrator's managed settings (not HKCU o" | R31 |
+| `disableMcpEvents` | setting-key | strings 2.1.358: "When true in managed settings, Claude Code subscribes to no MCP events" | R62 |
 | `enableAllProjectMcpServers` | setting-key | chunk-w5hzhzjk.js: "enableAllProjectMcpServers:()=>M().optional().describe("Whether to automatically approve all MCP servers in the project" | R4 |
 | `enabledMcpjsonServers` | setting-key | chunk-w5hzhzjk.js: "enabledMcpjsonServers:()=>P(n()).optional().describe("List of approved MCP servers from .mcp.json" | R4 |
 | `managedMcpServers` | setting-key | chunk-w5hzhzjk.js: "managedMcpServers:()=>fe(()=>Te(n().refine(an,{error:rn}),Kt(),{error:Bt})).describe(" | R31 |
@@ -80,13 +81,14 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_DISABLE_MCP_INDEX_ROOM_COUNT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_MCP_INDEX_ROOM_COUNT:()=>qr" | R39 |
 | `CLAUDE_CODE_EAGER_FLUSH` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_EAGER_FLUSH:()=>na" | R39 |
 | `CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS:()=>vi" | R54 |
-| `CLAUDE_CODE_EMIT_STARTUP_TIMING` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_EMIT_STARTUP_TIMING:()=>hi" | R54 |
+| `CLAUDE_CODE_EMIT_STARTUP_TIMING` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_EMIT_STARTUP_TIMING:()=>hi" | R39 |
 | `CLAUDE_CODE_EMIT_TOOL_USE_SUMMARIES` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_EMIT_TOOL_USE_SUMMARIES:()=>Xi" | R39 |
 | `CLAUDE_CODE_ENABLE_REFRESH_MCP_TOOLS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENABLE_REFRESH_MCP_TOOLS:()=>Qs" | R20 |
 | `CLAUDE_CODE_ENABLE_XAA` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENABLE_XAA:()=>rn" | R24 |
-| `CLAUDE_CODE_ENTRYPOINT_ON_REQUESTS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENTRYPOINT_ON_REQUESTS:()=>sp" | R54 |
+| `CLAUDE_CODE_ENTRYPOINT_ON_REQUESTS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENTRYPOINT_ON_REQUESTS:()=>sp" | R55 |
 | `CLAUDE_CODE_ENTRYPOINT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENTRYPOINT:()=>ep" | R54 |
 | `CLAUDE_CODE_EXIT_AFTER_STOP_DELAY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_EXIT_AFTER_STOP_DELAY:()=>HN" | R39 |
+| `CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS` | env-var | strings 2.1.358: "CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS" | R62 |
 | `CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS:()=>yU" | R39 |
 | `CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH:()=>$l" | R17 |
 | `CLAUDE_CODE_MCP_ALLOWLIST_ENV` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MCP_ALLOWLIST_ENV:()=>Jp" | R31 |
@@ -101,9 +103,11 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_MCP_PREWAIT_SERVERS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MCP_PREWAIT_SERVERS:()=>yl" | R12 |
 | `CLAUDE_CODE_MCP_REGISTRY_FETCH_AT_STARTUP` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MCP_REGISTRY_FETCH_AT_STARTUP:()=>GC" | R34 |
 | `CLAUDE_CODE_MCP_STARTUP_WAIT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MCP_STARTUP_WAIT_MS:()=>Yl" | R12 |
+| `CLAUDE_CODE_MCP_START_AFTER_RESUME_LOAD` | env-var | strings 2.1.358: "CLAUDE_CODE_MCP_START_AFTER_RESUME_LOAD" | R12 |
 | `CLAUDE_CODE_MCP_TOOL_DISCOVERY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MCP_TOOL_DISCOVERY:()=>zl" | R17 |
 | `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT:()=>dl" | R12 |
 | `CLAUDE_CODE_NONBLOCKING_STDOUT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_NONBLOCKING_STDOUT:()=>pD" | R39 |
+| `CLAUDE_CODE_SDK_HAS_QUIET_SESSIONS_ASK` | env-var | strings 2.1.358: "asked only of a host that also set CLAUDE_CODE_SDK_HAS_QUIET_SESSIONS_ASK" | R53 |
 | `CLAUDE_CODE_SDK_MCP_TOOL_IDLE_TIMEOUT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SDK_MCP_TOOL_IDLE_TIMEOUT:()=>fl" | R47 |
 | `CLAUDE_CODE_SDK_READS_SESSION_STATE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SDK_READS_SESSION_STATE:()=>Vi" | R54 |
 | `CLAUDE_CODE_SDK_READS_STARTUP_MARKS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_SDK_READS_STARTUP_MARKS:()=>wi" | R54 |
@@ -137,16 +141,25 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `MCP_XAA_IDP_CLIENT_SECRET` | env-var | chunk-gw03y702.js: "MCP_XAA_IDP_CLIENT_SECRET:()=>io" | R24 |
 | `SDK_NATIVE_BIN` | env-var | chunk-gw03y702.js: "SDK_NATIVE_BIN:()=>Di" | R39 |
 | `ListMcpResourcesTool` | tool | chunk-rk6sjbvx.js: "aliases:["ListMcpResources"],searchHint:"list resources from connected MCP servers" | R19 |
+| `McpEvents` | tool | sdk-tools.d.ts 2.1.358: "McpEvents: {" | R62 |
 | `ReadMcpResourceDirTool` | tool | chunk-rk6sjbvx.js: "aliases:["ReadMcpResourceDir"],searchHint:"list the children of an MCP directory resource" | R19 |
 | `ReadMcpResourceTool` | tool | chunk-rk6sjbvx.js: "aliases:["ReadMcpResource"],searchHint:"read a specific MCP resource by URI" | R19 |
 | `ReadWidgetContext` | tool | chunk-706v46py.js: "name:iIn,searchHint:"read the state an MCP App view shared" | R35 |
+| `read_app_message` | tool | sdk-tools.d.ts 2.1.358: "read_app_message: {" | R35 |
 | `RefreshMcpTools` | tool | chunk-706v46py.js: "name:XL,searchHint:"refresh or re-sync tool lists from connected MCP servers" | R20 |
 | `ListMcpResourcesTool.server` | tool-input-key | chunk-rk6sjbvx.js: "server:n().optional().describe("Optional server name to filter resources by")" | R19 |
+| `McpEvents.arguments` | tool-input-key | sdk-tools.d.ts 2.1.358: "arguments?: {}" | R62 |
+| `McpEvents.delivery` | tool-input-key | sdk-tools.d.ts 2.1.358: "delivery?: "push"" | R62 |
+| `McpEvents.description` | tool-input-key | sdk-tools.d.ts 2.1.358: "description?: string" | R62 |
+| `McpEvents.event` | tool-input-key | sdk-tools.d.ts 2.1.358: "event?: string" | R62 |
+| `McpEvents.server` | tool-input-key | sdk-tools.d.ts 2.1.358: "server?: string" | R62 |
+| `McpEvents.timeout_ms` | tool-input-key | sdk-tools.d.ts 2.1.358: "timeout_ms?: number" | R62 |
 | `ReadMcpResourceDirTool.server` | tool-input-key | chunk-rk6sjbvx.js: "server:n().describe("The MCP server name"),uri:n().describe("The directory resource URI to list")" | R19 |
 | `ReadMcpResourceDirTool.uri` | tool-input-key | chunk-rk6sjbvx.js: "uri:n().describe("The directory resource URI to list")" | R19 |
 | `ReadMcpResourceTool.server` | tool-input-key | chunk-rk6sjbvx.js: "server:n().describe("The MCP server name"),uri:n().describe("The resource URI to read")" | R19 |
 | `ReadMcpResourceTool.uri` | tool-input-key | chunk-rk6sjbvx.js: "uri:n().describe("The resource URI to read")" | R19 |
 | `ReadWidgetContext.widget_id` | tool-input-key | chunk-706v46py.js: "widget_id:n().optional().describe("A widget_id as a reminder or an earlier answer named it" | R35 |
+| `read_app_message.widget_id` | tool-input-key | sdk-tools.d.ts 2.1.358: "widget_id?: string" | R35 |
 | `RefreshMcpTools.server` | tool-input-key | chunk-706v46py.js: "server:n().optional().describe("Optional server name: refresh only this server." | R20 |
 | `apply_flag_settings` | control-subtype | chunk-9p64a4yc.js: "subtype:x("apply_flag_settings"),settings:Te(n(),ce())}).describe(" | R48 |
 | `background_tasks` | control-subtype | chunk-9p64a4yc.js: "subtype:x("background_tasks"),tool_use_id:n().optional().describe(" | R51 |
@@ -237,7 +250,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `set_model` | control-subtype | chunk-9p64a4yc.js: "subtype:x("set_model"),model:n().nullable().optional().describ" | R45 |
 | `set_peer_delivery` | control-subtype | chunk-9p64a4yc.js: "subtype:x("set_peer_delivery"),shows_held_messages:M().optional().desc" | R55 |
 | `set_permission_mode` | control-subtype | chunk-9p64a4yc.js: "subtype:x("set_permission_mode"),mode:eDt(),ultraplan:M().optional().des" | R43 |
-| `set_proactivity_level` | control-subtype | chunk-apeq4vjx.js: "request:{subtype:"set_proactivity_level",level:e.proactivityLevel,offe" | R55 |
+| `set_proactivity_level` | control-subtype | chunk-apeq4vjx.js: "request:{subtype:"set_proactivity_level",level:e.proactivityLevel,offe" | R45 |
 | `set_prompt_suggestions_paused` | control-subtype | chunk-9p64a4yc.js: "subtype:x("set_prompt_suggestions_paused"),paused:M()}).describe(" | R55 |
 | `side_question` | control-subtype | chunk-7efwbsvy.js: "sendControlRequest({subtype:"side_question",question:h,history:U?.map(({q" | R50 |
 | `start_shell_task` | control-subtype | chunk-9p64a4yc.js: "subtype:x("start_shell_task"),command:n().describe(" | R51 |
@@ -277,9 +290,14 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `update_settings` | control-subtype | chunk-9p64a4yc.js: "subtype:x("update_settings"),source:B([" | R48 |
 | `upload_device_hook_template` | control-subtype | chunk-9p64a4yc.js: "subtype:x("upload_device_hook_template"),template:n().regex(V).describe(" | R55 |
 | `.mcp.json` | other | chunk-w5hzhzjk.js: "List of approved MCP servers from .mcp.json" | R4 |
+| `anthropic/alwaysLoad` | other | chunk-mekvcn1j.js: "alwaysLoad:"anthropic/alwaysLoad"" | R17 |
+| `anthropic/maxResultSizeChars` | other | chunk-mekvcn1j.js: "maxResultSizeChars:"anthropic/maxResultSizeChars"" | R16 |
+| `anthropic/requiresUserInteraction` | other | chunk-mekvcn1j.js: "requiresUserInteraction:"anthropic/requiresUserInteraction"" | R17 |
+| `anthropic/searchHint` | other | chunk-mekvcn1j.js: "searchHint:"anthropic/searchHint"" | R17 |
 | `control_cancel_request` | other | chunk-9p64a4yc.js: "type:x("control_cancel_request"),request_id:n().describe(" | R40 |
 | `control_request` | other | chunk-068a3sg1.js: "type:x("control_request"),request_id:n()" | R40 |
 | `control_response` | other | chunk-9p64a4yc.js: "type:x("control_response")" | R40 |
+| `io.modelcontextprotocol/skills` | other | chunk-pnr7bygn.js: "var Mlr="io.modelcontextprotocol/skills"" | R61 |
 | `managed-mcp.json` | other | chunk-w5hzhzjk.js: "claude.ai cloud MCP connectors load alongside managed-mcp.json" | R31 |
 | `mcp-needs-auth-cache.json` | other | chunk-bdv9drsv.js: ""mcp-needs-auth-cache.json"" | R22 |
 | `mcp__` | other | chunk-1mh7cgwz.js: "mcp__${e}__${n}" | R17 |
@@ -300,6 +318,14 @@ Searched on 2026-12-18 in the `modules/` folder of the reference build 2.1.337, 
 - `message-subtype`: 83 and 5 (87 items). None is F11's; they are F01's.
 - `control-subtype`: 111 and 177; 90 of the 177 remain after removing the 87 message-subtype names, and the union with the 111 is 127 names. F11 takes all 127, and `success` (a `control_response` subtype that the removal took out, spec D1): 128 items.
 - `other`: the three control envelope types, the three file names the MCP client reads or writes, and the `mcp__` prefix of a server's tool names, read in the chunks named in their rows.
+
+Added on 2027-01-01 for 2.1.358 (product-parity/D50), from the changelog entries after 2.1.337, the strings of the executable and the tool types:
+
+- New items: `McpEvents` with its six input keys, `disableMcpEvents`, `CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS`, `CLAUDE_CODE_MCP_START_AFTER_RESUME_LOAD`, `CLAUDE_CODE_SDK_HAS_QUIET_SESSIONS_ASK` and an option of `mcp list` whose flag the strings do not show. Ticket 59 records the flag and writes it here. The tool `read_app_message` with its one key reads what an MCP App sent, as its `widget_id` and its answer say, so it stands beside ReadWidgetContext under R35.
+- Gone with XAA in 2.1.352 (R24, withdrawn): `mcp xaa` with its commands and options, `mcp add --xaa`, `xaaIdp`, `CLAUDE_CODE_ENABLE_XAA` and `MCP_XAA_IDP_CLIENT_SECRET`. Their rows stay.
+- Five names of 2.1.337 that no row had: the four `_meta` members of a tool and the skills extension.
+- `CLAUDE_CODE_MCP_TASK_ROUND_BACKGROUND_MS`, new in 2.1.358, belongs to the background tasks of F12. The names `CLAUDE_CODE_MCP_SERVE_*` (ten in 2.1.337 and `CLAUDE_CODE_MCP_SERVE_START_REPOS`, new) are no members of the variable registry and were not read one by one. `CLAUDE_CODE_MCP_SKIP_UNCHANGED_RELIST` stands in two lists of names of 2.1.337 and has no reader there.
+- The control subtypes of 2.1.358 cannot be listed from its strings, so a new one is not noticed until a run shows it.
 
 Not reached:
 

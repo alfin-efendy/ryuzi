@@ -22,6 +22,8 @@ The [parity decision](0001-parity-contract.md) gives Ryuzi its own global data d
 - The comparator's global git ignore append is matched with the path `**/.ryuzi/settings.local.json`.
 - Credential storage stays as [ADR 0002](0002-user-bound-credentials.md) says.
 
+**Amended 2027-01-01 (names outside both prefixes).** A variable of the comparator that has neither prefix and names no product keeps its name, as the generic ones above do. The names known today are `INK_SCREEN_READER`, `FALLBACK_FOR_ALL_PRIMARY_MODELS` and `DISABLE_BRIEF_MODE_STOP_HOOK`. A name that holds `CLAUDE` in another place, such as `CLAUDECODE` or `ENABLE_CLAUDEAI_MCP_SERVERS`, is still decided with the entry that first needs it. Kind: parity.
+
 ## Options not chosen
 
 None recorded.

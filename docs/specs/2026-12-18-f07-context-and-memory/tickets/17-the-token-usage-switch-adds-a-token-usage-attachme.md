@@ -23,7 +23,7 @@ With `RYUZI_ENABLE_TOKEN_USAGE_ATTACHMENT` set, the context of a request carries
 
 ## Why
 
-Nothing records the attachment, and Ryuzi sends none. The comparator builds it as `{type: "token_usage", used, total, remaining}` only when `CLAUDE_CODE_ENABLE_TOKEN_USAGE_ATTACHMENT` is set, with `total` from the Model's window and `used` from the usage of the conversation so far; Ryuzi names the variable under ADR 0004. Spec: f07-context-and-memory R27.
+Nothing records the attachment, and Ryuzi sends none. The comparator builds it as `{type: "token_usage", used, total, remaining}` only when `CLAUDE_CODE_ENABLE_TOKEN_USAGE_ATTACHMENT` is set, with `total` from the Model's window (by static reading less the output reserve, which the recording decides) and `used` from the usage of the conversation so far; Ryuzi names the variable under ADR 0004. Spec: f07-context-and-memory R27.
 
 ## Interfaces
 
@@ -35,7 +35,7 @@ Produces (exact, because no other ticket builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the pinned reference build 2.1.337 run offline in print mode, when two Turns run through print `launches` that share one profile, once with `CLAUDE_CODE_ENABLE_TOKEN_USAGE_ATTACHMENT=1` and once without it, then the observations are recorded in the new fixture tests/fixtures/context/token-usage-attachment-print.json. Each request records where the token usage attachment sits in the messages, its text, and the usage figures that the mock Provider returned. Verify: the file exists with the members of `tests/fixtures/context/file-mentions-more-print.json`, and `make docs-check` exits 0.
+- [ ] AC1 Given the pinned reference build 2.1.358 run offline in print mode, when two Turns run through print `launches` that share one profile, once with `CLAUDE_CODE_ENABLE_TOKEN_USAGE_ATTACHMENT=1` and once without it, then the observations are recorded in the new fixture tests/fixtures/context/token-usage-attachment-print.json. Each request records where the token usage attachment sits in the messages, its text, and the usage figures that the mock Provider returned. Verify: the file exists with the members of `tests/fixtures/context/file-mentions-more-print.json`, and `make docs-check` exits 0.
 - [ ] AC2 Given that fixture, when Ryuzi runs the same Turns with `RYUZI_ENABLE_TOKEN_USAGE_ATTACHMENT=1`, then each request carries the attachment in the recorded place, and its used, total and remaining counts equal the recording. Where the text is a short functional message it equals the recording after the identity substitution of ADR 0003, and where it is longer prose the three counts are compared and the words are Ryuzi's own (ADR 0025). Verify: a test at the executable seam compares the fixture.
 - [ ] AC3 Given the same fixture, when the variable is not set, then no request carries an attachment. Verify: the same test.
 - [ ] AC4 The ledger row of R27 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.

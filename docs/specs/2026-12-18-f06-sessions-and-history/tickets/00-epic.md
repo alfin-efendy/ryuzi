@@ -3,10 +3,10 @@ id: f06-sessions-and-history/00
 type: epic
 title: "Cut the open work of F06 Sessions and history into tickets"
 status: in-progress
-approved: "2026-12-19 by alfin-efendy (delegated to the orchestrator: follow-ups from the old clones, owner 2026-12-19)"
-approved_digest: "sha256:dea039158505bb138a79e7d8d999ead504ffef16b52ea3bd2a4cacc655c4f55b"
+approved: "2027-01-01 by alfin-efendy"
+approved_digest: "sha256:3ac37be00115fa5b408f6a4c7c3a4fe1cfa113f997d50de6886652f41d236ba7"
 spec: docs/specs/2026-12-18-f06-sessions-and-history/spec.md
-spec_digest: "sha256:921764b3e62fb5ce5a6e232e1a3c978b8c43dda34ce50024189212a8e04b15d4"
+spec_digest: "sha256:7c83b776f419639d609bf696b912ee82648b18a75bb61d4077fc1744ae64abf2"
 method: flow
 tracker: local
 tracker_container: ""
@@ -49,29 +49,36 @@ The open work of the family, cut from its approved spec. Spec: f06-sessions-and-
 | 1 | 09 Name a Session with --name, /rename and /clear <name> | story | none | M | medium | review |
 | 1 | 10 The export dialog matches its recordings | story | none | S | low | review |
 | 1 | 11 /branch and /fork do what the reference does | story | none | M | medium | review |
-| 1 | 12 Rewind confirmations match their recordings | story | none | M | low | review |
+| 1 | 12 The rewind menu takes its digits, and typed text closes it | story | none | S | low | review |
 | 1 | 13 --rewind-files and --resume-session-at act on a Session | story | none | M | medium | review |
 | 1 | 14 Automatic cleanup deletes old transcripts | story | none | M | medium | review |
 | 1 | 15 Prompt history and the child Session marker | story | none | M | low | review |
-| 1 | 16 /recap and /insights, and the away recap | story | none | M | medium | review |
-| 1 | 17 Worker restart variables and the cache warm-up on reopen | story | none | M | medium | review |
+| 1 | 16 /recap and the away recap | story | none | M | medium | review |
+| 1 | 17 A restarted worker resumes its interrupted Turn | story | none | M | medium | review |
 | 1 | 18 --from-pr and --session-mirror | story | none | M | medium | review |
-| 1 | 19 Permission modes and the task list after a reopen | story | none | M | medium | review |
+| 1 | 19 The task list after a reopen, in a second Session and after /clear | story | none | S | medium | review |
 | 1 | 20 Hold the deferred rows of sessions and history | story | none | M | low | review |
 | 1 | 21 The shell restores the recorded mode after a print Turn or plan dialog | story | none | M | high | review |
+| 1 | 22 /insights writes a report of the project's Sessions | story | none | M | medium | review |
+| 1 | 23 A rewind keeps the mode, stops removed work and names a missing backup | story | none | M | high | review |
+| 1 | 24 A Session that cannot be saved says so and goes on | story | none | M | high | review |
+| 1 | 25 --resume and /resume take a title or a search text | story | none | M | medium | review |
+| 1 | 26 A reopened Session keeps its name, its history and what it has read | story | none | M | medium | review |
+| 1 | 27 A title is asked for a command's prompt and kept at an exit | story | none | S | low | review |
+| 1 | 28 The rewind menu offers the conversation alone when file checkpointing is off | story | none | S | low | review |
 | 2 | 06 A reopened Session reports its running model usage and reopens a shell Session in print | story | 05 | M | medium | review |
 | 2 | 08 The exit hint matches the reference after every launch | story | 03, 09 | S | low | review |
 
-2 waves; at most 19 tickets to build at the same time.
+2 waves; at most 26 tickets to build at the same time.
 
 ## Coverage
 
 | Spec item | Covered by |
 |---|---|
-| R1 | 02 |
-| R2 | 03 |
-| R3 | 03 |
-| R4 | 05 |
+| R1 | 02, 24 |
+| R2 | 03, 25, 26 |
+| R3 | 03, 25, 26 |
+| R4 | 05, 25, 26 |
 | R5 | 01 |
 | R6 | 04 |
 | R7 | 04 |
@@ -83,14 +90,14 @@ The open work of the family, cut from its approved spec. Spec: f06-sessions-and-
 | R13 | 06 |
 | R14 | 07 |
 | R15 | 08 |
-| R16 | 05, 21 |
-| R17 | 09 |
+| R16 | 05, 21, 27 |
+| R17 | 09, 26 |
 | R18 | 09 |
 | R19 | 10 |
 | R20 | 11 |
 | R21 | 11 |
-| R22 | 12 |
-| R23 | 12 |
+| R22 | 12, 23 |
+| R23 | 28 |
 | R24 | 13 |
 | R25 | 13 |
 | R26 | 14 |
@@ -100,23 +107,26 @@ The open work of the family, cut from its approved spec. Spec: f06-sessions-and-
 | R30 | 16 |
 | R32 | 17 |
 | R33 | 20 |
-| R34 | 17 |
 | R35 | 18 |
 | R36 | 18 |
 | R37 | 20 |
-| R38 | 16 |
-| R39 | 19, 21 |
+| R38 | 22 |
+| R39 | 21 |
 | R40 | 19 |
+| R43 | 24 |
 | SC1 | 01 |
 | SC2 | 01 |
 
 ## Risks and gates
 
 - The tickets share the journal, the resume paths and the shell's launch parser, so they have no edges: each changes its own rows and a merge conflict is a few lines. Agent's call: the owner may chain them in number order instead.
-- The tickets whose first criterion records the reference need the pinned reference build and the measuring rules of `AGENTS.md`. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
+- The tickets whose first criterion records the reference need the pinned reference build and the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
 - 03, 05, 06, 07, 09, 11, 13, 14, 16, 17, 18 and 19 are risk medium: each changes the journal, a launch path or a request that other tickets also touch.
+- 23 to 27 follow the move to 2.1.358 (ADR 0103) and what a second reading of 2.1.337 found. They record on 2.1.358, and so does 13. 23 and 24 are risk high: 23 sets the permission mode, and 24 lets a Turn run that the journal cannot hold.
+- 12, 23 and 28 all change the rewind panel, 03 and 25 the launch parser, and 09 and 26 the Session's name. None needs what the other makes, so they have no edge; the later one merges.
+- 12 is ready. Its part about file checkpointing is 28, which stays draft until f08-actions-and-tools/18 is done.
 - 20 stays draft: R27 and R33 are deferred to the server and web-app phase and R37 until after the first release.
-- Agent's calls: 01 also covers SC1 and SC2, which hold before the plan. R31 and R41 are withdrawn and covered by no ticket.
+- Agent's calls: 01 also covers SC1 and SC2, which hold before the plan. R31, R34, R41 and R42 are withdrawn and covered by no ticket.
 
 ## Out of scope
 

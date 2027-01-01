@@ -3,10 +3,10 @@ id: f05-turns-and-streaming/00
 type: epic
 title: "Cut the open work of F05 Turns and streaming into tickets"
 status: approved
-approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:2dfb68e613b34805ea2472282a6bd268a95218c8b2b6c16bc25a12590b0d1f1a"
+approved: "2027-01-01 by alfin-efendy"
+approved_digest: "sha256:058a5bab7b04c25f0c81d1fe99ff1ca1da76186da1c5882037eef53c7a0ec33a"
 spec: docs/specs/2026-12-18-f05-turns-and-streaming/spec.md
-spec_digest: "sha256:5009f67b0c76faadcc8b5915931bf72e87e843f76a848bd90be754aaaa234b4c"
+spec_digest: "sha256:ec22f139900d2df6bdbe55a4aab652544ba4845f02c4d0c9886022cb827c4e3f"
 method: flow
 tracker: local
 tracker_container: ""
@@ -50,25 +50,29 @@ The open work of the family, cut from its approved spec. Spec: f05-turns-and-str
 | 1 | 10 A stalled stream shows the stall row and the idle limits are read | story | none | M | medium | review |
 | 1 | 11 Print interrupts before the first event, in a retry wait and in a tool call match their fixtures | story | none | M | low | review |
 | 1 | 12 Esc during a stream and before the first delta match their fixtures | story | none | M | medium | review |
-| 1 | 13 Esc during a running tool matches its fixture | story | none | S | medium | review |
+| 1 | 13 Esc during a running tool ends it and tells the Model that it had started | story | none | M | medium | review |
 | 1 | 14 Queued prompts match their fixtures | story | none | M | low | review |
 | 1 | 15 /btw asks a side question while a Turn runs | story | none | M | medium | review |
 | 1 | 16 retry-after, x-should-retry and the overload rule match their fixtures | story | none | M | medium | review |
 | 1 | 17 The interactive retry row and the limit labels match their fixtures | story | none | M | medium | review |
-| 1 | 18 The print retry notice and the error placeholder match their fixtures | story | none | S | low | review |
-| 1 | 19 A 400 is sent again as the reference resends it | story | none | M | medium | review |
+| 1 | 18 The print retry notice and the error placeholder match their fixtures | story | none | M | low | review |
+| 1 | 19 A refused request is sent again without its optional features | story | none | M | medium | review |
 | 1 | 22 The silent-turn reminder follows the recorded count and variables | story | none | S | low | review |
 | 1 | 24 The max-turns stream and CLAUDE_CODE_MAX_TURNS match the reference | story | none | S | low | review |
 | 1 | 25 --task-budget sends the API-side task budget | story | none | S | low | review |
 | 1 | 27 Prompt suggestions follow --prompt-suggestions and its setting | story | none | M | medium | review |
 | 1 | 28 /goal sets a goal that is checked before a Turn stops | story | none | M | medium | review |
+| 1 | 29 A reply cut at the output limit goes on by itself | story | none | M | medium | review |
+| 1 | 32 A Model that takes no pictures answers without them | story | none | S | medium | review |
 | 2 | 07 Stream endings around message_delta match their fixtures | story | 02 | M | low | review |
 | 2 | 08 The non-streaming request after stream cuts matches its fixtures | story | 09 | M | medium | review |
 | 2 | 20 The retry variables and the retry watchdog set the retries and the waits | story | 16 | M | medium | review |
 | 2 | 21 Failed-Turn results and usage results match their fixtures | story | 19 | M | medium | review |
-| 2 | 23 The fallback Model and refused replies match the reference | story | 16 | M | medium | review |
+| 2 | 30 The side question panel copies, forks, clears and browses | story | 15 | S | low | review |
+| 2 | 31 A list of fallback Models, also for a Model that is not available | story | 16 | M | medium | review |
+| 3 | 23 The fallback variables and refused replies match the reference | story | 16, 31 | M | medium | review |
 
-2 waves; at most 21 tickets to build at the same time.
+3 waves; at most 23 tickets to build at the same time.
 
 ## Coverage
 
@@ -80,7 +84,7 @@ The open work of the family, cut from its approved spec. Spec: f05-turns-and-str
 | R5 | 04 |
 | R6 | 05 |
 | R7 | 06 |
-| R8 | 06 |
+| R8 | 06, 29 |
 | R9 | 07 |
 | R10 | 01 |
 | R11 | 08 |
@@ -89,11 +93,11 @@ The open work of the family, cut from its approved spec. Spec: f05-turns-and-str
 | R14 | 09 |
 | R15 | 01 |
 | R16 | 11 |
-| R17 | 12 |
+| R17 | 12, 14 |
 | R18 | 12 |
 | R19 | 13 |
 | R20 | 14 |
-| R21 | 15 |
+| R21 | 15, 30 |
 | R22 | 01 |
 | R23 | 16 |
 | R24 | 16 |
@@ -101,14 +105,14 @@ The open work of the family, cut from its approved spec. Spec: f05-turns-and-str
 | R26 | 18 |
 | R27 | 17 |
 | R28 | 18 |
-| R29 | 19 |
+| R29 | 19, 32 |
 | R30 | 20 |
 | R31 | 20 |
 | R32 | 21 |
 | R33 | 21 |
 | R34 | 01 |
 | R35 | 22 |
-| R36 | 23 |
+| R36 | 23, 31 |
 | R37 | 23 |
 | R38 | 24 |
 | R39 | 01 |
@@ -120,14 +124,14 @@ The open work of the family, cut from its approved spec. Spec: f05-turns-and-str
 
 ## Risks and gates
 
-- The tickets share the Turn code, the retry engine and the request builder, but each owns its own behaviour, and a merge conflict is a few lines. Agent's call: only the edges that carry a shared test or rule are stored (07 after 02, 20 and 23 after 16); the owner may chain more in number order.
-- The tickets whose first criterion records the reference (03 to 06, 08 to 10, 15, 19, 20, 22, 23, 25 to 28, and 02 for `showTurnDuration`) need the pinned reference build and the measuring rules of `AGENTS.md`. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
-- 03, 08, 09, 10, 12, 16, 17, 19, 20, 21, 23 and 26 to 28 are risk medium: each changes a request, a retry rule or the Turn's end, which other tickets of the family also touch.
-- Wave 1 holds 24 tickets, because only 07, 20 and 23 have an edge. The owner caps how many run at once by how many changes they can review. Agent's call: start with 11, 13, 14, 18, 22 and 24, which compare recordings that exist and change little code.
-- 11 cannot reach `delivered` before f01/R24 (partial messages) is delivered; its criterion says so, and its ledger row keeps that one gap.
+- The tickets share the Turn code, the retry engine and the request builder, but each owns its own behaviour, and a merge conflict is a few lines. Agent's call: only the edges that carry a shared test or rule are stored (07 after 02, 08 after 09, 20 and 31 after 16, 21 after 19, 23 after 31, 30 after 15); the owner may chain more in number order.
+- The tickets that record the reference (02, 04 to 06, 08 to 10, 12 to 15, 17 to 20, 22, 23, 25 and 27 to 32) need the pinned reference build and the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
+- 08, 09, 10, 12, 13, 15, 16, 17, 19, 20, 21, 23, 27, 28, 29, 31 and 32 are risk medium: each changes a request, a retry rule or the Turn's end, which other tickets of the family also touch.
+- Most tickets have no edge. The owner caps how many run at once by how many changes they can review. Agent's call: start with 29 and 31, which close the two gaps that a user meets in daily work (a long answer that stops, a Model that is not available), then 11, 16, 22 and 24, which compare recordings that exist and change little code.
+- 14 and 17 pin rows that were recorded with telemetry off. The vendor calls both faults of that state, so each ticket records them again on 2.1.358 first.
 - 17's timing test fails under load today; its fourth criterion asks for a stable test.
-- No requirement of F05 is deferred, so the set holds no draft story. R44 is withdrawn (spec D9) and is covered by no ticket.
-- Agent's calls: 02 and 07 are ordered because both compare `tests/fixtures/terminal/interactive-stream-endings-120x40.json`. 16, 20 and 23 are ordered because all three change `crates/ryuzi-engine/src/domain/retry.rs`. The rows are grouped by the code they change, not by the order of the spec.
+- No requirement of F05 is deferred, and no ticket is a draft. 19 drops only what Ryuzi's own request holds (spec D17), and 21 waits for it. R44 is withdrawn (spec D9) and is covered by no ticket.
+- Agent's calls: 02 and 07 are ordered because both compare `tests/fixtures/terminal/interactive-stream-endings-120x40.json`. 16, 20, 31 and 23 are ordered because all four change `crates/ryuzi-engine/src/domain/retry.rs`. The rows are grouped by the code they change, not by the order of the spec.
 
 ## Out of scope
 

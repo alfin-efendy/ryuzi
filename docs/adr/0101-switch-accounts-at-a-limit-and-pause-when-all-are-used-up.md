@@ -5,7 +5,7 @@
 - Decided by: the owner for the switch in `/connect`, the message and the pause; the rest is the agent's call
 - Kind: deliberate difference
 - Deviates from reference: yes: the reference has one account at a time, so it neither goes on with another one nor waits for the first of several to reset
-- Spec: f04-provider-access-and-models/R68; f04-provider-access-and-models/R46
+- Spec: f04-provider-access-and-models/R68; f04-provider-access-and-models/R46; f04-provider-access-and-models/R70
 - Amends: 0009; 0089
 - Amended by: none
 - Superseded by: none
@@ -93,6 +93,8 @@ The tokens of a tool server's result are counted on the account in use. That req
 
 This amends ADR 0009, whose retries stay with one destination: under the switch a request may go out again to another account, which is no retry and takes none of the retries' count.
 
+**Amended 2027-01-01 (the answers to the question about another account).** A Session taken up again on another account than the one that received it last is still asked about in the shell and refused in print mode. The answers are those of f04-provider-access-and-models/R70: `--allow-account-switch`, `--fork-session`, `RYUZI_DISABLE_ACCOUNT_DIALOG` and "do not ask again". The switch stays what it is, a standing yes between the saved subscriptions of one Provider, and nothing moves from a subscription to an API key by itself.
+
 ## Options not chosen
 
 - **A Combo made of the accounts behind the scenes.** It would change `/model`, the effort rules and the title of a plain Session, and a Combo neither moves sub-agents nor waits.
@@ -103,7 +105,7 @@ This amends ADR 0009, whose retries stay with one destination: under the switch 
 
 ## Consequences
 
-- A Session taken up again starts on the saved default, as after a choice for one Session. When that is another account than the one that received it last, the shell asks and print mode refuses, as before. So does the shell of `--bg --resume`, which takes up a Session that a shell left and did not hand over.
+- A Session taken up again starts on the saved default, as after a choice for one Session. When that is another account than the one that received it last, the shell asks and print mode refuses, unless one of the answers of f04-provider-access-and-models/R70 was given. So does the shell of `--bg --resume`, which takes up a Session that a shell left and did not hand over.
 - The reference's `autoContinueAtUsageLimit` (f04/R54) stays unmeasured. When it is built it takes the same wait.
 - A weekly limit of every account can mean a pause of days. The row says until when, and the person decides.
 - An account's remembered limit is trusted until its reset, as in a Combo (ADR 0062), or until the account gives a good reply. A reset credit that lifts it earlier is taken up by choosing the account in `/connect`.

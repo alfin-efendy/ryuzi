@@ -5,7 +5,7 @@
 - Decided by: the owner
 - Kind: deliberate difference (agent's call)
 - Deviates from reference: yes: a deferred tool is loaded as a text result and an ordinary definition, in a form every Provider accepts
-- Spec: f08/R22
+- Spec: f08/R22; f12/R7
 - Amends: 0056
 - Amended by: none
 - Superseded by: none
@@ -33,6 +33,8 @@ A tool that is already offered is found by its exact name or by `select:` and re
 Not measured: `/clear` drops the loaded definitions, as a new Session holds none.
 
 **Amended 2026-12-17 (TaskStop).** TaskStop is a new tool and joins the deferred tools: it is named in the announcement and loaded through ToolSearch in the text form above; where ToolSearch is off, or the Model has no tool search, it is offered in full with the other deferred tools; a deny rule naming it takes it out of the announcement and the offer. `select:KillShell` finds it. Its name and input schema are the comparator's (`task_id`, and `shell_id` as its deprecated spelling, neither required); its description text is Ryuzi's own, as the recording holds only its length. It stops only a background command the Session's main conversation started with Bash and still holds, named by the identifier the Bash result gave, through the same stop as the background panel; a sub-agent's command is not reached, and a sub-agent's call reaches none. Its answers, permission rule and records are in the ticket that runs and interrupts an owned process, comment of 2026-12-17.
+
+**Amended 2027-01-01 (TaskStop from a sub-agent).** The sentence "a sub-agent's command is not reached, and a sub-agent's call reaches none" still holds for the main conversation's TaskStop of a sub-agent's command, and no longer for a sub-agent's own call. A sub-agent's TaskStop reaches the background commands, the Monitors and the sub-agents that it started itself, at any depth below it, and nothing else: an ID of the main conversation's work or of another sub-agent is answered as an unknown task. The reference does so since 2.1.349 ("Fixed subagents being unable to stop the background agents they started"). Until f12-background-and-delegated-work/104 lands, a sub-agent's call reaches none.
 
 ## Options not chosen
 

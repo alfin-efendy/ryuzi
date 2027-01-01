@@ -5,9 +5,9 @@
 - Decided by: not recorded
 - Kind: parity (agent's call)
 - Deviates from reference: yes: multi-provider authentication and Model selection are the functional exception
-- Spec: f15/R13; product-parity/D1; product-parity/D33
+- Spec: f15/R13; f15/R23; product-parity/D1; product-parity/D33; product-parity/D51
 - Amends: none
-- Amended by: 0026; 0036; 0099
+- Amended by: 0026; 0036; 0099; 0105; 0106
 - Superseded by: none
 
 ## Context
@@ -40,6 +40,8 @@ None recorded.
 **Amended 2026-12-27 — a family names its newest Model (the owner; spec f12-background-and-delegated-work R12).** In the table of the amendment of 2026-12-23, `sonnet` is now `claude-sonnet-5-6` and `opus` is `claude-opus-5-6` ([ADR 0099](0099-name-the-newest-model-of-a-sub-agents-model-family.md)). The rest of the rule stays.
 
 **Amended 2026-12-28 — the family table also serves the definition the main conversation runs as (ticket f12-background-and-delegated-work/93 AC4; spec f12-background-and-delegated-work R15).** With `--agent` or the `agent` setting, a definition whose `model` is a family sent that word as a Model ID, where the recording sends the family's Model (`claude-haiku-5-5`). The family now names a Model as a sub-agent's does by the amendments above, with the Model that the launch's other options choose in place of the Turn's Model: a Model of that Provider, and where it lists none, or a Combo is chosen, the choice stays. Where no other option names a Model, it is the comparator's ID of the family. `--model` goes before the definition's `model`, and `--model` and `/model` still send an alias unchanged.
+
+**Amended 2027-01-01 — what the Windows Terminal certification runs on (the owner; spec product-parity D51, f15-distribution-and-support R23).** The certification runs on the console host that Windows Terminal ships (`conpty.dll` with its `OpenConsole.exe`), which the capture harness starts without a window (ticket f15-distribution-and-support/10). That host encodes the keys and keeps the cells for Windows Terminal, and in both it differs from the inbox host. No program drives the window of Windows Terminal, because a visible window takes the focus of the desktop. A person goes through a short checklist in Windows Terminal once for each release, for what only the window shows. Until the certification, the inbox console host stays the comparison terminal.
 
 [ADR 0042](0042-fetch-without-the-hosted-domain-check.md) and [ADR 0007](0007-no-model-request-before-a-submitted-prompt.md) still hold. No built-in Model list is added: the writer's ID is the existing family table's, or one that the Provider's catalog lists, or the sub-agent's own. The summary request follows a submitted prompt that started the sub-agent, and goes only to the Provider and account that answer it. WebFetch's summary and the session title keep the helper Model.
 

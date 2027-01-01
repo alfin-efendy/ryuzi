@@ -69,6 +69,8 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `ENABLE_SESSION_PERSISTENCE` | env-var | chunk-gw03y702.js: "ENABLE_SESSION_PERSISTENCE:()=>cA" | R41 |
 | `.last-cleanup` | other | chunk-a14k6j9k.js: "await Ge(pe(rt(),".last-cleanup"))" | R26 |
 | `[Tool call interrupted: the session ended before this call's result was recorded` | other | chunk-w02vvyx8.js: "rE="[Tool call interrupted: the session ended before this call's result was recorded" | R8 |
+| `Can't save conversation to` | other | strings 2.1.358: "Can't save conversation to " | R43 |
+| `Can't save this conversation` | other | strings 2.1.358: "Can't save this conversation " | R43 |
 | `Conversation exported to` | other | chunk-6wm56x2x.js: "Conversation exported to ${u}" | R19 |
 | `Couldn't export conversation` | other | chunk-6wm56x2x.js: "Couldn't export conversation: ${S instanceof Error?S.message" | R19 |
 | `Error: --no-session-persistence only works with --print.` | other | chunk-8wnzpmd9.js: "Zn("Error: --no-session-persistence only works with --print.")" | R7 |
@@ -76,8 +78,10 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `Error: --session-id with --continue or --resume also needs --fork-session.` | other | chunk-8wnzpmd9.js: "error:"Error: --session-id with --continue or --resume also needs --fork-session."" | R6 |
 | `Error: Invalid session ID. Must be a valid UUID.` | other | chunk-8wnzpmd9.js: "Zn("Error: Invalid session ID. Must be a valid UUID.")" | R6 |
 | `Error: Session ID <id> is already in use.` | other | chunk-8wnzpmd9.js: "Error: Session ID ${s} is already in use." | R6 |
+| `Found <n> sessions matching <value>` | other | chunk-nba0gj6y.js: "Found ${u.count} sessions matching" | R4 |
 | `history.jsonl` | other | chunk-9vzwnp08.js: "let re=S(a,"history.jsonl")" | R28 |
 | `import-conversations is not enabled` | other | chunk-kvxekb8a.js: "Zn("import-conversations is not enabled")" | R37 |
+| `new messages can't be resumed` | other | chunk-7efwbsvy.js: "new messages can't be resumed" | R43 |
 | `No conversation found to continue` | other | chunk-sk23fbq3.js: ""No conversation found to continue"" | R2 |
 | `No conversation found with session ID:` | other | chunk-sk23fbq3.js: "No conversation found with session ID: ${U}" | R3 |
 | `No sessions in this project yet` | other | chunk-a0n7jvjg.js: ""No sessions yet":"No sessions in this project yet"" | R4 |
@@ -85,7 +89,12 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `restart with CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 to keep future transcripts` | other | chunk-7efwbsvy.js: "restart with CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 to keep future transcripts" | R29 |
 | `Resume cancelled` | other | chunk-nba0gj6y.js: "r("Resume cancelled",{display:"system"})" | R4 |
 | `Resume this session with:` | other | chunk-apeq4vjx.js: ""Resume this session with:",_,""]" | R15 |
+| `Session <value> was not found.` | other | chunk-nba0gj6y.js: "case"sessionNotFound":return`Session ${He.bold(u.arg)} was not found.`" | R4 |
 | `Session renamed to:` | other | chunk-cve7j00x.js: "Session renamed to: ${n}" | R17 |
+| `Skipped a session that another Claude Code session started.` | other | chunk-apeq4vjx.js: "Skipped a session that another Claude Code session started." | R2 |
+| `This conversation is also open in` | other | strings 2.1.358: "This conversation is also open in " | R10 |
+| `Transcript writes are failing` | other | chunk-7efwbsvy.js: "Transcript writes are failing (" | R43 |
+| `Your most recent conversation is running in the background` | other | chunk-mq4kdwa6.js: "Your most recent conversation is running in the background (session ${e.sessionId})" | R2 |
 
 ## Completeness
 
@@ -112,4 +121,4 @@ Not reached:
 - The second `/fork` descriptor, "Start a background agent with the full conversation", enabled when its condition holds, was not traced; it shares the item `/fork` (R21).
 - `--parent-session-id` (analytics correlation, registered on a teammate command) was left to F12.
 - `--session-tunnel` (an HTTP transport option that dials the session tunnel for tool calls, F11) and `--remote-control-session-name-prefix` (Remote Control Session names, F14) hold `session` and were left to their families.
-- The final review of 2026-12-18 compared every name the searches print, and every boundary item, with the fifteen surface lists (product-parity D47). It added 6 rows here (6 `env-var`) under R42. Names that are no product item are listed in [not-product-items.md](../../2026-12-17-product-parity/research/not-product-items.md) of the root spec.
+- The final review of 2026-12-18 compared every name the searches print, and every boundary item, with the fifteen surface lists (product-parity D47). It added 6 rows here (6 `env-var`) under R42. The reading of the changes up to 2.1.358 and the second reading of 2.1.337 on 2027-01-01 added 9 `other` rows under R2, R4, R10 and R43. Names that are no product item are listed in [not-product-items.md](../../2026-12-17-product-parity/research/not-product-items.md) of the root spec.

@@ -5,7 +5,7 @@
 - Decided by: under owner delegation
 - Kind: parity for failures before response content and for the unknown-model request; deliberate difference after content has streamed.
 - Deviates from reference: yes: no automatic re-send once any response content has streamed
-- Spec: f05/R10
+- Spec: f05/R9; f05/R10
 - Amends: none
 - Amended by: 0062; 0101
 - Superseded by: none
@@ -24,6 +24,8 @@ Rationale: F05 forbids a duplicate chargeable retry, and a re-send after content
 **Amended 2026-12-16 (see 0062).** A subscription account's 401 gets exactly one refresh and one resend before any output, in a Combo and outside one; a 401 right after a refresh made for the same request is final (one refresh, one request), a refusal of the account that is not retried; the ChatGPT subscription follows this since the batch's last commit, as the Claude and Antigravity paths already did. In a Combo, a refusal proven to be of the account itself, on the Turn's first request and before any content, moves the Turn to the Combo's next target instead of being retried; an API key's 401 moves the Combo on at once only when its error names `authentication_error`, `invalid_api_key`, `invalid_token` or `token_expired`, and otherwise gets the normal retries above. After content, the rules above stand.
 
 **Amended 2026-12-27 (see 0101).** Where the user turned it on in `/connect`, a request refused at its account's own limit before any content goes out again on another saved account of the same Provider. That is no retry and takes none of the count above.
+
+**Amended 2027-01-01 (the continuation after a cut).** When the connection is cut at `content_block_stop`, the comparator sends a request that carries the partial reply and a reminder to go on ([stream endings](../../tests/fixtures/print/stream-endings-around-message-delta.json)). That request is new content and no re-send of the cut one, so Ryuzi sends it too. Every identical re-send after content has streamed stays forbidden. Kind: parity.
 
 ## Options not chosen
 

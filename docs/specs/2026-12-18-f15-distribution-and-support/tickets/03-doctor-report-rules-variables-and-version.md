@@ -41,7 +41,7 @@ Produces (exact):
 - [ ] AC1 Given the pinned reference build started through the harness of `D:\ryuzi-probes\orchestrator\stock\TASK-HEADER.md` (a print case with argv `doctor`, a fresh profile, loopback only), when `doctor` runs, then its stdout is recorded as a fixture under `tests/fixtures/cli/` for these cases, with the spans that name the product marked:
   - a fresh profile, for the lines `Running:`, `Commit:`, `Platform:` and `Search:` (the harness has no ripgrep on the path);
   - a user settings file with these rules, one for each of deny and ask: `Write(src/**)`, `Bash(command:ls)` and a tool name that no tool has, and the same three as allow rules;
-  - the variable `BASH_MAX_OUTPUT_LENGTH` and the variable `CLAUDE_CODE_MAX_OUTPUT_TOKENS`, each set to `abc`, to `0`, to a value above its limit, and to exactly the limit that the capped case reports.
+  - the variable `BASH_MAX_OUTPUT_LENGTH` and the variable `CLAUDE_CODE_MAX_OUTPUT_TOKENS`, each set to `abc`, to `200000abc`, to `0`, to a value above its limit, and to exactly the limit that the capped case reports.
   Verify: manual: the fixtures exist, the pull request names the reference build, and the ledger rows of R3, R4 and R6 name them.
 - [ ] AC2 Given a fresh profile, when `ryuzi doctor` runs, then the report has `Running: <type> (<version>)`, `Commit: ` and the first 12 characters of `BUILD_COMMIT` (the line is left out when `BUILD_COMMIT` is empty), `Platform: ` and the platform in the fixture's form, and `Search: OK ` with the fixture's word in parentheses, in the places the fixture gives them. `<type>` is the word the fixture shows for the reference's executable started from a folder of its own, because Ryuzi's executable is fetched by hand too. `<version>` is Ryuzi's own version. The `Not working` form has no counterpart, because Ryuzi's search runs inside the executable. Verify: a test in `apps/cli/tests/cli_doctor.rs` compares these four lines with the fixture.
 - [ ] AC3 Given the rules of AC1, when `ryuzi doctor` runs, then the section `Permission rules that may not work as written` lists a `- ` line for each rule that the fixture lists, in the fixture's wording with Ryuzi's names. The rule syntax stays as written (ADR 0025). A rule that the fixture does not list is not listed. Verify: a test in `apps/cli/tests/cli_doctor.rs` compares the section with the fixture.
@@ -55,10 +55,11 @@ The executable at AS1 of the root spec: argv, environment, pipes and a fresh pro
 
 ## Edge cases to pin
 
-- A variable that is not a number, a value of 0, and a value at exactly its limit.
+- A variable that is not a number, a number with letters after it, which the reference's parser may take for the number, a value of 0, and a value at exactly its limit.
 - A rule in each of the user, project and local files: the reference reads the rules from disk only.
 - A backtick in a printed rule or value is removed, as the reference's `p()` does.
-- The section order: `Permission rules that may not work as written` comes before `Environment variables`, and both come before the warnings or the closing line (`chunk-4kzdaxvx.js`).
+- The section order: `Permission rules that may not work as written` comes before `Environment variables`, and both come before the warnings or the closing line (`chunk-4kzdaxvx.js`). Between the two the reference prints notes on managed settings files that are links (`chunk-3ttvc3vm.js`, `Jgr`). Ryuzi has none until F09 reads managed files, and the place stays free for them.
+- 2.1.353 fixed a `Search:` line that said OK when the bundled search program fails. Ryuzi's search runs inside the executable, so there is no such case (AC2).
 - `ryuzi doctor` makes no request and prints no credential, as ticket 02 requires.
 
 ## Scope

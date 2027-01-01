@@ -7,7 +7,7 @@
 - Deviates from reference: no
 - Spec: f09/R27; f09/R28; f09/R29; f09/R30; f10/R68
 - Amends: 0016 (its measurement clause only)
-- Amended by: none
+- Amended by: 0103
 - Superseded by: none
 
 ## Context
@@ -27,6 +27,8 @@ On 2026-12-18 the owner asked why the measurement could not run on this machine 
 - The Windows folder path and the HKLM and HKCU keys stay on static reading until a disposable Windows machine exists.
 
 This replaces the third bullet of ADR 0016's Decision. The rest of ADR 0016 stands: Ryuzi never requests remote managed settings or policy limits, and file-based managed settings stay in F09 at Ryuzi's own locations.
+
+**Amended 2027-01-01 (see 0103).** The container runs the Linux build of the version that ADR 0103 names, 2.1.358. The static reading above stays that of 2.1.337.
 
 ## Options not chosen
 

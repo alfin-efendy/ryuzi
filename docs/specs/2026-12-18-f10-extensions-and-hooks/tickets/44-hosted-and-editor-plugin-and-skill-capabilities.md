@@ -46,6 +46,7 @@ No test: a placeholder that holds the deferred rows until the hosts spec exists.
 Owns: hosts/plugins-and-skills.
 Touches shared: none.
 Out of scope: everything before the server and web-app phase. The web account's sync switches (`syncClaudeAiPlugins`, `syncClaudeAiSkills`) are F14's (spec D12).
+Kept here for the further platforms phase (product-parity/D16): on macOS a `git-subdir` plugin of a private repository installs also when Apple's git keeps the HTTPS login in the keychain (2.1.348).
 
 ## Open questions
 

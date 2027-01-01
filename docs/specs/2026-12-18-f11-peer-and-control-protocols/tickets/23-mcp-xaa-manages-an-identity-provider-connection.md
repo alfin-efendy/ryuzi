@@ -2,9 +2,9 @@
 id: f11-peer-and-control-protocols/23
 type: story
 title: "mcp xaa manages an identity provider connection"
-status: ready-for-agent
+status: cancelled
 blocked_by: [21]
-covers: [R24]
+covers: []
 areas: [cli/mcp-xaa]
 size: M
 risk: medium
@@ -18,6 +18,8 @@ pr: ""
 # 23: mcp xaa manages an identity provider connection
 
 ## Outcome
+
+Cancelled on 2027-01-01: R24 is withdrawn (D14 of `../spec.md`), because the reference removed XAA in 2.1.352. The number 23 stays with this file. The rest of this file is the text before the cancellation.
 
 With `RYUZI_ENABLE_XAA` set, `mcp xaa setup`, `login`, `show` and `clear` manage an identity provider connection, and `mcp add --xaa` makes a server sign in through it. Without the variable, `mcp xaa` does not exist and `mcp add --xaa` is refused. Demo path: run `mcp xaa setup` and `mcp xaa show`.
 
@@ -37,7 +39,7 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's behaviour for XAA is recorded as fixtures beside the existing ones, by the measuring rules of `AGENTS.md`. Each step is one print-mode run of the harness with `CLAUDE_CODE_ENABLE_XAA=1`, except the first group. The cases are: (a) the variable unset: `mcp xaa setup`, `mcp xaa show` and `mcp add --xaa` on an HTTP server; (b) `mcp xaa setup` with a valid issuer, with an issuer that is not a URL, with an `http://` issuer that is not loopback, with `--callback-port` 0, 70000 and `abc`, and with `--client-secret` once with and once without `MCP_XAA_IDP_CLIENT_SECRET` set; (c) `mcp xaa show` before and after `setup`; (d) `mcp xaa login` with no connection, with `--id-token <jwt>`, again with a cached token, with `--force`, and through the browser against an identity provider script on loopback that serves OIDC discovery, `/authorize` and `/token` (the harness's browser stub follows the authorization address); (e) `mcp xaa clear`; (f) `mcp add --xaa` without `--client-id`, without `--client-secret`, without a connection, on a stdio server, and a successful add on an HTTP server. The recording names which file of the profile holds the `xaaIdp` settings member, the IdP client secret and the cached id token. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's behaviour for XAA is recorded as fixtures beside the existing ones, by the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder. Each step is one print-mode run of the harness with `CLAUDE_CODE_ENABLE_XAA=1`, except the first group. The cases are: (a) the variable unset: `mcp xaa setup`, `mcp xaa show` and `mcp add --xaa` on an HTTP server; (b) `mcp xaa setup` with a valid issuer, with an issuer that is not a URL, with an `http://` issuer that is not loopback, with `--callback-port` 0, 70000 and `abc`, and with `--client-secret` once with and once without `MCP_XAA_IDP_CLIENT_SECRET` set; (c) `mcp xaa show` before and after `setup`; (d) `mcp xaa login` with no connection, with `--id-token <jwt>`, again with a cached token, with `--force`, and through the browser against an identity provider script on loopback that serves OIDC discovery, `/authorize` and `/token` (the harness's browser stub follows the authorization address); (e) `mcp xaa clear`; (f) `mcp add --xaa` without `--client-id`, without `--client-secret`, without a connection, on a stdio server, and a successful add on an HTTP server. The recording names which file of the profile holds the `xaaIdp` settings member, the IdP client secret and the cached id token. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given `RYUZI_ENABLE_XAA` unset, then `mcp xaa` is refused, and `mcp add --xaa` ends with `--xaa needs RYUZI_ENABLE_XAA=1 in your environment` and exit status 1, as case (a) records with the variable's name substituted (ADR 0004). Verify: a test at AS1 compares the fixture.
 - [ ] AC3 Given the variable set, then the stdout, stderr, exit status and files of `setup`, `show`, `login` and `clear` equal cases (b) to (e), with `claude` in command hints replaced by `ryuzi` (ADR 0003) and `CLAUDE_CODE_ENABLE_XAA` by `RYUZI_ENABLE_XAA` (ADR 0004). The settings member is named `xaaIdp` and holds `issuer`, `clientId` and `callbackPort`, as the reference writes it to the user settings file. `MCP_XAA_IDP_CLIENT_SECRET` keeps its name, because it is an MCP-named variable (ADR 0004). Verify: a test at AS1 compares the fixtures. The browser login runs against the test's identity provider script.
 - [ ] AC4 Given the IdP client secret and the cached id token, then they are kept in the protected store under a scope of their own for the issuer, and no file under the profile holds either in plaintext (ADR 0050, part 3, applied to the IdP's credentials). Verify: a test at AS1 reads every file of the profile after `setup --client-secret` and `login --id-token`, and finds neither value.

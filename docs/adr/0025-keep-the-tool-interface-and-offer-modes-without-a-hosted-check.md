@@ -5,7 +5,7 @@
 - Decided by: under owner delegation, as an owner ruling
 - Kind: parity for the tool interface and for five permission modes, with identity substitution. Deliberate difference for the prose sent to the Provider, for auto mode, for any hosted step of a mode, and for the interactive default.
 - Deviates from reference: yes: the prose sent to the Provider is Ryuzi's own, auto mode is not offered, no hosted step of a mode is run, and interactive mode starts in default
-- Spec: f08/R29; f12/R39; product-parity/D21
+- Spec: f08/R29; f12/R39; product-parity/D21; f08/R7
 - Amends: 0041
 - Amended by: 0041, 0079
 - Superseded by: none
@@ -66,6 +66,8 @@ Deny and ask rules, the checks on protected paths and the refusal of dangerous r
 - In `plan-dialog-no-auto-outcomes-120x40.json` the comparator starts in plan mode with the allow option and says it will skip prompts for most edits and commands because the Session started with bypass permissions. Ryuzi keeps asking in plan mode.
 - The comparator's start mode with `--dangerously-skip-permissions` and `--permission-mode plan` together is unmeasured. Ryuzi gives the skip option precedence and starts in bypass, as in print mode.
 - This supersedes the bypass choice in [ADR 0041](0041-ask-and-approve-plans-without-the-hosted-check-or-auto-mode.md)'s edit of 2026-12-14. In `Ready to code?` only Enter on `1. Yes, and switch to BYPASS PERMISSIONS (no further prompts) for this session` enters bypass. The digit `1` only moves focus to that choice. Shift+Tab approves into `acceptEdits` from any choice.
+
+**Amended 2027-01-01 (other dangerous removals).** The refusal of 2026-12-17 covered one spelling of one target. The rule now covers every removal that the reference asks about or refuses in every mode: a target that is the home folder, a folder that contains it or its `AppData` folder, a system or a temporary folder, a whole or a mounted drive, or a path that is only a backslash; and a target that the command does not show, because it comes from a command substitution, from a variable that may be empty, or from a relative wildcard after `cd`, also inside `sh -c` and `bash -c`. No allow rule, no permission mode and no PreToolUse hook lets such a command run. Where the recording of 2.1.358 asks, Ryuzi asks a person, and print mode refuses; where it refuses, Ryuzi refuses. The refusal's first sentence is the reference's, and the rest is Ryuzi's own prose with the same facts. The sentence of 2026-12-17 that leaves a command with a variable, a substitution, a wildcard, `~` or a chain at its ordinary answer no longer holds for these targets. Until f08-actions-and-tools/27 lands, the rule of 2026-12-17 stays built.
 
 ## Options not chosen
 

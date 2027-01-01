@@ -75,11 +75,15 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `API Error` | other | chunk-1b4j8rqh.js: "var gf="API Error"" | R28 |
 | `API Error: Request was aborted.` | other | chunk-612xhxs5.js: "API Error: Request was aborted." | R16 |
 | `Connection lost mid-response. The response above may be incomplete.` | other | chunk-apeq4vjx.js: "Connection lost mid-response. The response above may be incomplete." | R9 |
+| `Correction to the text above: this call was stopped while running` | other | strings 2.1.358: "Correction to the text above: this call was stopped while running, not refused" | R19 |
+| `does not support image input` | other | changelog 2.1.354: "failing with "does not support image input" after an image reached a model" | R29 |
 | `Error: Exceeded USD budget` | other | chunk-jweyq8hm.js: "Error: Exceeded USD budget (${this.limits.maxBudgetUsd})" | R39 |
 | `Error: Reached max turns` | other | chunk-jweyq8hm.js: "Error: Reached max turns (${this.limits.maxTurns})" | R38 |
 | `Execution error` | other | chunk-jweyq8hm.js: "s="Execution error";break}" | R15 |
 | `Invalid API key · Fix external API key` | other | chunk-apeq4vjx.js: "Kio="Invalid API key" | R28 |
 | `Once fixed, resend your message` | other | chunk-7efwbsvy.js: "var kRe="Once fixed, resend your message"" | R28 |
+| `Once fixed, send a message` | other | strings 2.1.358: "Once fixed, send a message" | R28 |
+| `Output token limit hit while you were still reasoning` | other | chunk-612xhxs5.js: "Output token limit hit while you were still reasoning, before this response produced any text" | R8 |
 | `Output token limit hit. Resume directly` | other | chunk-612xhxs5.js: "Output token limit hit. Resume directly" | R8 |
 | `Press up to edit queued messages` | other | chunk-7efwbsvy.js: "Press up to edit queued messages" | R20 |
 | `Repeated 529 Overloaded errors` | other | chunk-apeq4vjx.js: "$Ke="Repeated 529 Overloaded errors"" | R24 |
@@ -93,6 +97,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `Stream failed as damaged` | other | chunk-apeq4vjx.js: "Stream failed as damaged" | R12 |
 | `Stream idle timeout - no chunks received` | other | chunk-apeq4vjx.js: "Stream idle timeout - no chunks received" | R13 |
 | `Stream idle timeout - partial response received` | other | chunk-apeq4vjx.js: "Stream idle timeout - partial response received" | R13 |
+| `Switched to ${s} because ${o} is not available` | other | chunk-7pst6nva.js: "Switched to ${s} because ${o} is not available" | R36 |
 | `Switched to ${s} due to high demand for ${o}` | other | chunk-7pst6nva.js: "Switched to ${s} due to high demand for ${o}" | R36 |
 | `The user sent a new message while you were working:` | other | chunk-612xhxs5.js: "The user sent a new message while you were working:" | R20 |
 | `Waiting for API response` | other | chunk-d6s07s7y.js: "message:"Waiting for API response"" | R13 |
@@ -122,3 +127,4 @@ Not reached:
 - The `other` kind has no exhaustive search: the strings listed are those the register part records and those found next to them. Other error texts of the API error formatter in `chunk-apeq4vjx.js` and `chunk-1b4j8rqh.js` (for example the credit-balance and gateway messages) were not listed one by one; R28 owns them.
 - The keys of each record a Turn writes are F01's and were not read here.
 - The final review of 2026-12-18 compared every name the searches print, and every boundary item, with the fifteen surface lists (product-parity D47). It added 13 rows here (13 `env-var`) under R45. Names that are no product item are listed in [not-product-items.md](../../2026-12-17-product-parity/research/not-product-items.md) of the root spec.
+- Reading of 2027-01-01 against 2.1.358 (product-parity D50), from its changelog and the strings of its executable: no new option, setting or variable of F05, and three new texts. `Once fixed, resend your message` and `Resend your message to try again` are not in the strings of 2.1.358. Their rows stay until a run of 2.1.358 shows what stands in their place (ticket 18). `CLAUDE_CODE_FIRST_CALL_THINKING_TITLES` is gone too and was withdrawn already (R45). Two texts of 2.1.337 that the first reading left out were added under R8 and R36.

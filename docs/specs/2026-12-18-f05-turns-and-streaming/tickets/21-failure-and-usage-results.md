@@ -23,7 +23,7 @@ A failed Turn's result names its cause and timing, a prompt refused for want of 
 
 ## Why
 
-Four fixtures are compared by no test, and a prompt refused for want of a credential writes no result in json and stream-json. Spec: f05-turns-and-streaming R32, R33.
+Two fixtures are compared by no test, `retry-result-timing.json` and `print-usage-results.json`. Two more are compared in part: `apps/cli/tests/stream_json.rs::failed_turns_end_with_the_recorded_result_keys` holds the keys and four values of five of the six variants of `failures-json-and-stream-json.json`, and `a_run_without_a_key_answers_with_the_recorded_error_result` holds the refusal for want of a credential. Spec: f05-turns-and-streaming R32, R33.
 
 ## Interfaces
 

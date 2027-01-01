@@ -36,7 +36,7 @@ Produces:
 ## Acceptance criteria
 
 - [ ] AC1 A main request refused with HTTP 400 and `invalid_request_error` enters recovery for a message beginning `prompt is too long` regardless of case, or the equivalent `error.details.error_code` of `prompt_too_long`. Verify: test both forms and ordinary 400, other error kinds and other statuses at the Provider adapter.
-- [ ] AC2 With completed history and automatic compaction enabled, the mock sees `One.`, refused `Two.`, two summary requests for the recorded untagged replies, then one retry of `Two.`. The second summary request asks for tags. The retry uses the first summary between attribution and `Two.`, followed by the fresh environment. It omits the old prompt and reply. Verify: compare all five requests in `auto-compact-too-long-120x40.json`.
+- [ ] AC2 With completed history and automatic compaction enabled, the mock sees `One.`, refused `Two.`, two summary requests for the recorded untagged replies, then one retry of `Two.`. The second summary request asks for tags. These two requests are recorded again on 2.1.358 as tests/fixtures/context/auto-compact-too-long-summaries.json, because since 2.1.341 the reference writes "the summary directly, without a draft first", and Ryuzi sends as many as that recording shows. The retry uses the first summary between attribution and `Two.`, followed by the fresh environment. It omits the old prompt and reply. Verify: compare the two main requests and the retry with `auto-compact-too-long-120x40.json`, and the summary requests between them with the new fixture.
 - [ ] AC3 The shell shows `Two.` and `Reply two.` once with no settled refusal. The journal has one `compact_boundary` with trigger `auto` and one transcript-only summary. Verify: compare the recorded rows and journal after exit. Inject a failed summary and a second refusal separately to check that neither loops or repeats an Action.
 - [ ] AC4 On the first print exchange the same refusal sends no summary or retry. The synthetic assistant reports `invalid_request` and the result has `subtype: success`, `is_error: true`, `terminal_reason: prompt_too_long` and zero usage. Both explain that a single-exchange conversation cannot be compacted. Verify: compare the three stream records, empty stderr, exit 1 and absent boundary in `auto-compact-too-long-print.json`.
 - [ ] AC5 With `DISABLE_AUTO_COMPACT=1` the shell shows `Context limit reached · /compact or /clear to continue`. With `DISABLE_COMPACT=1` it shows `Context limit reached · /clear to continue`. Both show `Once fixed, resend your message` and send no summary or retry. Verify: compare `auto-compact-off-env-120x40.json` and `auto-compact-off-compact-120x40.json`.
@@ -44,7 +44,7 @@ Produces:
 
 ## Test seam
 
-Bring the four missing recordings above from `092bb5b4` into `tests/fixtures/context/`. Compare AS1 print and AS2 shell runs against a loopback Provider. Use the recording's message and block order with Ryuzi's own summary prose (ADR 0025).
+Bring the four missing recordings above into `tests/fixtures/context/`. They are in `fixtures/context/` of commit `092bb5b4`, which is not in this repository: take them with `git --git-dir` from the bare repository `D:/ryuzi-probes/orchestrator/review-clones.git`. Compare AS1 print and AS2 shell runs against a loopback Provider. Use the recording's message and block order with Ryuzi's own summary prose (ADR 0025).
 
 ## Edge cases to pin
 
@@ -54,11 +54,11 @@ Do not compact a second time after a successful compaction in this Turn. An inte
 
 Owns: compaction/refusal.
 Touches shared: the request loop, Provider error classification and both Clients' error reports.
-Out of scope: threshold calculation, general summary retries, manual command availability (23), and the advance warning.
+Out of scope: threshold calculation (39), a conversation that one compaction does not bring below the limit (46), manual command availability (23), and the advance warning (34).
 
 ## Hints (may be stale)
 
-Use `79b87bca` for the refusal cases. Follow `driver::Handle` in `crates/ryuzi-engine/src/application/driver.rs` and the summary path in `crates/ryuzi-engine/src/application/chat.rs` (ADR 0063). The existing failed-summary tests exercise a different HTTP 400.
+Use `79b87bca`, in the same bare repository, for the refusal cases. Follow `driver::Handle` in `crates/ryuzi-engine/src/application/driver.rs` and the summary path in `crates/ryuzi-engine/src/application/chat.rs` (ADR 0063). The existing failed-summary tests exercise a different HTTP 400.
 
 ## Open questions
 

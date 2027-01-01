@@ -4,8 +4,8 @@ spec_id: product-parity
 status: approved
 size: standard
 created: 2026-12-17
-approved: "2026-12-31 by alfin-efendy"
-approved_digest: "sha256:6feaf1d05adeeadc89b2a12fb097c2db4178b55b8822272cb4acd4f1a6a3f80a"
+approved: "2027-01-01 by alfin-efendy"
+approved_digest: "sha256:20e0c4c812334935b2a7ce13a1a6ce96988c26b87836c390c81d3f99b28466cb"
 language: id
 published: []
 tickets: ""
@@ -17,7 +17,7 @@ tracker_epic: ""
 
 ## Summary
 
-Ryuzi is a 1:1 rewrite of the observable behaviour of Claude Code 2.1.337, the reference. Its only intended difference is Provider access that is agnostic across Claude, Codex, Antigravity and OpenCode, under Ryuzi's own identity. This root spec holds the rules that the fifteen family specs (F01 to F15) follow: the parity rule, the scope values and the first-release scope baseline, the family order, the formats of the requirement row, the ledger, the surface list and the index, the citation forms, the reference extraction method, the check command, the ledger update rule and the allowlist of old ids. It also carries the product rules of the old whole-product spec and product design, which the family specs build on. Agents are its main readers.
+Ryuzi is a 1:1 rewrite of the observable behaviour of Claude Code 2.1.358, the reference. The code of that version cannot be read, so 2.1.337 stays the version that is read, and its recordings stay proof of everything the vendor's changelog does not touch (D50). Ryuzi's only intended difference is Provider access that is agnostic across Claude, Codex, Antigravity and OpenCode, under Ryuzi's own identity. This root spec holds the rules that the fifteen family specs (F01 to F15) follow: the parity rule, the scope values and the first-release scope baseline, the family order, the formats of the requirement row, the ledger, the surface list and the index, the citation forms, the reference extraction method, the check command, the ledger update rule and the allowlist of old ids. It also carries the product rules of the old whole-product spec and product design, which the family specs build on. Agents are its main readers.
 
 ## Intent and success
 
@@ -35,7 +35,7 @@ An agent that reads only this file can place any reference item: which family ow
 - Goal: one set of rules, so that the fifteen family specs trace each reference capability the same way, from requirement to scope, state, proof and ticket.
 - Goal: rules that a script can check, so that the documents cannot drift from the code without a failing check.
 - Non-goal: listing the requirements of a family. Each family spec does that.
-- Non-goal: closing a parity gap, or measuring the reference again.
+- Non-goal: closing a parity gap, or measuring again what the changelog does not touch (D50).
 - Anti-goal: a state of a capability that lives only in a check box or a comment. The state lives in a ledger row with its proof.
 - Anti-goal: a rule here that restates an ADR in new words. A rule cites the ADR.
 
@@ -103,13 +103,13 @@ Every other open behaviour decision of the delivery map is answered by D3: it is
   - `measured`: a fixture or an evidence folder records the reference's behaviour, and Ryuzi does not have it yet.
   - `unmeasured`: nothing records the reference's behaviour, and Ryuzi does not have it.
 - Proof forms: `<test file>::<test function>`, `<fixture path>` or `evidence <id>`, where the id names a folder under the reference's `evidence\` folder. Several proofs are separated by `; `. A proof whose evidence folder is missing on the day the row is written carries ` (evidence missing)`. The writer of the row sets the marker, and no check reads the evidence folder.
-- Reference evidence form: `<chunk file name>: "<quote of at most 15 words>"`.
+- Reference evidence form: `<chunk file name>: "<quote of at most 15 words>"`, for the code of 2.1.337. For 2.1.358 the form is `<source> <version>: "<quote of at most 15 words>"`, where the source is `changelog`, `strings` or `sdk-tools.d.ts`, and the version of a changelog quote is the one its entry stands under.
 - Surface item kinds: `option`, `subcommand`, `slash-command`, `keybinding-action`, `setting-key`, `env-var`, `hook-event`, `tool`, `tool-input-key`, `message-subtype`, `control-subtype`, `other`.
 - Citation forms: a requirement in a family spec is `fNN/R<n>`. A decision row of the root spec is `product-parity/D<n>`. A ticket is `<spec_id>/<NN>`, as `to-ticket` names it.
 - A repository path is a text in backticks, or a Markdown link target, that starts with a top-level entry of the repository. The top-level entries are those `git ls-files` lists, such as `apps/cli/src/` and `crates/ryuzi-engine/src/`, `apps/cli/tests/`, `tests/fixtures/`, `docs/`, `tools/` or `Cargo.toml`. A text holding `<`, `*` or `...` is not a path. A relative link target is resolved from its file's folder, and an anchor after `#` is not checked.
 - Old-id pattern for the check: `\b(C(0[1-9]|1[0-5])|P(0[1-9]|[1-5][0-9]|60))\b`, case-sensitive.
 - Old documentation paths for the check: the three texts that R17 of the docs-restructure-parity-audit spec lists (the old ticket archive, the old plans folder under `docs/` and the old agents folder under `docs/`), each with its trailing `/`. Check 6 reports a line when it holds one of the three texts as written, or one of them with every `/` replaced by `\`, case-sensitive; and when a Markdown link target or a backticked relative path of the line, resolved from its file's folder against the repository root (a leading `./` or `../` is resolved, an anchor after `#` is cut), starts with one of the three texts. The three texts are the only match texts: a bare folder name without the `/` is not an old path. The word "plans" where it means plan mode is never an old path.
-- The reference: the reference build 2.1.337, outside the repository, with its extracted modules in `modules\` and its evidence folders in `evidence\`. The reference binary is never run by the extraction method.
+- The reference: Claude Code 2.1.358, outside the repository. What can be read of it is the changelog, the strings of its executable and `sdk-tools.d.ts` of its package. The code is read from the reference build 2.1.337, with its extracted modules in `modules\` and its evidence folders in `evidence\` (D50, [ADR 0103](../../adr/0103-follow-2-1-358-and-read-the-code-of-2-1-337.md)). "The pinned reference build" in a spec or a ticket is the executable of 2.1.358 for every recording made from 2027-01-01 on. The reference binary is never run by the extraction method.
 - Verification sample: at least 20 rows per family, or all rows when there are fewer.
 - A family spec is approved through `spec.mjs approve` only, after the owner's yes to that file.
 
@@ -264,7 +264,7 @@ Generated by `make docs-index`. Do not edit it by hand.
 
 ### The reference extraction method
 
-Each family's surface list comes from these searches over the reference's modules. They are static: the reference binary is never run, and nothing is measured again.
+Each family's surface list comes from these searches over the reference's modules. They are static: the reference binary is never run, and nothing is measured again. They read the code of 2.1.337. "How the changes up to 2.1.358 are read" below covers the rest.
 
 How to search:
 
@@ -338,6 +338,13 @@ The completeness statement of each surface list names the searches that were run
 
 A name that the searches print, or that a family's boundary notes name, and that is no product item (a variable of the operating system, the shell, another program, a bundled library or the reference's own tests, or a false hit of a search) is listed once, with its reason, in the table of [research/not-product-items.md](research/not-product-items.md), and in no surface list (D47). Message subtypes are also searched in their schema form, `type:x("<type>"),subtype:x("<subtype>")`, which the search above does not print.
 
+How the changes up to 2.1.358 are read (D50):
+
+- Each changelog entry after 2.1.337 is read against the specs, the ledgers and the open tickets of its family, by the ownership rules above. It gets one of these results: no effect; a fault to check Ryuzi for; a change of an open ticket; a change of a delivered behaviour; a change of a requirement; a new requirement; a withdrawal.
+- The names of the settings, the variables, the slash commands and the tools are searched in the strings of the two executables with `rg -a -o` and a bounded pattern. A name that only 2.1.358 has is a new item of its family. A name that only 2.1.337 has is checked with a run of 2.1.358 before its requirement is withdrawn.
+- A new item gets its surface row with the evidence form of 2.1.358. The counts of the table above stay those of 2.1.337.
+- The result is a requirement row, a ledger gap or a ticket, never a list beside them.
+
 ### Product rules
 
 These rules come from the old whole-product acceptance spec and the product design. The family specs build on them. Where an ADR has decided a detail, the ADR wins.
@@ -349,7 +356,7 @@ These rules come from the old whole-product acceptance spec and the product desi
 | Match behaviour visible to users and scripts. | Compare commands, key sequences, terminal cells, state changes, side effects, output streams and exit status. Internal storage and rendering technology need not mirror the reference. |
 | Own the application identity. | Ship one `ryuzi` executable, original UI assets, an independent profile and project-owned fixtures. `AGENTS.md` is the only project instruction file name. Never depend on another installation or read its profile implicitly. |
 | Multi-provider access is the functional exception. | Provider access is opened from `/connect`, with `/login` as its alias, and `/model` selects a provider-qualified Model ([ADR 0061](../../adr/0061-open-provider-access-and-model-selection-from-two-commands.md)). Connecting a Provider is not consent to send it a conversation. |
-| Windows Terminal is the first baseline. | Linux and macOS need their own terminal, shell, credential and process-lifecycle checks. A cross-platform build is not a parity result. Until the Windows Terminal certification, AS2 comparisons run on the inbox console host, an accepted harness limitation ([ADR 0001](../../adr/0001-parity-contract.md)). |
+| Windows Terminal is the first baseline. | Linux and macOS need their own terminal, shell, credential and process-lifecycle checks. A cross-platform build is not a parity result. Until the Windows Terminal certification, AS2 comparisons run on the inbox console host, an accepted harness limitation ([ADR 0001](../../adr/0001-parity-contract.md)). D51 says what the certification runs on. |
 | External capabilities must be real. | An installed extension, an available Model, an authorized account and a reachable backend are different conditions. Never show a simulated success or borrow another application's identity to satisfy a contract. |
 
 The accepted ADRs take precedence over these rules. Exact keybindings, public schemas, settings precedence, gated command visibility and exit codes are measured where they are not yet measured. A rule here says where such a fact belongs and how it is tested; it does not turn an unmeasured behaviour into a fact.
@@ -641,7 +648,7 @@ The acceptance seams of the old whole-product spec, renamed AS1 to AS6 so that t
 | Seam | Drive, then observe | Catches | Does not prove |
 |---|---|---|---|
 | AS1 | the executable with argv, pipes and a fresh profile; then bytes, process status and profile effects | parser, codec and management compatibility; no terminal output in a pipe | interactive focus, live Provider behaviour |
-| AS2 | keys, paste, resize and controlled stream ticks; then terminal cells, cursor, scrollback and the restored shell | focus, partial rendering, accessibility and lifecycle | the actual recipient, disk durability. A test backend alone does not prove Windows Terminal behaviour. Until the Windows Terminal certification the comparison terminal is conhost (ADR 0001), so no AS2 result before it is a Windows Terminal result. |
+| AS2 | keys, paste, resize and controlled stream ticks; then terminal cells, cursor, scrollback and the restored shell | focus, partial rendering, accessibility and lifecycle | the actual recipient, disk durability. A test backend alone does not prove Windows Terminal behaviour. Until the Windows Terminal certification the comparison terminal is conhost (ADR 0001), so no AS2 result before it is a Windows Terminal result. The certification runs on the console host that Windows Terminal brings (D51). |
 | AS3 | a terminal or headless use case; then recording Provider endpoints and an isolated credential store | destination, exact Model ID, payload, non-dispatch and cancellation ordering | real login, protection by the operating system, billing or service availability |
 | AS4 | public Session and Action operations in a temporary workspace and profile; then effects, reopen and fork, process cleanup | wrong root, stale writer, lost state, duplicate effect and permission scope | cross-user protection, another platform's filesystem |
 | AS5 | a versioned contribution, a controlled peer or a second client; then the public exchange and the Task lifecycle | activation, negotiation, scoped approval, late events, reattachment and cleanup | that a real host, organization or hosted account accepts the integration |
@@ -664,7 +671,7 @@ Backing out: until the cutover, nothing outside `docs/specs/` depends on this sp
 
 | # | Decision | Options | Recommended | Decided by |
 |---|---|---|---|---|
-| D1 | Ryuzi is a 1:1 rewrite of the observable behaviour of Claude Code 2.1.337; the only intended differences are Provider-agnostic access across Claude, Codex, Antigravity and OpenCode, and Ryuzi's own identity ([ADR 0001](../../adr/0001-parity-contract.md); owner, 2026-12-17) | 1:1 with agnostic Providers; a product of its own | 1:1 with agnostic Providers | user |
+| D1 | Ryuzi is a 1:1 rewrite of the observable behaviour of Claude Code, at the version that D50 names; the only intended differences are Provider-agnostic access across Claude, Codex, Antigravity and OpenCode, and Ryuzi's own identity ([ADR 0001](../../adr/0001-parity-contract.md); owner, 2026-12-17) | 1:1 with agnostic Providers; a product of its own | 1:1 with agnostic Providers | user |
 | D2 | Every reference capability is a requirement, or has a written reason (D4 of the docs-restructure-parity-audit spec) | strict rule; best effort | strict rule | user |
 | D3 | A decision about how Ryuzi behaves follows what the reference does, measured or read from it (owner, 2026-12-14). Behaviour decisions the delivery map left open are answered by measurement, not by choice | follow the reference; Ryuzi's own choice | follow the reference | user |
 | D4 | Nothing the reference lacks is built now, unless it serves Provider-agnostic access (owner, 2026-12-17) | parity and agnostic access only; new surface as well | parity and agnostic access only | user |
@@ -685,7 +692,7 @@ Backing out: until the cutover, nothing outside `docs/specs/` depends on this sp
 | D19 | Hosted capabilities (browser, mobile, voice, hosted review, gateway, sharing) are out of the first release and on the roadmap, through Ryuzi's own self-hosted web app and mobile app (2026-12-16) | roadmap; dropped; the first release | roadmap | user |
 | D20 | Closing the release scope against evidence comes last, after the slices ruled in on 2026-12-16 (2026-12-16) | last; alongside | last | user |
 | D21 | Auto permission mode stays out of the terminal program; [ADR 0025](../../adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md) and [ADR 0041](../../adr/0041-ask-and-approve-plans-without-the-hosted-check-or-auto-mode.md) stand. It is the first item of the server and web-app phase, and what the client sends to the check is measured before it is built (owner, 2026-12-16; confirmed and given its phase 2026-12-18) | out now, first in the server and web-app phase; out until a later phase; in | out now, first in the server and web-app phase | user |
-| D22 | The phases of a `deferred` row are `server and web-app phase` (D5, D17, D19, D21's auto permission mode, and D10's organizational policy, which depends on the vendor's account services), `further platforms phase` (D16) and `after the first release` (D15's import, purge and uninstall). The phase `after the daily core` was dropped on 2026-12-18, when D21 moved auto permission mode into the server and web-app phase | these three; one phase for all | these three | agent's call |
+| D22 | The phases of a `deferred` row are `server and web-app phase` (D5, D17, D19, D21's auto permission mode, and D10's organizational policy, which depends on the vendor's account services), `further platforms phase` (D16) and `after the first release` (D15's import, purge and uninstall, and D52's capabilities). The phase `after the daily core` was dropped on 2026-12-18, when D21 moved auto permission mode into the server and web-app phase | these three; one phase for all | these three | agent's call |
 | D23 | A reference item with no behaviour a user or a script can observe is grouped with similar items of its family under one `not-copied: not applicable` row (the Behaviour section of the docs-restructure-parity-audit spec) | one grouped row; one row per item; left out | one grouped row | agent's call |
 | D24 | The family order is F01 to F15 by number, and a capability belongs to the first family in that order whose subject names its behaviour (D27 of the docs-restructure-parity-audit spec) | first story; the family with more rows | first story | agent's call |
 | D25 | The subjects of the table "The families" decide ownership, with the tool, setting-key and environment-variable rules under it | a subject table; judgement per item | a subject table | agent's call |
@@ -698,7 +705,7 @@ Backing out: until the cutover, nothing outside `docs/specs/` depends on this sp
 | D32 | A failure line of `make docs-check` is `<repository path>:<line>: <check number>: <message>` | this form; free text | this form | agent's call |
 | D33 | Until the Windows Terminal certification, conhost under `tools/conpty-capture/` is the comparison terminal for AS2 (ADR 0001, 2026-12-07, under owner delegation) | conhost until then; wait for Windows Terminal | conhost until then | agent's call |
 | D34 | The DPAPI proof under the current Windows account is accepted for now; a check under a separate Windows account moves to the Windows Terminal certification (owner, under delegation, 2026-12-08) | accept now; block until checked | accept now | agent's call |
-| D35 | Managed settings are measured in a disposable Docker container that runs the reference's Linux build of version 2.1.337 against `tools/mock-provider`, and writes nothing on the development machine ([ADR 0078](../../adr/0078-measure-managed-settings-in-a-disposable-container.md)). It measures the file tier, the managed composition keys, the parent tier, the admin env union and the policy helpers. The Windows folder path and the HKLM and HKCU keys stay on static reading until a disposable Windows machine exists. The reference's signed-in states stay unmeasured until the end-of-parity pass, as the delivery map records (under owner delegation; managed settings moved to the container on 2026-12-18) | a disposable container with the Linux build; this machine directly; WSL; wait for a disposable Windows machine | a disposable container with the Linux build | agent's call |
+| D35 | Managed settings are measured in a disposable Docker container that runs the reference's Linux build of the version that D50 names against `tools/mock-provider`, and writes nothing on the development machine ([ADR 0078](../../adr/0078-measure-managed-settings-in-a-disposable-container.md)). It measures the file tier, the managed composition keys, the parent tier, the admin env union and the policy helpers. The Windows folder path and the HKLM and HKCU keys stay on static reading until a disposable Windows machine exists. The reference's signed-in states stay unmeasured until the end-of-parity pass, as the delivery map records (under owner delegation; managed settings moved to the container on 2026-12-18) | a disposable container with the Linux build; this machine directly; WSL; wait for a disposable Windows machine | a disposable container with the Linux build | agent's call |
 | D36 | A requirement is applicable if it is an intentional product contract or publicly reachable under a platform, mode and capability claimed for the release; a missing test account or backend is a blocker, not evidence that a feature is inapplicable, as the delivery map records | this rule; applicability by availability | this rule | agent's call |
 | D37 | A requirement that depends on an open decision or an unrecorded measurement stays `unmeasured` or `measured`, and its gap names what it waits for; the delivery map's rule that such an entry stays unverified and names it | stays open and names it; counted as done | stays open and names it | agent's call |
 | D38 | Measurement runs of the reference with git on `PATH` set `GIT_ALLOW_PROTOCOL=file`, `GIT_TERMINAL_PROMPT=0` and a logging `GIT_SSH_COMMAND` stub (owner, under delegation, 2026-12-08) | these variables; no git on `PATH` | these variables | agent's call |
@@ -713,6 +720,9 @@ Backing out: until the cutover, nothing outside `docs/specs/` depends on this sp
 | D47 | A searched name that is no product item is listed once, with its reason, in the root table `research/not-product-items.md`; a root option goes to the family of its effect even where a family ruling gave it to F01 (the final review of the docs-restructure-parity-audit plan) | one root table; a row in each family; left out | one root table | agent's call |
 | D48 | The ticket cell records delivery or points to the work on the gap, as the ledger format specifies. A gap may cite evidence in sections below the table. | Follow the family ledgers or require a dash for every delivery and move the evidence elsewhere | follow the family ledgers | the orchestrator's ruling under the owner's delegation, 2026-12-21 |
 | D49 | Check 4 leaves out citations in backticks that start with `.github/`. The folder came with the ci-security-pipeline spec, whose tickets cite workflow files that a later ticket creates, and a ticket of F07 cites `.github/copilot-instructions.md`, which lies in a user's project. | leave them out; reword the approved tickets of two specs | leave them out | user |
+| D50 | The reference is Claude Code 2.1.358. Its code cannot be read, so the modules of 2.1.337 stay the source for reading, and what the changelog does not touch counts as unchanged. What an entry touches is measured on 2.1.358 before it is built or changed, and a fault that the vendor fixed is not copied. The version moves again only by the owner's decision ([ADR 0103](../../adr/0103-follow-2-1-358-and-read-the-code-of-2-1-337.md); owner, 2027-01-01) | 2.1.358 with the code of 2.1.337; stay on 2.1.337; measure everything again; follow the newest version at all times | 2.1.358 with the code of 2.1.337 | user |
+| D51 | The Windows Terminal certification of D12 is proved on the console host that Windows Terminal brings, driven by the capture harness, and a person goes through a short checklist in Windows Terminal once for each release. No program drives the window itself, because a visible window takes the focus of the desktop ([ADR 0001](../../adr/0001-parity-contract.md); ticket f15-distribution-and-support/10; owner, 2027-01-01) | the console host and a checklist; a program that drives the window; a checklist only | the console host and a checklist | user |
+| D52 | These capabilities are `deferred: after the first release`: the cloud platforms as Providers (Amazon Bedrock, Google Vertex AI, Microsoft Foundry and their like), real confinement of commands on Windows, where Ryuzi says now that the sandbox is not available, and the events that an MCP server pushes into a Session (owner, 2027-01-01) | deferred; in the first release; not copied | deferred | user |
 
 ## Left to the builder
 
@@ -724,7 +734,7 @@ Backing out: until the cutover, nothing outside `docs/specs/` depends on this sp
 
 - The requirements of each family: the fifteen family specs.
 - The hosts after the terminal program (a self-hosted web app, a desktop app, an editor extension, a mobile app). Each gets its own design and ADRs in the server and web-app phase, before any ticket is cut. Auto permission mode is the first item of that phase (D21). The order of the four hosts, where organizational policy belongs once a self-hosted server exists, and further platforms relative to the hosts are open there.
-- Measuring the reference again, and recovering missing evidence folders.
+- Measuring again what the changelog does not touch (D50), and recovering missing evidence folders.
 - Writing the ADRs named under "ADR candidates for the cutover": ticket 42 of the docs-restructure-parity-audit plan.
 
 ## Open questions

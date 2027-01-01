@@ -133,18 +133,21 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `plugin marketplace list` | subcommand | chunk-vvyf5z0n.js: "command("list").description(UH.marketplaceList.description).option("--json","Output as JSON").addOption(r()).a" | R57 |
 | `plugin marketplace remove` | subcommand | chunk-vvyf5z0n.js: "command("remove <name>").aliases(UH.marketplaceRemove.aliases).description(UH.marketplaceRemove.description).o" | R57 |
 | `plugin marketplace update` | subcommand | chunk-vvyf5z0n.js: "command("update [name]").description(UH.marketplaceUpdate.description).option("--json","With a marketplace nam" | R57 |
+| `plugin migrate` | subcommand | strings 2.1.358: "Run `claude plugin migrate --yes` to move:" | R62 |
 | `plugin prune` | subcommand | chunk-vvyf5z0n.js: "command("prune").aliases(UH.prune.aliases).description(UH.prune.description).option("-s, --scope <scope>","Pru" | R59 |
 | `plugin restore-set-aside` | subcommand | chunk-vvyf5z0n.js: "command("restore-set-aside <plugin>").description(UH.restoreSetAside.description).option("--discard","Delete w" | R59 |
 | `plugin tag` | subcommand | chunk-vvyf5z0n.js: "command("tag [path]").description(UH.tag.description).option("--push","Push the tag to --remote after creating" | R64 |
-| `plugin test` | subcommand | chunk-vvyf5z0n.js: "command("test [dir]",{hidden:!0}).description(UH.test.description).allowUnknownOption().allowExcessArguments(!" | R65 |
+| `plugin test` | subcommand | chunk-vvyf5z0n.js: "command("test [dir]",{hidden:!0}).description(UH.test.description).allowUnknownOption().allowExcessArguments(!" | R80 |
 | `plugin uninstall` | subcommand | chunk-vvyf5z0n.js: "command("uninstall <plugin>").aliases(UH.uninstall.aliases).description(UH.uninstall.description).option("-s," | R59 |
 | `plugin update` | subcommand | chunk-vvyf5z0n.js: "command("update <plugin>").description(UH.update.description).option("-s, --scope <scope>"," | R61 |
 | `plugin validate` | subcommand | chunk-vvyf5z0n.js: "command("validate <path>").description(UH.validate.description).option("--strict","Treat warnings as errors (e" | R63 |
-| `/claude-code-docs` | slash-command | chunk-2zmtbxr0.js: ""claude-code-docs","code-review","commit","dataviz","debug","explain-usage","f" | R42 |
+| `/claude-api` | slash-command | chunk-6wcy7qje.js: "name:"claude-api",menuDescription:"Build and debug apps that use the Claude API"" | R81 |
+| `/claude-code-docs` | slash-command | chunk-2zmtbxr0.js: ""claude-code-docs","code-review","commit","dataviz","debug","explain-usage","f" | R81 |
 | `/code-review` | slash-command | chunk-6rxf49x5.js: "name:"code-review",async review(e,o){let{level:s,max_findings:a}=e.config.review,l=await o({cwd:e.checkout.d" | R42 |
 | `/commit` | slash-command | chunk-19h2agpx.js: ""commit");function XEd(e){return Vi.test(e)}function Sy(e){return e." | R42 |
 | `/dataviz` | slash-command | chunk-2zmtbxr0.js: ""dataviz","debug","explain-usage","fewer-permission-prompts","keybind" | R42 |
-| `/explain-usage` | slash-command | chunk-2zmtbxr0.js: ""explain-usage","fewer-permission-prompts","keybindings-help","loop","memor" | R42 |
+| `/eval-builder` | slash-command | changelog 2.1.347: "Added `/eval-builder` (beta on paid Claude plans) to test `/code-review` on your past pull requests" | R42 |
+| `/explain-usage` | slash-command | chunk-2zmtbxr0.js: ""explain-usage","fewer-permission-prompts","keybindings-help","loop","memor" | R81 |
 | `/fewer-permission-prompts` | slash-command | chunk-q28p4etq.js: "name:"fewer-permission-prompts",readsOtherSessions:!0,requires:{workspace:!0},menuDescription:"Pre-approve saf" | R42 |
 | `/hooks` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"hooks",description:"View hook configurations for tool events",immediate:!0,requires:{wo" | R28 |
 | `/keybindings-help` | slash-command | chunk-q28p4etq.js: "name:"keybindings-help",description:'Use when the user wants to customize keyboard shortcuts, rebind keys, add" | R42 |
@@ -155,6 +158,9 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `/pr` | slash-command | chunk-19h2agpx.js: ""pr": "owner/repo#N"\) and the event's fields, including commen" | R42 |
 | `/reload-plugins` | slash-command | chunk-apeq4vjx.js: "type:"local",name:"reload-plugins",description:"Activate pending plugin changes in the current session",argume" | R67 |
 | `/reload-skills` | slash-command | chunk-apeq4vjx.js: "type:"local",name:"reload-skills",description:"Pick up skills added or changed on disk during this session",su" | R39 |
+| `/run` | slash-command | chunk-y9wktfe3.js: "name:"run",menuDescription:"Launch this project" | R42 |
+| `/run-skill-generator` | slash-command | chunk-dabcwc10.js: "name:"run-skill-generator",menuDescription:"Create a skill that knows how to run this project" | R42 |
+| `/security-review` | slash-command | chunk-apeq4vjx.js: "pluginName:"security-review",pluginCommand:"security-review"" | R42 |
 | `/simplify` | slash-command | chunk-2zmtbxr0.js: ""simplify","update-config","verify","workflow-authoring"];" | R42 |
 | `/skill-doctor` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"skill-doctor",description:"Show which loaded skills are unused and costing context",imm" | R41 |
 | `/skills` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"skills",description:"List available skills",immediate:!0,thinClientDispatch:"control-re" | R40 |
@@ -199,6 +205,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `outputStyle` | setting-key | chunk-w5hzhzjk.js: "outputStyle:()=>n().optional().describe("Controls the output style for assistant responses"),viewMode:()=>B(["" | R72 |
 | `outputStyles` | setting-key | chunk-w5hzhzjk.js: "outputStyles:()=>Zn().partial().shape.outputStyles,themes:()=>Xn().partial().shape.themes,workflows:()=>Mr().s" | R72 |
 | `pluginConfigs` | setting-key | chunk-w5hzhzjk.js: "pluginConfigs:()=>Te(n(),u({mcpServers:Te(n(),Te(n(),ct([n(),T(),M(),P(n())]))).optional().describe("User conf" | R51 |
+| `pluginRedirects` | setting-key | changelog 2.1.352: "Added `pluginRedirects` managed setting" | R79 |
 | `pluginSuggestionMarketplaces` | setting-key | chunk-w5hzhzjk.js: "pluginSuggestionMarketplaces:()=>P(n()).optional().describe("Marketplace names whose plugins may surface as co" | R69 |
 | `pluginTrustMessage` | setting-key | chunk-w5hzhzjk.js: "pluginTrustMessage:()=>n().optional().describe('Custom message to append to the plugin trust warning shown bef" | R68 |
 | `prependPlugins` | setting-key | chunk-w5hzhzjk.js: "prependPlugins:()=>P(n()).optional().catch(void 0).describe("Managed plugins (plugin@marketplace ids that mana" | R68 |
@@ -216,8 +223,8 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `workflows` | setting-key | chunk-w5hzhzjk.js: ",workflows:()=>Mr().shape.workflows,channels:()=>jr().partial().shape.channels,mcpServers:()=>Nr().partia" | R49 |
 | `CLAUDE_CODE_COWORK_PLUGIN_SKILL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_COWORK_PLUGIN_SKILL:()=>hC,CLAUDE_CODE_COWORK_SA" | R71 |
 | `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS:()=>se,CLAUDE_CODE_DISABL" | R42 |
-| `CLAUDE_CODE_DISABLE_CLAUDE_API_SKILL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_CLAUDE_API_SKILL:()=>De,CLAUDE_CODE_DISA" | R42 |
-| `CLAUDE_CODE_DISABLE_CLAUDE_CODE_SKILL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_CLAUDE_CODE_SKILL:()=>Oe,CLAUDE_CODE_DIS" | R42 |
+| `CLAUDE_CODE_DISABLE_CLAUDE_API_SKILL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_CLAUDE_API_SKILL:()=>De,CLAUDE_CODE_DISA" | R81 |
+| `CLAUDE_CODE_DISABLE_CLAUDE_CODE_SKILL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_CLAUDE_CODE_SKILL:()=>Oe,CLAUDE_CODE_DIS" | R81 |
 | `CLAUDE_CODE_DISABLE_HOOK_FORWARDING` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_HOOK_FORWARDING:()=>jR,CLAUDE_CODE_DISAB" | R70 |
 | `CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL:()=>he," | R69 |
 | `CLAUDE_CODE_DISABLE_PERMISSION_PROMPT_NOTIFY_HOOKS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_PERMISSION_PROMPT_NOTIFY_HOOKS:()=>de,CL" | R14 |
@@ -317,16 +324,24 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `Skill` | tool | chunk-zd8df33b.js: "name:$n,searchHint:"invoke a slash-command skill",isEnabled(){return!Pm()},backgrounding:"self",maxResultSizeC" | R33 |
 | `Skill.args` | tool-input-key | chunk-zd8df33b.js: "args:n().optional().describe("Optional arguments for the skill")})),Rn=f(()=>{let e=u({success:M().describe("W" | R33 |
 | `Skill.skill` | tool-input-key | chunk-zd8df33b.js: "skill:n().describe("The name of a skill from the available-skills list. Do not guess" | R33 |
-| `/ship` | other | chunk-0g8ftcwj.js: "$r(){return!pe()_A()}var Cto=new Set(["ship",y3,Xb,"ship:steward"]);function Z6l(e){if(!Cto.h" | R42 |
-| `/ship:steward` | other | chunk-0g8ftcwj.js: "e()_A()}var Cto=new Set(["ship",y3,Xb,"ship:steward"]);function Z6l(e){if(!Cto.has(e)r.CLAUDE_CODE_" | R42 |
+| `${CLAUDE_EFFORT}` | other | chunk-apeq4vjx.js: "g.replaceAll("${CLAUDE_EFFORT}",()=>_)" | R34 |
+| `${CLAUDE_SESSION_ID}` | other | chunk-apeq4vjx.js: "g=g.replace(/\$\{CLAUDE_SESSION_ID\}/g,()=>h)" | R34 |
+| `${CLAUDE_SKILL_DIR}` | other | chunk-apeq4vjx.js: "g=g.replace(/\$\{CLAUDE_SKILL_DIR\}/g,()=>v)" | R34 |
+| `/ship` | other | chunk-0g8ftcwj.js: "$r(){return!pe()_A()}var Cto=new Set(["ship",y3,Xb,"ship:steward"]);function Z6l(e){if(!Cto.h" | R82 |
+| `/ship:steward` | other | chunk-0g8ftcwj.js: "e()_A()}var Cto=new Set(["ship",y3,Xb,"ship:steward"]);function Z6l(e){if(!Cto.has(e)r.CLAUDE_CODE_" | R82 |
+| `allowCrossMarketplaceDependenciesOn` | other | chunk-w5hzhzjk.js: "Marketplace names whose plugins may be auto-installed as dependencies." | R78 |
 | `Base directory for this skill:` | other | chunk-apeq4vjx.js: "Base directory for this skill: ${Je}" | R33 |
 | `force-for-plugin` | other | chunk-apeq4vjx.js: "if(_["force-for-plugin"]!==void 0)t(" | R72 |
+| `forceRemoveDeletedPlugins` | other | chunk-w5hzhzjk.js: "plugins removed from this marketplace will be automatically uninstalled and flagged for users" | R78 |
 | `hooks.json` | other | chunk-apeq4vjx.js: "R$t(o,"hooks","hooks.json"),...s])}import{relative as ZOo,resolve as kTi}from"path";function zfd(e,o){let s=e." | R49 |
 | `installed_plugins.json` | other | chunk-3a1n8ybq.js: "["installed_plugins.json","known_marketplaces.json"].map((o)=>Y(q(sc(),o)).then((s)=>s.isSymbolicLink()" | R54 |
 | `keep-coding-instructions` | other | chunk-apeq4vjx.js: "le=rze(_["keep-coding-instructions"]);if(_["force-for-plugin"]!==void 0)t(" | R72 |
 | `known_marketplaces.json` | other | chunk-3a1n8ybq.js: "["installed_plugins.json","known_marketplaces.json"].map((o)=>Y(q(sc(),o)).then((s)=>s.isSymbolicLink()" | R55 |
 | `marketplace.json` | other | chunk-apeq4vjx.js: "manifestPath:hXe(Dt,".claude-plugin","marketplace.json"),finalPath:e,oldCopy:{asidePath:Pt,whenStuck:async(mn)" | R55 |
+| `modules` | other | chunk-w5hzhzjk.js: "hooks.json must have `hooks` (the hook matchers) or `modules` (hooks modules), or both" | R80 |
 | `plugin.json` | other | chunk-19h2agpx.js: "if(s==="plugin.json")h=ee(ns(_));else{let v=Ld(_,void 0,{untrusted:!0});h=v.notParsed?void 0:v.frontmatter}}ca" | R48 |
+| `plugins/.trash` | other | changelog 2.1.348: "they now go to `~/.claude/plugins/.trash` for a while" | R57 |
+| `renames` | other | chunk-w5hzhzjk.js: "The loader follows this on plugin-not-found and migrates user settings to the new name." | R78 |
 | `SKILL.md` | other | chunk-0xhmrdt8.js: "let F=C(P,"SKILL.md"),M;try{let _=e.lstatSync(F);if(_.isFile()&&_.nlink>1){p.push({path:C(m,"SKILL.md"),reason" | R32 |
 
 ## Completeness
@@ -346,10 +361,15 @@ Searched, on 2026-12-18 in the `modules/` folder of the reference build 2.1.337,
 - `control-subtype`: 111 and 177. None is F10's; `reload_plugins`, `reload_skills`, `reload_output_styles`, `get_skills_dialog`, `get_hooks_listing`, `hook_callback`, `set_hook_idle` and the device hook requests belong to F11, whose rows cite the F10 behaviour they reach.
 - `other`: the plugin, marketplace and install record file names, `hooks.json`, `SKILL.md`, the skill load header and the output style keys, read in the chunks named in their rows.
 
+Read for 2.1.358, on 2027-01-01 (product-parity/D50): the 107 changelog entries after 2.1.337 that concern F10, and the strings of the two executables for the names of this list. Every name of this list is still there. New are `plugin migrate`, which no changelog entry names, `pluginRedirects` and `/eval-builder`. The other rows added on that day stand in the modules of 2.1.337 and had no row: four bundled commands of the recorded menu, the variables of a skill's body, the members of a marketplace's own file and the `modules` of a hooks file.
+
+Checked on 2027-01-01 for ADR 0109: the bundled skills are registered by one function (`Xu` in chunk-aqaj5vq8.js), and every call of it in the modules of 2.1.337 was read for its name, its starters and its switch. `/commit` and `/pr` stand behind a flag of the vendor that is off, and so does `/ship` (R82). `memory-types` is registered by no module: it stands only in the list of skills that an organization can keep (chunk-2zmtbxr0.js). Ticket 81 records whether 2.1.358 offers it.
+
 Not reached:
 
 - Env-var names that hold none of the four words were not read for F10. A name whose effect is a hook, a skill or a plugin but whose name does not show it is not listed here.
 - The front matter keys of skills, commands, agent files and output styles are owned by R35 to R37, R45, R72 and R73; the extraction method has no kind for them, so they are not listed one by one.
-- The input members of the 35 hook events and the members of each event's `hookSpecificOutput` were not listed one by one; R3 and the event rows own them.
+- The input members of the 35 hook events and the members of each event's `hookSpecificOutput` were not listed one by one; R77, R3 and the event rows own them.
+- The interface of a hooks module, whose type file has about 26,000 lines in 2.1.358, was not listed; R80 owns it.
 - The descriptors whose `name` follows other fields were not read.
 - The final review of 2026-12-18 compared every name the searches print, and every boundary item, with the fifteen surface lists (product-parity D47). It added 39 rows here (4 `option`, 8 `subcommand`, 14 `slash-command`, 2 `setting-key`, 9 `env-var`, 2 `other`) under R17, R33, R42, R49, R65, R70, R75, R76. Names that are no product item are listed in [not-product-items.md](../../2026-12-17-product-parity/research/not-product-items.md) of the root spec.

@@ -28,7 +28,7 @@ R17 is `unmeasured`: Ryuzi accepts both keys as known setting keys and acts on n
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The container image built from tools/managed-settings-container, with the reference's Linux build 2.1.337, Ryuzi's Linux build and the mock Provider, and Ryuzi's reader of `managed-settings.json` and `managed-settings.d` in `/etc/ryuzi` on Linux. Both are built by f09-settings-and-policy/26, a ticket of another spec. This spec cannot hold an edge to it, so that ticket has landed before this one starts.
+- The container image built from tools/managed-settings-container, with the reference's Linux build 2.1.358, Ryuzi's Linux build and the mock Provider, and Ryuzi's reader of `managed-settings.json` and `managed-settings.d` in `/etc/ryuzi` on Linux. Both are built by f09-settings-and-policy/26, a ticket of another spec. This spec cannot hold an edge to it, so that ticket has landed before this one starts.
 - The code and tests of the executable as they stand (existing). The known keys are in `crates/ryuzi-engine/src/adapters/output/settings.rs`.
 
 Produces:
@@ -36,7 +36,7 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the container image, when the reference's Linux build 2.1.337 starts in print mode with `/etc/claude-code/managed-settings.json` that holds a limit, then its stdout, stderr, exit status and the number of requests that reach the mock Provider are recorded as a fixture under `tests/fixtures/settings/`, with the spans that name the product marked. The limits are chosen against 2.1.337: a minimum of `2.1.338`, of `2.1.337` and of `2.1.336`; a maximum of `2.1.336`, of `2.1.337` and of `2.1.338`; a minimum of `3.0.0` with a maximum of `1.0.0`; the values `abc`, `2.1` and `v2.1.338`; and the same minimum of `2.1.338` in a user file, a project file, a local file and `--settings`. Each case runs with no subcommand and with `--version`, `--help`, `doctor`, `update` and `install`. Verify: manual: the fixtures exist, and the pull request names the image, the recording steps, the reference build and the checksum of its package.
+- [ ] AC1 Given the container image, when the reference's Linux build 2.1.358 starts in print mode with `/etc/claude-code/managed-settings.json` that holds a limit, then its stdout, stderr, exit status and the number of requests that reach the mock Provider are recorded as a fixture under `tests/fixtures/settings/`, with the spans that name the product marked. The limits are chosen against 2.1.358: a minimum of `2.1.359`, of `2.1.358` and of `2.1.357`; a maximum of `2.1.357`, of `2.1.358` and of `2.1.359`; a minimum of `3.0.0` with a maximum of `1.0.0`; the values `abc`, `2.1` and `v2.1.359`; and the same minimum of `2.1.359` in a user file, a project file, a local file and `--settings`. Each case runs with no subcommand and with `--version`, `--help`, `doctor`, `update` and `install`. Verify: manual: the fixtures exist, and the pull request names the image, the recording steps, the reference build and the checksum of its package.
 - [ ] AC2 Given `/etc/ryuzi/managed-settings.json` with `requiredMinimumVersion` above Ryuzi's version, or `requiredMaximumVersion` below it, when `ryuzi` starts in print mode in the container, then it prints the recorded message on the recorded stream and exits with the recorded status, and no request reaches the mock Provider and no Session file is written. The message is the reference's with `Claude Code` replaced by `Ryuzi`, `claude update` by `ryuzi update` and `claude install <version>` by `ryuzi install <version>` (ADR 0003, ADR 0004), and with Ryuzi's own version and the limit as written. Verify: a test at the executable seam inside the container compares the fixture.
 - [ ] AC3 Given the same managed settings, when `ryuzi doctor`, `ryuzi update` or `ryuzi install` runs, then each prints its own answer and not the message, and `--version` and `--help` behave as the fixture records. Verify: a test at the executable seam inside the container.
 - [ ] AC4 Given a limit that is not a valid version, or a limit in a user, project, local or `--settings` source, when Ryuzi starts, then the limit is ignored as the fixture shows. Verify: a test for each case at the executable seam inside the container.
@@ -52,6 +52,7 @@ The executable at AS1 of the root spec, run inside the container image: print ru
 - A limit equal to the running version, and the empty range.
 - A version string with a `v` prefix or with two parts only: the recording says whether it is valid.
 - The message names the limit as written in the file.
+- A running version that is no valid version, as a development build can have: the reference skips both checks (`chunk-0ky9nj1r.js`, `l`), and so does Ryuzi. A unit test holds this.
 - The message is shown to the user and is not sent to a Provider, so ADR 0025's own-wording rule does not apply and the words are compared as recorded.
 
 ## Scope
@@ -66,4 +67,4 @@ The reference evidence is `chunk-0ky9nj1r.js` (function `l`: the minimum is chec
 
 ## Open questions
 
-- Ryuzi reads a managed settings file only on Linux, in the container, until an ADR fixes the folders of Windows and macOS (f09-settings-and-policy/26). The first release runs on Windows only, so the limits cannot take effect there yet. This ticket waits for the answer on how R17 is shown in the ledger for that case, and for f09-settings-and-policy/26 to land.
+- Waits for f09-settings-and-policy/26, a ticket of another spec, which builds the container image and Ryuzi's reader of managed settings.

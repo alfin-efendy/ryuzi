@@ -31,8 +31,8 @@ By the option's help text (chunk-ht86dyvc.js: "removes the built-in tools that r
 
 Consumes (exists at this ticket's base):
 - The `--settings` source: a settings source ranked after the local file and before managed settings, loaded from the file or the inline JSON that `--settings` names, in print mode and in the shell (from 03).
-Produces:
-- Nothing that another ticket builds on.
+Produces (exact, because 38 builds on it):
+- `restricted mode, as the option and RYUZI_RESTRICTED turn it on`
 
 ## Acceptance criteria
 
@@ -41,7 +41,7 @@ Produces:
 - [ ] AC3 Given `--restricted` and `--settings` that sets `model`, then the `--settings` model applies. Verify: a test at the print seam compares the fixture.
 - [ ] AC4 Given `RYUZI_RESTRICTED` with a value that the recording shows to count, then the run behaves as with the option, and a value that does not count leaves it off. Verify: a test at the print seam compares the fixtures.
 - [ ] AC5 Given `--restricted`, when the shell starts, then the tools and the files apply as the recording of AC1 shows. Verify: a test at the shell seam compares the fixture.
-- [ ] AC6 The ledger row of R8 in `ledger.md` has the state `partial` with the new tests as proof. Its gap names the clause "unless `--tools` names them": Ryuzi has no `--tools` option before f08-actions-and-tools/10, and the recording of AC1 is the fixture that clause is compared against. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC6 The ledger row of R8 in `ledger.md` has the state `partial` with the new tests as proof. Its gap names the effects that 38 builds, and the clause "unless `--tools` names them": Ryuzi has no `--tools` option before f08-actions-and-tools/10, and the recording of AC1 is the fixture that clause is compared against. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
@@ -51,7 +51,7 @@ The executable at AS1 of the root spec: print runs with pipes and a fresh profil
 
 Owns: settings/restricted.
 Touches shared: none.
-Out of scope: Managed settings with restricted mode (26 records and compares that case). The `--tools` option, which f08-actions-and-tools/10 builds. The other effects that the option's help text names and no row of the spec lists: no plugin language servers, file tools confined to the working directories, `bypassPermissions` refused, and writes to settings, git and tool-configuration files approved only by a person or the permission handler.
+Out of scope: Managed settings with restricted mode (26 records and compares that case). The `--tools` option, which f08-actions-and-tools/10 builds. The other effects that the option's help text names (38): no plugin language servers, file tools confined to the working directories, `bypassPermissions` refused, and writes to settings, git and tool-configuration files approved only by a person or the permission handler.
 
 ## Open questions
 

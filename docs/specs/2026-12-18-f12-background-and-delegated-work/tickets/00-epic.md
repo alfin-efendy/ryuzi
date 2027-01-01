@@ -3,10 +3,10 @@ id: f12-background-and-delegated-work/00
 type: epic
 title: "F12 background and delegated work"
 status: in-progress
-approved: "2026-12-29 by alfin-efendy (delegated to the orchestrator)"
-approved_digest: "sha256:e61f386ff54fb919312b85d04c4b1ef8fb1f93b2f7e743a972984e15766dbf34"
+approved: "2027-01-01 by alfin-efendy"
+approved_digest: "sha256:a852433b2b5e37e750aa1b86c0f0a470b6de6f979dca7611907354928ac8f4b7"
 spec: docs/specs/2026-12-18-f12-background-and-delegated-work/spec.md
-spec_digest: "sha256:b8ac4b885c1ea083023921e23bf0ce80c56511de410ec8c61d064237d08fb85f"
+spec_digest: "sha256:5f81e5e487b1fe3ae65f2b2dac80497d791a8398b58b589d8c3fd23e5ff2ad2c"
 method: flow
 tracker: local
 tracker_container: ""
@@ -18,7 +18,7 @@ tracker_url: ""
 
 ## Outcome
 
-Sub-agents, background tasks, background Sessions, teams, workflows, worktrees and scheduling behave in Ryuzi as in the reference (Claude Code 2.1.337), row by row, with the ledger showing the proof. Demo path: `make docs-index` shows no open F12 row without a ticket.
+Sub-agents, background tasks, background Sessions, teams, workflows, worktrees and scheduling behave in Ryuzi as in the reference (Claude Code 2.1.358), row by row, with the ledger showing the proof. Demo path: `make docs-index` shows no open F12 row without a ticket.
 
 ## Why
 
@@ -49,8 +49,49 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | 1 | 30 A bounded QuickJS context runs a workflow body | task | none | M | high | review |
 | 1 | 33 The Cron tools schedule prompts | story | none | M | high | review |
 | 1 | 36 Delivered before this plan | task | none | XS | low | review |
-| 1 | 37 Deferred to the server and web-app phase | story | none | M | low | review |
+| 1 | 37 Rows that wait for a later phase | story | none | M | low | review |
 | 1 | 38 The engine launches background sub-agents for the shell | task | none | M | high | review |
+| 1 | 101 Up to 64 sub-agents run at once, and a stalled one ends by itself | story | none | M | medium | review |
+| 1 | 102 A message resumes an ended or stopped sub-agent, also after a restart | story | none | M | high | review |
+| 1 | 103 A reopened Session tells once what the last one left unfinished | story | none | M | medium | review |
+| 1 | 104 A message moves only an old command, and a sub-agent stops what it started | story | none | M | high | review |
+| 1 | 105 Teammates reach sub-agents, and their views show what waits | story | none | M | medium | review |
+| 1 | 106 Workflow agents, observers and teammates have the tools of the tool servers | story | none | M | high | review |
+| 1 | 107 A print run ends when its background work is done | story | none | M | high | review |
+| 1 | 108 stream-json tells of workflows, moved calls and long commands | story | none | M | medium | review |
+| 1 | 109 Ctrl+B moves a waiting sub-agent to the background | story | none | S | medium | review |
+| 1 | 110 A command that a limit stopped may be started again | story | none | M | medium | review |
+| 1 | 111 Background commands take the full Session ID and restart an old version | story | none | M | medium | review |
+| 1 | 112 The agent view's composer runs its own commands | story | none | M | medium | review |
+| 1 | 113 Two settings say how the agent view opens | story | none | S | low | review |
+| 1 | 114 The agent view finds, names, pins and groups Sessions | story | none | M | low | review |
+| 1 | 115 The reply box answers a question and keeps its Session | story | none | M | medium | review |
+| 1 | 116 Opening a background Session shows its conversation at once | story | none | M | medium | review |
+| 1 | 117 A running command goes on when its Session moves to the background | story | none | M | high | review |
+| 1 | 120 --bg takes stdin, a shell command and the remaining options | story | none | M | medium | review |
+| 1 | 121 An idle background Session gives its process back and wakes on demand | story | none | M | high | review |
+| 1 | 122 A new worktree gets its ignored files and the repository's git hooks | story | none | M | high | review |
+| 1 | 123 A worktree that holds work or is in use is never removed | story | none | M | high | review |
+| 1 | 124 An isolated sub-agent never goes on in the main checkout | story | none | S | high | review |
+| 1 | 125 A Session in a worktree keeps its writes out of the shared checkout | story | none | M | high | review |
+| 1 | 126 A repository without commits is edited directly, and outside git nothing is asked in vain | story | none | S | medium | review |
+| 1 | 127 A worktree uses the trust, memory and servers of its main checkout | story | none | M | high | review |
+| 1 | 128 p resumes a stopped or failed workflow, and finished agents do not run again | story | none | M | high | review |
+| 1 | 129 A workflow rides out a throttled reply, and one of its agents can be stopped alone | story | none | M | medium | review |
+| 1 | 130 Ultracode is switched and shown in the shell | story | none | M | medium | review |
+| 1 | 131 A scheduled job runs once for each match, and only a loop is shown as a loop | story | none | M | medium | review |
+| 1 | 132 A warning names the files that ask for sub-agents | story | none | S | low | review |
+| 1 | 133 A held message can always be delivered, and a sender learns to slow down | story | none | M | medium | review |
+| 1 | 134 Small recorded differences of delegated work are closed | story | none | M | low | review |
+| 1 | 135 The main conversation runs in full as the agent it names | story | none | M | high | review |
+| 1 | 136 A Monitor's ends, stops and rows in the shell are the recorded ones | story | none | M | medium | review |
+| 1 | 137 Coordinator mode works with an agent, a workflow and tool servers | story | none | S | low | review |
+| 1 | 138 A changed workflow setting acts in the open Session, and a rule stops at xargs | story | none | M | medium | review |
+| 1 | 139 A resumed Session keeps what it was told of its proactivity | story | none | M | medium | review |
+| 1 | 140 An attached Session draws straight rows, and a killed attach leaves a usable terminal | story | none | S | medium | review |
+| 1 | 141 A background Session asks for the trust of its folder | story | none | S | medium | review |
+| 1 | 142 Deep research handles overlapping searches and mixed claims as recorded | story | none | S | low | review |
+| 1 | 143 A sub-agent's Model family follows the default-Model variables and tells where it stepped down | story | none | S | low | review |
 | 2 | 03 The built-in agent types and the fork type are offered | story | 01 | M | low | review |
 | 2 | 15 Move a long MCP call into the background in print mode | story | 13 | M | high | review |
 | 2 | 24 --tmux and the tmux hints | story | 22 | S | low | review |
@@ -61,6 +102,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | 2 | 42 Workflow scripts coordinate asynchronous calls and progress | task | 30 | M | high | review |
 | 2 | 63 Host the background Session in a Windows pseudo-console | story | 16 | M | high | review |
 | 2 | 84 Run durable scheduled jobs in a later Session | story | 33 | M | high | review |
+| 2 | 118 Sub-agents and scheduled jobs go on when a Session moves to the background | story | 102, 117 | M | high | review |
 | 3 | 02 A background sub-agent launches, notifies and respects the limits | story | 01, 39 | M | high | review |
 | 3 | 05 --agents and --agent define and run agent types | story | 03 | M | low | review |
 | 3 | 09 ListAgents and SendMessage expose local recipients | story | 39 | M | high | review |
@@ -74,6 +116,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | 3 | 64 Restart a crashed background worker from its journal | story | 63 | S | high | review |
 | 3 | 80 Enter and leave a worktree from the shell | story | 25 | M | high | review |
 | 3 | 85 Let a loop follow loop.md, end by itself and survive a resume | story | 34, 84 | M | medium | review |
+| 3 | 119 Moving to the background asks before it stops work and keeps what it cannot save | story | 118 | M | high | review |
 | 4 | 04 A sub-agent's Model, effort and history follow the recorded order | story | 01, 05 | M | low | review |
 | 4 | 06 Print mode reports background sub-agent progress | story | 02, 39 | M | high | review |
 | 4 | 07 The shell offers the Agent tool and shows background agents | story | 02 | M | low | review |
@@ -141,89 +184,96 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | 8 | 97 Interrupt a teammate's Turn and compact its history | story | 96 | M | medium | review |
 | 9 | 89 View, restart and filter a run's agents in the workflow panel | story | 88 | M | medium | review |
 
-9 waves; at most 20 tickets to build at the same time.
+9 waves; at most 52 tickets to build at the same time.
 
 ## Coverage
 
 | Spec item | Covered by |
 |---|---|
-| R1 | 01 |
+| R1 | 01, 101 |
 | R2 | 36 |
-| R3 | 02, 38, 39 |
+| R3 | 02, 38, 39, 107 |
 | R4 | 07 |
 | R5 | 07, 38 |
 | R6 | 02 |
-| R7 | 07 |
-| R8 | 08, 72, 74 |
+| R7 | 07, 102, 104 |
+| R8 | 08, 72, 74, 103, 104, 134 |
 | R9 | 08 |
-| R10 | 03 |
-| R11 | 03, 78 |
-| R12 | 04, 78 |
+| R10 | 03, 134 |
+| R11 | 03, 78, 102, 109 |
+| R12 | 04, 78, 143 |
 | R13 | 36 |
-| R14 | 05, 76, 77 |
-| R15 | 05, 93 |
+| R14 | 05, 76, 77, 106 |
+| R15 | 05, 93, 135 |
 | R16 | 08 |
 | R17 | 37 |
-| R18 | 09, 93 |
-| R19 | 09, 56, 57, 94, 96 |
-| R20 | 10, 71, 95 |
+| R18 | 09, 93, 134 |
+| R19 | 09, 56, 57, 94, 96, 102, 104, 105 |
+| R20 | 10, 71, 95, 133 |
 | R21 | 37 |
-| R22 | 06, 74 |
-| R23 | 02 |
-| R24 | 04 |
+| R22 | 06, 74, 134 |
+| R23 | 02, 101 |
+| R24 | 04, 132 |
 | R25 | 11 |
 | R26 | 11 |
-| R27 | 36 |
+| R27 | 36, 110 |
 | R28 | 13 |
-| R29 | 36 |
-| R30 | 12, 93 |
-| R31 | 36 |
+| R29 | 36, 104 |
+| R30 | 12, 93, 136 |
+| R31 | 36, 103 |
 | R32 | 11 |
-| R33 | 13 |
-| R34 | 13, 79 |
-| R35 | 14 |
-| R36 | 15, 60, 61, 62, 82, 86 |
-| R37 | 36 |
-| R39 | 16, 63, 92 |
-| R40 | 16, 17, 63, 64, 75 |
-| R41 | 17 |
-| R42 | 67, 68, 75, 90, 91 |
-| R43 | 65, 92 |
-| R44 | 18, 75, 91 |
-| R45 | 17 |
-| R46 | 23, 91 |
-| R47 | 66 |
-| R48 | 19, 75 |
-| R49 | 20, 87 |
+| R33 | 13, 107 |
+| R34 | 13, 79, 108, 109, 110 |
+| R35 | 14, 37 |
+| R36 | 15, 60, 61, 62, 82, 86, 103, 108, 134 |
+| R37 | 36, 105 |
+| R39 | 16, 63, 92, 120, 141 |
+| R40 | 16, 17, 63, 64, 75, 121 |
+| R41 | 17, 115 |
+| R42 | 67, 68, 75, 90, 91, 111, 112, 115, 116 |
+| R43 | 65, 92, 111, 116 |
+| R44 | 18, 75, 91, 111, 116, 140 |
+| R45 | 17, 111 |
+| R46 | 23, 91, 123 |
+| R47 | 66, 120 |
+| R48 | 19, 75, 111 |
+| R49 | 20, 87, 117, 118, 119 |
 | R50 | 20 |
 | R51 | 20 |
 | R52 | 21 |
 | R53 | 24 |
-| R54 | 23 |
+| R54 | 23, 126 |
 | R55 | 21 |
-| R56 | 22, 40, 75, 81 |
+| R56 | 22, 40, 75, 81, 122 |
 | R57 | 24 |
-| R58 | 25, 80, 81 |
+| R58 | 25, 80, 81, 123, 125, 126 |
 | R59 | 22 |
 | R60 | 37 |
-| R61 | 26, 78, 100 |
-| R62 | 27, 69, 70, 96, 97 |
-| R63 | 70 |
-| R64 | 28, 98 |
-| R65 | 29 |
-| R66 | 30, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 59, 73, 99, 100 |
-| R67 | 31 |
-| R68 | 31 |
+| R61 | 26, 78, 100, 122, 123, 124 |
+| R62 | 27, 69, 70, 96, 97, 105 |
+| R63 | 70, 135 |
+| R64 | 28, 98, 106 |
+| R65 | 29, 137 |
+| R66 | 30, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 59, 73, 99, 100, 101, 108, 128, 129, 138 |
+| R67 | 31, 138 |
+| R68 | 31, 138 |
 | R69 | 37 |
-| R70 | 31 |
-| R71 | 32, 88, 89 |
+| R70 | 31, 130 |
+| R71 | 32, 88, 89, 128, 134 |
 | R72 | 37 |
-| R73 | 33, 84, 86 |
-| R74 | 34, 85 |
-| R75 | 35 |
-| R78 | 26, 83 |
-| R79 | 55 |
-| R80 | 55, 58 |
+| R73 | 33, 84, 86, 117, 118, 131 |
+| R74 | 34, 85, 103, 131 |
+| R75 | 35, 139 |
+| R78 | 26, 83, 134 |
+| R79 | 55, 142 |
+| R80 | 55, 58, 134 |
+| R81 | 122 |
+| R82 | 127 |
+| R83 | 113 |
+| R84 | 114 |
+| R85 | 103 |
+| R86 | 37 |
+| R88 | 37 |
 | SC1 | 36 |
 | SC2 | 36 |
 
@@ -234,7 +284,11 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 - Ticket 39 supersedes ADR 0072 on landing and amends 0066. Ticket 12 amends 0070. Ticket 30 records the bounded script runtime. Ticket 16 records service discovery, ownership and lifetime. Ticket 22 records worktree placement. Ticket 27 records the teammate lifecycle on 38’s launcher.
 - Land 02, 03, 05 and 26 one at a time against the shared Agent launch code. Do the same for 47 through 51 against 44’s callback. Rebase after each landing. Ticket 41 amends 30’s ADR. Ticket 26 amends 22’s ADR.
 - Ticket 36 records earlier delivery and covers SC1 and SC2. Completed tickets retain their historical dependencies. Build against the current ledger, including partial gaps.
-- Ticket 71 registers the local inbox after 17. Ticket 10 uses that inbox and 09’s recipient lookup. Ticket 37 waits for host planning. R17 and R69 follow auto permission mode (product-parity/D21).
+- Ticket 71 registers the local inbox after 17. Ticket 10 uses that inbox and 09’s recipient lookup. Ticket 37 waits for host planning. R17 and R69 follow auto permission mode (product-parity/D21). R86 and R88 wait for further platforms.
+- Tickets 101 to 143 bring the family to 2.1.358 and close what no open ticket held. Start with the faults that a person meets: 104, 107, 123, 124, 126 and 131, and with the small 101 and 111. Each records 2.1.358 first, and the recordings of one harness run one after another.
+- 117 writes the ADR on the owner of a command that outlives its shell and comes before 118 and 119. 118 also needs 102. 112 to 116 change the agent view: land them one at a time. So do 122 to 127 with the worktree code, and 128 and 129 with the journal of a workflow. 112 and 120 both start a Session that runs a shell command: the first of them builds it, and 111 tests its restart.
+- 135 to 139 and 142 mostly measure what was read from the source, and are good to run beside others. 135 is risk high, because a definition can name a permission mode. 140 changes the Client that 111, 115 and 116 also change, and 141 the launch that 120 changes. 143 is a draft until f04-provider-access-and-models/15 and 19 are done.
+- 104 amends ADR 0058, 117 and 121 amend ADR 0089, and 128 amends ADR 0088 when the chain of replay keys changes.
 - Merge changes to the same tool table or ledger row one at a time. Keep R33’s delivered proof. For Sessions start with 16, then 63 and 17. Ticket 18 adds attachment. Replay the imported concurrent captures locally. End every recording with its Sessions stopped.
 
 ## Out of scope

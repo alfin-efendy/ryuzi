@@ -3,10 +3,10 @@ id: f03-command-and-mention-discovery/00
 type: epic
 title: "Cut the open work of F03 Command and mention discovery into tickets"
 status: in-progress
-approved: "2026-12-18 by alfin-efendy (delegated to Claude)"
-approved_digest: "sha256:c006ba51f6f4b2a2c89d76f2bb1ce24e275aeba17a46a7439237b5bc3b2b3a8a"
+approved: "2027-01-01 by alfin-efendy"
+approved_digest: "sha256:dc909d072ae6f9defba07b6760b79c9d9a866dccf743e316bbc895c8a06227cf"
 spec: docs/specs/2026-12-18-f03-command-and-mention-discovery/spec.md
-spec_digest: "sha256:c06a191b416510f2315d7305cdc3f5359c85f4bb10d9eaf578005b966a002a61"
+spec_digest: "sha256:0c40a548d81e7396600c5699426b8e697788b6d56250a55d934d6d0771411c03"
 method: flow
 tracker: local
 tracker_container: ""
@@ -50,18 +50,25 @@ The open work of the family, cut from its approved spec. Spec: f03-command-and-m
 | 1 | 08 The classic lists and the transcript under an open list match their recordings | story | none | M | low | review |
 | 1 | 09 The @ list's rows and agent entries match their recordings | story | none | M | low | review |
 | 1 | 10 The @ file index reads ignore files and honours respectGitignore | story | none | M | low | review |
-| 1 | 11 The @ list's keys, word rule and inserted forms match their recordings | story | none | M | low | review |
 | 1 | 12 An approved tool server's prompts are listed and completed as commands | story | none | M | low | review |
+| 1 | 15 The @ list offers a file that was made during the Session | story | none | S | low | review |
+| 1 | 17 /resume with a text lists the Sessions whose title matches | story | none | S | low | review |
+| 1 | 18 Tab completes a command name inside a prompt | story | none | S | low | review |
+| 1 | 19 A command takes a quoted or dragged-in path | story | none | S | low | review |
+| 1 | 21 A prompt that names an agent tells the Model so | story | none | S | low | review |
+| 2 | 11 The @ list's keys, word rule and inserted forms match their recordings | story | 09 | M | low | review |
 | 2 | 13 The fileSuggestion setting replaces the built-in file index | story | 10 | M | low | review |
-| 2 | 14 An approved tool server's resources are listed and inserted in the @ list | story | 11, 12 | M | low | review |
+| 2 | 20 A # lists the channels of a connected Slack tool server | story | 12 | S | low | review |
+| 3 | 14 An approved tool server's resources are listed and inserted in the @ list | story | 11, 12 | M | low | review |
+| 3 | 16 An @ at the start of the draft reaches a teammate | story | 11 | M | medium | review |
 
-2 waves; at most 12 tickets to build at the same time.
+3 waves; at most 16 tickets to build at the same time.
 
 ## Coverage
 
 | Spec item | Covered by |
 |---|---|
-| R1 | 02 |
+| R1 | 02, 05 |
 | R2 | 02 |
 | R3 | 03 |
 | R4 | 03 |
@@ -81,23 +88,30 @@ The open work of the family, cut from its approved spec. Spec: f03-command-and-m
 | R18 | 08 |
 | R19 | 08 |
 | R20 | 09 |
-| R21 | 10 |
+| R21 | 10, 15 |
 | R22 | 11 |
 | R23 | 11 |
 | R24 | 11 |
 | R25 | 09 |
 | R26 | 14 |
 | R27 | 13 |
+| R29 | 16 |
+| R30 | 17 |
+| R31 | 18 |
+| R32 | 19 |
+| R33 | 20 |
+| R34 | 21 |
 | SC1 | 01 |
 | SC2 | 01 |
 
 ## Risks and gates
 
-- The set has 13 tickets to build, of which wave 1 holds 11, because only 13 and 14 have an edge. The owner caps how many run at once by how many changes they can review. Agent's call: start with 04, 06, 07 and 08, which are the smallest.
-- The tickets compare many recordings that already exist under `tests/fixtures/discovery/`; 02 to 09 and 11 need no new measuring of the reference. 10, 13 and the unmeasured parts of 05 do, by the measuring rules of `AGENTS.md`, in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
-- 13 waits for 10, because both change the @ file index. 14 waits for 11, because both change the @ list's insertion forms. Agent's call: the other tickets share the test file `apps/cli/tests/terminal_discovery.rs` and merge by a few added cases, so they have no edges.
+- The owner caps how many tickets run at once by how many changes they can review. Agent's call: start with 06, 08, 09 and 15. 09 and 15 repair what every user of the @ list meets: the built-in agents are missing, and a new file is never offered.
+- 15 to 21 build what no row held before and the changes of the reference up to 2.1.358. Each starts with a recording of 2.1.358.
+- The tickets compare many recordings that already exist under `tests/fixtures/discovery/`; 02, 04 and 06 to 09 need no new measuring of the reference. 10, 11, 13, one criterion of 03 and parts of 05 do, by the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder, in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
+- 13 waits for 10, because both change the @ file index. 11 waits for 09, whose rows it compares. 14 and 16 wait for 11, because all three change the @ list's insertion forms. 20 waits for 12, because both change `tools/mcp-peer`. Agent's call: the other tickets share the test file `apps/cli/tests/terminal_discovery.rs` and merge by a few added cases, so they have no edges.
 - 12 and 14 list a tool server's prompts and resources; running a prompt and reading a resource belong to F11 and F07.
-- 09 and 05 keep gaps that wait for F12 (built-in agents) and F10 (bundled prompt commands); their ledger rows stay `partial` with only that gap.
+- The owner ruled on 2027-01-01 which bundled skills Ryuzi ships (ADR 0109): all but `/claude-api`, `/claude-code-docs` and `/explain-usage`. f10-extensions-and-hooks/25 builds the first ones and other tickets of F10 the rest. Until they are done, the rows that compare the whole menu stay `partial` with only that gap.
 - The spec has no deferred requirement, so the set has no draft story. R28 is withdrawn.
 - Agent's calls: 02 groups R1 and R2 (menu window), 03 groups R3 to R5 (filter and completion), 05 groups R12 to R14 (contributed commands), 08 groups R18 and R19 (classic lists), 09 groups R20 and R25 (the list's rows), 11 groups R22 to R24 (keys and insertion).
 

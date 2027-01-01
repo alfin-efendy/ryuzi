@@ -2,7 +2,7 @@
 id: f07-context-and-memory/18
 type: story
 title: "Cache markers follow the recorded tool loop and empty records"
-status: draft
+status: ready-for-agent
 blocked_by: []
 covers: [R28]
 areas: [context/cache-markers]
@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-The message cache marker sits where the reference puts it in a tool loop and after a blank stream-json record, which is sent as the text `(no content)`. It also moves as the two recorded variables move it, if the open question below is answered yes. Demo path: run `ryuzi -p "Reply with one line." --allowedTools Read` against the mock Provider with one `Read` call queued, and read which block of each request carries `cache_control`.
+The message cache marker sits where the reference puts it in a tool loop and after a blank stream-json record, which is sent as the text `(no content)`. It also moves as the recording shows when `RYUZI_DISABLE_EXPERIMENTAL_BETAS` is set. Demo path: run `ryuzi -p "Reply with one line." --allowedTools Read` against the mock Provider with one `Read` call queued, and read which block of each request carries `cache_control`.
 
 ## Why
 
@@ -36,7 +36,7 @@ Produces (exact, because 19 builds on it):
 
 - [ ] AC1 Given the fixture's case `tool loop` (`-p "Reply with one line." --allowedTools Read`, one queued `Read` call of `{ws}\ten.txt` with `limit` 2), when Ryuzi runs it, then request 1 carries markers on `system[1]`, `system[2]` and the environment message's block (`messages[1].content[0]`). Request 2 has the message roles user, system, assistant, user, and carries them on `system[1]`, `system[2]` and the `tool_result` block `messages[3].content[0]`, with the environment message sent as a plain string. Verify: a test at the executable seam compares the fixture's case.
 - [ ] AC2 Given the fixture's stream-json cases, when a second record holds one blank text block of three spaces after a first record `Reply with one line.`, then request 2 has the roles user, system, assistant, user, and `messages[3]` is one text block with the text `(no content)` and `cache_control`. The markers are `system[1]`, `system[2]` and `messages[3].content[0]`. When a first record holds one blank or one empty text block, then one request is sent whose first message holds only the attribution reminder, with the markers of the baseline. When a first record holds a text block and a blank block, then the blank block is left out of the request. Verify: a test at the executable seam compares the fixture's cases, one case per record.
-- [ ] AC3 Given the fixture's cases `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1` and `CLAUDE_CODE_SIMULATE_PROXY_USAGE=1`, when each variable is set under the name that Ryuzi gives it, then the markers are `system[1]`, `system[2]` and the prompt block `messages[0].content[1]`, and the environment message is a plain string without a marker. Verify: the same test.
+- [ ] AC3 Given the fixture's case `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1`, when `RYUZI_DISABLE_EXPERIMENTAL_BETAS` is set to `1` (the name that f04-provider-access-and-models/24 fixes), then the markers are `system[1]`, `system[2]` and the prompt block `messages[0].content[1]`, and the environment message is a plain string without a marker. Verify: the same test.
 - [ ] AC4 The ledger row of R28 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
@@ -51,12 +51,12 @@ The executable at AS1 of the root spec: argv, pipes and a fresh profile, observe
 
 Owns: context/cache-markers.
 Touches shared: none.
-Out of scope: removing the markers (19), the lifetime of the cache (20), and the effect of the two variables on the `anthropic-beta` header, which is F04's (f04/24).
+Out of scope: removing the markers (19), the lifetime of the cache (20), the effect of `RYUZI_DISABLE_EXPERIMENTAL_BETAS` on the `anthropic-beta` header, which is F04's (f04/24), and `CLAUDE_CODE_SIMULATE_PROXY_USAGE`, an internal switch that is withdrawn (f04/R56). The marker's move is this ticket's alone.
 
 ## Hints (may be stale)
 
-The existing test is `apps/cli/tests/context.rs::cache_markers_and_fork_history_survive_resume_fork_and_continue`. The marker is placed in `request_body` and `wire_messages` in `crates/ryuzi-engine/src/adapters/output/anthropic.rs`. The fixture's `staticReading.systemMessageMarker` gives the comparator's rule for the two variables of AC3.
+The existing test is `apps/cli/tests/context.rs::cache_markers_and_fork_history_survive_resume_fork_and_continue`. The marker is placed in `request_body` and `wire_messages` in `crates/ryuzi-engine/src/adapters/output/anthropic.rs`. The fixture's `staticReading.systemMessageMarker` gives the comparator's rule for the variable of AC3.
 
 ## Open questions
 
-- Does Ryuzi offer variables that move the marker as `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` and `CLAUDE_CODE_SIMULATE_PROXY_USAGE` do, and under which names? AC3 and the part of AC4 that clears the ledger gap wait for the answer. The surface list of this family leaves both to F04 and F05, but F04 ticket 24 builds only the header effect of `RYUZI_DISABLE_EXPERIMENTAL_BETAS`, and F04 withdraws `CLAUDE_CODE_SIMULATE_PROXY_USAGE` as an internal switch (f04 R56). Nobody owns the marker's move. The recommended answer is no: drop AC3, and let the ledger gap of R28 say that the two variables are not copied.
+None.

@@ -319,7 +319,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_PROGRAM_USE_CASE_ID` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_PROGRAM_USE_CASE_ID:()=>xp" | R38 |
 | `CLAUDE_CODE_PROGRAM_USE_CASE_STAMPED` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_PROGRAM_USE_CASE_STAMPED:()=>Np" | R38 |
 | `CLAUDE_CODE_PROJECTS_FEATURE_FLAGS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_PROJECTS_FEATURE_FLAGS:()=>nO" | R42 |
-| `CLAUDE_CODE_PROPAGATE_TRACEPARENT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_PROPAGATE_TRACEPARENT:()=>RO" | R38 |
+| `CLAUDE_CODE_PROPAGATE_TRACEPARENT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_PROPAGATE_TRACEPARENT:()=>RO" | R32 |
 | `CLAUDE_CODE_QUIET_GIRAFFE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_QUIET_GIRAFFE:()=>CO" | R42 |
 | `CLAUDE_CODE_REMOTE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_REMOTE:()=>Sx" | R3 |
 | `CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE:()=>lU" | R3 |
@@ -452,8 +452,13 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `LOCAL_BRIDGE` | env-var | chunk-gw03y702.js: "LOCAL_BRIDGE:()=>iN" | R1 |
 | `NETLIFY` | env-var | chunk-gw03y702.js: "NETLIFY:()=>yS" | R38 |
 | `OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT` | env-var | chunk-gw03y702.js: "OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT:()=>Nt" | R32 |
+| `OTEL_EXPORTER_OTLP_CERTIFICATE` | env-var | chunk-dqefgtkm.js: "any:["OTEL_EXPORTER_OTLP_CERTIFICATE","OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE","OTEL_EXPORTER_OTLP_CLIENT_KEY"]" | R32 |
+| `OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE` | env-var | chunk-dqefgtkm.js: "any:["OTEL_EXPORTER_OTLP_CERTIFICATE","OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE","OTEL_EXPORTER_OTLP_CLIENT_KEY"]" | R32 |
+| `OTEL_EXPORTER_OTLP_CLIENT_KEY` | env-var | chunk-dqefgtkm.js: "any:["OTEL_EXPORTER_OTLP_CERTIFICATE","OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE","OTEL_EXPORTER_OTLP_CLIENT_KEY"]" | R32 |
+| `OTEL_EXPORTER_OTLP_COMPRESSION` | env-var | chunk-x2qa0apw.js: "OTEL_EXPORTER_OTLP_COMPRESSION" | R32 |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | env-var | chunk-gw03y702.js: "OTEL_EXPORTER_OTLP_ENDPOINT:()=>q_" | R32 |
 | `OTEL_EXPORTER_OTLP_HEADERS` | env-var | chunk-gw03y702.js: "OTEL_EXPORTER_OTLP_HEADERS:()=>ot" | R32 |
+| `OTEL_EXPORTER_OTLP_INSECURE` | env-var | chunk-syhs84qr.js: "OTEL_EXPORTER_OTLP_INSECURE" | R32 |
 | `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | env-var | chunk-gw03y702.js: "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT:()=>nt" | R32 |
 | `OTEL_EXPORTER_OTLP_LOGS_HEADERS` | env-var | chunk-gw03y702.js: "OTEL_EXPORTER_OTLP_LOGS_HEADERS:()=>Ct" | R32 |
 | `OTEL_EXPORTER_OTLP_LOGS_PROTOCOL` | env-var | chunk-gw03y702.js: "OTEL_EXPORTER_OTLP_LOGS_PROTOCOL:()=>Dt" | R32 |
@@ -470,22 +475,33 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` | env-var | chunk-gw03y702.js: "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL:()=>Rt" | R32 |
 | `OTEL_EXPORTER_OTLP_TRACES_TIMEOUT` | env-var | chunk-gw03y702.js: "OTEL_EXPORTER_OTLP_TRACES_TIMEOUT:()=>st" | R32 |
 | `OTEL_EXPORTER_PROMETHEUS_HOST` | env-var | chunk-0chtp29n.js: "process.env.OTEL_EXPORTER_PROMETHEUS_HOST" | R32 |
+| `OTEL_EXPORTER_PROMETHEUS_PORT` | env-var | chunk-0chtp29n.js: "OTEL_EXPORTER_PROMETHEUS_PORT" | R32 |
 | `OTEL_LOG_ASSISTANT_RESPONSES` | env-var | chunk-gw03y702.js: "OTEL_LOG_ASSISTANT_RESPONSES:()=>Bt" | R32 |
 | `OTEL_LOG_MANAGED_SETTINGS` | env-var | chunk-gw03y702.js: "OTEL_LOG_MANAGED_SETTINGS:()=>Ht" | R32 |
 | `OTEL_LOG_RAW_API_BODIES` | env-var | chunk-gw03y702.js: "OTEL_LOG_RAW_API_BODIES:()=>Gt" | R32 |
+| `OTEL_LOG_SYSTEM_PROMPTS` | env-var | changelog 2.1.346: "Added `OTEL_LOG_SYSTEM_PROMPTS`" | R32 |
 | `OTEL_LOG_TOOL_CONTENT` | env-var | chunk-gw03y702.js: "OTEL_LOG_TOOL_CONTENT:()=>ut" | R32 |
 | `OTEL_LOG_TOOL_DETAILS` | env-var | chunk-gw03y702.js: "OTEL_LOG_TOOL_DETAILS:()=>bt" | R32 |
+| `OTEL_LOG_TOOL_NAMES` | env-var | changelog 2.1.352: "Added `OTEL_LOG_TOOL_NAMES` to log MCP, skill and plugin names, without tool inputs" | R32 |
 | `OTEL_LOG_USER_PROMPTS` | env-var | chunk-gw03y702.js: "OTEL_LOG_USER_PROMPTS:()=>at" | R32 |
 | `OTEL_LOGRECORD_ATTRIBUTE_VALUE_LENGTH_LIMIT` | env-var | chunk-gw03y702.js: "OTEL_LOGRECORD_ATTRIBUTE_VALUE_LENGTH_LIMIT:()=>lt" | R32 |
 | `OTEL_LOGS_EXPORT_INTERVAL` | env-var | chunk-gw03y702.js: "OTEL_LOGS_EXPORT_INTERVAL:()=>Ut" | R32 |
 | `OTEL_LOGS_EXPORTER` | env-var | chunk-gw03y702.js: "OTEL_LOGS_EXPORTER:()=>z_" | R32 |
 | `OTEL_METRIC_EXPORT_INTERVAL` | env-var | chunk-gw03y702.js: "OTEL_METRIC_EXPORT_INTERVAL:()=>pt" | R32 |
 | `OTEL_METRICS_EXPORTER` | env-var | chunk-gw03y702.js: "OTEL_METRICS_EXPORTER:()=>Q_" | R32 |
+| `OTEL_METRICS_INCLUDE_ACCOUNT_UUID` | env-var | chunk-v3g1848h.js: "OTEL_METRICS_INCLUDE_SESSION_ID:!0,OTEL_METRICS_INCLUDE_VERSION:!1,OTEL_METRICS_INCLUDE_ACCOUNT_UUID:!0,OTEL_METRICS_INCLUDE_ENTRYPOINT:!1" | R32 |
+| `OTEL_METRICS_INCLUDE_ENTRYPOINT` | env-var | chunk-v3g1848h.js: "OTEL_METRICS_INCLUDE_SESSION_ID:!0,OTEL_METRICS_INCLUDE_VERSION:!1,OTEL_METRICS_INCLUDE_ACCOUNT_UUID:!0,OTEL_METRICS_INCLUDE_ENTRYPOINT:!1" | R32 |
+| `OTEL_METRICS_INCLUDE_REPOSITORY` | env-var | chunk-v3g1848h.js: "OTEL_METRICS_INCLUDE_REPOSITORY" | R32 |
+| `OTEL_METRICS_INCLUDE_RESOURCE_ATTRIBUTES` | env-var | chunk-v3g1848h.js: "OTEL_METRICS_INCLUDE_RESOURCE_ATTRIBUTES" | R32 |
+| `OTEL_METRICS_INCLUDE_SESSION_ID` | env-var | chunk-v3g1848h.js: "OTEL_METRICS_INCLUDE_SESSION_ID:!0,OTEL_METRICS_INCLUDE_VERSION:!1,OTEL_METRICS_INCLUDE_ACCOUNT_UUID:!0,OTEL_METRICS_INCLUDE_ENTRYPOINT:!1" | R32 |
+| `OTEL_METRICS_INCLUDE_VERSION` | env-var | chunk-v3g1848h.js: "OTEL_METRICS_INCLUDE_SESSION_ID:!0,OTEL_METRICS_INCLUDE_VERSION:!1,OTEL_METRICS_INCLUDE_ACCOUNT_UUID:!0,OTEL_METRICS_INCLUDE_ENTRYPOINT:!1" | R32 |
 | `OTEL_RESOURCE_ATTRIBUTES` | env-var | chunk-gw03y702.js: "OTEL_RESOURCE_ATTRIBUTES:()=>it" | R32 |
 | `OTEL_RESOURCE_INCLUDE_HOST` | env-var | chunk-gw03y702.js: "OTEL_RESOURCE_INCLUDE_HOST:()=>xt" | R32 |
+| `OTEL_SERVICE_NAME` | env-var | chunk-dqefgtkm.js: "OTEL_SERVICE_NAME" | R32 |
 | `OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT` | env-var | chunk-gw03y702.js: "OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT:()=>Pt" | R32 |
 | `OTEL_TRACES_EXPORT_INTERVAL` | env-var | chunk-gw03y702.js: "OTEL_TRACES_EXPORT_INTERVAL:()=>It" | R32 |
 | `OTEL_TRACES_EXPORTER` | env-var | chunk-gw03y702.js: "OTEL_TRACES_EXPORTER:()=>$_" | R32 |
+| `OTEL_TRACES_SAMPLER` | env-var | chunk-dqefgtkm.js: "$ve("OTEL_TRACES_SAMPLER")" | R32 |
 | `PROJECT_DOMAIN` | env-var | chunk-gw03y702.js: "PROJECT_DOMAIN:()=>WS" | R38 |
 | `RAILWAY_ENVIRONMENT_NAME` | env-var | chunk-gw03y702.js: "env.VERCEL))return"vercel";if(process.env.RAILWAY_ENVIRONMENT_NAMEprocess.env.RAILWAY_SERVICE_NAME)retur" | R38 |
 | `RAILWAY_SERVICE_NAME` | env-var | chunk-gw03y702.js: "env.RAILWAY_ENVIRONMENT_NAMEprocess.env.RAILWAY_SERVICE_NAME)return"railway";if(Ie(process.env.RENDE" | R38 |
@@ -721,6 +737,13 @@ Searched, on 2026-12-18 in the `modules/` folder of the reference build 2.1.337,
 - `message-subtype`: 83 and 5. None is F14's; they are F01's (the hosted records are f01/R39).
 - `control-subtype`: 111 and 177. None is F14's; they are F11's.
 - `other`: not read for F14 (see below).
+
+The changes up to 2.1.358 were read on 2027-01-01 (product-parity/D50): the 142 changelog entries of this family, the strings of the executable and the tool types.
+
+- Added under R32: two new switches, and 14 `OTEL_*` names that the survey of 2.1.337 missed. The certificate variables also have a form for each signal, such as `OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE`, which ticket 05 reads with them.
+- Names of 2.1.337 that the strings of 2.1.358 do not hold: `/design-consent` and `/design-revoke` (R36), `CLAUDE_BRIDGE_REATTACH_GROUPING` (R1), `CLAUDE_CODE_CCR_AFFINITY_KEY` (R3), `ULTRAPLAN_PROMPT_FILE` (R40), `CLAUDE_CODE_DISABLE_VITALS_EMITTER` and `VITALS_EMITTER_BIN` (R38), and `CLAUDE_CODE_AMBER_ASTROLABE`, `CLAUDE_CODE_BASALT_COVE`, `CLAUDE_CODE_CRYPTIC_HORIZON` and `CLAUDE_CODE_GORSE_PLOVER` (R42). All their rows are deferred or withdrawn, so no run confirms them now. The host spec does it for R1, R3 and R40.
+- `/design-sync` publishes only to Design System artifacts since 2.1.349 (R41).
+- The published types of 2.1.358 no longer hold `AppifactRepl`, `ClaudeDesign`, `ReadCloudSession` and `SendFeedback`, while its strings still do. The new entries about deferred rows (Remote Control, cloud Sessions, the self-hosted runner, artifacts, the gateway) were read and change no row.
 
 Not reached:
 

@@ -2,7 +2,7 @@
 id: f07-context-and-memory/38
 type: story
 title: "The detailed transcript shows a compacted conversation as recorded"
-status: ready-for-agent
+status: done
 blocked_by: [35]
 covers: [R35]
 areas: [compaction/detail]
@@ -35,11 +35,11 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the pinned reference build run under the measuring rules of `AGENTS.md` and `D:/ryuzi-probes/orchestrator/stock/TASK-HEADER.md`, at 120x40, in fullscreen and in the classic renderer, when two Turns finish, `/compact` runs, Ctrl+O opens the detailed transcript, Ctrl+E is pressed and Ctrl+O closes it, then the whole screen and the scrollback after each key are recorded, and in fullscreen also the rows reached by scrolling up. Verify: the new fixture tests/fixtures/context/compact-detail-120x40.json exists, names the renderer of each case, and `make docs-check` accepts it.
-- [ ] AC2 Given that fixture, when Ryuzi runs its cases, then the detailed rows match: the place and style of the label, the indent and wrap of the summary, which earlier Turns are shown, and the footer. Verify: a new AS2 test in `apps/cli/tests/terminal_compaction.rs` compares each case, with the summary scripted to one text on both sides.
-- [ ] AC3 Given the detailed transcript is open, when Ctrl+O is pressed again, then the short rows of before return, with no second banner and no row printed twice in the classic renderer. Verify: the test of AC2 compares the last step.
-- [ ] AC4 Given `--ax-screen-reader`, when Ctrl+O is pressed after `/compact`, then the flat rows stay as recorded. Verify: `a_summary_and_a_validation_error_are_read_only_where_recorded` in `apps/cli/tests/terminal_screen_reader.rs` stays green.
-- [ ] AC5 The ledger row of R35 cites the new tests and fixture and names ticket 37 if that is still open; otherwise its state is `delivered`. Verify: `make docs-index` and `make docs-check` pass, and the row is read.
+- [x] AC1 Given the pinned reference build run under the measuring rules of `D:/ryuzi-probes/orchestrator/stock/TASK-HEADER.md`, at 120x40, in fullscreen and in the classic renderer, when two Turns finish, `/compact` runs, Ctrl+O opens the detailed transcript, Ctrl+E is pressed and Ctrl+O closes it, then the whole screen and the scrollback after each key are recorded, and in fullscreen also the rows reached by scrolling up. Verify: the new fixture tests/fixtures/context/compact-detail-120x40.json exists, names the renderer of each case, and `make docs-check` accepts it.
+- [x] AC2 Given that fixture, when Ryuzi runs its cases, then the detailed rows match: the place and style of the label, the indent and wrap of the summary, which earlier Turns are shown, and the footer. Verify: a new AS2 test in `apps/cli/tests/terminal_compaction.rs` compares each case, with the summary scripted to one text on both sides.
+- [x] AC3 Given the detailed transcript is open, when Ctrl+O is pressed again, then the short rows of before return, with no second banner and no row printed twice in the classic renderer. Verify: the test of AC2 compares the last step.
+- [x] AC4 Given `--ax-screen-reader`, when Ctrl+O is pressed after `/compact`, then the flat rows stay as recorded. Verify: `a_summary_and_a_validation_error_are_read_only_where_recorded` in `apps/cli/tests/terminal_screen_reader.rs` stays green.
+- [x] AC5 The ledger row of R35 cites the new tests and fixture and names ticket 37 if that is still open; otherwise its state is `delivered`. Verify: `make docs-index` and `make docs-check` pass, and the row is read.
 
 ## Test seam
 

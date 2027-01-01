@@ -2,7 +2,7 @@
 id: f07-context-and-memory/35
 type: story
 title: "The classic renderer replaces the compacted Turns with the recorded lines"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R35]
 areas: [compaction/classic-screen]
@@ -36,13 +36,13 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the pinned reference build run under the measuring rules of `AGENTS.md` and `D:/ryuzi-probes/orchestrator/stock/TASK-HEADER.md`, at 120x40, in the classic renderer (`"tui": "default"`) and with `--ax-screen-reader`, when two Turns finish, `/compact` runs plain and then in a second case with instructions, and a third prompt follows, then the whole screen and the scrollback after each step are recorded. Verify: the new fixture tests/fixtures/context/compact-classic-120x40.json exists, names the renderer of each case, and `make docs-check` accepts it.
-- [ ] AC2 Given that fixture, when Ryuzi runs its decorated classic cases, then the rows match after `/compact` and after the third prompt: which Turns are gone, whether the last reply stays, and where the saved-file line wraps. Verify: a new AS2 test in `apps/cli/tests/terminal_compaction.rs` compares each case.
-- [ ] AC3 Given the launch `compact` of `screen-reader-details-120x40.json` and the screen-reader cases of AC1, when Ryuzi runs them, then the flat screen shows the same lines in the same order, with the path of Ryuzi's own journal. Verify: `a_summary_and_a_validation_error_are_read_only_where_recorded` in `apps/cli/tests/terminal_screen_reader.rs` compares the rows it skips today, and a new test compares the AC1 cases.
-- [ ] AC4 Given the fullscreen renderer, when `/compact` runs, then the earlier Turns stay and neither line is drawn, as `compact-120x40.json` records. Verify: `compact_changes_future_requests_and_survives_a_restart` stays green with its live screen assertions unchanged and also asserts that the banner is absent.
-- [ ] AC5 Given a compaction in the classic renderer, when `/rewind` opens, then it still offers the prompts before the compaction, and restoring one brings back its Turns and the original messages. Verify: `rewind_compact_restores_the_original_messages` and `rewind_summary_after_full_compaction` in `apps/cli/src/adapters/input/tui/tests/panel.rs` pass, each also run with the classic renderer.
-- [ ] AC6 Given a summary that fails, is interrupted or cannot be saved, when the command ends, then every earlier Turn stays in both renderers and no banner is drawn. Verify: `an_incomplete_summary_leaves_the_original_history_intact` runs in fullscreen and in classic.
-- [ ] AC7 The ledger row of R35 cites the new tests and fixture and names ticket 37 for what is left, and the R40 row of the f02 ledger no longer lists `/compact` as a difference. Verify: `make docs-index` and `make docs-check` pass, and the two rows are read.
+- [x] AC1 Given the pinned reference build run under the measuring rules of `D:/ryuzi-probes/orchestrator/stock/TASK-HEADER.md`, at 120x40, in the classic renderer (`"tui": "default"`) and with `--ax-screen-reader`, when two Turns finish, `/compact` runs plain and then in a second case with instructions, and a third prompt follows, then the whole screen and the scrollback after each step are recorded. Verify: the new fixture tests/fixtures/context/compact-classic-120x40.json exists, names the renderer of each case, and `make docs-check` accepts it.
+- [x] AC2 Given that fixture, when Ryuzi runs its decorated classic cases, then the rows match after `/compact` and after the third prompt: which Turns are gone, whether the last reply stays, and where the saved-file line wraps. Verify: a new AS2 test in `apps/cli/tests/terminal_compaction.rs` compares each case.
+- [x] AC3 Given the launch `compact` of `screen-reader-details-120x40.json` and the screen-reader cases of AC1, when Ryuzi runs them, then the flat screen shows the same lines in the same order, with the path of Ryuzi's own journal. Verify: `a_summary_and_a_validation_error_are_read_only_where_recorded` in `apps/cli/tests/terminal_screen_reader.rs` compares the rows it skips today, and a new test compares the AC1 cases.
+- [x] AC4 Given the fullscreen renderer, when `/compact` runs, then the earlier Turns stay and neither line is drawn, as `compact-120x40.json` records. Verify: `compact_changes_future_requests_and_survives_a_restart` stays green with its live screen assertions unchanged and also asserts that the banner is absent.
+- [x] AC5 Given a compaction in the classic renderer, when `/rewind` opens, then it still offers the prompts before the compaction, and restoring one brings back its Turns and the original messages. Verify: `rewind_compact_restores_the_original_messages` and `rewind_summary_after_full_compaction` in `apps/cli/src/adapters/input/tui/tests/panel.rs` pass, each also run with the classic renderer.
+- [x] AC6 Given a summary that fails, is interrupted or cannot be saved, when the command ends, then every earlier Turn stays in both renderers and no banner is drawn. Verify: `an_incomplete_summary_leaves_the_original_history_intact` runs in fullscreen and in classic.
+- [x] AC7 The ledger row of R35 cites the new tests and fixture and names ticket 37 for what is left, and the R40 row of the f02 ledger no longer lists `/compact` as a difference. Verify: `make docs-index` and `make docs-check` pass, and the two rows are read.
 
 ## Test seam
 

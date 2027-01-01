@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-Ryuzi connects to a server of type `ws` over one socket, lists its tools and calls them. Demo path: run a print turn against the peer in WebSocket mode and read the tool call.
+Ryuzi connects to a server of type `ws` over one socket, at a `ws://` or a `wss://` address, lists its tools and calls them. Demo path: run a print turn against the peer in WebSocket mode and read the tool call.
 
 ## Why
 
@@ -37,11 +37,13 @@ Produces:
 ## Acceptance criteria
 
 - [ ] AC1 Given the peer in WebSocket mode, then a test client that upgrades the connection gets the answers the peer gives over stdio, and the log holds the handshake, the frames and the close. Verify: the peer's own tests, `cargo test --locked --manifest-path tools/mcp-peer/Cargo.toml`.
-- [ ] AC2 The reference's behaviour for a `ws` server is recorded as a fixture beside the existing ones, by the measuring rules of `AGENTS.md`, against the peer of AC1: the handshake request (method, target, headers in arrival order, subprotocol), the `initialize`, a tool list and a call, an entry with `headers`, the server closing the socket during a call and between calls, and a server that answers the upgrade with a status other than 101. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
+- [ ] AC2 The reference's behaviour for a `ws` server is recorded as a fixture beside the existing ones, by the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder, against the peer of AC1: the handshake request (method, target, headers in arrival order, subprotocol), the `initialize`, a tool list and a call, an entry with `headers`, the server closing the socket during a call and between calls, and a server that answers the upgrade with a status other than 101. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC3 Given an entry of type `ws` with a `ws://` URL on loopback, when a print run starts, then the client speaks to it as recorded, over one socket, with the header substitutions of ADR 0037 (no header named after another product, `User-Agent: ryuzi/<version>`), and the server appears in `system/init` as connected. Verify: a test at AS5 compares the fixture.
 - [ ] AC4 Given an entry with `headers`, then they are sent with the handshake as recorded. Verify: a test at AS5 compares the fixture.
 - [ ] AC5 Given the socket closes during a call, or between two calls, or the upgrade is answered with a status other than 101, then the call, the server's state and the next call end as recorded. Verify: a test at AS5 compares the fixture.
 - [ ] AC6 The ledger row of R9 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC7 Given a `wss://` address, then the same exchange runs over TLS, under the certificate rules that the HTTP client of the MCP transports has for an `https` address, and a certificate that those rules refuse makes the server failed. No recording over TLS exists, because the harness uses plain sockets on loopback; the reference's schema takes any address (`chunk-w5hzhzjk.js`: "type:x("ws"),url:lt()"). Verify: a test beside the client with a loopback TLS server and the test certificate of `crates/ryuzi-engine/src/adapters/output/http.rs`, once trusted and once not.
+- [ ] AC8 Given a `ws` entry in the user scope, the local scope, an approved `.mcp.json` and a plugin's `mcpServers`, when a print run and the shell start, then each server starts and `/mcp` lists it. Verify: a test at AS5 with one server for each source, and a test at AS2.
 
 ## Test seam
 
@@ -51,7 +53,7 @@ AS5 of the root spec: the controlled peer `tools/mcp-peer`, observed through the
 
 Owns: mcp/ws-transport.
 Touches shared: `tools/mcp-peer` (the WebSocket mode and its README rows); the entry reader of ticket 03 (one type name).
-Out of scope: proxies (the ticket of R11), `headersHelper` (R10), and `wss://` URLs: the harness records on loopback over plain sockets, so no recording exists for TLS, and this ticket builds `ws://` only.
+Out of scope: proxies (the ticket of R11) and `headersHelper` (R10).
 
 ## Open questions
 

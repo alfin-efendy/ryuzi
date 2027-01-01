@@ -48,7 +48,7 @@ AS5 of the root spec: the controlled peer `tools/mcp-peer`, observed through the
 
 Owns: mcp/serve-stdio.
 Touches shared: none.
-Out of scope: HTTP and `--result-format` (the ticket of R37) and the tunnel (deferred).
+Out of scope: HTTP, `--result-format` and the tunnel (R37 and R38, withdrawn).
 
 ## Open questions
 

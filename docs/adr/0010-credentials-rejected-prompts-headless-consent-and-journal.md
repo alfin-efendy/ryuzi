@@ -5,7 +5,7 @@
 - Decided by: under owner delegation
 - Kind: parity and deliberate difference, given per part below.
 - Deviates from reference: yes: an environment credential is never persisted, a failed first prompt stays in history, a headless history transfer is refused, a second writer of a Session is refused, and the journal is Ryuzi's own
-- Spec: f04/R15; f04/R50; f06/R1; f06/R8; f06/R10
+- Spec: f04/R15; f04/R50; f06/R1; f06/R8; f06/R10; f04/R70; f06/R43
 - Amends: none
 - Amended by: 0027; 0062; 0100
 - Superseded by: none
@@ -26,6 +26,10 @@ Rationale: an environment credential is an explicit choice for this process, and
 **Amended 2026-12-16 (see 0062).** Part 4's journal stamps each reasoning block a Provider returns with its origin, the Provider and account identifier, when the reply arrives, and a block is sent only to that origin. The journal's reasoning block gains only the optional `origin` member; the earlier form without it is still read, and the record kinds are unchanged. A block without an origin, held only by journals of earlier development builds, stays in the journal and the transcript and is never sent, counted or compacted, whatever the destination; a message left without any block is left out of the request. Part 3 is unchanged: a refused or limited Combo target is passed over only to targets the history may go to, and never lets history reach a destination it has not reached without consent.
 
 **Amended 2026-12-27 (sub-agents on another Provider, ADR 0100).** Part 3 stays for headless modes, a sub-agent's Model of another Provider included. In the shell a person can let this Session's sub-agents go to another connected Provider. That yes is for the sub-agents' own conversations: the main conversation's history still needs its own consent.
+
+**Amended 2027-01-01 (another account of the same Provider).** Part 3 is about a different Provider, and it stays. For a conversation that goes on with another account or key of the same Provider, the run also stops before it sends anything, and `--allow-account-switch`, `--fork-session` and `RYUZI_DISABLE_ACCOUNT_DIALOG` are an explicit yes, as in the reference since 2.1.341. They never cover a different Provider or another base URL. In the shell the question offers to leave, to change the sign-in, to go on in a copy, and to go on with or without being asked again. Kind: parity.
+
+**Amended 2027-01-01 (a journal that cannot be written).** Part 4 keeps one writer, the lock and the unknown outcome. When a record cannot be written because of the file system, the Turn goes on as the comparator's does: the prompt is sent, and the Client warns at the first failed save. A record that failed is written before the next one once the journal can be written again. An Action whose start could not be recorded still runs, and a later reopen cannot tell its outcome; the warning is the sign of it. A writer that lost its lock to another live process still sends nothing. Kind: parity (product-parity/D3; the comparator's 2.1.340, 2.1.352 and 2.1.354).
 
 ## Options not chosen
 

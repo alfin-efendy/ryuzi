@@ -12,7 +12,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `--agents` | option | chunk-ht86dyvc.js: ".option("--agents <json-or-file>"" | R14 |
 | `--agents-view-if-allowed` | option | chunk-ht86dyvc.js: "new wi("--agents-view-if-allowed")" | R42 |
 | `--bg / --background` | option | chunk-ht86dyvc.js: "new wi("--bg, --background","Start the session in the background" | R39 |
-| `--lead-verify-key` | option | chunk-ht86dyvc.js: "new wi("--lead-verify-key <time.key>"" | R63 |
+| `--lead-verify-key` | option | chunk-ht86dyvc.js: "new wi("--lead-verify-key <time.key>"" | R88 |
 | `--messaging-socket-path` | option | chunk-ht86dyvc.js: "new wi("--messaging-socket-path <path>","Cross-session messaging server path: a Unix domain socket on Mac/Linu" | R20 |
 | `--parent-session-id` | option | chunk-ht86dyvc.js: "new wi("--parent-session-id <id>","Parent session ID for analytics correlation")" | R76 |
 | `--proactivity` | option | chunk-ht86dyvc.js: "new wi("--proactivity <level>",void 0)" | R75 |
@@ -61,11 +61,13 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `agent` | setting-key | chunk-w5hzhzjk.js: "agent:()=>n().optional().describe("Name of an agent (built-in or custom) to use for t" | R15 |
 | `crossSessionInbound` | setting-key | chunk-w5hzhzjk.js: "crossSessionInbound:()=>B(aYn).optional().catch(void 0" | R20 |
 | `daemonColdStart` | setting-key | chunk-w5hzhzjk.js: "daemonColdStart:()=>B(["transient" | R40 |
+| `defaultToAgentsView` | setting-key | chunk-48dbct1s.js: ""leftArrowOpensAgents","defaultToAgentsView","prStatusFooterEnabled"" | R83 |
 | `disableAgentView` | setting-key | chunk-w5hzhzjk.js: "disableAgentView:()=>M().optional().describe("Disable agent view (" | R52 |
 | `disableWorkflows` | setting-key | chunk-w5hzhzjk.js: "disableWorkflows:()=>M().optional().describe("Disable the Workflows feature. Code Review on pull" | R67 |
 | `enableWorkflows` | setting-key | chunk-w5hzhzjk.js: "enableWorkflows:()=>M().optional().describe("Enable or disable the Workflows feature for this u" | R67 |
 | `isolatePeerMachines` | setting-key | chunk-w5hzhzjk.js: "isolatePeerMachines:()=>M().optional().describe("Require explicit approval before SendMessage can r" | R21 |
-| `processWrapper` | setting-key | chunk-w5hzhzjk.js: ",processWrapper:()=>n().optional().describe("Corporate launcher argv prefix for the background-agent superviso" | R40 |
+| `leftArrowOpensAgents` | setting-key | chunk-48dbct1s.js: ""copyOnSelect","leftArrowOpensAgents","defaultToAgentsView"" | R83 |
+| `processWrapper` | setting-key | chunk-w5hzhzjk.js: ",processWrapper:()=>n().optional().describe("Corporate launcher argv prefix for the background-agent superviso" | R86 |
 | `skipWorkflowUsageWarning` | setting-key | chunk-w5hzhzjk.js: "skipWorkflowUsageWarning:()=>M().optional().describe("@internal Whether the user has accepted the multi-" | R69 |
 | `taskOutputMaxChars` | setting-key | chunk-w5hzhzjk.js: "taskOutputMaxChars:()=>T().int().positive().optional(" | R76 |
 | `teammateMode` | setting-key | chunk-w5hzhzjk.js: "teammateMode:()=>B(mbr).optional().catch(void 0" | R62 |
@@ -80,6 +82,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `worktree.symlinkDirectories` | setting-key | chunk-w5hzhzjk.js: "worktree:()=>u({symlinkDirectories:P(n()).optional()" | R59 |
 | `CLAUDE_AGENTS_SELECT` | env-var | chunk-gw03y702.js: "CLAUDE_AGENTS_SELECT:()=>Pc" | R76 |
 | `CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS` | env-var | chunk-apeq4vjx.js: "if(r.CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS&&pe())return"none"" | R10 |
+| `CLAUDE_AGENTS_SELECT_STILL_RUNNING` | env-var | strings 2.1.358: "CLAUDE_AGENTS_SELECT_STILL_RUNNING" | R76 |
 | `CLAUDE_ASYNC_AGENT_STALL_TIMEOUT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_ASYNC_AGENT_STALL_TIMEOUT_MS:()=>BN" | R23 |
 | `CLAUDE_AUTO_BACKGROUND_TASKS` | env-var | chunk-gw03y702.js: "CLAUDE_AUTO_BACKGROUND_TASKS:()=>ui" | R34 |
 | `CLAUDE_BG_AUTH_SNAPSHOT_PATH` | env-var | chunk-gw03y702.js: "CLAUDE_BG_AUTH_SNAPSHOT_PATH:()=>bc" | R76 |
@@ -149,6 +152,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS:()=>KN" | R23 |
 | `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH:()=>WN" | R6 |
 | `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS:()=>Kl" | R36 |
+| `CLAUDE_CODE_MCP_TASK_ROUND_BACKGROUND_MS` | env-var | strings 2.1.358: "CLAUDE_CODE_MCP_TASK_ROUND_BACKGROUND_MS" | R36 |
 | `CLAUDE_CODE_MESSAGING_TOKEN` | env-var | chunk-nve6b5rm.js: ".stringify({type:'auth',token:process.env.CLAUDE_CODE_MESSAGING_TOKEN})+'\\n'+JSON.stringify({type:'user',mes" | R76 |
 | `CLAUDE_CODE_OWNER_TYPING_WAKE_AT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_OWNER_TYPING_WAKE_AT:()=>eO" | R76 |
 | `CLAUDE_CODE_PARKED_RUN_BEFORE_CLEAR` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_PARKED_RUN_BEFORE_CLEAR:()=>rN" | R76 |
@@ -157,6 +161,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_POLL_EVENTS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_POLL_EVENTS:()=>xD" | R35 |
 | `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS:()=>Oa" | R33 |
 | `CLAUDE_CODE_PROACTIVE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_PROACTIVE:()=>MD" | R75 |
+| `CLAUDE_CODE_PROCESS_WRAPPER` | env-var | chunk-btpvrvbq.js: "var iN="CLAUDE_CODE_PROCESS_WRAPPER"" | R86 |
 | `CLAUDE_CODE_QUEUED_NOTIFICATIONS_BY_POLL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_QUEUED_NOTIFICATIONS_BY_POLL:()=>lD" | R35 |
 | `CLAUDE_CODE_RELAUNCH_FOLDERS_LEFT_OUT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_RELAUNCH_FOLDERS_LEFT_OUT:()=>IU" | R76 |
 | `CLAUDE_CODE_RELAUNCH_HOME_TRUST` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_RELAUNCH_HOME_TRUST:()=>LU" | R76 |
@@ -205,7 +210,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `ENABLE_SESSION_BACKGROUNDING` | env-var | chunk-gw03y702.js: "ENABLE_SESSION_BACKGROUNDING:()=>TA" | R76 |
 | `PREFIX` | env-var | chunk-nve6b5rm.js: "let n=r.TERMUX_VERSION?r.PREFIX:void 0,s=n?H(n,"tmp"):"/tmp";return H(s,`cc-socks-${e}`" | R40 |
 | `TERMUX_VERSION` | env-var | chunk-he6aan4z.js: "e=r.TERMUX_VERSION&&r.PREFIX?o(r.PREFIX,"tmp"):"/tmp";return o(e,`cc-daemon-${t}`,ot())" | R40 |
-| `TMUX_PANE` | env-var | chunk-gw03y702.js: "TMUX_PANE:()=>bT" | R62 |
+| `TMUX_PANE` | env-var | chunk-gw03y702.js: "TMUX_PANE:()=>bT" | R88 |
 | `Agent` | tool | chunk-g998fret.js: "name:yt,searchHint:"delegate work to a subagent"" | R1 |
 | `CronCreate` | tool | chunk-rz4hgjf2.js: "searchHint:"schedule a recurring or one-shot prompt"" | R73 |
 | `CronDelete` | tool | chunk-5pzn55q5.js: "name:SC,searchHint:"cancel a scheduled cron job"" | R73 |
@@ -230,7 +235,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `TaskStop` | tool | chunk-706v46py.js: "name:pa,searchHint:"kill a running background task"" | R29 |
 | `TaskUpdate` | tool | chunk-706v46py.js: "searchHint:"update a task"" | R37 |
 | `Workflow` | tool | chunk-8d7sd4x9.js: "searchHint:"orchestrate subagents with deterministic JavaScript workflow" | R66 |
-| `Yield` | tool | chunk-4qvr4kvv.js: "name:Ux,registryToolId:"74224a41-954c-5992-a3f0-23e56c1ea4ce",searchHint:"wait for your background work"" | R35 |
+| `Yield` | tool | chunk-4qvr4kvv.js: "name:Ux,registryToolId:"74224a41-954c-5992-a3f0-23e56c1ea4ce",searchHint:"wait for your background work"" | R87 |
 | `Agent.cwd` | tool-input-key | chunk-g998fret.js: "cwd:n().optional().describe('Absolute path to run the agent in." | R1 |
 | `Agent.description` | tool-input-key | chunk-g998fret.js: "u({description:n().describe(V6d),prompt:n().describe(K6d)" | R1 |
 | `Agent.effort` | tool-input-key | chunk-g998fret.js: "effort:B(tl).optional().describe("Reasoning effort for this agent." | R12 |
@@ -305,11 +310,13 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `Workflow.script` | tool-input-key | chunk-8d7sd4x9.js: "Fe=f(()=>Le({script:n().max(qP).refine(iH,Ae).optional().describe("Self-contained workflow script." | R66 |
 | `Workflow.scriptPath` | tool-input-key | chunk-8d7sd4x9.js: "scriptPath:n().refine((e)=>Uk(e)===e" | R66 |
 | `Workflow.title` | tool-input-key | chunk-8d7sd4x9.js: "title:n().optional().describe("Ignored \u2014 set the workflow title" | R66 |
+| `.worktreeinclude` | other | chunk-nxp9v23a.js: "tt(A(e,".worktreeinclude"),"utf-8")" | R81 |
 | `<task-notification>` | other | chunk-ct0ywn12.js: "gets no <task-notification> message for this turn." | R27 |
 | `[exited with code` | other | chunk-kcay3hjs.js: "[exited with code ${N}]" | R27 |
 | `Async agent launched successfully.` | other | chunk-g998fret.js: "Async agent launched successfully. (This tool result is interna" | R3 |
 | `background agents launched` | other | chunk-d6s07s7y.js: "" background agents launched"" | R5 |
 | `Background agents stopped` | other | chunk-d6s07s7y.js: "text:"Background agents stopped"" | R7 |
+| `Background this session?` | other | strings 2.1.358: "Background this session?" | R49 |
 | `backgrounded \xB7` | other | chunk-06334fgv.js: "backgrounded \xB7 ${He.cyan(e)}" | R39 |
 | `Backgrounded agent` | other | chunk-d6s07s7y.js: ""Fetching in background":"Backgrounded agent"" | R4 |
 | `claude-code-guide` | other | chunk-apeq4vjx.js: "YSa="claude-code-guide"" | R10 |
@@ -317,9 +324,11 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `daemon.lock` | other | chunk-12bxz8as.js: "var D="daemon.lock"" | R40 |
 | `deep-research` | other | chunk-5zsab5k8.js: "e="deep-research"" | R79 |
 | `[dynamic workflow]` | other | chunk-g2z69syr.js: "kind:"workflow"" and tests/fixtures/discovery/slash-menu-120x40.json, `menu.entries` | R80 |
+| `didn't finish before the previous session ended` | other | strings 2.1.358: "didn't finish before the previous session ended" | R85 |
 | `Explore` | other | chunk-apeq4vjx.js: "agentType:"Explore"" | R10 |
 | `general-purpose` | other | chunk-apeq4vjx.js: "agentType:"general-purpose"" | R10 |
 | `is already running in the background, so this started a copy` | other | chunk-06334fgv.js: "is already running in the background, so this started a copy" | R47 |
+| `isn't available in agent view. Open a session and run it there` | other | chunk-d49htyb6.js: "isn't available in agent view. Open a session and run it there" | R42 |
 | `kill` | other | chunk-sk23fbq3.js: "new ekt("stop").alias("kill")" | R45 |
 | `Monitor started` | other | chunk-pttehbb1.js: "Monitor started" | R30 |
 | `No session matching '` | other | chunk-06334fgv.js: "No session matching '${e}'. Run 'claude agents'" | R45 |
@@ -331,7 +340,9 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `statusline-setup` | other | chunk-apeq4vjx.js: "agentType:"statusline-setup"" | R10 |
 | `Subagent hand-back` | other | chunk-7pst6nva.js: "Subagent hand-back enforcement failed" | R2 |
 | `The background service isn't running.` | other | chunk-06334fgv.js: "The background service isn't running." | R40 |
+| `The user stopped these background tasks before the restart:` | other | strings 2.1.358: "The user stopped these background tasks before the restart:" | R85 |
 | `tmux session: ` | other | chunk-95501bc6.js: "tmux session:" | R53 |
+| `Too short. Describe the task` | other | chunk-d49htyb6.js: "S.setHint("Too short. Describe the task")" | R42 |
 | `Waiting for session to redraw` | other | chunk-1wrt1neb.js: "Waiting for session to redraw" | R4 |
 | `Waking session` | other | chunk-06334fgv.js: "Waking session ${i}" | R44 |
 
@@ -351,6 +362,8 @@ Searched, on 2026-12-18 in the `modules/` folder of the reference build 2.1.337,
 - `message-subtype`: 87 items. None is F12's: the task records are F01's (f01/R32).
 - `control-subtype`: 111 and 177. None is F12's; they belong to F11.
 - `other`: the launch, service and command strings of background Sessions, the built-in agent type names, the background agent rows and the output file's end line, read in the chunks named in their rows.
+
+Up to 2.1.358, on 2027-01-01 (product-parity/D50): the changelog entries of the family were read, and its names were searched in the strings of the two executables. That added the variables `CLAUDE_AGENTS_SELECT_STILL_RUNNING` (R76) and `CLAUDE_CODE_MCP_TASK_ROUND_BACKGROUND_MS` (R36), which no text explains, and the texts of R85. The same reading found items of 2.1.337 that no row held: `.worktreeinclude`, `defaultToAgentsView`, `leftArrowOpensAgents`, `CLAUDE_CODE_PROCESS_WRAPPER` and two texts of the agent view's composer. The two keys of the agent view are kept in the user's state file and are no members of the settings schema, so the search for `setting-key` does not print them. Every name of this list was found in the strings of 2.1.358 or is joined at run time there, as `[dynamic workflow]` is; those count as unchanged.
 
 Not reached:
 

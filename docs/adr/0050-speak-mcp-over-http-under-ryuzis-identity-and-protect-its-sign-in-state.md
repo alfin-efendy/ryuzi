@@ -5,7 +5,7 @@
 - Decided by: under owner delegation, as an owner ruling
 - Kind: deliberate difference, given per part below. It applies the rule of [ADR 0037](0037-keep-protocol-keys-and-substitute-product-values.md) and the environment names of [ADR 0004](0004-own-profile-and-environment-namespace.md) and [ADR 0046](0046-keep-the-comparators-extension-vocabulary-under-ryuzis-names.md) to MCP over HTTP, and [ADR 0002](0002-user-bound-credentials.md)'s protected storage to MCP sign-in state.
 - Deviates from reference: yes: the User-Agent value, the helper's variable names, where and how the sign-in state is kept, and the registered client name
-- Spec: f11/R7; f11/R10; f11/R22; product-parity/D8
+- Spec: f08/R5; f11/R7; f11/R10; f11/R22; product-parity/D8
 - Amends: none
 - Amended by: none
 - Superseded by: none
@@ -38,6 +38,8 @@ The wave 9 fixtures of the peer-protocol characterization under [`tests/fixtures
 
 Rationale: a User-Agent or client name that names the comparator would present Ryuzi as another client to a server (ADR 0017), while servers that read the measured shapes keep working with Ryuzi's values in them. Helper scripts written for the comparator read the server's name and URL, and the `RYUZI_` names keep them working after the rename that ADR 0004 already applies to hooks and servers. A sign-in token is a credential for a peer, and the design keeps peer credentials isolated and never in plaintext, so the comparator's plaintext file is not followed. For a proxy's 403 and the rest of the registration body, no accepted principle supports a difference.
 
+**Amended 2027-01-01 — the value of `AI_AGENT` (the owner; spec f08-actions-and-tools R5).** Kind: parity with identity substitution (ADR 0003, ADR 0037). Ryuzi sets `AI_AGENT` where the comparator does, with its own name in the value: `ryuzi_<version>_harness`, with `-` for each `.` of the version, for every program that it starts, and `ryuzi_<version>_agent` for a command that the Model runs through Bash or PowerShell. As in the comparator, a value that another product set before Ryuzi started stays for the first kind, and the second kind always gets Ryuzi's. The name is outside ADR 0004's prefixes and names no product, so it keeps its name. Ryuzi reads it only to decide whether to replace it. This settles the `AI_AGENT` half of part 2 and of D59. `MCP_OAUTH_CALLBACK_PORT` stays undecided.
+
 ## Options not chosen
 
 None recorded.
@@ -51,4 +53,4 @@ None recorded.
 
 ## Evidence
 
-None recorded.
+None recorded for the decision. The amendment of 2027-01-01: the comparator's code `chunk-fjhhx5g5.js` (`xpl`, `RCs`) and `chunk-wq7wszhr.js` (`x5e`), the value `claude-code_2-1-337_harness` in `mcp-http-headers-and-helper-print.json`, and the owner's answer.

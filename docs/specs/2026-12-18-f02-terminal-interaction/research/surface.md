@@ -144,6 +144,8 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `pane:shrink` | keybinding-action | chunk-z0vtgbmd.js: ""ctrl+x right":"pane:shrink"" | R57 |
 | `pane:top` | keybinding-action | chunk-z0vtgbmd.js: "home:"pane:top"" | R57 |
 | `permission:toggleDebug` | keybinding-action | chunk-z0vtgbmd.js: ""permission:toggleDebug"" | R57 |
+| `permissionPrompt:allowBlockedOnce` | keybinding-action | strings 2.1.358: "permissionPrompt:allowBlockedOnce" | R57 |
+| `permissionPrompt:denyBlocked` | keybinding-action | changelog 2.1.353: "Added `ctrl+x d` to deny a blocked site or command" | R57 |
 | `permissionPrompt:reportUnwanted` | keybinding-action | chunk-z0vtgbmd.js: ""ctrl+x ctrl+r":"permissionPrompt:reportUnwanted"" | R57 |
 | `plugin:cycleMarketplace` | keybinding-action | chunk-z0vtgbmd.js: ""ctrl+s":"plugin:cycleMarketplace"" | R57 |
 | `plugin:favorite` | keybinding-action | chunk-z0vtgbmd.js: "f:"plugin:favorite"" | R57 |
@@ -177,6 +179,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `selection:extendLineStart` | keybinding-action | chunk-z0vtgbmd.js: ""shift+home":"selection:extendLineStart"" | R22 |
 | `selection:extendRight` | keybinding-action | chunk-z0vtgbmd.js: ""shift+right":"selection:extendRight"" | R22 |
 | `selection:extendUp` | keybinding-action | chunk-z0vtgbmd.js: ""shift+up":"selection:extendUp"" | R22 |
+| `selection:openLink` | keybinding-action | strings 2.1.358: "selection:openLink" | R22 |
 | `settings:fixUsage` | keybinding-action | chunk-z0vtgbmd.js: "f:"settings:fixUsage"" | R57 |
 | `settings:periodDay` | keybinding-action | chunk-z0vtgbmd.js: "d:"settings:periodDay"" | R57 |
 | `settings:periodWeek` | keybinding-action | chunk-z0vtgbmd.js: "w:"settings:periodWeek"" | R57 |
@@ -225,10 +228,12 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `maxProseWidth` | setting-key | chunk-w5hzhzjk.js: "maxProseWidth:()=>T().int().min(40).optional().catch(void 0).describe("Maximum width, in terminal columns, of the prose in Claude's responses (paragraphs, headings, lists," | R13 |
 | `preferredNotifChannel` | setting-key | chunk-w5hzhzjk.js: "preferredNotifChannel:()=>B($Ue).optional().catch(void 0).describe("Preferred OS notification channel"" | R35 |
 | `prefersReducedMotion` | setting-key | chunk-w5hzhzjk.js: "prefersReducedMotion:()=>M().optional().describe("Reduce or disable animations for accessibility (spinner shimmer, flash effects, etc.)"" | R25 |
+| `prStatusFooterEnabled` | setting-key | chunk-7efwbsvy.js: "return _e().prStatusFooterEnabled??!0" | R30 |
 | `prUrlTemplate` | setting-key | chunk-w5hzhzjk.js: ",prUrlTemplate:()=>n().optional().describe('URL template for PR links in the footer link badges and inline me" | R30 |
 | `quietHours` | setting-key | chunk-w5hzhzjk.js: "quietHours:()=>u({enabled:M().optional().describe("Show a one-time nudge when you start or keep using the CLI inside your quiet-hours" | R38 |
 | `respondToBashCommands` | setting-key | chunk-w5hzhzjk.js: ",respondToBashCommands:()=>M().optional().describe("Whether Claude responds after an input-box ! bash command " | R67 |
 | `showMessageTimestamps` | setting-key | chunk-w5hzhzjk.js: "showMessageTimestamps:()=>M().optional().describe("Stamp each message with its arrival time"" | R23 |
+| `showNotificationPreviews` | setting-key | strings 2.1.358: "showNotificationPreviews" | R35 |
 | `spellcheck` | setting-key | chunk-w5hzhzjk.js: "spellcheck:()=>u({enabled:M().optional().catch(void 0).describe("Turn on spell checking of the prompt input (default: false)"" | R53 |
 | `spinnerTipsEnabled` | setting-key | chunk-w5hzhzjk.js: "spinnerTipsEnabled:()=>M().optional().describe("Whether to show tips in the spinner"" | R24 |
 | `spinnerTipsOverride` | setting-key | chunk-w5hzhzjk.js: "spinnerTipsOverride:()=>u({excludeDefault:M().optional().catch(void 0),tips:kyl().optional(),tipsFile:n().optional().catch(void 0).describe("Absolute or ~/ local path to a JSON file holding an array of" | R24 |
@@ -262,6 +267,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT:()=>bE" | R6 |
 | `CLAUDE_CODE_ALTGR_AS_TEXT` | env-var | chunk-ajg1nr7c.js: "let t=e.CLAUDE_CODE_ALTGR_AS_TEXT" | R56 |
 | `CLAUDE_CODE_DEBUG_REPAINTS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DEBUG_REPAINTS:()=>B_" | R66 |
+| `CLAUDE_CODE_DIM_BEHIND_DIALOGS` | env-var | changelog 2.1.353: "set `CLAUDE_CODE_DIM_BEHIND_DIALOGS=0` to turn this off" | R88 |
 | `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN:()=>vr" | R6 |
 | `CLAUDE_CODE_DISABLE_AWAITING_USER_IDLE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_AWAITING_USER_IDLE:()=>Zr" | R72 |
 | `CLAUDE_CODE_DISABLE_EARLY_KEY_GUARD` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_EARLY_KEY_GUARD:()=>Ke" | R72 |
@@ -289,10 +295,11 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_FRAME_TIMING_SAMPLE_EVERY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_FRAME_TIMING_SAMPLE_EVERY:()=>f_" | R66 |
 | `CLAUDE_CODE_HIDE_CWD` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_HIDE_CWD:()=>qC" | R10 |
 | `CLAUDE_CODE_HIDE_SETTINGS_HINT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_HIDE_SETTINGS_HINT:()=>up" | R30 |
+| `CLAUDE_CODE_HORIZONTAL_SCROLL` | env-var | changelog 2.1.354: "set `CLAUDE_CODE_HORIZONTAL_SCROLL=0` to wrap them instead" | R90 |
 | `CLAUDE_CODE_HOVER_REST` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_HOVER_REST:()=>vs" | R72 |
+| `CLAUDE_CODE_IMAGE_THUMBNAILS` | env-var | changelog 2.1.353: "set `CLAUDE_CODE_IMAGE_THUMBNAILS=0` to turn them off" | R92 |
 | `CLAUDE_CODE_KB_COHESION_FIXES` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_KB_COHESION_FIXES:()=>Nn" | R72 |
 | `CLAUDE_CODE_NATIVE_CURSOR` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_NATIVE_CURSOR:()=>LD" | R40 |
-| `CLAUDE_CODE_NEW_INIT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_NEW_INIT:()=>cD" | R72 |
 | `CLAUDE_CODE_NEW_RENDERER` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_NEW_RENDERER:()=>TD" | R6 |
 | `CLAUDE_CODE_NO_FLICKER` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_NO_FLICKER:()=>RD" | R6 |
 | `CLAUDE_CODE_PLAIN_DELTA_DIRECT_WRITE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_PLAIN_DELTA_DIRECT_WRITE:()=>Gx" | R72 |
@@ -353,7 +360,9 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `\u23BF` | other | chunk-d6s07s7y.js: "children:"  \u23BF  "" | R15 |
 | `Choose the text style that looks best with your terminal` | other | chunk-k4y2synw.js: "Choose the text style that looks best with your terminal" | R1 |
 | `ctrl+y to paste deleted text` | other | chunk-vd2jpngb.js: "ctrl+y to paste deleted text" | R41 |
+| `enter to confirm` | other | changelog 2.1.341: "to lower case, such as `enter to confirm`" | R87 |
 | `keybindings.json` | other | chunk-e0p5w7mr.js: "$docs:"https://code.claude.com/docs/en/keybindings"" | R58 |
+| `picking the thought back up` | other | chunk-d6s07s7y.js: "picking the thought back up" | R24 |
 | `Press Ctrl-C again to exit` | other | chunk-95xxf733.js: "Press ${u} again to exit" | R59 |
 | `Press up to edit queued messages, Enter to send them now` | other | chunk-7efwbsvy.js: "Press up to edit queued messages, Enter to send them now" | R55 |
 | `Removed 1 invisible character` | other | chunk-sgwgm3b0.js: "Removed 1 invisible character" | R78 |
@@ -361,6 +370,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `shell command` | other | chunk-d6s07s7y.js: "shell command" | R79 |
 | `Showing detailed transcript` | other | chunk-7efwbsvy.js: "Showing detailed transcript" | R17 |
 | `We.pointer` | other | chunk-7efwbsvy.js: "We.pointer" | R75 |
+| `stash-hint` | other | chunk-7efwbsvy.js: "key:"stash-hint",kind:"hint"" | R41 |
 | `userMessageBackground` | other | chunk-95501bc6.js: "userMessageBackground" | R76 |
 | `effort indicator` | other | chunk-7efwbsvy.js: "/effort" | R77 |
 
@@ -379,7 +389,9 @@ Searched on 2026-12-18, with the commands of the root spec's extraction method, 
 - `tool`: 52 files and 93 definitions. None is F02's; AskUserQuestion and Bash are F08's (spec, Ownership in this family). `tool-input-key` was not read, because F02 owns no tool.
 - `message-subtype`: 83 and 5. None is F02's; F01 owns them all (f01 D1).
 - `control-subtype`: 111 and 177. None is F02's; they belong to F11.
-- `other`: the first-run, image chip, paste, deletion hint, invisible character notice, exit-hint, queued-message, footer, transcript, question-dialog and chord-timeout strings, the result-row mark, grouped Bash count, the shell-mode prefix, the keybindings file, the terminal glyph table, command backgrounds and the effort indicator, read in the chunks named in their rows.
+- `other`: the first-run, image chip, paste, deletion hint, stash tip, spinner words, invisible character notice, exit-hint, queued-message, footer, transcript, question-dialog and chord-timeout strings, the result-row mark, grouped Bash count, the shell-mode prefix, the keybindings file, the terminal glyph table, command backgrounds and the effort indicator, read in the chunks named in their rows.
+
+Read for 2.1.358 (product-parity/D50): the changelog entries after 2.1.337 that the ownership rules give to F02, and the names they hold, searched in the strings of its executable. They add three keybinding actions, `showNotificationPreviews`, three variables and the lower-case hints. `prStatusFooterEnabled` is a key of the state file, which the searches of the settings schema do not print. `Review your answers` has no hit in those strings; f02-terminal-interaction/154 records the page on 2.1.358. `CLAUDE_CODE_NEW_INIT` left R72, because it starts the guided `/init` of f07/R53 and stands in F07's list.
 
 Not reached:
 

@@ -23,7 +23,7 @@ The editor integration (R8 to R12), the desktop handoff and the desktop host's v
 
 ## Why
 
-R4 and R15 are deferred to the further platforms phase, and R8 to R14 to the server and web-app phase. Spec: f13-host-handoff R4, R8, R9, R10, R11, R12, R13, R14, R15, R16, R17.
+R4 and R15 are deferred to the further platforms phase, and R8 to R14, R16 and R17 to the server and web-app phase. Spec: f13-host-handoff R4, R8, R9, R10, R11, R12, R13, R14, R15, R16, R17.
 
 ## Interfaces
 

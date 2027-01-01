@@ -2,7 +2,7 @@
 id: f03-command-and-mention-discovery/13
 type: story
 title: "The fileSuggestion setting replaces the built-in file index"
-status: draft
+status: ready-for-agent
 blocked_by: [10]
 covers: [R27]
 areas: [discovery/file-suggestion]
@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-The `fileSuggestion` setting replaces the built-in file index with a command's output for @ suggestions, and is skipped with the recorded debug line in a folder nobody trusted. Demo path: set the key to a script that prints two paths, type `@` and see both.
+The `fileSuggestion` setting replaces the built-in file index with a command's output for @ suggestions. A project's command does not run in a folder nobody trusted. Demo path: set the key to a script that prints two paths, type `@` and see both.
 
 ## Why
 
@@ -37,13 +37,13 @@ Produces (exact, because no other ticket builds on it):
 
 - [ ] AC1 The reference's behaviour for a `fileSuggestion` command is recorded in new fixtures under `tests/fixtures/discovery/`, for each case: a command that prints paths, a command that prints nothing, a command that exits non-zero, a command that runs past 5 seconds, `disableAllHooks: true`, and the query as the command receives it. The reference starts a shell for the command, which the probe harness cannot do inside its sandbox, so the cases are marked `To be run outside the sandbox` and run by whoever owns the harness. Verify: manual: the fixtures exist, each records its `conditions` as the existing discovery fixtures do, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given `fileSuggestion` set to `{"type": "command", "command": "<script>"}` and a command that prints paths, when `@` lists suggestions in a trusted folder, then the rows equal the recording. Verify: a test at the terminal seam compares the fixture.
-- [ ] AC3 Given a folder nobody trusted, then the command is not run and the debug line equals the recording. This criterion waits for open question 1. Verify: a test at the terminal seam compares the fixture.
+- [ ] AC3 Given a `fileSuggestion` command in a project's settings and a folder nobody trusted, then the command does not run, neither for a prompt in print mode nor for the control request `file_suggestions` once f11-peer-and-control-protocols/65 has built it (ADR 0006, ADR 0052). Verify: a test at the executable seam whose command writes a file, and the file does not exist after the run.
 - [ ] AC4 Given a command that fails, prints nothing or runs past 5 seconds, and given `disableAllHooks: true`, then the list behaves as recorded. Verify: a test at the terminal seam compares the fixtures.
-- [ ] AC5 The ledger row of R27 has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC5 The ledger row of R27 has the state `partial` with the new tests as proof, and its one gap is the debug line for a run with the trust flag, which is deferred with f09-settings-and-policy/R40 (server and web-app phase). Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
-The terminal at AS2 of the root spec: keys and paste into a pseudo console on conhost (ADR 0001), observed through the terminal cells, the cursor and the profile's files, with the mock Provider recording that no request is sent.
+The terminal at AS2 of the root spec: keys and paste into a pseudo console on conhost (ADR 0001), observed through the terminal cells, the cursor and the profile's files, with the mock Provider recording that no request is sent. AC3 is observed at AS1, the executable with pipes and a fresh profile.
 
 ## Edge cases to pin
 
@@ -56,7 +56,7 @@ The reference's source settles these, and the recording of AC1 confirms them. Wh
 
 Owns: discovery/file-suggestion.
 Touches shared: the settings reader (one key, `fileSuggestion`).
-Out of scope: the settings sources and trust (F09), the built-in index (10).
+Out of scope: the settings sources and trust (F09), the built-in index (10), the control request `file_suggestions` itself (f11-peer-and-control-protocols/65), and the debug line `Skipping the fileSuggestion command: nobody vouched for this folder. Using the built-in file index.`. The reference writes that line only in a non-interactive run with its trust flag set (`--ignore-persisted-trust` or its variable). Ryuzi has that flag only from the server and web-app phase (f09-settings-and-policy/R40), and the line comes with it.
 
 ## Hints (may be stale)
 
@@ -64,4 +64,4 @@ The reference declares the key in `chunk-w5hzhzjk.js`. The skip line is in `chun
 
 ## Open questions
 
-- Q1 What does R27's "skipped with the recorded debug line in a folder nobody trusted" mean for Ryuzi? In the reference, the line `Skipping the fileSuggestion command: nobody vouched for this folder. Using the built-in file index.` is written only when the run is non-interactive, its trust flag `CLAUDE_CODE_IGNORE_PERSISTED_TRUST` is set, and the hosted feature gate `tengu_precious_candle` is on. An interactive session has answered the trust dialog before the first `@`. The probe harness trusts the folder and has no hosted gate. So AC1 and AC3 cannot record the line, and no @ list exists in a non-interactive run. Recommended answer: reword R27's second clause in the spec, and then AC3 and the first clause of the outcome.
+None.

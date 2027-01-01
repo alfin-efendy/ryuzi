@@ -53,7 +53,7 @@ AS1 and AS2 of the root spec: print runs with pipes and a fresh profile, and the
 ## Scope
 
 Owns: permissions/hint.
-Touches shared: the reader of `RYUZI_HIDE_SETTINGS_HINT`, which f02-terminal-interaction/32 also needs for the footer. The ticket that lands second reuses the reader of the first. The reference also turns the hint off for hosted entrypoints, which Ryuzi does not have.
+Touches shared: the reader of `RYUZI_HIDE_SETTINGS_HINT`, which f02-terminal-interaction/32 (done) brought for the footer and this ticket reuses. The reference also turns the hint off for hosted entrypoints, which Ryuzi does not have.
 Out of scope: the prompts themselves (F08).
 
 ## Hints (may be stale)

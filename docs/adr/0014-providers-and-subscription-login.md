@@ -7,7 +7,7 @@
 - Deviates from reference: yes: Ryuzi offers Anthropic, OpenAI and OpenCode Free natively, with a warning for Claude subscription login
 - Spec: f04/R1; f04/R2; f04/R3; f04/R45; f04/R47; f11/R52; product-parity/D39
 - Amends: none
-- Amended by: 0017; 0035; 0084
+- Amended by: 0017; 0035; 0084; 0104
 - Superseded by: none
 
 ## Context

@@ -34,7 +34,7 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's behaviour for RefreshMcpTools is recorded as fixtures beside the existing ones, by the measuring rules of `AGENTS.md`. The recording sets `CLAUDE_CODE_ENABLE_REFRESH_MCP_TOOLS`. The cases are (a) the variable off and on, with the tools offered and `init.tools`; (b) one server refreshed, with and without `server`, after the peer's tools changed without a `notifications/tools/list_changed`, with the report and the next request's tools; (c) a server that is not connected, a refresh that fails, a `server` that does not exist, and a run with no server. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's behaviour for RefreshMcpTools is recorded as fixtures beside the existing ones, by the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder. The recording sets `CLAUDE_CODE_ENABLE_REFRESH_MCP_TOOLS`. The cases are (a) the variable off and on, with the tools offered and `init.tools`; (b) one server refreshed, with and without `server`, after the peer's tools changed without a `notifications/tools/list_changed`, with the report and the next request's tools; (c) a server that is not connected, a refresh that fails, a `server` that does not exist, and a run with no server. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given `RYUZI_ENABLE_REFRESH_MCP_TOOLS` is unset, or only `CLAUDE_CODE_ENABLE_REFRESH_MCP_TOOLS` is set, then the tool is not offered, as recorded in (a). Verify: a test at AS5 compares the fixture.
 - [ ] AC3 Given the variable is set and a peer whose tools changed, then the tool lists again for the named server or for all, its report has the keys and values of recording (b) (`server`, `status`, `toolCount`, `added`, `removed`, `error`), and the added tools reach the Model as recorded. Verify: a test at AS5 compares the fixture.
 - [ ] AC4 Given the cases of (c), then the result is the recorded text or report. Verify: a test at AS5 compares the fixture.
@@ -42,13 +42,13 @@ Produces:
 
 ## Test seam
 
-AS5 of the root spec: a controlled peer, observed through the requests it receives and the records Ryuzi writes. The tool's description is Ryuzi's own wording (ADR 0025): its name `RefreshMcpTools`, its input key `server` (optional, a string) and the keys and values of its report are compared, and the short result texts are compared verbatim. `tools/mcp-peer` in HTTP mode changes its tools after a chosen call (`--list-changed-at` with `--tools-after-change`) and does not declare `listChanged` unless `--declare-list-changed` is given, which fits this ticket.
+AS5 of the root spec: a controlled peer, observed through the requests it receives and the records Ryuzi writes. The tool's description is Ryuzi's own wording (ADR 0025): its name `RefreshMcpTools`, its input key `server` (optional, a string) and the keys and values of its report are compared, and the short result texts are compared verbatim. `tools/mcp-peer` in HTTP mode changes its tools after a chosen call (`--list-changed-at` with `--tools-after-change`) and sends `notifications/tools/list_changed`, which the reference follows also from a server that did not declare it (2.1.346, ticket 49). With `--no-get-stream` no stream is open, so the notification reaches nobody, which fits this ticket.
 
 ## Scope
 
 Owns: mcp/refresh-tool.
 Touches shared: none.
-Out of scope: `notifications/tools/list_changed` (delivered, R13).
+Out of scope: `notifications/tools/list_changed` (49, R13).
 
 ## Hints (may be stale)
 

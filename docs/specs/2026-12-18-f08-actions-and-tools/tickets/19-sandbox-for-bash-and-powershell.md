@@ -2,9 +2,9 @@
 id: f08-actions-and-tools/19
 type: story
 title: "Bash and PowerShell commands run sandboxed"
-status: draft
+status: cancelled
 blocked_by: [11]
-covers: [R46]
+covers: []
 areas: [sandbox/run]
 size: M
 risk: medium
@@ -18,6 +18,8 @@ pr: ""
 # 19: Bash and PowerShell commands run sandboxed
 
 ## Outcome
+
+Cancelled on 2027-01-01: the real sandbox waits until after the first release (product-parity/D52, D20 of `../spec.md`). Ticket 25 holds its requirement, which is R61 now, and tickets 38, 41, 42 and 43 build what Ryuzi says and does without one. The number 19 stays with this file. The rest of this file is the text before the cancellation, for the spec that takes the sandbox up again, except for the open questions.
 
 With the `sandbox` settings, Bash and PowerShell commands run sandboxed, `dangerouslyDisableSandbox` asks to run one outside, and the sandbox variables apply. Demo path: run a command that writes outside the allowed paths with the sandbox on and compare the result and the prompt with the recordings.
 
@@ -44,14 +46,25 @@ Produces (exact, because 20 builds on it):
 
 AS1 and AS2 of the root spec: print runs against the mock Provider, observed through the result texts, the request bodies and the files left on disk, and the shell in a pseudo-console at 120x40 with keys in and the cell grid out.
 
+## Edge cases to pin
+
+These cases hold whatever the answers to the open questions are. AC1 records the ones that the harness can show.
+
+- The keys of the `sandbox` object that the surface list names, one by one, among them `network`, `filesystem`, `credentials`, `excludedCommands`, `ignoreViolations` and `windows.backend`. Most of them act on macOS and Linux only, and the recording says which act on Windows.
+- The variables of R46, such as `CLAUDE_CODE_SANDBOXED` and `IS_SANDBOX`, which tell a command or the start that a sandbox is there. The strings of 2.1.358 no longer hold `SANDBOX_OFFICE_PDF_DIR` and `SANDBOX_OFFICE_PDF_SEND`; a run confirms it.
+- 2.1.345: the sandbox is looked for as `@anthropic-ai/sandbox-runtime` on the `PATH`.
+- 2.1.345: an invalid value in a managed `sandbox` object is no longer ignored, and can restrict commands or stop the start. This needs the managed source of f09-settings-and-policy/26.
+- 2.1.345: with the managed key `sandbox.allowManagedExcludedCommandsOnly`, only an administrator can exclude commands from the sandbox.
+- 2.1.339: behind a company proxy and with the sandbox on, an HTTP hook goes the sandbox's way, and its host has to stand in `sandbox.network.allowedDomains`.
+- 2.1.349: a sandboxed Monitor command follows Bash's permission rules and no longer asks every time when `sandbox.autoAllowBashIfSandboxed` is on.
+- 2.1.341 adds `sandbox.credentials.preset`, 2.1.346 `sandbox.allowNewRepositories` and 2.1.352 `sandbox.network.allowLocalPorts`. The last two are for macOS.
+
 ## Scope
 
 Owns: sandbox/run.
 Touches shared: the Bash and PowerShell tools.
-Out of scope: `/sandbox` and the `sandbox` subcommands (20), and `edit-sandbox-settings` (25).
+Out of scope: the start that refuses without a sandbox (38), the prompt about a blocked site or path (39), `/sandbox` and the `sandbox` subcommands (20), and `edit-sandbox-settings` (25).
 
 ## Open questions
 
-1. Which mechanism enforces the sandbox on Windows? The reference delegates to its vendor runtime (a sandbox user plus an egress filter), which Ryuzi cannot ship as is. An own mechanism is a deliberate difference and needs an ADR before this ticket is built.
-2. What turns the sandbox on? The reference gates the Windows sandbox with a vendor flag or `CLAUDE_CODE_NANKEEN_KESTREL`. Whether Ryuzi turns it on by the `sandbox` settings alone, or by a `RYUZI_` variable (ADR 0004), is a spec decision.
-3. How is the reference's sandbox recorded? Its Windows install self-elevates, creates a local user and network filters, and the harness may change nothing outside the probe folder. The owner decides whether the install is made on a machine he accepts changing, or whether AC2 to AC4 are cut down to what the harness can record.
+None. The owner decided on 2027-01-01 that real confinement waits until after the first release. What was asked here (the mechanism on Windows, what turns it on, and the computer of the recording) is in the list of ticket 25 for the spec that takes it up.

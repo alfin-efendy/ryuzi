@@ -2,9 +2,9 @@
 id: f15-distribution-and-support/07
 type: story
 title: "A harness that drives Windows Terminal"
-status: draft
+status: cancelled
 blocked_by: []
-covers: [R23]
+covers: []
 areas: [certification/wt-harness]
 size: M
 risk: high
@@ -19,11 +19,13 @@ pr: ""
 
 ## Outcome
 
+Cancelled on 2027-01-01: no program drives the window of Windows Terminal, because a visible window takes the focus of the desktop. The console host that Windows Terminal brings, which ticket 10 gives to the capture tool, is the proof for R23, and a person goes through the checklist of ticket 15 (D14 of `../spec.md`, product-parity/D51). The number 07 stays with this file. The rest of this file is the text before the cancellation.
+
 A harness runs a scenario of `tools/conpty-capture` in Windows Terminal itself, sends the scenario's keys and writes the visible rows after each step. Ticket 08 runs the AS2 cases with it. Demo path: the harness's test on a trivial program.
 
 ## Why
 
-R23 is `unmeasured` and this is its first half: every AS2 comparison runs on conhost until this certification, because the harness cannot launch the console host that Windows Terminal bundles (access denied; ADR 0001, product-parity/D12, product-parity/D33, `tools/conpty-capture/README.md`). Spec: f15-distribution-and-support R23.
+R23 is `unmeasured` and this is its first half: every AS2 comparison runs on conhost until this certification, because the harness could not launch the console host that Windows Terminal bundles (ADR 0001, product-parity/D12, product-parity/D33, `tools/conpty-capture/README.md`). Ticket 10 gives `tools/conpty-capture` that console host without a window. It is not Windows Terminal itself, which draws the cells and takes the keys, so this ticket stays. Spec: f15-distribution-and-support R23.
 
 ## Interfaces
 
@@ -59,8 +61,8 @@ Out of scope: running the cases and starting the reference build (ticket 08), fu
 
 ## Hints (may be stale)
 
-The reference evidence is `chunk-8ztk2q1k.js`. The measuring rules of `AGENTS.md` apply. Every run uses the quiet-run setup (`quiet-run.ps1` with the window guard, few runs at once), because a visible window that takes the focus can send keys to the owner's own programs.
+The reference evidence is `chunk-8ztk2q1k.js`. The measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder apply. Every run uses the quiet-run setup (`quiet-run.ps1` with the window guard, few runs at once), because a visible window that takes the focus can send keys to the owner's own programs.
 
 ## Open questions
 
-- A Windows Terminal window is a visible window, and the owner's rule is that test runs open no windows and do not take the desktop's focus. The ticket waits for how a run may show one window, and for how the keys reach it without the focus.
+None. The ticket is cancelled, and the question how a run may show a window is answered: no program drives the window (product-parity/D51).

@@ -7,7 +7,7 @@
 - Deviates from reference: yes: `sonnet` and `opus` name the 5.6 Models, where the pinned reference sends the 5.5 ones; Opus 5.6 and Sonnet 5.6 are known Models, where it treats their IDs as unrecognized
 - Spec: f12-background-and-delegated-work/R12
 - Amends: 0001
-- Amended by: none
+- Amended by: 0105
 - Superseded by: none
 
 ## Context

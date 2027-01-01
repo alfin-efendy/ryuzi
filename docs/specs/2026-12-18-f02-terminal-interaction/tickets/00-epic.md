@@ -3,10 +3,10 @@ id: f02-terminal-interaction/00
 type: epic
 title: "Cut the open work of F02 terminal interaction into tickets"
 status: approved
-approved: "2026-12-30 by alfin-efendy (delegated to the orchestrator)"
-approved_digest: "sha256:6125b5e13b0e1c1ab7c1faaa83ac05bb0a35b79bf309dcb0cc3526f398eca8b9"
+approved: "2027-01-01 by alfin-efendy"
+approved_digest: "sha256:b6d9a88187c8982694fd2a1cc4eadf86e723157cbe95d836489617b34a51fe42"
 spec: docs/specs/2026-12-18-f02-terminal-interaction/spec.md
-spec_digest: "sha256:229836340ad5d72d8b96c7e5be6a33cae534a956e2423e56aeea6d6e85c7e702"
+spec_digest: "sha256:35b72c4292852b22caf3b1601f6c91b07c50656b8e03d163eb90722fd01529e3"
 method: flow
 tracker: local
 tracker_container: ""
@@ -103,6 +103,53 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 1 | 134 The screen-reader mode reads tables and Agent calls as the reference does | story | none | M | medium | review |
 | 1 | 137 MCP and web fetch sends stop at a timeout | task | none | S | medium | review |
 | 1 | 138 Tests in five terminal targets wait for their frame | task | none | M | low | review |
+| 1 | 140 Bold and italic text in a reply is drawn bold and italic | story | none | S | low | review |
+| 1 | 141 Every theme draws the greys, code and diffs of 2.1.358 | story | none | M | low | review |
+| 1 | 142 A table inside a list is a table, and a link ends before wide text | story | none | M | low | review |
+| 1 | 143 The classic renderer prints every line of a reply once | story | none | S | medium | review |
+| 1 | 144 A pasted picture reaches the OpenAI-shaped Providers | story | none | M | medium | review |
+| 1 | 145 A recalled prompt and a resumed Session keep their pictures | story | none | M | low | review |
+| 1 | 146 Undo, the stash and Up keep every draft | story | none | M | low | review |
+| 1 | 147 A copy holds the selected text, once and in order | story | none | M | medium | review |
+| 1 | 148 Shift+Left and a Shift-click select text without a drag | story | none | M | low | review |
+| 1 | 149 The lists of /permissions, /memory, /hooks and /mcp take a click | story | none | M | medium | review |
+| 1 | 150 The lists of /plugin, /skills, /rewind, /resume and /export take a click | story | none | M | medium | review |
+| 1 | 151 Ctrl+C or Ctrl+D pressed twice leaves every prompt and form | story | none | S | medium | review |
+| 1 | 152 A new menu takes keys and clicks as soon as the reference's does | story | none | M | high | review |
+| 1 | 153 Every dialog names its keys in lower case | story | none | M | low | review |
+| 1 | 154 The screen-reader mode answers every list by number | story | none | M | medium | review |
+| 1 | 155 The screen-reader mode says what a heading, a quote, a link and a suggestion list are | story | none | M | low | review |
+| 1 | 156 The screen-reader mode takes a note at a permission prompt and edits its text fields | story | none | M | medium | review |
+| 1 | 157 An open dialog dims the transcript, and a link shows its address under the pointer | story | none | M | low | review |
+| 1 | 158 A wide table or code block scrolls sideways | story | none | M | medium | review |
+| 1 | 159 Invisible characters show as U+ codes unless turned off | story | none | S | low | review |
+| 1 | 160 A desktop notification names the Session and the start of the reply | story | none | S | low | review |
+| 1 | 161 Shift+Up and Shift+Down raise and lower the effort | story | none | S | low | review |
+| 1 | 162 The task list stands under the spinner, and Ctrl+T hides it | story | none | M | low | review |
+| 1 | 163 Thumbnails, the hand pointer and the system's reduce motion on macOS and Linux | story | none | M | low | review |
+| 1 | 164 Meta+T turns thinking over and Meta+O turns fast mode over | story | none | S | low | review |
+| 1 | 165 The keybindings file reaches the agents view and the footer, and its faults are logged | story | none | M | low | review |
+| 1 | 166 The answer field of a question takes lines and editing keys | story | none | S | low | review |
+| 1 | 167 The focus view shows one summary for a whole Turn | story | none | S | low | review |
+| 1 | 168 Refused calls join their group, and agents of one reply are one tree | story | none | M | low | review |
+| 1 | 169 A diff marks a file without a last line end and wraps its long lines | story | none | S | low | review |
+| 1 | 170 The status line's input names the worktree and the agent | story | none | S | low | review |
+| 1 | 171 The footer shows the pull request of the branch | story | none | M | medium | review |
+| 1 | 172 The diff sidebar keeps its width and its base for the next launch | story | none | S | low | review |
+| 1 | 173 A small window hides no choice, name or letter | story | none | M | medium | review |
+| 1 | 174 A split mouse report types nothing, Vim parts two scripts, and Ctrl+B works at once | story | none | S | low | review |
+| 1 | 175 Six small differences of the screen are gone | story | none | S | low | review |
+| 1 | 176 Every tool's rows are compared in the verbose, detailed and wrapped views | story | none | M | low | review |
+| 1 | 177 The stamp of a reply is right in a zone with summer time and after a resume | story | none | S | low | review |
+| 1 | 178 The spinner takes its tips from every place and names the effort | story | none | M | low | review |
+| 1 | 179 Deleted text comes back, and a click moves the cursor, in every state of the composer | story | none | M | low | review |
+| 1 | 180 A slow or broken spell checker holds nothing up | story | none | S | low | review |
+| 1 | 181 Every list and panel draws plain glyphs in a terminal that is not known to show Unicode | story | none | M | low | review |
+| 1 | 182 Mermaid flowcharts and sequence diagrams of every form are compared | story | none | M | low | review |
+| 1 | 183 A Mermaid fence at a limit, while it streams in and after a resize is compared | story | none | M | medium | review |
+| 1 | 184 Ctrl+B at a tool server's call acts as recorded, and a waiting attach takes Ctrl+C and Ctrl+B d | story | none | S | low | review |
+| 1 | 185 The screen-reader mode asks every question of two answers by letter | story | none | S | high | review |
+| 1 | 186 A prompt that is sent at once leaves the running call going in the background | story | none | M | medium | review |
 | 2 | 03 A key runs the action its context binds it to | story | 02 | M | medium | review |
 | 2 | 16 The classic renderer offers fullscreen and a failed start turns it off | story | 15 | M | medium | review |
 | 2 | 18 Custom themes and the highlighting toggle work | story | 17 | M | low | review |
@@ -181,99 +228,115 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 | 8 | 67 Stop highlighting at the message and diff limits | story | 64, 66 | M | medium | review |
 | 9 | 77 Highlight Cedar policy blocks with an original grammar | story | 67 | M | medium | review |
 
-9 waves; at most 61 tickets to build at the same time.
+9 waves; at most 108 tickets to build at the same time.
 
 ## Coverage
 
 | Spec item | Covered by |
 |---|---|
 | R1 | 19 |
-| R2 | 17 |
+| R2 | 17, 141 |
 | R3 | 18 |
-| R4 | 18, 55 (spike), 61, 62, 63, 64, 65, 66, 67, 77 |
-| R5 | 20 |
-| R6 | 15, 113, 136 |
+| R4 | 18, 55 (spike), 61, 62, 63, 64, 65, 66, 67, 77, 169 |
+| R5 | 20, 141 |
+| R6 | 15, 113, 136, 141, 143, 175 |
 | R7 | 15, 80 |
-| R8 | 16, 121 |
+| R8 | 16, 121, 152 |
 | R9 | 16 |
 | R10 | 21 |
 | R11 | 21 |
-| R12 | 01 |
-| R13 | 22, 118, 132, 133, 136 |
-| R14 | 22 |
-| R15 | 23, 117 |
-| R16 | 24 |
-| R17 | 24, 99, 116 |
-| R18 | 25, 128 |
+| R12 | 01, 173 |
+| R13 | 22, 118, 132, 133, 136, 140, 142, 143 |
+| R14 | 22, 173 |
+| R15 | 23, 117, 176 |
+| R16 | 24, 176 |
+| R17 | 24, 99, 116, 169 |
+| R18 | 25, 128, 167 |
 | R19 | 49 |
 | R20 | 26, 50, 80 |
-| R21 | 50, 103 |
-| R22 | 27, 80, 85, 98, 101, 102, 105, 106, 107, 108, 111, 112, 114, 117, 118, 129, 130, 131 |
-| R23 | 24, 73, 85 |
-| R24 | 29 |
+| R21 | 50, 103, 175 |
+| R22 | 27, 80, 85, 98, 101, 102, 105, 106, 107, 108, 111, 112, 114, 117, 118, 129, 130, 131, 147, 148, 149, 150, 152 |
+| R23 | 24, 73, 85, 177 |
+| R24 | 29, 178 |
 | R25 | 28 |
-| R27 | 30 |
+| R27 | 30, 170 |
 | R28 | 51 |
-| R29 | 31 |
-| R30 | 32, 41 |
+| R29 | 31, 170 |
+| R30 | 32, 41, 171 |
 | R31 | 33 |
 | R32 | 34, 97, 100, 126 |
 | R33 | 34 |
 | R34 | 09 |
-| R35 | 35 |
+| R35 | 35, 160 |
 | R36 | 40 |
 | R37 | 35 |
 | R38 | 35 |
 | R39 | 40 |
-| R40 | 36, 83, 103, 113, 115, 133, 134, 135 |
-| R41 | 06, 69, 71, 78 |
+| R40 | 36, 83, 103, 113, 115, 133, 134, 135, 154, 155, 156, 185 |
+| R41 | 06, 69, 71, 78, 179 |
 | R42 | 06 |
-| R43 | 09, 75 |
-| R44 | 01, 71 |
+| R43 | 09, 75, 144, 145 |
+| R44 | 01, 71, 145, 146 |
 | R45 | 07 |
-| R46 | 07 |
-| R47 | 07 |
+| R46 | 07, 146 |
+| R47 | 07, 146 |
 | R48 | 06 |
 | R49 | 08 |
-| R50 | 11, 44, 45, 46, 47, 78 |
+| R50 | 11, 44, 45, 46, 47, 78, 174 |
 | R51 | 08 |
 | R52 | 10 |
-| R53 | 42, 84 |
-| R54 | 43, 84 |
-| R55 | 12, 79 |
-| R56 | 02 |
-| R57 | 03, 04, 60, 68, 70, 79, 85 |
-| R58 | 05, 80, 81, 82 |
-| R59 | 14, 70 |
+| R53 | 42, 84, 180 |
+| R54 | 43, 84, 159 |
+| R55 | 12, 79, 146, 186 |
+| R56 | 02, 174 |
+| R57 | 03, 04, 60, 68, 70, 79, 85, 161, 162, 164, 165, 184 |
+| R58 | 05, 80, 81, 82, 165, 166 |
+| R59 | 14, 70, 151 |
 | R60 | 01, 121 |
 | R61 | 14 |
 | R62 | 01 |
 | R63 | 37, 41, 54 |
 | R64 | 37, 41 |
-| R65 | 38, 52, 75, 107, 111, 112, 120, 131 |
+| R65 | 38, 52, 75, 107, 111, 112, 120, 131, 151, 152, 166, 173 |
 | R66 | 39 |
-| R67 | 13 |
+| R67 | 13, 174 |
 | R68 | 40 |
 | R69 | 40 |
 | R73 | 58, 59 |
-| R74 | 48 |
-| R75 | 53 |
+| R74 | 48, 172 |
+| R75 | 53, 181 |
 | R76 | 56 |
 | R77 | 57 |
-| R78 | 74, 84 |
-| R79 | 76, 119, 127 |
-| R80 | 86, 99 |
-| R81 | 87 |
+| R78 | 74, 84, 175 |
+| R79 | 76, 119, 127, 168 |
+| R80 | 86, 99, 175 |
+| R81 | 87, 179 |
 | R82 | 88 (spike), 89, 90, 96 |
-| R83 | 89, 90, 91, 92, 93, 95, 96 |
-| R84 | 93, 94, 95, 96 |
-| R85 | 91, 92, 96 |
-| R86 | 90, 91, 93, 94, 95, 96 |
+| R83 | 89, 90, 91, 92, 93, 95, 96, 183 |
+| R84 | 93, 94, 95, 96, 182 |
+| R85 | 91, 92, 96, 182 |
+| R86 | 90, 91, 93, 94, 95, 96, 183 |
+| R87 | 153 |
+| R88 | 157 |
+| R89 | 157 |
+| R90 | 158 |
+| R91 | 162 |
+| R92 | 163 |
+| R93 | 163 |
+| R94 | 163 |
 | SC1 | 01 |
 | SC2 | 01 |
 
 ## Risks and gates
 
+- Tickets 140 to 175 build the gaps that the ledger names without a ticket and the changes of the reference from 2.1.339 to 2.1.358. Each but 144 and 163 starts with a recording of 2.1.358 or with one that exists. Agent's call for the order: 144, 140 and 174 first, because every user meets the lost picture, the plain words and the typed mouse report.
+- 153 changes the hint row of every dialog of every family. Build it while few tickets that change a dialog are open. Later dialogs take its function.
+- 152 and 185 have a high risk. In 152 a settle time that is too short lets a key that was meant for the draft approve an Action, and in 185 a letter trusts a folder or bypasses permissions. A person reviews the times and the letters.
+- 157 to 161 show on every Provider what the reference shows on some, by the owner's ruling (D34, ADR 0106). Where the reference shows such a feature in no case against the mock, 157, 158 and 160 say what is built in its place.
+- 147 and 148 change `selection.rs`, 149 and 150 `option_clicks.rs`, 154 to 156 and 185 `reader.rs`, 140, 142 and 158 `markdown.rs`. None needs what another makes. Merge them by function and rerun the replays of the file.
+- 171 starts the user's `gh` in the background, on by default by the owner's ruling (D34). A person reviews the calls that the stand-in records.
+- Tickets 176 to 183 take the rows of the ledger that named only a finished ticket, and 184 two bindings that F12 leaves to this family. 186 keeps a running call alive when a prompt is sent at once. Each starts with a recording of 2.1.358, and 180 first teaches the stand-in checker its faults. They repair little that a person meets every day, so they come after 140 to 175 and 185. Agent's call: 186, 184, 178, 179 and 181 first, because they add what Ryuzi lacks. The others mostly compare. 182 and 183 may run on 2.1.337, where the newer build draws nothing. Merge 179 with 148, 178 with f05-turns-and-streaming/10 and 181 with 153 by function.
+- 164 is a draft until f04-provider-access-and-models/22 and f04-provider-access-and-models/23 are done. 163 is a draft until the further platforms phase begins.
 - Tickets 126 to 139 come from the open items that the third final review and the work on 111 to 125 left. They were sorted on 2026-12-25. 126 to 136 repair differences that a person can see or that send text a person took back. 137 repairs a possible loss of data in the engine. 138 and 139 repair tests that fail only under load.
 - 130, 135 and 136 have a high risk. In 130 a click can delete a rule or trust a directory, and in 135 the letter `y` trusts one. 136 lets colours through the filter of 113. A person reviews the cells that answer in 130, the keys typed before the dialog in 135 and the list of accepted attributes in 136.
 - 127, 130 to 136 start with a recording of build 2.1.337. 128 and 129 replay recordings that exist. 126, 137, 138 and 139 record nothing.
@@ -294,12 +357,12 @@ The open work of the family, cut from its approved spec. Spec: f02-terminal-inte
 - Tickets 78 to 84 settle the final review against build 2.1.337 before changing behaviour. Task 85 uses existing evidence. The five earlier drafts keep their gates.
 - Merge the key changes by function. Tickets 78 and 79 share `Shell::dispatch` with paging in 80 and the reader in 83. Tickets 80 and 82 touch different branches of `Shell::bind`. Recheck the combined dispatch order with 85.
 
-- The tickets whose first criterion records the reference (every ticket with an `unmeasured` row) need the pinned reference build and the measuring rules of `AGENTS.md`. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
+- The tickets whose first criterion records the reference (every ticket with an `unmeasured` row) need the pinned reference build and the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
 - The Plan names risk and gate per ticket. The orchestrator answered spike 55 in [ADR 0085](../../../adr/0085-run-highlight-js-in-quickjs.md) after 18 recorded the styles. Review the host isolation and per-call bounds in 61 before building on the runtime.
 - 03 and 04 split R57: 03 builds the action table with the default keys of the Global, Chat, Autocomplete, HistorySearch, Attachments and Task contexts, and 04 adds the other contexts. 05, 06, 07, 11, 12, 13 and 25 wait for 03, because each binds a key through the table. 24, 26 and 32 wait for 04, because the Transcript and Footer contexts hold their keys.
 - The tickets of the screen and the composer all change the one frame and the one key handler. The Vim edits share a command state and run in order. The keyboard work in 26 can land before either mouse recording.
 - 03 states the effect of an action whose subject is another family's as a call to that family's code. Where that code does not exist yet, the action does nothing and the ledger row of R57 keeps the gap.
-- Read wave numbers with ticket status. External dependencies cannot appear in `blocked_by`. Ticket 48 waits for f08-actions-and-tools/04, 49 for f08-actions-and-tools/22, 51 for f12-background-and-delegated-work/03 and 54 for the second console host.
+- Read wave numbers with ticket status. External dependencies cannot appear in `blocked_by`. Ticket 48 waits for f08-actions-and-tools/04, 49 for f08-actions-and-tools/22 (ready, not built), 51 for f12-background-and-delegated-work/03, 54 for the second console host (f15-distribution-and-support/10) and 164 for f04-provider-access-and-models/22 and 23.
 - Tickets 09, 27 and 50 start with a transport recording. Stop for a decision if input or output fails to cross the pseudo console.
 - 40 stays draft: R36, R39, R68 and R69 are deferred to the server and web-app phase, and the hosts spec does not exist yet.
 - Agent's calls: 01 also covers SC1 and SC2, which hold before the plan. R70 and R71 are withdrawn and covered by no ticket.
