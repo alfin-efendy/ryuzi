@@ -56,7 +56,7 @@ Out of scope: print mode (08), new Sessions, forks, the in-shell picker, mode se
 
 ## Hints (may be stale)
 
-Port `9a31db29` at the shell launch in `apps/cli/src/adapters/input/tui/building.rs` and the Session call in `crates/ryuzi-engine/src/application/driver.rs`. Exercise the launch path in `apps/cli/src/adapters/input/tui/tests/session_recordings.rs`. Keep hook I/O in the adapter (ADRs 0046 and 0063).
+Commit `9a31db29` is not in this repository: read it with `git --git-dir` in the bare repository `D:/ryuzi-probes/orchestrator/review-clones.git`. Port it at the shell launch in `apps/cli/src/adapters/input/tui/building.rs` and the Session call in `crates/ryuzi-engine/src/application/driver.rs`. Exercise the launch path in `apps/cli/src/adapters/input/tui/tests/session_recordings.rs`. Keep hook I/O in the adapter (ADRs 0046 and 0063).
 
 ## Open questions
 

@@ -51,8 +51,8 @@ Each open row names the work ticket that closes it, from [the ticket set](ticket
 | R46 | unmeasured | gap: nothing records the sandbox, and Ryuzi has none; Bash's `dangerouslyDisableSandbox` input is not in Ryuzi's schema | f08-actions-and-tools/19 |
 | R47 | unmeasured | gap: Ryuzi keeps `/sandbox` hidden and has no sandbox to show | f08-actions-and-tools/20 |
 | R48 | unmeasured | gap: nothing records the `sandbox` subcommands, and Ryuzi has none | f08-actions-and-tools/20 |
-| R50 | unmeasured | gap: nothing records the StructuredOutput tool, and Ryuzi has none (f01/R22) | f08-actions-and-tools/21 |
+| R50 | delivered | `apps/cli/tests/print/structured_output.rs::print_json_schema_returns_the_accepted_input_as_structured_output; apps/cli/tests/print/structured_output.rs::print_json_schema_answers_a_failed_call_and_a_text_reply_before_accepting; apps/cli/tests/print/structured_output.rs::without_json_schema_a_structured_output_call_is_an_unknown_tool` | f08-actions-and-tools/21 |
 | R51 | measured | `tests/fixtures/background/subagent-offer-print.json` gap: the fixture records only the tool's offer and schema; Ryuzi has no ReportFindings tool | f08-actions-and-tools/21 |
 | R52 | unmeasured | gap: nothing records SendUserMessage, SendUserFile or their gates, and Ryuzi has neither tool | f08-actions-and-tools/22 |
 | R53 | unmeasured | gap: nothing records the REPL tool or REPL mode, and Ryuzi has none | f08-actions-and-tools/23 |
-| R54 | unmeasured | gap: `tests/fixtures/background/bg-monitor-tty-120x40.json` records the Monitor tool without its prompt; nothing records the "Monitor command" prompt, and Ryuzi has the Monitor tool in print mode only (F12), with no "Monitor command" prompt in the shell | f08-actions-and-tools/24 |
+| R54 | unmeasured | gap: `tests/fixtures/background/bg-monitor-tty-120x40.json` records the Monitor tool without its prompt, and nothing records the prompt; the shell asks with its own permission prompt (ADR 0092), which is compared with no recording | f08-actions-and-tools/24 |

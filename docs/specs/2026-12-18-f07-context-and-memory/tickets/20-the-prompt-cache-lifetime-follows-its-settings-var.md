@@ -2,7 +2,7 @@
 id: f07-context-and-memory/20
 type: story
 title: "The prompt cache lifetime follows its settings, variables and account"
-status: draft
+status: ready-for-agent
 blocked_by: [19]
 covers: [R30]
 areas: [context/cache-markers]
@@ -23,12 +23,13 @@ The prompt cache lifetime of the main conversation and of sub-agents is 5 minute
 
 ## Why
 
-Nothing records the lifetime choice, and Ryuzi reads none of its settings or variables. Spec: f07-context-and-memory R30.
+Ryuzi already chooses the lifetime from two settings, five variables and the subscription's state (commits `2d61be608` and `ce6c4c3c5`), but no recording shows how the reference chooses, and no test compares the two. An agent file's own lifetime is not read. Spec: f07-context-and-memory R30.
 
 ## Interfaces
 
 Consumes (exists at this ticket's base):
 - The request builder, and `select_plan_beta`, which already adds `extended-cache-ttl-2025-04-11` for a marker whose `ttl` is `1h` (existing).
+- The choice as it stands: `PromptCache` in `crates/ryuzi-engine/src/adapters/output/anthropic/client.rs` and `prompt_cache_hours` in `crates/ryuzi-engine/src/adapters/output/settings.rs`. They read `FORCE_PROMPT_CACHING_5M`, `ENABLE_PROMPT_CACHING_1H`, the three `RYUZI_` lifetime variables, `promptCacheTtl` and `subagentPromptCacheTtl`, and give the main conversation of a Claude subscription 1 hour unless its usage is in overage (existing, `apps/cli/tests/provider_accounts.rs::print_subscription_cache_ttl`).
 - Cache markers: `cache_control` of type `ephemeral` on `system[1]`, `system[2]` and on exactly one message block (from 18)
 - `DISABLE_PROMPT_CACHING` and its five family variables, which leave a request with no marker (from 19)
 Produces (exact, because 26 builds on it):
@@ -36,9 +37,10 @@ Produces (exact, because 26 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the pinned reference build run under the measuring rules of `AGENTS.md` and `D:/ryuzi-probes/orchestrator/stock/TASK-HEADER.md`, when these cases run in print mode, then the `ttl` member of every marker and the `anthropic-beta` header of each request are recorded in a new fixture. The cases are no setting and no variable; the settings `promptCacheTtl` and `subagentPromptCacheTtl` set to `5m`, `1h` and one other text; the variables `CLAUDE_CODE_PROMPT_CACHE_TTL`, `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL` and `CLAUDE_CODE_MESSAGES_PROMPT_CACHE_TTL` set to `5m`, `1h` and one other text; `ENABLE_PROMPT_CACHING_1H` and `FORCE_PROMPT_CACHING_5M` alone; and the pairs that show which wins. Each case reads the main conversation's request, and the sub-agent's request after a scripted `Agent` call. Verify: the new fixture tests/fixtures/context/cache-lifetime-print.json exists and `make docs-check` accepts it.
+- [ ] AC1 Given the pinned reference build run under the measuring rules of `D:/ryuzi-probes/orchestrator/stock/TASK-HEADER.md`, when these cases run in print mode, then the `ttl` member of every marker and the `anthropic-beta` header of each request are recorded in a new fixture. The cases are no setting and no variable; the settings `promptCacheTtl` and `subagentPromptCacheTtl` set to `5m`, `1h` and one other text; the variables `CLAUDE_CODE_PROMPT_CACHE_TTL`, `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL` and `CLAUDE_CODE_MESSAGES_PROMPT_CACHE_TTL` set to `5m`, `1h` and one other text; `ENABLE_PROMPT_CACHING_1H` and `FORCE_PROMPT_CACHING_5M` alone; an agent file that sets its own lifetime; and the pairs that show which wins. Each case reads the main conversation's request, and the sub-agent's request after a scripted `Agent` call. Verify: the new fixture tests/fixtures/context/cache-lifetime-print.json exists and `make docs-check` accepts it.
 - [ ] AC2 Given that fixture, when Ryuzi runs the same cases under its names, then the `ttl` of each marker and the `anthropic-beta` header equal the recording. The names are `RYUZI_PROMPT_CACHE_TTL`, `RYUZI_SUBAGENT_PROMPT_CACHE_TTL` and `RYUZI_MESSAGES_PROMPT_CACHE_TTL` for the three `CLAUDE_CODE_` variables, the same settings, and `ENABLE_PROMPT_CACHING_1H` and `FORCE_PROMPT_CACHING_5M` unchanged. With the comparator's `CLAUDE_CODE_` name set instead of its Ryuzi name, the request is as with no variable set (ADR 0004). Verify: a test at the executable seam compares the fixture, and a second case of the same test sets the comparator's name.
-- [ ] AC3 The ledger row of R30 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC3 Given none of the settings and variables and a Claude subscription, then the sources of the reference's default list (`repl_main_thread*`, `sdk`, `auto_mode`, `memdir_relevance`) get 1 hour unless the usage is in overage, and every other source and every other credential gets 5 minutes. The harness has no sign-in, so this is a static reading of `uWe`, and the fixture says so. Verify: a unit test pins the list, and `print_subscription_cache_ttl` stays green.
+- [ ] AC4 The ledger row of R30 in `ledger.md` has the state `partial` with the new tests as proof, and its one gap is `ENABLE_PROMPT_CACHING_1H_BEDROCK`, which the reference reads only on Amazon Bedrock and which is built after f04-provider-access-and-models/10. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
@@ -61,5 +63,4 @@ Ticket 26 reads the lifetime from here and names `RYUZI_PROMPT_CACHE_TTL` and `p
 
 ## Open questions
 
-- How does Ryuzi apply the account part of the rule? The reference gives a subscriber 1 hour by default for the main conversation, unless the usage is in overage, and the list of sources comes from its vendor flag `tengu_prompt_cache_1h_config`. No recording can show it, and no ADR maps "subscriber" onto a Provider's account. The recommended answer: Ryuzi's Anthropic subscription sign-in (ADR 0014) counts as the subscriber, with the flag's default list (`repl_main_thread*`, `sdk`, `auto_mode`, `memdir_relevance`), and every other credential gets 5 minutes. A unit test then pins it from the source. Until it is answered, AC2 covers the settings and variables only.
-- What does Ryuzi do with `ENABLE_PROMPT_CACHING_1H_BEDROCK`? The reference reads it only on its Amazon Bedrock platform (function `m6n`: `ve()==="bedrock"`), and Ryuzi has no Bedrock platform until f04 ticket 10. The recommended answer: leave it out of this ticket, keep R30 `partial` with the variable as its gap, and build it after f04/10.
+None.

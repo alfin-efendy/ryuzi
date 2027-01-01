@@ -58,7 +58,7 @@ The open work of the family, cut from its approved spec. Spec: f08-actions-and-t
 | 1 | 16 The mode cycle and the Bash, file and web prompts match their recordings | story | none | M | low | review |
 | 1 | 17 Pending prompts, sub-agent calls and the waiting notice match the reference | story | none | M | medium | review |
 | 1 | 18 File checkpoints follow their settings and variables | story | none | S | low | review |
-| 1 | 21 The StructuredOutput and ReportFindings tools are offered and answer as recorded | story | none | M | low | review |
+| 1 | 21 The ReportFindings tool is offered and answers as recorded | story | none | S | low | review |
 | 1 | 22 SendUserMessage and SendUserFile deliver in brief mode | story | none | M | medium | review |
 | 1 | 23 The REPL tool runs JavaScript in REPL mode | story | none | M | medium | review |
 | 1 | 24 The Monitor command prompt matches its recording | story | none | S | low | review |
@@ -133,10 +133,10 @@ The open work of the family, cut from its approved spec. Spec: f08-actions-and-t
 
 - The tickets share the tool registry, the permission layer and the launch parser, so most have no edges: each changes its own rows and a merge conflict is a few lines. Agent's call: the owner may chain them in number order instead.
 - 19 waits for 11, because the sandbox applies to PowerShell commands as well as Bash commands. 20 waits for 19, because `/sandbox` shows the posture that 19 builds.
-- The tickets whose first criterion records the reference need the pinned reference build and the measuring rules of `AGENTS.md`. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
+- The tickets whose first criterion records the reference need the pinned reference build and the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
 - 02, 03, 04, 10, 11, 12, 13, 14, 15, 17, 19, 20, 22 and 23 are risk medium: each changes a decision, a launch path or a request that other tickets also touch.
-- 24 stays draft until F12 builds the Monitor tool. 25 stays draft: R9 is deferred to the further platforms phase, R32 to the server and web-app phase, whose first item is auto mode (product-parity/D21), and R43 and R49 to the server and web-app phase.
-- 21 builds the tool that `--json-schema` returns through; the validation and the retries are f01/09, so the two tickets are built side by side or in either order.
+- 25 stays draft: R9 is deferred to the further platforms phase, R32 to the server and web-app phase, whose first item is auto mode (product-parity/D21), and R43 and R49 to the server and web-app phase.
+- 21 builds ReportFindings only. It still covers R50, because f01-cli-and-print/09, a ticket of another spec, delivered the StructuredOutput tool.
 - Agent's calls: 01 also covers SC1 and SC2, which hold before the plan. R55 is withdrawn and covered by no ticket.
 
 ## Out of scope

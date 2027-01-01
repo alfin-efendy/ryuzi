@@ -60,7 +60,6 @@ The open work of the family, cut from its approved spec. Spec: f10-extensions-an
 | 1 | 19 The Skill tool keeps its listing within the budget | story | none | S | low | review |
 | 1 | 20 Print runs a skill or a custom command from the prompt | story | none | M | low | review |
 | 1 | 23 The skills panel and reload match their fixtures and skillOverrides | story | none | M | low | review |
-| 1 | 24 /skill-doctor shows unused skills | story | none | S | low | review |
 | 1 | 25 Bundled skills and managed skills load or are turned off | story | none | M | low | review |
 | 1 | 26 --plugin-dir reads zip files and folders and --plugin-url fetches one | story | none | M | medium | review |
 | 1 | 27 Plugin manifest members are read and compared | story | none | M | low | review |
@@ -77,16 +76,19 @@ The open work of the family, cut from its approved spec. Spec: f10-extensions-an
 | 1 | 42 /output-style switches output styles and changes the system prompt | story | none | M | low | review |
 | 1 | 43 Agent files register agent types in the shell and from plugins | story | none | M | medium | review |
 | 1 | 44 Hosted and editor plugin and skill capabilities | story | none | M | low | review |
+| 1 | 48 code-review eval tests the code review on a repository | story | none | M | low | review |
 | 2 | 07 UserPromptExpansion runs and prompt hook outputs match | story | 20 | S | low | review |
 | 2 | 18 PreSkillShellCommand runs before an inline shell command | story | 17 | S | low | review |
 | 2 | 21 Skill front matter keys match their fixtures | story | 17, 20 | M | low | review |
 | 2 | 22 A skill with context fork runs in a sub-agent | story | 20 | M | medium | review |
+| 2 | 24 /skill-doctor shows unused skills | story | 40 | M | low | review |
 | 2 | 32 Marketplaces come from other sources and list, remove and update | story | 34 | M | medium | review |
 | 2 | 41 Managed settings restrict plugins and marketplaces | story | 26 | M | medium | review |
 | 2 | 45 SessionStart runs on shell --resume and --continue | story | 08 | S | medium | review |
 | 2 | 46 Automatic compaction runs PreCompact, SessionStart and PostCompact | story | 08, 10 | M | medium | review |
+| 2 | 47 A Stop hook's feedback is introduced in Ryuzi's own words | task | 09 | XS | low | review |
 | 3 | 33 plugin install covers all scopes and options and its fixtures | story | 32 | M | medium | review |
-| 4 | 29 Plugins read userConfig and fetch their binaries | story | 33 | M | medium | review |
+| 4 | 29 A plugin's userConfig options are set and kept | story | 33 | M | high | review |
 
 4 waves; at most 36 tickets to build at the same time.
 
@@ -104,7 +106,7 @@ The open work of the family, cut from its approved spec. Spec: f10-extensions-an
 | R8 | 07 |
 | R9 | 08, 45, 46 |
 | R10 | 08 |
-| R11 | 09 |
+| R11 | 09, 47 |
 | R12 | 09 |
 | R13 | 10, 46 |
 | R14 | 10 |
@@ -146,13 +148,12 @@ The open work of the family, cut from its approved spec. Spec: f10-extensions-an
 | R50 | 28 |
 | R51 | 29 |
 | R52 | 27 |
-| R53 | 29 |
 | R54 | 30 |
 | R55 | 31 |
 | R56 | 32 |
 | R57 | 32 |
 | R58 | 33 |
-| R59 | 34 |
+| R59 | 29, 34 |
 | R60 | 35 |
 | R61 | 36 |
 | R62 | 37 |
@@ -167,7 +168,7 @@ The open work of the family, cut from its approved spec. Spec: f10-extensions-an
 | R72 | 42 |
 | R73 | 43 |
 | R75 | 16 |
-| R76 | 39 |
+| R76 | 48 |
 | SC1 | 01 |
 | SC2 | 01 |
 
@@ -175,9 +176,9 @@ The open work of the family, cut from its approved spec. Spec: f10-extensions-an
 
 - The hook tickets (02 to 16) all change the one hook runner and its event table. Each owns its own events and has no edge to the others, because a merge conflict is a few lines. Agent's call: the owner may chain them in number order instead.
 - 18 waits for 17, because the PreSkillShellCommand hook fires before the inline shell step that 17 builds.
-- The tickets whose first criterion records the reference ("is recorded as a fixture") need the pinned reference build and the measuring rules of `AGENTS.md`. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead. Recordings that need a network address use loopback addresses only (14, 26, 29, 32).
+- The tickets whose first criterion records the reference ("is recorded as a fixture") need the pinned reference build and the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead. Recordings that need a network address use loopback addresses only (14, 26, 29, 32).
 - 02, 03, 05, 08, 09, 10, 14, 16, 17, 22, 26, 28, 29, 32, 33, 34, 40, 41 and 43 are risk medium: each changes a runner, an install path or a record that other tickets of the family also touch.
-- The set has 43 tickets that are not done, of which wave 1 holds 42, because only 18 has an edge. The owner caps how many run at once by how many changes they can review. Agent's call: start with the tickets that need no recording of the reference (02, 16, 19, 20, 23, 30, 31, 33, 43), then the hook events in number order.
+- Most tickets have no edge, so wave 1 is wide. The owner caps how many run at once by how many changes they can review. Agent's call: start with the tickets that need no recording of the reference (02, 16, 19, 20, 23, 30, 31, 33, 43), then the hook events in number order.
 - 44 stays draft: R31, R44, R70 and R71 are deferred to the server and web-app phase, and the hosts spec does not exist yet.
 - Agent's calls: 01 also covers SC1 and SC2, which hold before the plan. The hook events are grouped by the feature that fires them, as the spec's D9 does. 20 groups R34 and R45, because both are about running a command from the prompt. 23 groups R39 and R40, because both are about the skills a Session lists. 43 owns a plugin's agent types, and 28 owns the rest of R49.
 

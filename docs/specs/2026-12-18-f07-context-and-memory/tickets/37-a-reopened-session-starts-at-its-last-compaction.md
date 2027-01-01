@@ -2,7 +2,7 @@
 id: f07-context-and-memory/37
 type: story
 title: "A reopened Session starts at its last compaction as recorded"
-status: ready-for-agent
+status: done
 blocked_by: [35]
 covers: [R35]
 areas: [compaction/resume-screen]
@@ -35,12 +35,12 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the pinned reference build run under the measuring rules of `AGENTS.md` and `D:/ryuzi-probes/orchestrator/stock/TASK-HEADER.md`, at 120x40, in fullscreen, in the classic renderer and with `--ax-screen-reader`, when a Session with two Turns, `/compact` and a third Turn is reopened with `--continue` and with `--resume <id>`, then the whole screen and the scrollback are recorded, with the list that `/rewind` then offers. Further cases record a Session compacted automatically, one compacted twice, and one that ended right after `/compact`. Verify: the new fixture tests/fixtures/context/compact-resume-120x40.json exists, names the renderer of each case, and `make docs-check` accepts it.
-- [ ] AC2 Given that fixture, when Ryuzi reopens the same Sessions, then the rows match in each renderer: the banner, the saved-file line, the kept reply, the `/compact` echo and the later Turns. Verify: a new AS2 test in `apps/cli/tests/terminal_compaction.rs` compares each case.
-- [ ] AC3 Given a reopened compacted Session, when `/rewind` opens, then it offers the recorded prompts, and restoring one gives its Turns and its messages. Verify: the test of AC2 compares the list and restores the oldest point offered.
-- [ ] AC4 Given a reopened compacted Session, when a prompt is sent, then the request is the one sent today: the summary, the kept reply and the later messages. Verify: `compact_changes_future_requests_and_survives_a_restart` and `compact_after_read_restores_the_attachment_on_resume` pass with their request assertions unchanged.
-- [ ] AC5 Given a Session that was never compacted, or whose summary was not saved, when it is reopened, then every Turn is shown. Verify: the tests of `apps/cli/tests/terminal_sessions.rs` for such Sessions pass unchanged.
-- [ ] AC6 The ledger row of R35 cites the new tests and fixture and names ticket 38 if that is still open; otherwise its state is `delivered`. Verify: `make docs-index` and `make docs-check` pass, and the row is read.
+- [x] AC1 Given the pinned reference build run under the measuring rules of `D:/ryuzi-probes/orchestrator/stock/TASK-HEADER.md`, at 120x40, in fullscreen, in the classic renderer and with `--ax-screen-reader`, when a Session with two Turns, `/compact` and a third Turn is reopened with `--continue` and with `--resume <id>`, then the whole screen and the scrollback are recorded, with the list that `/rewind` then offers. Further cases record a Session compacted automatically, one compacted twice, and one that ended right after `/compact`. Verify: the new fixture tests/fixtures/context/compact-resume-120x40.json exists, names the renderer of each case, and `make docs-check` accepts it.
+- [x] AC2 Given that fixture, when Ryuzi reopens the same Sessions, then the rows match in each renderer: the banner, the saved-file line, the kept reply, the `/compact` echo and the later Turns. Verify: a new AS2 test in `apps/cli/tests/terminal_compaction.rs` compares each case.
+- [x] AC3 Given a reopened compacted Session, when `/rewind` opens, then it offers the recorded prompts, and restoring one gives its Turns and its messages. Verify: the test of AC2 compares the list and restores the oldest point offered.
+- [x] AC4 Given a reopened compacted Session, when a prompt is sent, then the request is the one sent today: the summary, the kept reply and the later messages. Verify: `compact_changes_future_requests_and_survives_a_restart` and `compact_after_read_restores_the_attachment_on_resume` pass with their request assertions unchanged.
+- [x] AC5 Given a Session that was never compacted, or whose summary was not saved, when it is reopened, then every Turn is shown. Verify: the tests of `apps/cli/tests/terminal_sessions.rs` for such Sessions pass unchanged.
+- [x] AC6 The ledger row of R35 cites the new tests and fixture and names ticket 38 if that is still open; otherwise its state is `delivered`. Verify: `make docs-index` and `make docs-check` pass, and the row is read.
 
 ## Test seam
 

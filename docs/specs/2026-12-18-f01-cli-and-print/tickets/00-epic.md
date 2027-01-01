@@ -128,7 +128,7 @@ The open work of the family, cut from its approved spec. Spec: f01-cli-and-print
 ## Risks and gates
 
 - The tickets that add record kinds (10 to 23) all change the one stream-json record writer. They have no edges, because each adds its own kind beside the others and a merge conflict is a few lines. Agent's call: the owner may chain them in number order instead.
-- The tickets whose first criterion records the reference (03, 09, 11 to 23, 24, 25) need the pinned reference build and the measuring rules of `AGENTS.md`. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
+- The tickets whose first criterion records the reference (03, 09, 11 to 23, 24, 25) need the pinned reference build and the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
 - 09, 10, 17, 21 and 22 are risk medium: each changes a record or result that other tickets of the family also write.
 - The set has 25 tickets to build, of which wave 1 holds 24, because only 25 has an edge; the plan's "at most 25" counts the whole set. The owner caps how many run at once by how many changes they can review. Agent's call: start with 02 to 08, which need no recording of the reference.
 - 25 waits for 24, because `/debug` turns on the debug log writer that 24 builds.

@@ -37,7 +37,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `includeGitInstructions` | setting-key | chunk-w5hzhzjk.js: "includeGitInstructions:()=>M(" | R19 |
 | `language` | setting-key | chunk-w5hzhzjk.js: ",language:()=>n().optional().describe('Preferred language for Claude responses and voice dictation (e.g." | R51 |
 | `precomputeArmTokens` | setting-key | chunk-w5hzhzjk.js: "precomputeArmTokens:()=>T(" | R41 |
-| `precomputeCompactionEnabled` | setting-key | chunk-w5hzhzjk.js: "precomputeCompactionEnabled:()=>M(" | R40 |
+| `precomputeCompactionEnabled` | setting-key | chunk-w5hzhzjk.js: "precomputeCompactionEnabled:()=>M(" | R39 |
 | `promptCacheTtl` | setting-key | chunk-w5hzhzjk.js: "promptCacheTtl:()=>B(" | R30 |
 | `subagentPromptCacheTtl` | setting-key | chunk-w5hzhzjk.js: "subagentPromptCacheTtl:()=>B(" | R30 |
 | `totalTokensReminder` | setting-key | chunk-w5hzhzjk.js: ",totalTokensReminder:()=>B(["off","infinite","fixed","countdown","padded-countdown"]).optional().describe("@in" | R47 |

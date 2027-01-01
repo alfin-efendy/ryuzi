@@ -44,7 +44,7 @@ Produces:
 
 ## Test seam
 
-Bring the four missing recordings above from `092bb5b4` into `tests/fixtures/context/`. Compare AS1 print and AS2 shell runs against a loopback Provider. Use the recording's message and block order with Ryuzi's own summary prose (ADR 0025).
+Bring the four missing recordings above into `tests/fixtures/context/`. They are in `fixtures/context/` of commit `092bb5b4`, which is not in this repository: take them with `git --git-dir` from the bare repository `D:/ryuzi-probes/orchestrator/review-clones.git`. Compare AS1 print and AS2 shell runs against a loopback Provider. Use the recording's message and block order with Ryuzi's own summary prose (ADR 0025).
 
 ## Edge cases to pin
 
@@ -58,7 +58,7 @@ Out of scope: threshold calculation, general summary retries, manual command ava
 
 ## Hints (may be stale)
 
-Use `79b87bca` for the refusal cases. Follow `driver::Handle` in `crates/ryuzi-engine/src/application/driver.rs` and the summary path in `crates/ryuzi-engine/src/application/chat.rs` (ADR 0063). The existing failed-summary tests exercise a different HTTP 400.
+Use `79b87bca`, in the same bare repository, for the refusal cases. Follow `driver::Handle` in `crates/ryuzi-engine/src/application/driver.rs` and the summary path in `crates/ryuzi-engine/src/application/chat.rs` (ADR 0063). The existing failed-summary tests exercise a different HTTP 400.
 
 ## Open questions
 

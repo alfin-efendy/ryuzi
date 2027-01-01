@@ -40,7 +40,7 @@ Produces:
   - the same profile with one version of exactly one item, to record the singular of `item`.
   Verify: manual: the fixture exists, the pull request names the recording steps and the reference build, and the ledger row of R19 names the fixture.
 - [ ] AC2 Given Ryuzi's shell with its bundled notes, when `/release-notes` runs, then the picker has the recorded title, a first item `All versions` with its count of versions, then one `Version <v>` item for each version with its count of items (`1 item`, `N items`), the recorded focus and the recorded key hints (`enter` to view, `esc` to close). Verify: a test in the terminal tests at AS2 compares the layout with the fixture. The notes' own words are not compared.
-- [ ] AC3 Given the picker, when Enter is pressed on a version, then the transcript gets `Version <v>:` and one `· <item>` line for each item, and when it is pressed on `All versions`, then it gets those blocks for every version, separated by an empty line, newest version first. Esc closes the picker and adds nothing. Verify: a test in the terminal tests at AS2 compares the recorded frames.
+- [ ] AC3 Given the picker, when Enter is pressed on a version, then the transcript gets `Version <v>:` and one `· <item>` line for each item, and when it is pressed on `All versions`, then it gets those blocks for every version, separated by an empty line, oldest version first. Esc closes the picker and adds nothing. Verify: a test in the terminal tests at AS2 compares the recorded frames.
 - [ ] AC4 Given a loopback listener and no network, when `/release-notes` runs, then no connection is made and the picker still opens. Verify: a test in the terminal tests at AS2.
 - [ ] AC5 Given the build, then the bundled notes hold at least one version with at least one item, and one entry is for the build's own version. A version with no item is not listed. Verify: a unit test of the notes' parser and a test that reads the bundled notes.
 - [ ] AC6 The ledger row of R19 is `delivered` with the new tests as proof. Verify: `make docs-check` prints no failure for the family folder's ledger.
@@ -53,7 +53,7 @@ The shell at AS2 of the root spec: the interactive terminal on conhost (ADR 0001
 
 - A version without items is not listed, as the reference's parser drops it (`chunk-ekdz7vde.js`).
 - Offline: the panel makes no request.
-- Versions are listed newest first.
+- The picker lists the versions newest first, and `All versions` writes them oldest first, so that the newest one stands above the prompt (`chunk-fm8xmn0j.js`, functions `W` and `S`).
 
 ## Scope
 

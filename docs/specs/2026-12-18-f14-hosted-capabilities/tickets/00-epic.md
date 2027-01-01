@@ -90,7 +90,7 @@ The open work of the family, cut from its approved spec. Spec: f14-hosted-capabi
 ## Risks and gates
 
 - Only R32 can be built now. Every other open row waits for Ryuzi's own server, web app and mobile app, and a simulated hosted service is an anti-goal of the spec, so 03 stays draft.
-- 02 needs the pinned reference build and the measuring rules of `AGENTS.md` to record what the reference exports, and a local OpenTelemetry collector that records what it receives. It runs in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
+- 02 needs the pinned reference build and the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder to record what the reference exports, and a local OpenTelemetry collector that records what it receives. It runs in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
 - Agent's calls: 01 also covers SC1 and SC2, which hold before the plan, because the family has no `delivered` requirement. 03 holds all 33 deferred requirements in one draft story, because the hosts spec of the server and web-app phase will restate and split them.
 
 ## Out of scope

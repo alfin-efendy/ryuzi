@@ -42,7 +42,7 @@ Produces (exact, because no other ticket builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's behaviour for the Model-access fallback on each platform that has a ladder, its rungs, the remembered refusal and each of the three variables is recorded as a fixture beside the existing ones, by the measuring rules of `AGENTS.md`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's behaviour for the Model-access fallback on each platform that has a ladder, its rungs, the remembered refusal and each of the three variables is recorded as a fixture beside the existing ones, by the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given the recording, when the platform's endpoint refuses the selected Model, then the next request names the Model of the next rung, and with `RYUZI_NO_MODEL_FALLBACK` or `RYUZI_DISABLE_MODEL_ACCESS_FALLBACK` set it does not, and with `RYUZI_SKIP_MODEL_ACCESS_MEMORY` set a refusal is not remembered for the next request. Verify: a test at the recording endpoint compares the fixture, one case for each variable.
 - [ ] AC3 Given `CLAUDE_CODE_NO_MODEL_FALLBACK` set and no `RYUZI_` variable, then the ladder still applies, because Ryuzi never reads `CLAUDE_*` variables (ADR 0004). Verify: a test at the recording endpoint.
 - [ ] AC4 The ledger row of R29 names the new tests as proof and has no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.

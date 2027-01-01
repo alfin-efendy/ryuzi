@@ -44,7 +44,7 @@ Produces:
 
 ## Test seam
 
-Bring `ac2-hooks-tty-120x40.json` and `ac2-hooks-manual-tty-120x40.json` from `8d758d63` into `tests/fixtures/extensions/`. The existing `precompact-hook-120x40.json` there covers manual PreCompact only. Use AS2 and a mock Provider. Compare hook strings and protocol fields under ADR 0046, leaving bundled prompt wording out under ADR 0025.
+Bring `ac2-hooks-tty-120x40.json` and `ac2-hooks-manual-tty-120x40.json` into `tests/fixtures/extensions/`. They are in `fixtures/extensions/` of commit `8d758d63`, which is not in this repository: take them with `git --git-dir` from the bare repository `D:/ryuzi-probes/orchestrator/review-clones.git`. The existing `precompact-hook-120x40.json` there covers manual PreCompact only. Use AS2 and a mock Provider. Compare hook strings and protocol fields under ADR 0046, leaving bundled prompt wording out under ADR 0025.
 
 ## Edge cases to pin
 
@@ -58,7 +58,7 @@ Out of scope: implementing the manual events a second time, Notification and per
 
 ## Hints (may be stale)
 
-The ordered command log in `79b87bca` complements the separate stdin files in the recordings. Follow the Session hook calls and `driver::Handle` in `crates/ryuzi-engine/src/application/driver.rs` (ADR 0063). Keep terminal rows in the shell and check the shared event order with an engine test.
+The ordered command log in `79b87bca`, in the same bare repository, complements the separate stdin files in the recordings. Follow the Session hook calls and `driver::Handle` in `crates/ryuzi-engine/src/application/driver.rs` (ADR 0063). Keep terminal rows in the shell and check the shared event order with an engine test.
 
 ## Open questions
 

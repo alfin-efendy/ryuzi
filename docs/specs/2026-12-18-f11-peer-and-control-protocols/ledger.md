@@ -37,7 +37,6 @@ Each open row names the work ticket that closes it, from [the ticket set](ticket
 | R29 | unmeasured | gap: nothing records `mcp reset-project-choices`; Ryuzi only knows its name | f11-peer-and-control-protocols/28 |
 | R31 | unmeasured | gap: nothing records the managed server lists or `managed-mcp.json`; Ryuzi accepts the keys as known and applies none | f11-peer-and-control-protocols/29 |
 | R36 | partial | `apps/cli/tests/common/mcp.rs::mcp_serve_stdio` gap: `"tools/call"` runs only Read; the other 23 tools that `"tools/list"` offers are answered `Tool <name> not found`, and nothing records the comparator running them (`tests/fixtures/protocols/mcp-serve-stdio.json`, "Not covered") | f11-peer-and-control-protocols/46 |
-| R37 | unmeasured | gap: nothing records `mcp serve` over HTTP or `--result-format` | f11-peer-and-control-protocols/31 |
 | R40 | measured | `tests/fixtures/protocols/stream-json-control-requests.json` gap: Ryuzi reads a `control_request` line as unsupported input and writes no `control_response`; `control_cancel_request` and malformed lines are not measured (the fixture's coverage) | f11-peer-and-control-protocols/02 |
 | R41 | measured | `tests/fixtures/protocols/stream-json-control-requests.json` gap: no `initialize`; `--await-initialize` and `--initialize-fields` are not measured | f11-peer-and-control-protocols/32 |
 | R42 | measured | `tests/fixtures/protocols/stream-json-control-requests.json` gap: no `interrupt` over the control protocol | f11-peer-and-control-protocols/33 |

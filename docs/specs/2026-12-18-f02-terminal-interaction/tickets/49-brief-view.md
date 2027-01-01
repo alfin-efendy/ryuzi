@@ -44,7 +44,7 @@ Produces:
 
 ## Test seam
 
-Use the stock harness on conhost for AS2 (ADR 0001). Record new cases at 120x40. Keep fixtures under `tests/fixtures/terminal/`. Record build 2.1.337, inputs and steps. The recording decides any discrepancy. Name source-only cases and their symbols in `coverage`.
+Use the stock harness on conhost for AS2 (ADR 0001). Record new cases at 120x40. Keep fixtures under `tests/fixtures/terminal/`. Record build 2.1.358, inputs and steps. The recording decides any discrepancy. Name source-only cases and their symbols in `coverage`.
 
 ## Scope
 

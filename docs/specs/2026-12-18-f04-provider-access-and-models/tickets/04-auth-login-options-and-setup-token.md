@@ -34,7 +34,7 @@ Produces (exact, because no other ticket builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's output and exit status for the forms that end before any browser or network step are recorded as a fixture beside the existing ones, by the measuring rules of `AGENTS.md`: `auth login --console --claudeai` (the source refuses it with an error line and exit 1), `auth login --help`, `setup-token --help` and `setup-token` with one extra argument. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's output and exit status for the forms that end before any browser or network step are recorded as a fixture beside the existing ones, by the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder: `auth login --console --claudeai` (the source refuses it with an error line and exit 1), `auth login --help`, `setup-token --help` and `setup-token` with one extra argument. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given the recording, when each of those forms runs in Ryuzi, then stdout, stderr and the exit status equal the recording after the substitution of the product's name and commands (ADR 0003), and nothing is saved. Verify: a test per form at the executable seam compares its fixture.
 - [ ] AC3 The ledger rows of R3 and R5 name the new tests as proof, and each gap says only what a live sign-in cannot prove (ADR 0014, ADR 0017). Verify: `make docs-check` prints no failure for the family folder's ledger.
 

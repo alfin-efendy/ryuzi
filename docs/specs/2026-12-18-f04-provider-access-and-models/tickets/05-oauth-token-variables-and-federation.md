@@ -2,7 +2,7 @@
 id: f04-provider-access-and-models/05
 type: story
 title: "Subscription OAuth variables and workload identity federation sign a run in"
-status: draft
+status: ready-for-agent
 blocked_by: []
 covers: [R11, R12]
 areas: [access/environment-sign-in]
@@ -19,7 +19,7 @@ pr: ""
 
 ## Outcome
 
-A subscription OAuth token, refresh token and scopes given in the environment or by a file descriptor sign the run in, with the recorded wait after a 401 and the refresh lock, and workload identity federation and named configuration profiles authenticate requests. Demo path: set the variables, send a prompt to the recording endpoint and compare the requests with the fixtures.
+A subscription OAuth token, refresh token and scopes given in the environment or by a file descriptor sign the run in, with the recorded wait after a 401 and the refresh lock, and workload identity federation authenticates requests, from its variables or from a named configuration profile of that type. A profile that holds the token of another program is not read. Demo path: set the variables, send a prompt to the recording endpoint and compare the requests with the fixtures.
 
 ## Why
 
@@ -34,11 +34,12 @@ Produces (exact, because no other ticket builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's behaviour for `CLAUDE_CODE_OAUTH_TOKEN` alone, with `CLAUDE_CODE_OAUTH_REFRESH_TOKEN` and `CLAUDE_CODE_OAUTH_SCOPES`, for a 401 answer with `CLAUDE_CODE_OAUTH_401_WAIT_MS` set to a short value, and with `CLAUDE_CODE_DISABLE_AUTH_REFRESH_LOCK`, is recorded as a fixture beside the existing ones, by the measuring rules of `AGENTS.md`. The fixture records the request headers, the wait as a range, the lock file the reference writes and the point where it would reach the vendor's token service. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's behaviour for `CLAUDE_CODE_OAUTH_TOKEN` alone, with `CLAUDE_CODE_OAUTH_REFRESH_TOKEN` and `CLAUDE_CODE_OAUTH_SCOPES`, for a 401 answer with `CLAUDE_CODE_OAUTH_401_WAIT_MS` set to a short value, and with `CLAUDE_CODE_DISABLE_AUTH_REFRESH_LOCK`, is recorded as a fixture beside the existing ones, by the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder. The fixture records the request headers, the wait as a range, the lock file the reference writes and the point where it would reach the vendor's token service. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 The reference's behaviour for `CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR` is recorded in the same way when the harness can hand an open descriptor to the process. When it cannot, the fixture says so, and the ledger gap of R11 names the descriptor form. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
-- [ ] AC3 The reference's behaviour for workload identity federation (`ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_ORGANIZATION_ID`, `ANTHROPIC_WORKSPACE_ID` and `ANTHROPIC_IDENTITY_TOKEN_FILE`) is recorded in the same way, up to the point where it would call the vendor's token service. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
+- [ ] AC3 The reference's behaviour for workload identity federation (`ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_ORGANIZATION_ID`, `ANTHROPIC_WORKSPACE_ID` and `ANTHROPIC_IDENTITY_TOKEN_FILE`), and for a configuration profile of type `oidc_federation` that the case writes and that `ANTHROPIC_PROFILE` and `ANTHROPIC_CONFIG_DIR` choose, is recorded in the same way, up to the point where it would call the vendor's token service. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC4 Given the recordings, when Ryuzi runs with each recorded form, then the requests it sends before the vendor's token service equal the recordings in their headers, the waits fall in the recorded ranges, and the exit status is the same. The product variables take Ryuzi's names (ADR 0004): `RYUZI_OAUTH_TOKEN`, `RYUZI_OAUTH_REFRESH_TOKEN`, `RYUZI_OAUTH_SCOPES`, `RYUZI_OAUTH_TOKEN_FILE_DESCRIPTOR`, `RYUZI_OAUTH_401_WAIT_MS` and `RYUZI_DISABLE_AUTH_REFRESH_LOCK`, and the `ANTHROPIC_*` variables keep theirs. No credential is shown, logged or written to the Session record. Verify: a test per form at the recording endpoint compares its fixture, with the Ryuzi names set in place of the recorded ones.
-- [ ] AC5 The ledger rows of R11 and R12 name the new tests as proof, and each gap says only what a live sign-in or a live federation exchange cannot prove. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC5 Given a configuration profile of type `user_oauth`, which holds a token that another program stored, when `ANTHROPIC_PROFILE` and `ANTHROPIC_CONFIG_DIR` choose it, then Ryuzi does not read its token (`AGENTS.md`, ADR 0014), the run ends as a run with no credential ends, one stderr line names the profile and says why it is not used, and no request is sent. Verify: a test at the recording endpoint with a synthetic profile counts the requests and reads stderr.
+- [ ] AC6 The ledger rows of R11 and R12 name the new tests as proof. The gap of each says only what a live sign-in or a live federation exchange cannot prove, and the gap of R12 also names the `user_oauth` profile as a deliberate difference (ADR 0014). Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
@@ -48,6 +49,7 @@ The recording Provider endpoints at AS3 of the root spec: the destination, the h
 
 - `CLAUDE_CODE_OAUTH_TOKEN` set and no Ryuzi variable: Ryuzi does not read it (ADR 0004).
 - The Claude subscription warning of ADR 0014 shows for a token from the environment as it does for a saved sign-in.
+- A refresh lock that an ended process left behind, also one whose folder holds a file, does not block a refresh for good. The reference had this fault until 2.1.354 (its changelog: a leftover `.oauth_refresh.lock` folder with a file in it made every prompt fail with a 401), and Ryuzi does not copy it.
 
 ## Scope
 
@@ -57,4 +59,4 @@ Out of scope: the bearer token and `apiKeyHelper` (02) and the cloud platforms (
 
 ## Open questions
 
-- The named configuration profiles (`ANTHROPIC_PROFILE`, `ANTHROPIC_CONFIG_DIR`) read credential files that another program of the vendor writes. `AGENTS.md` and ADR 0014 say Ryuzi never reads or imports tokens that other apps stored. AC3 and AC4 do not cover the profile form until this is answered.
+None.

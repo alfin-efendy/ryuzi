@@ -23,7 +23,7 @@ A harness runs a scenario of `tools/conpty-capture` in Windows Terminal itself, 
 
 ## Why
 
-R23 is `unmeasured` and this is its first half: every AS2 comparison runs on conhost until this certification, because the harness cannot launch the console host that Windows Terminal bundles (access denied; ADR 0001, product-parity/D12, product-parity/D33, `tools/conpty-capture/README.md`). Spec: f15-distribution-and-support R23.
+R23 is `unmeasured` and this is its first half: every AS2 comparison runs on conhost until this certification, because the harness could not launch the console host that Windows Terminal bundles (ADR 0001, product-parity/D12, product-parity/D33, `tools/conpty-capture/README.md`). Ticket 10 gives `tools/conpty-capture` that console host without a window. It is not Windows Terminal itself, which draws the cells and takes the keys, so this ticket stays. Spec: f15-distribution-and-support R23.
 
 ## Interfaces
 
@@ -59,8 +59,8 @@ Out of scope: running the cases and starting the reference build (ticket 08), fu
 
 ## Hints (may be stale)
 
-The reference evidence is `chunk-8ztk2q1k.js`. The measuring rules of `AGENTS.md` apply. Every run uses the quiet-run setup (`quiet-run.ps1` with the window guard, few runs at once), because a visible window that takes the focus can send keys to the owner's own programs.
+The reference evidence is `chunk-8ztk2q1k.js`. The measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder apply. Every run uses the quiet-run setup (`quiet-run.ps1` with the window guard, few runs at once), because a visible window that takes the focus can send keys to the owner's own programs.
 
 ## Open questions
 
-- A Windows Terminal window is a visible window, and the owner's rule is that test runs open no windows and do not take the desktop's focus. The ticket waits for how a run may show one window, and for how the keys reach it without the focus.
+- A Windows Terminal window is a visible window, and the owner's rule is that test runs open no windows and do not take the desktop's focus. The ticket waits for how a run may show one window, and for how the keys reach it without the focus. The owner may also decide that the console host of ticket 10 is proof enough for R23, which would change product-parity/D12 and cancel this ticket.

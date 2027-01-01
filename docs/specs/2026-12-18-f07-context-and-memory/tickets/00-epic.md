@@ -62,14 +62,14 @@ The open work of the family, cut from its approved spec. Spec: f07-context-and-m
 | 1 | 28 /init writes an instruction file after analysing the codebase | story | none | M | low | review |
 | 1 | 32 Hold the deferred rows of context and memory | story | none | M | low | review |
 | 1 | 35 The classic renderer replaces the compacted Turns with the recorded lines | story | none | M | medium | review |
+| 1 | 39 Automatic compaction starts where the reference starts it | story | none | M | medium | review |
 | 2 | 09 --exclude-dynamic-system-prompt-sections moves the per-machine sections | story | 08 | S | low | review |
 | 2 | 14 A folder granted at a permission prompt reaches the next request | story | 13 | S | low | review |
 | 2 | 19 The prompt caching switches remove every cache marker | story | 18 | S | low | review |
 | 2 | 25 /autocompact and --autocompact set how full the context gets | story | 24 | S | low | review |
-| 2 | 27 precomputeCompactionEnabled prepares the summary in the background | story | 24 | S | low | review |
 | 2 | 29 Enter on a Memory panel row opens the file in the editor | story | 22 | M | low | review |
 | 2 | 33 A Turn recovers when the Provider refuses an oversized prompt | story | 24 | M | medium | review |
-| 2 | 34 The shell shows how much context remains before automatic compaction | story | 24 | S | low | review |
+| 2 | 34 The shell shows how much context remains before automatic compaction | story | 24, 39 | S | low | review |
 | 2 | 36 An automatic compaction leaves the recorded screen | story | 35 | S | low | review |
 | 2 | 37 A reopened Session starts at its last compaction as recorded | story | 35 | M | medium | review |
 | 2 | 38 The detailed transcript shows a compacted conversation as recorded | story | 35 | S | low | review |
@@ -81,7 +81,7 @@ The open work of the family, cut from its approved spec. Spec: f07-context-and-m
 | 4 | 31 autoDreamEnabled consolidates saved memories in the background | story | 30 | M | medium | review |
 | 5 | 12 includeGitInstructions switches the built-in git instructions | story | 11 | S | low | review |
 
-5 waves; at most 20 tickets to build at the same time.
+5 waves; at most 21 tickets to build at the same time.
 
 ## Coverage
 
@@ -123,10 +123,9 @@ The open work of the family, cut from its approved spec. Spec: f07-context-and-m
 | R34 | 01 |
 | R35 | 01, 35, 37, 38 |
 | R36 | 23 |
-| R37 | 24, 33, 34, 36 |
+| R37 | 24, 33, 34, 36, 39 |
 | R38 | 25 |
 | R39 | 26 |
-| R40 | 27 |
 | R41 | 32 |
 | R42 | 30 |
 | R44 | 31 |
@@ -141,10 +140,10 @@ The open work of the family, cut from its approved spec. Spec: f07-context-and-m
 
 ## Risks and gates
 
-- The tickets whose first criterion records the reference (04 to 12, 16, 17, 20, 23 to 31) need the pinned reference build and the measuring rules of `AGENTS.md`. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
+- The tickets whose first criterion records the reference (04 to 12, 16, 17, 20, 23 to 31) need the pinned reference build and the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
 - 09, 10, 11 and 12 all change the one system prompt builder, and 13 and 14 the one environment update builder. They share no interface, but each changes the same builder, so 10 waits for 09, 11 for 10 and 12 for 11, and 14 waits for 13, which builds the update that 14 marks.
 - 18, 19 and 20 share the cache marker code and form a chain, because each changes what the one before it placed.
-- 24 changes the Turn loop and 10 the stored Session; both are risk medium, as is 18. 25, 26 and 27 wait for 24, which builds the summary trigger they use.
+- 24 changes the Turn loop and 10 the stored Session; both are risk medium, as is 18. 25 and 26 wait for 24, which builds the summary trigger they use. 27 is cancelled, because its requirement R40 is withdrawn (f07 D16).
 - 29, 30 and 31 are ready: the owner's ruling of 2026-12-18 (ADR 0077) has editing, auto memory and consolidation built as the comparator builds them. 29 waits for the Memory panel of 22, 30 for 29, and 31 for 30, because each changes the panel's rows or its Enter handling. 22 leaves R32 `partial`, with the `Auto-memory` row and the `Open auto-memory folder` row as its gap and ticket 30 in its ticket cell. 30 adds the two rows and sets R32 `delivered`, naming itself in the ticket cell. The documentation link stays omitted through `Deviates: ADR 0055` on R32 in the spec (D14), not through a ledger gap.
 - 29 and 30 leave the Notepad fallback and the file manager unrun in tests, because a test opens no window; unit tests pin the commands Ryuzi builds.
 - 31 records the comparator with its vendor flag seeded as available (spec D15). If the seeded flag has no effect offline, 31 stops after its recording attempt and goes back to the orchestrator. 31 is risk medium because it starts a background request, and 30 because it changes the instruction loader and the system prompt builder, which 09 to 12 also change.

@@ -29,7 +29,7 @@ Nothing records the value, and Ryuzi reads no managed settings file (`--managed-
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing): the walk that loads the instruction files and the settings files.
-- The container image of `f09-settings-and-policy/26`, built from a Dockerfile in the folder tools/managed-settings-container, which holds the reference's Linux build 2.1.337, Ryuzi's Linux build and the mock Provider. It is a ticket of another spec, so no edge of this set holds it (see Open questions).
+- The container image of `f09-settings-and-policy/26`, built from a Dockerfile in the folder tools/managed-settings-container, which holds the reference's Linux build 2.1.358, Ryuzi's Linux build and the mock Provider. It is a ticket of another spec, so no edge of this set holds it (see Open questions).
 - Ryuzi's managed settings source, `managed-settings.json` in `/etc/ryuzi` (Ryuzi's identity substitution of `/etc/claude-code`, ADR 0004), which `f09-settings-and-policy/26` builds as the highest-priority source.
 Produces:
 - Nothing that another ticket builds on.

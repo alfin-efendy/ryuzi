@@ -53,16 +53,17 @@ The open work of the family, cut from its approved spec. Spec: f06-sessions-and-
 | 1 | 13 --rewind-files and --resume-session-at act on a Session | story | none | M | medium | review |
 | 1 | 14 Automatic cleanup deletes old transcripts | story | none | M | medium | review |
 | 1 | 15 Prompt history and the child Session marker | story | none | M | low | review |
-| 1 | 16 /recap and /insights, and the away recap | story | none | M | medium | review |
-| 1 | 17 Worker restart variables and the cache warm-up on reopen | story | none | M | medium | review |
+| 1 | 16 /recap and the away recap | story | none | M | medium | review |
+| 1 | 17 A restarted worker resumes its interrupted Turn | story | none | M | medium | review |
 | 1 | 18 --from-pr and --session-mirror | story | none | M | medium | review |
-| 1 | 19 Permission modes and the task list after a reopen | story | none | M | medium | review |
+| 1 | 19 The task list after a reopen, in a second Session and after /clear | story | none | S | medium | review |
 | 1 | 20 Hold the deferred rows of sessions and history | story | none | M | low | review |
 | 1 | 21 The shell restores the recorded mode after a print Turn or plan dialog | story | none | M | high | review |
+| 1 | 22 /insights writes a report of the project's Sessions | story | none | M | medium | review |
 | 2 | 06 A reopened Session reports its running model usage and reopens a shell Session in print | story | 05 | M | medium | review |
 | 2 | 08 The exit hint matches the reference after every launch | story | 03, 09 | S | low | review |
 
-2 waves; at most 19 tickets to build at the same time.
+2 waves; at most 20 tickets to build at the same time.
 
 ## Coverage
 
@@ -100,12 +101,11 @@ The open work of the family, cut from its approved spec. Spec: f06-sessions-and-
 | R30 | 16 |
 | R32 | 17 |
 | R33 | 20 |
-| R34 | 17 |
 | R35 | 18 |
 | R36 | 18 |
 | R37 | 20 |
-| R38 | 16 |
-| R39 | 19, 21 |
+| R38 | 22 |
+| R39 | 21 |
 | R40 | 19 |
 | SC1 | 01 |
 | SC2 | 01 |
@@ -113,7 +113,7 @@ The open work of the family, cut from its approved spec. Spec: f06-sessions-and-
 ## Risks and gates
 
 - The tickets share the journal, the resume paths and the shell's launch parser, so they have no edges: each changes its own rows and a merge conflict is a few lines. Agent's call: the owner may chain them in number order instead.
-- The tickets whose first criterion records the reference need the pinned reference build and the measuring rules of `AGENTS.md`. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
+- The tickets whose first criterion records the reference need the pinned reference build and the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
 - 03, 05, 06, 07, 09, 11, 13, 14, 16, 17, 18 and 19 are risk medium: each changes the journal, a launch path or a request that other tickets also touch.
 - 20 stays draft: R27 and R33 are deferred to the server and web-app phase and R37 until after the first release.
 - Agent's calls: 01 also covers SC1 and SC2, which hold before the plan. R31 and R41 are withdrawn and covered by no ticket.

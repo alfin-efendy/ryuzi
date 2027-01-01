@@ -65,7 +65,7 @@ Out of scope: the sections of ticket 03, the installation facts (R7), the connec
 
 ## Hints (may be stale)
 
-The reference evidence is `chunk-4kzdaxvx.js` (function `vTc`, the report builder) and `chunk-sk23fbq3.js` (the subcommand). The reference's settings errors come from the list that `yCn` splits into notices and invalid entries. The measuring rules of `AGENTS.md` apply, and the reference lies outside the repository, so this runs in a worktree. A live run that uses a sign-in needs the owner's go-ahead. The existing assertion that no profile, home or workspace path is printed is replaced by AC5, because R2 lists the file, and the print notice of f09-settings-and-policy/07 also prints the absolute path.
+The reference evidence is `chunk-4kzdaxvx.js` (function `vTc`, the report builder) and `chunk-sk23fbq3.js` (the subcommand). The reference's settings errors come from the list that `yCn` splits into notices and invalid entries. The measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder apply, and the reference lies outside the repository, so this runs in a worktree. A live run that uses a sign-in needs the owner's go-ahead. The existing assertion that no profile, home or workspace path is printed is replaced by AC5, because R2 lists the file, and the print notice of f09-settings-and-policy/07 also prints the absolute path.
 
 ## Open questions
 

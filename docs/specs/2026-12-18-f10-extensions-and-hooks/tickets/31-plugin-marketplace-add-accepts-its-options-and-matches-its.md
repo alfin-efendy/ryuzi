@@ -2,7 +2,7 @@
 id: f10-extensions-and-hooks/31
 type: story
 title: "plugin marketplace add accepts its options and matches its fixtures"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R55]
 areas: [plugins/marketplace-add]
@@ -34,11 +34,11 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's behaviour for `plugin marketplace add` with `--scope user`, `--scope project`, `--scope local`, `--json`, `--from-link` and `--resolve-only` is recorded as a fixture beside the existing ones. The recording follows the probe harness: print mode, a fresh profile and workspace, every address on loopback, no file of the user's home read, and git as product-parity D38 sets it. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
-- [ ] AC2 Given `--scope` with `user`, `project` or `local`, when `plugin marketplace add ./market` runs, then `extraKnownMarketplaces` is written to the user settings, to the project's `.ryuzi/settings.json` or to its `.ryuzi/settings.local.json`, and stdout, stderr and the exit status equal the recording after ADR 0003's identity substitution. Verify: a test at AS1 per scope compares the fixture.
-- [ ] AC3 Given `--json`, then the last line of stdout is the machine-readable result line the recording shows. Given `--from-link` and `--resolve-only`, then stdout holds the one JSON line the recording shows for each case. Verify: a test at AS1 per option.
-- [ ] AC4 Given the 18 cases of `tests/fixtures/extensions/plugin-marketplace-schema-print.json`, then each is compared by value. Verify: the schema test covers all 18 and fails when one case is left out.
-- [ ] AC5 Given `tests/fixtures/extensions/plugin-marketplace-add-rewrites-print.json`, `tests/fixtures/extensions/plugin-marketplace-basic-refusals-print.json`, `tests/fixtures/extensions/plugin-marketplace-repeated-writes-print.json` and `tests/fixtures/extensions/plugin-settings-key-order-print.json`, then a test loads each of the four and compares every case by value. Verify: `cargo test` runs those four tests green.
+- [x] AC1 The reference's behaviour for `plugin marketplace add` with `--scope user`, `--scope project`, `--scope local`, `--json`, `--from-link` and `--resolve-only` is recorded as a fixture beside the existing ones. The recording follows the probe harness: print mode, a fresh profile and workspace, every address on loopback, no file of the user's home read, and git as product-parity D38 sets it. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
+- [x] AC2 Given `--scope` with `user`, `project` or `local`, when `plugin marketplace add ./market` runs, then `extraKnownMarketplaces` is written to the user settings, to the project's `.ryuzi/settings.json` or to its `.ryuzi/settings.local.json`, and stdout, stderr and the exit status equal the recording after ADR 0003's identity substitution. Verify: a test at AS1 per scope compares the fixture.
+- [x] AC3 Given `--json`, then the last line of stdout is the machine-readable result line the recording shows. Given `--from-link` and `--resolve-only`, then stdout holds the one JSON line the recording shows for each case. Verify: a test at AS1 per option.
+- [x] AC4 Given the 18 cases of `tests/fixtures/extensions/plugin-marketplace-schema-print.json`, then each is compared by value. Verify: the schema test covers all 18 and fails when one case is left out.
+- [x] AC5 Given `tests/fixtures/extensions/plugin-marketplace-add-rewrites-print.json`, `tests/fixtures/extensions/plugin-marketplace-basic-refusals-print.json`, `tests/fixtures/extensions/plugin-marketplace-repeated-writes-print.json` and `tests/fixtures/extensions/plugin-settings-key-order-print.json`, then a test loads each of the four and compares every case by value. Verify: `cargo test` runs those four tests green.
 - [ ] AC6 The ledger row of R55 in `ledger.md` has the state `delivered` with the new tests as proof and no gap, and `index.md` is regenerated with `make docs-index`. Verify: read the row, then `make docs-check` prints no failure for the family folder.
 
 ## Test seam

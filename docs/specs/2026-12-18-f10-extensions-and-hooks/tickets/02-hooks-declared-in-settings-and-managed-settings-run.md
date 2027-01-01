@@ -19,11 +19,11 @@ pr: ""
 
 ## Outcome
 
-A print run runs the hooks declared in the `--settings` source and in managed settings, and the Stop handlers of a plugin's `hooks/hooks.json`, beside the hooks of the user, project and local files. Demo path: run a print turn with a `--settings` file that declares a PreToolUse hook and read the hook log.
+A print run runs the hooks declared in the `--settings` source and in managed settings beside the hooks of the user, project and local files. Demo path: run a print turn with a `--settings` file that declares a PreToolUse hook and read the hook log.
 
 ## Why
 
-Hooks from `--settings` and managed settings do not run today, and a plugin's Stop handlers are not read (ADR 0068). Spec: f10-extensions-and-hooks R1.
+Hooks from `--settings` and managed settings do not run today. A plugin's Stop handlers run (ADR 0068, amended 2026-12-19), and only their order against the Stop hooks of the settings is not measured. Spec: f10-extensions-and-hooks R1.
 
 ## Interfaces
 
@@ -37,10 +37,10 @@ Produces:
 ## Acceptance criteria
 
 - [ ] AC1 Given the cases `flag-outside`, `flag-inside` and `flag-inline` of `print.cases` in `tests/fixtures/extensions/user-and-flag-hooks-untrusted-120x40-and-print.json`, when a print run starts with `--settings` naming a file outside the workspace, a file inside it, or the hooks object as one line of JSON, then the SessionStart, UserPromptSubmit and PreToolUse hooks of that source run as the recording of the `user` case shows: the stream-json hook records, the hook's stdin and the requests. The cases run in a trusted and in an untrusted workspace, because ADR 0052 lets the hooks of the command line run in both. Verify: a test at AS1 per case compares the fixture, as `apps/cli/tests/print/pre_tool.rs::user_hook_events` does for the `user` case.
-- [ ] AC2 The reference's behaviour for hooks declared in managed settings, and for one event declared by the user, project, local, `--settings` and managed sources together, is recorded as a fixture beside the existing ones. It is taken in the container image of `f09-settings-and-policy/26`: the reference's Linux build 2.1.337 with `/etc/claude-code` written inside the container, against the mock Provider with a dummy key and no account. Nothing is written to a folder or a registry key of the development machine. Verify: manual: the fixture exists, and the pull request names the image, the recording steps and the reference build used.
+- [ ] AC2 The reference's behaviour for hooks declared in managed settings, and for one event declared by the user, project, local, `--settings` and managed sources together, is recorded as a fixture beside the existing ones. It is taken in the container image of `f09-settings-and-policy/26`: the reference's Linux build 2.1.358 with `/etc/claude-code` written inside the container, against the mock Provider with a dummy key and no account. Nothing is written to a folder or a registry key of the development machine. Verify: manual: the fixture exists, and the pull request names the image, the recording steps and the reference build used.
 - [ ] AC3 Given a hook in Ryuzi's `managed-settings.json` in `/etc/ryuzi` inside the container, when a print run reaches its event, then the hook runs as AC2's recording shows, also in an untrusted workspace (ADR 0052), and its order against the other sources is the recorded one. Verify: a test at AS1 inside the container image compares the fixture.
-- [ ] AC4 The reference's behaviour for the Stop handlers of a plugin's `hooks/hooks.json`, run in one Turn beside Stop hooks of the user, project, local and `--settings` sources, is recorded as a fixture beside the existing ones, by the measuring rules of `AGENTS.md`. The hooks start a shell, so the run is made outside the harness's sandbox, as the existing hook fixtures state in their `conditions`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
-- [ ] AC5 Given a loaded plugin whose `hooks/hooks.json` declares Stop handlers, when a print turn ends a reply, then they run with the stdin and in the order of AC4's recording, and a block of theirs acts as a block of a settings hook (ADR 0068). Verify: a test at AS5 with a versioned plugin folder compares the fixture.
+- [ ] AC4 The reference's behaviour for the Stop handlers of a plugin's `hooks/hooks.json`, run in one Turn beside Stop hooks of the user, project, local and `--settings` sources, is recorded as a fixture beside the existing ones, by the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder. The hooks start a shell, so the run is made outside the harness's sandbox, as the existing hook fixtures state in their `conditions`. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
+- [ ] AC5 Given a loaded plugin whose `hooks/hooks.json` declares Stop handlers, when a print turn ends a reply, then they run in the order of AC4's recording against the Stop hooks of the settings files. Verify: a test at AS5 with a versioned plugin folder compares the fixture.
 - [ ] AC6 The ledger row of R1 in `ledger.md` has the state `delivered` with the new tests as proof and no gap, and `index.md` is regenerated by `make docs-index`. Verify: `make docs-check` prints no failure for the family folder, and the change holds the new `index.md`.
 
 ## Test seam

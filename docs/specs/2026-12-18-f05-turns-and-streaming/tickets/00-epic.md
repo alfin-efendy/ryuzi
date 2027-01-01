@@ -121,7 +121,7 @@ The open work of the family, cut from its approved spec. Spec: f05-turns-and-str
 ## Risks and gates
 
 - The tickets share the Turn code, the retry engine and the request builder, but each owns its own behaviour, and a merge conflict is a few lines. Agent's call: only the edges that carry a shared test or rule are stored (07 after 02, 20 and 23 after 16); the owner may chain more in number order.
-- The tickets whose first criterion records the reference (03 to 06, 08 to 10, 15, 19, 20, 22, 23, 25 to 28, and 02 for `showTurnDuration`) need the pinned reference build and the measuring rules of `AGENTS.md`. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
+- The tickets whose first criterion records the reference (03 to 06, 08 to 10, 15, 19, 20, 22, 23, 25 to 28, and 02 for `showTurnDuration`) need the pinned reference build and the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
 - 03, 08, 09, 10, 12, 16, 17, 19, 20, 21, 23 and 26 to 28 are risk medium: each changes a request, a retry rule or the Turn's end, which other tickets of the family also touch.
 - Wave 1 holds 24 tickets, because only 07, 20 and 23 have an edge. The owner caps how many run at once by how many changes they can review. Agent's call: start with 11, 13, 14, 18, 22 and 24, which compare recordings that exist and change little code.
 - 11 cannot reach `delivered` before f01/R24 (partial messages) is delivered; its criterion says so, and its ledger row keeps that one gap.

@@ -23,7 +23,7 @@ The shell opens a saved Session with the recorded permission mode and transcript
 
 ## Why
 
-The journal records the print prompt's mode. The decoder accepts only shell prompts as a source of the restored mode. The four comparisons in ticket 19 can run independently of its task list question. Spec: [f06-sessions-and-history R39 and R16](../spec.md#requirements).
+The journal records the print prompt's mode. The decoder accepts only shell prompts as a source of the restored mode. This ticket holds all four mode comparisons, and ticket 19 holds the task list alone. Spec: [f06-sessions-and-history R39 and R16](../spec.md#requirements).
 
 ## Interfaces
 
@@ -51,13 +51,13 @@ Use the shell recording tests with a fresh Workspace, journal and mock Provider.
 
 ## Scope
 
-Owns: sessions/reopen-mode, including the comparisons of 19 AC2.
+Owns: sessions/reopen-mode.
 Touches shared: the Session decoder, permission policy and shell recording suite. A wrong mode can authorize an Action.
 Out of scope: task lists (19), the title helper and persistence (05, ADR 0007), and SessionStart (f10/R9).
 
 ## Hints (may be stale)
 
-Port the cases from `9a31db29` to `apps/cli/src/adapters/input/tui/tests/session_recordings.rs`. Use `crates/ryuzi-engine/src/application/assembly/permissions.rs` and `crates/ryuzi-engine/src/adapters/output/journal/decode.rs`. The old worker's missing-field test predates `1e65c81e` and would skip today's print prompts.
+Port the cases from the commit `9a31db29` of the bare repository `D:/ryuzi-probes/orchestrator/review-clones.git` (this repository does not hold it) to `apps/cli/src/adapters/input/tui/tests/session_recordings.rs`. Use `crates/ryuzi-engine/src/application/assembly/permissions.rs` and `crates/ryuzi-engine/src/adapters/output/journal/decode.rs`. The old worker's missing-field test predates `1e65c81e` and would skip today's print prompts.
 
 ## Open questions
 

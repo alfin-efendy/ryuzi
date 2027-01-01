@@ -53,6 +53,7 @@ The open work of the family, cut from its approved spec. Spec: f04-provider-acce
 | 1 | 13 --model with an unknown qualified alias matches its recording | story | none | S | low | review |
 | 1 | 14 /model with an ID writes the recorded check and result rows | story | none | S | low | review |
 | 1 | 15 The default-Model variables remap the aliases and the picker | story | none | M | low | review |
+| 1 | 16 The helper Model that names the Session matches its recordings | story | none | S | low | review |
 | 1 | 17 An unknown Model gets an assumed context window and the 1M window can be turned off | story | none | S | low | review |
 | 1 | 20 The Effort panel and the saved effort match their recordings | story | none | S | low | review |
 | 1 | 21 --effort, its variable and maxEffortLevel apply in every mode | story | none | M | low | review |
@@ -70,7 +71,6 @@ The open work of the family, cut from its approved spec. Spec: f04-provider-acce
 | 2 | 03 auth status names every key source as recorded | story | 02 | S | low | review |
 | 2 | 11 /setup-bedrock and /setup-vertex change the platform's settings | story | 10 | M | low | review |
 | 2 | 12 --enable-auth-status reports the sign-in progress of a programmatic run | story | 02, 10 | S | low | review |
-| 2 | 16 The helper Model that names the Session matches its recordings | story | 15 | S | low | review |
 | 2 | 18 Settings restrict and reorder the Models a user can select | story | 10 | M | low | review |
 | 2 | 19 A Model the account cannot use falls back along the recorded ladder | story | 10 | M | low | review |
 | 2 | 26 modelPricing prices the reported spend at contracted rates | story | 25 | S | low | review |
@@ -88,7 +88,7 @@ The open work of the family, cut from its approved spec. Spec: f04-provider-acce
 | 6 | 41 Ask for a new OpenCode login after revocation | story | 36, 44 | S | high | review |
 | 7 | 42 Show three Go usage windows for a signed-in account | story | 41, 45 | M | high | review |
 
-7 waves; at most 26 tickets to build at the same time.
+7 waves; at most 27 tickets to build at the same time.
 
 ## Coverage
 
@@ -167,7 +167,7 @@ The open work of the family, cut from its approved spec. Spec: f04-provider-acce
 - In the original set, 03 and 12 need 02's credential sources. Platform access in 10 precedes 11, 12, 18 and 19. The default Model and pricing changes share readers in pairs (15 before 16 and 25 before 26).
 - Start the Go work with 32. Discovery (33) supplies the Model list checked at device login (34). Renewal (35) supplies the current account for logout races (36) and streaming (37). The Google routes (38, 39) extend the same dispatcher. Refusals (40) feed session recovery (41) and live reporting (43). Usage (42) needs the signed-out guard.
 - Review the Go changes for credential isolation, billing and history consent. Prove them offline with synthetic data. Only the owner runs the separate live checks. Agent's call: split R60 across 37–39 and close it in 39. The terminal replay needs every route and has no dependency on the usage display.
-- Unmeasured rows (04, 05, 09, 10, 11, 12, 18, 19, 22, 23, 24, 29, 30) need a recording of the reference first. By the measuring rules of `AGENTS.md` that happens in a worktree, because the reference lies outside the repository, and a live run that uses a sign-in needs the owner's go-ahead.
+- Unmeasured rows (04, 05, 09, 10, 11, 12, 18, 19, 22, 23, 24, 29, 30) need a recording of the reference first. By the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder that happens in a worktree, because the reference lies outside the repository, and a live run that uses a sign-in needs the owner's go-ahead.
 - 08, 27 and 28 have the gate `apply` and run in the main checkout: a person with a second Windows account (08), or with the owner's real sign-in (27, 28), carries them out. 28 spends a real reset credit.
 - 02, 05 and 10 handle credentials: risk medium, and a reviewer checks that no credential reaches a screen, a log, a record or an export (spec, Behaviour).
 - 10 and 11 keep R17 and R18 `in` under spec D3. A later ruling that withdraws the cloud platforms cancels both.

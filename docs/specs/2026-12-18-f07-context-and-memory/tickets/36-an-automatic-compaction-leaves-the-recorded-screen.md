@@ -2,7 +2,7 @@
 id: f07-context-and-memory/36
 type: story
 title: "An automatic compaction leaves the recorded screen"
-status: ready-for-agent
+status: done
 blocked_by: [35]
 covers: [R37]
 areas: [compaction/automatic-screen]
@@ -35,11 +35,11 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the pinned reference build run under the measuring rules of `AGENTS.md` and `D:/ryuzi-probes/orchestrator/stock/TASK-HEADER.md`, at 120x40, in fullscreen, in the classic renderer and with `--ax-screen-reader`, when two Turns finish with a reported `usage` that fills the window and a one-line third prompt starts an automatic compaction, then the whole screen and the scrollback are recorded while the summary runs, after the third reply and after a fourth Turn. Verify: the new fixture tests/fixtures/context/auto-compact-screen-120x40.json exists, names the renderer of each case, and `make docs-check` accepts it.
-- [ ] AC2 Given that fixture, when Ryuzi runs its cases, then the settled rows match in each renderer: which Turns stay, whether the banner and the saved-file line are drawn, and that the pending prompt appears once. Verify: a new AS2 test in `apps/cli/tests/terminal_compaction.rs` compares each case.
-- [ ] AC3 Given a compaction that starts after a tool round inside a Turn, when it finishes, then the running Turn's prompt and rows are shown as recorded in each renderer. Verify: the fixture of AC1 holds this case and the test of AC2 compares it.
-- [ ] AC4 Given an automatic summary that fails, when the pending prompt goes on, then every earlier Turn stays and no banner is drawn. Verify: `a_failed_automatic_compaction_shows_no_notice` in `apps/cli/src/adapters/input/tui/tests.rs` also checks the entries in the classic renderer.
-- [ ] AC5 The ledger row of R37 cites the new tests and fixture for the screen. Verify: `make docs-index` and `make docs-check` pass, and the row is read.
+- [x] AC1 Given the pinned reference build run under the measuring rules of `D:/ryuzi-probes/orchestrator/stock/TASK-HEADER.md`, at 120x40, in fullscreen, in the classic renderer and with `--ax-screen-reader`, when two Turns finish with a reported `usage` that fills the window and a one-line third prompt starts an automatic compaction, then the whole screen and the scrollback are recorded while the summary runs, after the third reply and after a fourth Turn. Verify: the new fixture tests/fixtures/context/auto-compact-screen-120x40.json exists, names the renderer of each case, and `make docs-check` accepts it.
+- [x] AC2 Given that fixture, when Ryuzi runs its cases, then the settled rows match in each renderer: which Turns stay, whether the banner and the saved-file line are drawn, and that the pending prompt appears once. Verify: a new AS2 test in `apps/cli/tests/terminal_compaction.rs` compares each case.
+- [x] AC3 Given a compaction that starts after a tool round inside a Turn, when it finishes, then the running Turn's prompt and rows are shown as recorded in each renderer. Verify: the fixture of AC1 holds this case and the test of AC2 compares it.
+- [x] AC4 Given an automatic summary that fails, when the pending prompt goes on, then every earlier Turn stays and no banner is drawn. Verify: `a_failed_automatic_compaction_shows_no_notice` in `apps/cli/src/adapters/input/tui/tests.rs` also checks the entries in the classic renderer.
+- [x] AC5 The ledger row of R37 cites the new tests and fixture for the screen. Verify: `make docs-index` and `make docs-check` pass, and the row is read.
 
 ## Test seam
 

@@ -2,9 +2,9 @@
 id: f07-context-and-memory/27
 type: story
 title: "precomputeCompactionEnabled prepares the summary in the background"
-status: draft
+status: cancelled
 blocked_by: [24]
-covers: [R40]
+covers: []
 areas: [compaction/precompute]
 size: S
 risk: low
@@ -18,6 +18,8 @@ pr: ""
 # 27: precomputeCompactionEnabled prepares the summary in the background
 
 ## Outcome
+
+Cancelled on 2027-01-01: R40 is withdrawn (D16 of `../spec.md`), because the reference starts this summary only behind a vendor flag that is off by default. The idle path's own read of the key stays with 26. The number 27 stays with this file. The rest of this file is the text before the cancellation.
 
 With automatic compaction on, `precomputeCompactionEnabled` prepares the summary in the background before it is needed. Demo path: set the key and watch the summary request come before the window fills.
 
@@ -35,7 +37,7 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the pinned reference build run under the measuring rules of `AGENTS.md` and `D:/ryuzi-probes/orchestrator/stock/TASK-HEADER.md`, with the vendor flag `tengu_sepia_moth` seeded as on in the profile's saved flags, when `precomputeCompactionEnabled` is true, false and unset with automatic compaction on, in print mode, with a first reply that reports an input `usage` near the window (the harness's reply builders send 12, so the case writes that reply as its own SSE script), then the observations are recorded in a new fixture. Verify: the new fixture tests/fixtures/context/precompute-compaction-print.json exists and `make docs-check` accepts it.
+- [ ] AC1 Given the pinned reference build run under the measuring rules of `D:/ryuzi-probes/orchestrator/stock/TASK-HEADER.md`, with the vendor flag `tengu_sepia_moth` seeded as on in the profile's saved flags, when `precomputeCompactionEnabled` is true, false and unset with automatic compaction on, in print mode, with a first reply that reports an input `usage` near the window (the harness's reply builders send 12, so the case writes that reply as its own SSE script), then the observations are recorded in a new fixture. Verify: the new fixture tests/fixtures/context/precompute-compaction-print.json exists and `make docs-check` accepts it.
 - [ ] AC2 Given that fixture, when Ryuzi runs the same Turns, then the background request is sent at the recorded point and its summary is used when the window fills. Verify: a test at the executable seam compares the fixture.
 - [ ] AC3 The ledger row of R40 in `ledger.md` has the state `delivered` with the new test as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 

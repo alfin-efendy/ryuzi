@@ -41,7 +41,7 @@ Produces:
 
 ## Test seam
 
-Use the stock harness on the Windows Terminal console host for this AS2 comparison (ADR 0001). Keep the conhost no-reply result separate. Keep fixtures under `tests/fixtures/terminal/`. Record build 2.1.337, inputs and steps. The recording decides any discrepancy. Name source-only cases and their symbols in `coverage`.
+Use the stock harness on the Windows Terminal console host for this AS2 comparison (ADR 0001). Keep the conhost no-reply result separate. Keep fixtures under `tests/fixtures/terminal/`. Record build 2.1.358, inputs and steps. The recording decides any discrepancy. Name source-only cases and their symbols in `coverage`.
 
 ## Scope
 
@@ -51,4 +51,4 @@ Out of scope: building the console host or changing other setup messages.
 
 ## Open questions
 
-Waits for the harness lane to add the Windows Terminal console host via `CONPTY_DLL` in `tools/conpty-capture`.
+- Waits for f15-distribution-and-support/10, which adds the Windows Terminal console host to `tools/conpty-capture` via `CONPTY_DLL`. The ticket set cannot hold an edge to another spec. This ticket becomes `ready-for-agent` once 10 is done.
