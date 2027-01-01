@@ -21,11 +21,14 @@ pub fn held() -> (u16, TcpStream, TcpStream) {
 
 /// Waits until `port` refuses connections, once its listener is closed. A program that another
 /// test starts at this moment holds the listener too, until it runs.
+///
+/// A listener that stays open queues each of these connections, and Windows refuses them once 128
+/// are waiting. So this looks at most a hundred times.
 pub fn wait(port: u16) {
     let end = Instant::now() + Duration::from_secs(10);
     while !refused(port) {
         assert!(Instant::now() < end, "port {port} refuses no connection");
-        thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(100));
     }
 }
 
