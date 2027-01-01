@@ -721,7 +721,11 @@ fn lone_escape_expires_without_another_read() {
     assert!(console.read_complete());
 }
 
-fn step(shell: &mut Shell<'_>, console: &mut Console, screen: &mut Drawing<impl Backend>) {
+fn step(
+    shell: &mut Shell<'_>,
+    console: &mut Console,
+    screen: &mut Drawing<impl Backend<Error = io::Error>>,
+) {
     shell.read_effects(console, screen, &mut false).unwrap();
 }
 
