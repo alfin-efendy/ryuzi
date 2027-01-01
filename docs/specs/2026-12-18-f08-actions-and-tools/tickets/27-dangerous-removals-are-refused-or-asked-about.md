@@ -35,7 +35,7 @@ Static reading of 2.1.337, which the recording confirms or corrects (`chunk-apeq
 What later versions changed:
 
 - 2.1.348, Windows: an `rm` of the home folder that is typed directly in a Git Bash command is refused, though not one in a script, in `bash -c` or in PowerShell. The text of 2.1.358 begins "Only this rm was refused, and none of its paths were removed", and it also names a folder that contains the home folder, and its `AppData` folder. Two more texts refuse a whole drive and a path that is only a backslash.
-- 2.1.352: after No to a dangerous `rm`, the Model is told why the command was flagged. The changelog limits this to Opus 5.5 and later. Ryuzi tells every Model.
+- 2.1.352: after No to a dangerous `rm`, the Model is told why the command was flagged. The changelog limits this to Opus 5.5 and later. Ryuzi tells every Model (ADR 0106).
 
 Names, by [ADR 0004](../../../adr/0004-own-profile-and-environment-namespace.md): each `CLAUDE_CODE_<X>` below becomes `RYUZI_<X>`, and Ryuzi never reads the `CLAUDE_` name: `DISABLE_DANGEROUS_RM_TIMEOUT`, `DISABLE_INLINE_SHELL_RM_PROMPT`, `STRICT_INLINE_SHELL_RM_PROMPT`, `DISABLE_SUBSTITUTION_RM_PROMPT` and `DISABLE_MOUNTED_DRIVE_RM_PROMPT`.
 

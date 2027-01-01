@@ -41,7 +41,7 @@ Produces (exact, because no other ticket builds on it):
 - [ ] AC3 Given a dated form of the ID, then the warning is the same. Given any other Model, a Model of another Provider with the same ID, or a Combo, then there is none. Verify: a unit test of the table's lookup.
 - [ ] AC4 Given the warning, then the request carries the ID unchanged, the exit status is that of the run without it, and stdout holds none of it. Verify: the print-mode test of AC2.
 - [ ] AC5 Each entry of the table holds a Model ID, its retirement date, the address of the vendor's page that gives the date, and the day on which it was read. Verify: a unit test reads every entry and fails on one that lacks a member or whose date is no calendar day.
-- [ ] AC6 The ledger row of R72 names the new tests as proof and has no gap but the dates of the cloud platforms (10). Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC6 The ledger row of R72 names the new tests as proof and has no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
@@ -51,7 +51,7 @@ The terminal at AS2 of the root spec: keys and paste into a pseudo console on co
 
 Owns: selection/retirement-warning.
 Touches shared: the Anthropic Provider's knowledge of its Models (one table).
-Out of scope: moving an old Model to a newer one (19), the dates on the cloud platforms (10), and the warning about an unknown Model (17).
+Out of scope: moving an old Model to a newer one (19), the dates on the cloud platforms (deferred, R17), and the warning about an unknown Model (17).
 
 ## Hints (may be stale)
 

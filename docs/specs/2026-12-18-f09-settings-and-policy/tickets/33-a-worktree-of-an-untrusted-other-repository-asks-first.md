@@ -45,6 +45,10 @@ Produces:
 
 AS1 and AS2 of the root spec: print runs with pipes and a fresh profile, and the shell in a pseudo-console at 120x40 on conhost with keys in and the cell grid out.
 
+## Edge cases to pin
+
+- A linked worktree of the other repository that lies elsewhere: f12-background-and-delegated-work/127 gives it the trust of its main checkout. Whichever ticket lands second keeps both tests.
+
 ## Scope
 
 Owns: trust/other-repository.

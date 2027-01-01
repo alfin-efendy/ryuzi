@@ -23,7 +23,7 @@ With `CONPTY_DLL` set, `tools/conpty-capture` runs a scenario on the console hos
 
 ## Why
 
-The two hosts encode keys differently, and every AS2 comparison runs on the inbox host. Ryuzi once dropped Esc and Ctrl+C in Windows Terminal, and no test could see it (ADR 0083, `esc-ctrlc-rca.md` in the owner's probe folder). ADR 0083 decides this lane: "The new lane will use that switch. Its own record will amend ADR 0001 when the lane is built." A patched copy of the harness ran on this host on 2026-12-20, without a window. Spec: f15-distribution-and-support R23. f02-terminal-interaction/54 waits for it.
+The two hosts encode keys differently, and every AS2 comparison runs on the inbox host. Ryuzi once dropped Esc and Ctrl+C in Windows Terminal, and no test could see it (ADR 0083, `esc-ctrlc-rca.md` in the owner's probe folder). ADR 0083 decides this lane: "The new lane will use that switch." ADR 0001, as amended on 2027-01-01, makes this console host the one that the Windows Terminal certification runs on (product-parity/D51). A patched copy of the harness ran on this host on 2026-12-20, without a window. Spec: f15-distribution-and-support R23. f02-terminal-interaction/54 waits for it.
 
 ## Interfaces
 
@@ -31,7 +31,7 @@ Consumes (exists at this ticket's base):
 - `tools/conpty-capture`, its scenario file, and `apps/cli/tests/common/shell.rs`, which starts it (existing).
 Produces:
 - `CONPTY_DLL=<path to conpty.dll>`, a variable of `tools/conpty-capture`: the pseudo-console functions come from that library, which starts the `OpenConsole.exe` beside it.
-- A test lane of `apps/cli/tests/` that runs chosen AS2 tests on that host.
+- `the lane on the console host of Windows Terminal`: one command that runs chosen AS2 tests of `apps/cli/tests/` on that host.
 
 ## Acceptance criteria
 
@@ -41,8 +41,8 @@ Produces:
 - [ ] AC4 The README says where the two files come from (the package `Microsoft.Windows.Console.ConPTY`, MIT, version 1.25.260303002-preview), how to unpack them outside the repository, and their SHA-256. The tool refuses files with another checksum. Nothing downloads them, and no binary is added to the repository. Verify: read the README, and a test with a changed copy.
 - [ ] AC5 While a scenario runs on that host, no window opens. Verify: the test of AC2 reads the host process's main window handle and finds 0.
 - [ ] AC6 Given the lane, then the tests for Esc, for Ctrl+C twice and for Shift+Enter of the prompt run on that host and pass, with the keys pressed again after six quiet seconds. Verify: the command of the lane, which `tools/test/` or the README names, and its output in the pull request.
-- [ ] AC7 A new ADR amends ADR 0001: the harness can run on Windows Terminal's console host, which lane does, and that the comparisons stay on the inbox host until the certification of R23. Verify: `make docs-index` and `make docs-check` pass.
-- [ ] AC8 The gap of R23 in `ledger.md` names this lane as proof of the console host alone. The row stays open for Windows Terminal itself (07, 08). Verify: read the row, and `make docs-check` prints no failure.
+- [ ] AC7 A dated amendment of ADR 0083 says that the lane is built and names its command and the variable. ADR 0001 needs no change: it already says what the certification runs on, and that the inbox host stays the comparison terminal until then. The README's limit that this console host "could not be launched" is gone. Verify: `make docs-index` and `make docs-check` pass, and both texts are read.
+- [ ] AC8 The gap of R23 in `ledger.md` names this lane as proof of the console host alone. The row stays open for the comparisons (08, 13, 14) and the checklist (15). Verify: read the row, and `make docs-check` prints no failure.
 
 ## Test seam
 
@@ -52,7 +52,7 @@ The tool's own tests, and AS2 of the root spec with the other host.
 
 Owns: certification/console-host.
 Touches shared: `tools/conpty-capture`, and the start of a launch in `apps/cli/tests/common/shell.rs`.
-Out of scope: Windows Terminal itself (07), the comparisons of every family (08), and recording the reference on this host (f02-terminal-interaction/54 does it for its own case).
+Out of scope: the window of Windows Terminal (15), the comparisons of every family (08, 13, 14), and recording the reference on this host (13 and 14, and f02-terminal-interaction/54 for its own case).
 
 ## Hints (may be stale)
 

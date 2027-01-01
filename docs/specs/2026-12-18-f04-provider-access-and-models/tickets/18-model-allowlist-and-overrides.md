@@ -46,7 +46,7 @@ Produces (exact, because 49 builds on it):
 - [ ] AC3 Given `enforceAvailableModels`, then the Default row resolves as recorded, and without a default Model of the user's there is no Default row to resolve (ADR 0020). Verify: a test at the terminal seam compares the fixture.
 - [ ] AC4 Given `modelPicker`, then the rows, their order, titles and subtitles equal the recording, a row with `behavesAs` sends its own ID unchanged, and the rows stand in the group of their Provider. Given the key in a project or local file, then it has no effect. Verify: a test at the terminal seam compares the fixture, and a print run compares the `model` of the request.
 - [ ] AC5 Given Models of several Providers, then an entry is compared with the Model ID, and an entry of the form `<provider-id>::<model-id>` names that Provider's Model alone (ADR 0036). Verify: a unit test of the check with one ID that two Providers list.
-- [ ] AC6 The ledger row of R28 names the new tests as proof, and its gap names only the keys that 10 and 49 build. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC6 The ledger row of R28 names the new tests as proof, and its gap names only the keys that 49 builds. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
@@ -61,7 +61,7 @@ The terminal at AS2 of the root spec: keys and paste into a pseudo console on co
 
 Owns: selection/model-restrictions.
 Touches shared: the settings reader (`crates/ryuzi-engine/src/adapters/output/settings.rs`, key reads) and the Model resolver.
-Out of scope: `availableModelsMatch`, `deniedModels` and the managed source of `modelPicker`, which are read from managed settings only (49); `modelOverrides`, which needs a cloud platform (10); the settings sources and policy (F09); and the default-Model variables (15).
+Out of scope: `availableModelsMatch`, `deniedModels` and the managed source of `modelPicker`, which are read from managed settings only (49); `modelOverrides`, which gives the IDs of a cloud platform (deferred with R17); the settings sources and policy (F09); and the default-Model variables (15).
 
 ## Open questions
 

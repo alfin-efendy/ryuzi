@@ -64,7 +64,7 @@ The shell at AS2 of the root spec: a pseudo-console at 120x40, keys in, the cell
 
 Owns: sessions/resume-by-text.
 Touches shared: the launch parser (F01) and the picker.
-Out of scope: `--continue` with other launch options and the second writer (03), the print messages (existing), a prompt argument after `--resume <id>` in the shell (F01), and the picker's keys (F02).
+Out of scope: `--continue` with other launch options and the second writer (03), the print messages (existing), a prompt argument after `--resume <id>` in the shell (f01-cli-and-print/38), and the picker's keys (F02).
 
 ## Hints (may be stale)
 

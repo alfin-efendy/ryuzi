@@ -40,7 +40,7 @@ Produces (exact, because 49 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's behaviour for `--effort`, `CLAUDE_CODE_EFFORT_LEVEL`, `CLAUDE_CODE_ALWAYS_ENABLE_EFFORT` and `CLAUDE_CODE_MAX_EFFORT_REMINDER` in the shell, with the effort variable set to a level, to `auto`, to `unset` and to a number, each also under a `maxEffortLevel` of `low` and of `medium`, for the `/effort` answer when the variable is set, and for `maxEffortLevel` (top-level and per Model) from the option, the variable, the picker and a saved level, is recorded as a fixture beside the existing ones, by the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
+- [ ] AC1 The reference's behaviour for `--effort`, `CLAUDE_CODE_EFFORT_LEVEL`, `CLAUDE_CODE_ALWAYS_ENABLE_EFFORT` and `CLAUDE_CODE_MAX_EFFORT_REMINDER` in the shell, with the effort variable set to a level, to `auto`, to `unset` and to a number, each also under a `maxEffortLevel` of `low` and of `medium`, for the `/effort` answer when the variable is set, and for `maxEffortLevel` (top-level and per Model) from the option, the variable, the picker and a saved level, and for a level that `/effort` changes between two prompts on `claude-opus-5-5`, with the whole second request, is recorded as a fixture beside the existing ones, by the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder. Verify: manual: the fixture exists, and the pull request names the recording steps and the reference build used.
 - [ ] AC2 Given the recordings, with the variables set under their Ryuzi names, when the shell is launched with each source, then the level in the header, the Effort panel and the request equal the recordings. Verify: a test at the terminal seam compares each fixture, and a print-mode test compares the request.
 - [ ] AC3 Given `maxEffortLevel`, when a level above it comes from any source, `auto`, `unset` and a number in the variable included, then the request carries the cap and no notice is shown. Verify: a test at the terminal and executable seams.
 - [ ] AC4 Given only the comparator's `CLAUDE_CODE_EFFORT_LEVEL` set, then the level is the Model's own. Verify: a test at the terminal seam.
@@ -51,10 +51,14 @@ Produces (exact, because 49 builds on it):
 
 The terminal at AS2 of the root spec: keys and paste into a pseudo console on conhost (ADR 0001), observed through the terminal cells, the cursor and the profile's files, with the mock Provider recording what is sent. Print mode is observed at AS1 and the request at AS3.
 
+## Edge cases to pin
+
+- A level that changes between two prompts. For a Model that takes it, the reference can send the new level inside the conversation, at the Turn where it changes, so that the prompt cache is kept (`chunk-ct0ywn12.js`, `per_turn_effort_active`; changelog 2.1.347 brings it to more Providers). Ryuzi sends the level in `output_config.effort` of each request. Where the recording of AC1 holds the new level in a message, Ryuzi's second request holds it there too, and what f01-cli-and-print D46 says of `per_turn_effort_changed` has to be looked at again.
+
 ## Scope
 
 Owns: effort/option-and-cap.
-Touches shared: the effort clamp (`crates/ryuzi-engine/src/adapters/output/catalog.rs`) and the settings reader (key reads).
+Touches shared: the effort clamp (`crates/ryuzi-engine/src/adapters/output/catalog.rs`), the settings reader (key reads) and the place of the effort in a Messages request.
 Out of scope: the saved effort per Model (20), the organization's per-Model cap (a remote policy, ADR 0016), and the Models' own level tables (ADR 0034).
 
 ## Open questions

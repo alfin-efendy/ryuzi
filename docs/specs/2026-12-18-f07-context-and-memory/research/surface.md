@@ -48,12 +48,14 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` | env-var | chunk-gw03y702.js: "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE:()=>uc" | R37 |
 | `CLAUDE_BG_AUTO_MEMORY_OFF` | env-var | chunk-gw03y702.js: "CLAUDE_BG_AUTO_MEMORY_OFF:()=>Yc" | R47 |
 | `CLAUDE_BG_MEMORY_TOGGLED_OFF` | env-var | chunk-gw03y702.js: "CLAUDE_BG_MEMORY_TOGGLED_OFF:()=>Wc" | R47 |
+| `CLAUDE_CODE_ACCOUNT_AUTO_COMPACT_WINDOWS` | env-var | strings 2.1.358: "CLAUDE_CODE_ACCOUNT_AUTO_COMPACT_WINDOWS" | R41 |
 | `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD:()=>LR" | R7 |
 | `CLAUDE_CODE_APPEND_PROMPT_HEAD` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_APPEND_PROMPT_HEAD:()=>RR" | R47 |
 | `CLAUDE_CODE_ATTACHMENTS_IN_USER_DATA` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ATTACHMENTS_IN_USER_DATA:()=>FC" | R47 |
 | `CLAUDE_CODE_ATTRIBUTION_ANNOUNCEMENT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ATTRIBUTION_ANNOUNCEMENT:()=>Mn" | R47 |
 | `CLAUDE_CODE_ATTRIBUTION_STATUS_TIMEOUT_MS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ATTRIBUTION_STATUS_TIMEOUT_MS:()=>BR" | R47 |
 | `CLAUDE_CODE_AUTO_COMPACT_WINDOW` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_AUTO_COMPACT_WINDOW:()=>bR" | R37 |
+| `CLAUDE_CODE_BLOCKING_LIMIT_OVERRIDE` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_BLOCKING_LIMIT_OVERRIDE:()=>mR"; chunk-apeq4vjx.js: "testBlockingOverride:_?k_(_):void 0" | R37 |
 | `CLAUDE_CODE_CHILD_NOTES_DIR` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_CHILD_NOTES_DIR:()=>vU" | R47 |
 | `CLAUDE_CODE_COLD_COMPACT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_COLD_COMPACT:()=>wC" | R47 |
 | `CLAUDE_CODE_DISABLE_ATTACHMENTS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_ATTACHMENTS:()=>wr" | R26 |
@@ -187,4 +189,4 @@ Not reached:
 - `CLAUDE_CODE_SIMPLE`, which `--bare` sets, goes with `--bare` to F01 (spec D2).
 - `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` and `CLAUDE_CODE_SIMULATE_PROXY_USAGE` move the cache marker (`tests/fixtures/context/message-cache-marker-print.json`), but their main effect is the request's betas and usage; they are left to F04 and F05.
 - The text of the reference's own prompts (the main system prompt, the compaction instructions, the `/init` prompt, the reminders) was not listed: Ryuzi writes its own (ADR 0025).
-- The final review of 2026-12-18 compared every name the searches print, and every boundary item, with the fifteen surface lists (product-parity D47). It added 32 rows here (1 `slash-command`, 7 `setting-key`, 24 `env-var`) under R20, R39, R47, R49, R50, R51. The reading of the changes up to 2.1.358 and the second reading of 2.1.337 on 2027-01-01 added 11 rows (1 `setting-key`, 1 `env-var`, 9 `other`) under R2, R10, R36, R38, R42, R50, R52 and R53. `CLAUDE_CODE_NEW_INIT` was f02/R72's. Names that are no product item are listed in [not-product-items.md](../../2026-12-17-product-parity/research/not-product-items.md) of the root spec.
+- The final review of 2026-12-18 compared every name the searches print, and every boundary item, with the fifteen surface lists (product-parity D47). It added 32 rows here (1 `slash-command`, 7 `setting-key`, 24 `env-var`) under R20, R39, R47, R49, R50, R51. The reading of the changes up to 2.1.358 and the second reading of 2.1.337 on 2027-01-01 added 13 rows (1 `setting-key`, 3 `env-var`, 9 `other`) under R2, R10, R36, R37, R38, R41, R42, R50, R52 and R53. `CLAUDE_CODE_NEW_INIT` was f02/R72's. `CLAUDE_CODE_BLOCKING_LIMIT_OVERRIDE` stood in no list: F04 had read it as one of its own. Of `CLAUDE_CODE_ACCOUNT_AUTO_COMPACT_WINDOWS` only the name is known, from the strings of 2.1.358. It is placed beside the compaction settings that a host hands over, because the windows saved to an account of the vendor are not Ryuzi's. Names that are no product item are listed in [not-product-items.md](../../2026-12-17-product-parity/research/not-product-items.md) of the root spec.

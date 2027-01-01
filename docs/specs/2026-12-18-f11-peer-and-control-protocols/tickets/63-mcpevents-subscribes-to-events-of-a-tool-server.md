@@ -2,9 +2,9 @@
 id: f11-peer-and-control-protocols/63
 type: story
 title: "McpEvents lists and subscribes to events of a tool server"
-status: draft
+status: cancelled
 blocked_by: []
-covers: [R62]
+covers: []
 areas: [mcp/events]
 size: M
 risk: medium
@@ -18,6 +18,8 @@ pr: ""
 # 63: McpEvents lists and subscribes to events of a tool server
 
 ## Outcome
+
+Cancelled on 2027-01-01: R62 is deferred until after the first release (D18 of `../spec.md`, product-parity/D52), and ticket 45 holds it. The number 63 stays with this file. The rest of this file is the text before the cancellation.
 
 With events turned on, the Model lists the event types that connected tool servers offer, subscribes to one after the user approved it, and is told when an event comes. Demo path: set `RYUZI_EXPERIMENTAL_MCP_EVENTS`, connect a peer that offers one event type, let the Model subscribe, and send one event from the peer.
 
@@ -61,6 +63,4 @@ Out of scope: events of channels (R33, withdrawn) and of the vendor's hosts, who
 
 ## Open questions
 
-- Is McpEvents part of the first release? The reference offers it as an opt-in beta to its own subscribers, the protocol methods are in no published MCP revision that Ryuzi speaks, and it may not show itself without an account.
-  - (a) No: R62 becomes `deferred: after the first release`, ticket 45 holds it, and this ticket is cancelled. Recommended: no public server offers events yet, and the wire may still change.
-  - (b) Yes, for every Provider, off until `RYUZI_EXPERIMENTAL_MCP_EVENTS` is set. Then this ticket becomes `ready-for-agent` as it stands.
+None.

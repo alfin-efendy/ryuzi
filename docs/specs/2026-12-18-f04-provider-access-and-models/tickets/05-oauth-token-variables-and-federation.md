@@ -29,8 +29,8 @@ Rows R11 and R12 are unmeasured: nothing records them, and Ryuzi reads none of t
 
 Consumes (exists at this ticket's base):
 - The code and tests of the executable as they stand (existing).
-Produces (exact, because no other ticket builds on it):
-- Nothing that another ticket builds on.
+Produces (exact, because 04 builds on it):
+- `RYUZI_OAUTH_TOKEN` signs a run in, with no saved account and no refresh token.
 
 ## Acceptance criteria
 
@@ -56,7 +56,7 @@ The recording Provider endpoints at AS3 of the root spec: the destination, the h
 
 Owns: access/environment-sign-in.
 Touches shared: the credential chain (`crates/ryuzi-engine/src/application/chat`, new sources).
-Out of scope: the bearer token and `apiKeyHelper` (02), the cloud platforms (10), and the live check of a saved account's renewal (27).
+Out of scope: the bearer token and `apiKeyHelper` (02), the cloud platforms (deferred, R17), and the live check of a saved account's renewal (27).
 
 ## Open questions
 

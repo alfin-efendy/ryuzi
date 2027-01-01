@@ -74,7 +74,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `model` | setting-key | chunk-w5hzhzjk.js: "model:()=>n().optional().describe("Override the default model used by Claude Code" | R23 |
 | `modelCatalogPublicKey` | setting-key | chunk-w5hzhzjk.js: "modelCatalogPublicKey:()=>n().optional().describe('@internal PEM-encoded RSA public key (SubjectPublicKeyInfo, "-----BEGIN PUBLIC KEY-----" | R31 |
 | `modelCatalogUrl` | setting-key | chunk-w5hzhzjk.js: "modelCatalogUrl:()=>n().optional().describe("@internal URL of the published model-catalog document Claude Code read" | R31 |
-| `modelOverrides` | setting-key | chunk-w5hzhzjk.js: "modelOverrides:()=>Te(n(),n()).optional().describe('Override mapping from Anthropic model ID (e.g. "claude-opus-4-6" | R28 |
+| `modelOverrides` | setting-key | chunk-w5hzhzjk.js: "modelOverrides:()=>Te(n(),n()).optional().describe('Override mapping from Anthropic model ID (e.g. "claude-opus-4-6" | R17 |
 | `modelPicker` | setting-key | chunk-w5hzhzjk.js: "modelPicker:()=>u({options:P(dwr()).describe("Rows to show in the /model picker, in order." | R28 |
 | `modelPricing` | setting-key | chunk-w5hzhzjk.js: "modelPricing:()=>u({multiplier:Tyl(),overrides:Te(n(),Eyl()).optional()}).optional().describe("Price usage at your organization's contracted rates instead of list pr" | R42 |
 | `modelSettings` | setting-key | chunk-w5hzhzjk.js: "modelSettings:()=>iu((l)=>typeof l==="object" | R36 |
@@ -335,6 +335,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `customHeadersHelper failed:` | other | strings 2.1.358: "customHeadersHelper failed: it printed an invalid HTTP header name or value" | R69 |
 | `Do you want to use this API key?` | other | chunk-nc8spxrb.js: "children:"Do you want to use this API key?"" | R9 |
 | `Not logged in · Please run /login` | other | chunk-apeq4vjx.js: "GXs="Not logged in \xB7 Please run /login"" | R14 |
+| `to make {to} your default.` | other | chunk-95501bc6.js: "HT="Press `{key}` to make {to} your default."" | R73 |
 | `Select login method:` | other | chunk-qs179zhm.js: "children:"Select login method:"" | R6 |
 | `Set model to` | other | chunk-apeq4vjx.js: "i6e="Set model to ",a6e=" and saved as your default for new sessions"" | R25 |
 | `so it assumes a context window of` | other | chunk-dwrsmw7f.js: "so it assumes a context window of ${ir(d)} tokens" | R30 |

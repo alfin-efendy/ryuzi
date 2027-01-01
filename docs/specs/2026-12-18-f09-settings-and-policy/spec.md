@@ -128,7 +128,7 @@ The survey of 2026-12-17 traced 43 capabilities over F07 and F09 (notes in the r
 - The reference is the reference build 2.1.337, outside the repository. Its binary is never run to write this spec.
 - The verification sample of this family is at least 20 rows (product-parity Constraints).
 - Ryuzi's profile is `~/.ryuzi/` with `~/.ryuzi.json` (ADR 0004), and its project settings are `.ryuzi/settings.json` and `.ryuzi/settings.local.json` (ADR 0005); its git excludes rule is `**/.ryuzi/settings.local.json`.
-- Ryuzi never requests remote managed settings or policy limits (ADR 0016). File-based managed settings stay in this family at Ryuzi's own locations. They are measured now in a disposable Docker container that runs the reference's Linux build of version 2.1.337, with `/etc/claude-code` written inside the container (product-parity/D35). Nothing is written to a folder or a registry key of the development machine. The Windows folder path and the HKLM and HKCU policy keys stay on static reading until a disposable Windows machine exists.
+- Ryuzi never requests remote managed settings or policy limits (ADR 0016). File-based managed settings stay in this family at Ryuzi's own locations. They are measured now in a disposable Docker container that runs the reference's Linux build of version 2.1.358, with `/etc/claude-code` written inside the container (product-parity/D35). Nothing is written to a folder or a registry key of the development machine. The Windows folder path and the HKLM and HKCU policy keys stay on static reading until a disposable Windows machine exists.
 
 ## Approaches considered
 
@@ -188,6 +188,7 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 | D10 | The rows R2, R3, R4, R16, R20 and R33 say what 2.1.358 does where its changelog changes them (product-parity/D50), and R49 to R52 are its new capabilities. Each sentence cites its entry, and the ledger names the ticket that builds it | change the rows; keep the rows of 2.1.337 | change the rows | agent's call |
 | D11 | R8 and R45 name the whole effect of restricted mode and of the two block keys, as the texts of 2.1.337 give it. The rows named a part, and the tickets left the rest out of scope for that reason | name the whole effect; a row for each effect | name the whole effect | agent's call |
 | D12 | The trust that a worktree of another repository needs (R51) is F09's, because workspace trust is F09's subject; the worktree tools stay F12's. Trust for a background Session stays f12/R39's, and the project files that link to a network share F10's and F11's | F09; F12 | F09 | agent's call |
+| D13 | The `sandbox` keys are F08's, as D1 has it. While Ryuzi has no sandbox, F09's tickets treat them as any other key: they are read, checked, merged and kept. Only `sandbox.enabled` and `sandbox.failIfUnavailable` act, as f08/R46 says (product-parity/D52). The variable with which a user says that the whole program runs in a sandbox, and that stands for trust, is f08/R62 | read, checked and kept; refused; not read | read, checked and kept | owner ruling, 2027-01-01, for what acts; agent's call for the rest |
 
 ## Left to the builder
 

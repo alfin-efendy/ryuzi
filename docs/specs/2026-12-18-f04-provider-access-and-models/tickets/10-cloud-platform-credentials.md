@@ -2,9 +2,9 @@
 id: f04-provider-access-and-models/10
 type: story
 title: "The cloud platforms are selected by their variables and authenticate"
-status: draft
+status: cancelled
 blocked_by: []
-covers: [R17, R28]
+covers: []
 areas: [access/cloud-platforms]
 size: M
 risk: medium
@@ -18,6 +18,8 @@ pr: ""
 # 10: The cloud platforms are selected by their variables and authenticate
 
 ## Outcome
+
+Cancelled on 2027-01-01: the owner moved the cloud platforms to the time after the first release (product-parity/D52, spec D29). R17 is `deferred: after the first release` and takes `modelOverrides` with it, and 31 holds the row. The number 10 stays with this file. The rest of this file is the text before the cancellation, except for the open questions.
 
 Amazon Bedrock, Bedrock Mantle, Anthropic on AWS, Google Vertex AI, Anthropic on Google Cloud and Microsoft Foundry are selected by their variables and authenticate with each platform's credentials, region, endpoint and refresh scripts. Demo path: set one platform variable and send a prompt to its recording endpoint.
 
@@ -66,5 +68,4 @@ Out of scope: `/setup-bedrock` and `/setup-vertex` (11), the live credential cha
 
 ## Open questions
 
-- How a platform is a Provider of Ryuzi: its ID and name (the `<provider-id>::<model-id>` form, the `id` of its `auth status` entry), whether `ANTHROPIC_MODEL` and the aliases resolve to it while its variable is set, and where its Model IDs come from, since Ryuzi invents no Model ID (spec, anti-goal). No ADR decides it. A platform that is a different destination also needs the consent of ADR 0075 before history reaches it.
-- Whether six platforms are one ticket of size M. Each has its own credential, region, endpoint and signing.
+None. The owner decided the first point for later on 2027-01-01: each platform becomes a Provider of its own, and history goes there only after the consent of ADR 0075. 31 holds it.

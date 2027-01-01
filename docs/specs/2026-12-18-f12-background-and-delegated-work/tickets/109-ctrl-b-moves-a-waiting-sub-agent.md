@@ -53,7 +53,7 @@ AS2 of the root spec: the shell at 120x40 on conhost, keys in, the cell grid and
 
 Owns: subagents/ctrl-b.
 Touches shared: the keybinding action `task:background` (f02-terminal-interaction R57).
-Out of scope: moving a tool server's call with the key (F02); print mode, which has no keys; the move by time, which exists.
+Out of scope: moving a tool server's call with the key (f02-terminal-interaction/184); a prompt that is sent at once while a sub-agent is waited for (f02-terminal-interaction/186); print mode, which has no keys; the move by time, which exists.
 
 ## Open questions
 

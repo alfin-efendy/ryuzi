@@ -56,7 +56,7 @@ The open work of the family, cut from its approved spec. Spec: f05-turns-and-str
 | 1 | 16 retry-after, x-should-retry and the overload rule match their fixtures | story | none | M | medium | review |
 | 1 | 17 The interactive retry row and the limit labels match their fixtures | story | none | M | medium | review |
 | 1 | 18 The print retry notice and the error placeholder match their fixtures | story | none | M | low | review |
-| 1 | 19 A 400 is sent again as the reference resends it | story | none | M | medium | review |
+| 1 | 19 A refused request is sent again without its optional features | story | none | M | medium | review |
 | 1 | 22 The silent-turn reminder follows the recorded count and variables | story | none | S | low | review |
 | 1 | 24 The max-turns stream and CLAUDE_CODE_MAX_TURNS match the reference | story | none | S | low | review |
 | 1 | 25 --task-budget sends the API-side task budget | story | none | S | low | review |
@@ -130,7 +130,7 @@ The open work of the family, cut from its approved spec. Spec: f05-turns-and-str
 - Most tickets have no edge. The owner caps how many run at once by how many changes they can review. Agent's call: start with 29 and 31, which close the two gaps that a user meets in daily work (a long answer that stops, a Model that is not available), then 11, 16, 22 and 24, which compare recordings that exist and change little code.
 - 14 and 17 pin rows that were recorded with telemetry off. The vendor calls both faults of that state, so each ticket records them again on 2.1.358 first.
 - 17's timing test fails under load today; its fourth criterion asks for a stable test.
-- No requirement of F05 is deferred. 19 is a draft, because it waits for an answer of the owner, and 21 waits for it. R44 is withdrawn (spec D9) and is covered by no ticket.
+- No requirement of F05 is deferred, and no ticket is a draft. 19 drops only what Ryuzi's own request holds (spec D17), and 21 waits for it. R44 is withdrawn (spec D9) and is covered by no ticket.
 - Agent's calls: 02 and 07 are ordered because both compare `tests/fixtures/terminal/interactive-stream-endings-120x40.json`. 16, 20, 31 and 23 are ordered because all four change `crates/ryuzi-engine/src/domain/retry.rs`. The rows are grouped by the code they change, not by the order of the spec.
 
 ## Out of scope

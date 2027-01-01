@@ -28,12 +28,14 @@ Four commands that the reference counts as bundled skills are built or planned e
 | `verify`, `run`, `run-skill-generator` | Starting the project's app and seeing that a change works |
 | `commit`, `pr` | Making a commit and a pull request |
 | `update-config`, `fewer-permission-prompts`, `keybindings-help` | Settings, permission rules and keys |
-| `plugin-authoring`, `workflow-authoring` | Writing a plugin and a workflow |
+| `plugin-authoring`, `workflow-authoring` | Writing a mod and a workflow |
 | `dataviz` | Drawing data |
-| `memory-types` | What belongs in the memory files |
+| `memory-types` | What belongs in the memory files, only if 2.1.358 offers it |
 | `eval-builder` | Building a set of past pull requests that tests `/code-review` (its part about the vendor's hosted classifiers is left out) |
 
 **Left out**: `/claude-api`, `/claude-code-docs` and `/explain-usage`. A skill of a later version of the reference is judged by the rule, without a new question to the owner.
+
+**What the code shows of four names.** `memory-types` stands only in the list of skills that an organization's policy can keep. No module of 2.1.337 makes a skill of that name and no recorded listing holds it, so f10-extensions-and-hooks/81 records first whether 2.1.358 offers it. `plugin-authoring` teaches how to write a mod and nothing else, so it comes with the spec of mods (f10-extensions-and-hooks/84). `/commit` and `/pr` stand behind a flag of the vendor that is off in 2.1.337. No recording shows them, and f10-extensions-and-hooks/78 builds them from the code ([ADR 0106](0106-offer-a-feature-for-every-provider-where-the-reference-leaves-some-out.md)).
 
 **The words are Ryuzi's own.** A name, an argument and the recorded behaviour are the reference's. The description in the listing and the body of the skill are written anew to the same facts (ADR 0025, ADR 0079). No sentence of the reference's bodies is copied. Where a body names a file, a command, a setting or a variable, it names Ryuzi's (ADR 0004).
 
@@ -57,5 +59,6 @@ Four commands that the reference counts as bundled skills are built or planned e
 ## Evidence
 
 - The listing of 2.1.337: `tests/fixtures/discovery/slash-menu-120x40.json`. The bodies: `chunk-q28p4etq.js`, `chunk-y9wktfe3.js` and `chunk-dabcwc10.js`, read for their facts.
+- The function that registers each skill: `chunk-aqaj5vq8.js`. The list that names `memory-types`: `chunk-2zmtbxr0.js`.
 - The names and descriptions of the set in the strings of 2.1.358, and the changelog entry of 2.1.347 on `/eval-builder`.
 - The owner's answer, 2027-01-01.

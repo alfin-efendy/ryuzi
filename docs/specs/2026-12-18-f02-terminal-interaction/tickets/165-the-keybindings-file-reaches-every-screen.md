@@ -23,7 +23,7 @@ A key that the user rebinds works in the agents view and on a selected footer it
 
 ## Why
 
-The ledger of R57 names contexts that read their keys past the action table: the agents view and the selected footer items. The ledger of R58 says that the diagnostics of the file wait for f01-cli-and-print/24, which is done; the code writes none. The strings of 2.1.358 hold three actions that 2.1.337 lacks: `permissionPrompt:denyBlocked`, `permissionPrompt:allowBlockedOnce` and `selection:openLink`, and its changelog gives the first one the key `ctrl+x d` (2.1.353). Spec: f02-terminal-interaction R57, R58.
+The ledger of R57 names contexts that read their keys past the action table: the agents view and the selected footer items. The ledger of R58 says that the diagnostics of the file wait for f01-cli-and-print/24, which is done; the code writes none. The strings of 2.1.358 hold three actions that 2.1.337 lacks: `permissionPrompt:denyBlocked`, `permissionPrompt:allowBlockedOnce` and `selection:openLink`, and its changelog gives the first one the key `ctrl+x d` (2.1.353). The first two act on the card of the sandbox, which waits for real confinement after the first release (product-parity/D52), so the table only knows them. Spec: f02-terminal-interaction R57, R58.
 
 ## Interfaces
 
@@ -40,7 +40,7 @@ Produces:
 - [ ] AC3 Given each fault, then the debug log holds the recorded line under `[keybindings]`, and the screen shows nothing. Verify: a test reads the log.
 - [ ] AC4 The table holds the default keys of 2.1.358 as the default file shows them, `ctrl+x d` among them, and the three new actions are known to the file (148 adds `selection:openLink` with its effect; the ticket that lands second keeps the entry of the first). A key whose effect is not built does nothing and does not type. Verify: `every_context_holds_exactly_the_reference_bindings` compares the new default file.
 - [ ] AC5 A file of the user that was valid stays valid. Verify: the existing tests of the file pass.
-- [ ] AC6 The ledger rows of R57 and R58 cite the fixture and tests. R57's gap loses the agents view, the footer items and `ctrl+x d`, and keeps the panels of plugins, the feedback survey (R39) and each key whose ticket is still open. Verify: `make docs-index` and `make docs-check` pass, and the row is read.
+- [ ] AC6 The ledger rows of R57 and R58 cite the fixture and tests. R57's gap loses the agents view and the footer items, and keeps the two keys of the sandbox's card, the panels of plugins, the feedback survey (R39) and each key whose ticket is still open. Verify: `make docs-index` and `make docs-check` pass, and the row is read.
 
 ## Test seam
 
@@ -50,7 +50,7 @@ AS2 of the root spec on conhost at 120x40 (ADR 0001), against the mock Provider 
 
 Owns: keys/contexts-and-diagnostics.
 Touches shared: the agents view of F12.
-Out of scope: denying a blocked command (F08), and finding in the agents view (F12).
+Out of scope: denying a blocked command or site, which f08-actions-and-tools/25 holds for after the first release, and finding in the agents view (F12).
 
 ## Open questions
 

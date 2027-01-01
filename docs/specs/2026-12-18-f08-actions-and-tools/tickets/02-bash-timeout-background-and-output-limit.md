@@ -60,7 +60,7 @@ The executable at AS1 of the root spec: print runs against the mock Provider, ob
 
 Owns: bash/process-control.
 Touches shared: none.
-Out of scope: the output limit (31), the shell variables (03), the diff of a command's files (04), sandboxing (19), the switches that turn background tasks off (`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`, f12/R34) and the cap on a sub-agent's foreground command (f12). A `timeout` over 10 minutes, which 2.1.346 mended in print mode, needs nothing here: `Timeouts::of` cuts a timeout at the maximum only.
+Out of scope: the output limit (31), the shell variables (03), the diff of a command's files (04), sandboxing (25), the switches that turn background tasks off (`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`, f12/R34) and the cap on a sub-agent's foreground command (f12). A `timeout` over 10 minutes, which 2.1.346 mended in print mode, needs nothing here: `Timeouts::of` cuts a timeout at the maximum only.
 
 ## Hints (may be stale)
 

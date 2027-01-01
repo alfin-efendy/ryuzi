@@ -43,15 +43,18 @@ The open work of the family, cut from its approved spec. Spec: f15-distribution-
 | 1 | 02 The doctor report follows the reference in its header, settings errors and redaction | story | none | M | medium | review |
 | 1 | 04 Managed version limits stop the start of a version outside the range | story | none | M | medium | review |
 | 1 | 05 /changelog shows what is new in Ryuzi and can be searched | story | none | M | low | review |
-| 1 | 06 The hand-fetched executable runs on a clean Windows account | story | none | M | medium | review |
-| 1 | 07 A harness that drives Windows Terminal | story | none | M | high | review |
 | 1 | 09 Install, update, import, purge and the rest of the report wait for their phases | story | none | M | low | review |
 | 1 | 10 conpty-capture runs on Windows Terminal's console host | task | none | S | medium | review |
+| 1 | 12 The executable needs no DLL that Windows does not bring | task | none | S | medium | review |
+| 1 | 15 A person checks a release in Windows Terminal with a short list | story | none | S | low | review |
 | 2 | 03 The doctor report lists permission rule warnings, invalid variables and the version lines | story | 02 | M | low | review |
-| 2 | 08 Windows Terminal comparisons of the AS2 cases | story | 07 | M | high | review |
+| 2 | 06 The hand-fetched executable runs on a clean Windows | story | 12 | M | medium | review |
 | 2 | 11 doctor warns when the shell is slow to start | story | 02 | S | low | review |
+| 2 | 13 Keys, pastes and the mouse are the reference's on both console hosts | story | 10 | M | medium | review |
+| 2 | 14 What the reference draws is compared on both console hosts | story | 10 | M | medium | review |
+| 3 | 08 Ryuzi's terminal tests pass on Windows Terminal's console host | story | 10, 13, 14 | M | medium | review |
 
-2 waves; at most 8 tickets to build at the same time.
+3 waves; at most 8 tickets to build at the same time.
 
 ## Coverage
 
@@ -68,7 +71,7 @@ The open work of the family, cut from its approved spec. Spec: f15-distribution-
 | R10 | 09 |
 | R11 | 09 |
 | R12 | 09 |
-| R13 | 06 |
+| R13 | 06, 12 |
 | R14 | 09 |
 | R15 | 09 |
 | R16 | 09 |
@@ -76,7 +79,7 @@ The open work of the family, cut from its approved spec. Spec: f15-distribution-
 | R19 | 05 |
 | R20 | 09 |
 | R21 | 09 |
-| R23 | 07, 08, 10 |
+| R23 | 08, 10, 13, 14, 15 |
 | R24 | 09 |
 | R27 | 11 |
 | R28 | 09 |
@@ -86,8 +89,11 @@ The open work of the family, cut from its approved spec. Spec: f15-distribution-
 ## Risks and gates
 
 - Tickets 02 and 03 both change `doctor.rs`, so 03 waits for 02. Both need the pinned reference build and the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder, and run in a worktree because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
-- Ticket 06 needs a release executable and a clean Windows account, which a person provides. Ticket 07 builds a harness that drives Windows Terminal, and 08 runs the AS2 cases of every family with it, so 08 is the riskiest. Wave 1 holds more than three tickets at once: build 02, 05 and 10 first, as they need nothing a person provides. 11 adds the report's first warning after 02. 05 builds `/changelog`, the name of 2.1.358 for `/release-notes`. 10 gives the capture tool the console host of Windows Terminal. It has no edge to 07, which drives Windows Terminal itself.
-- Agent's calls: 01 also covers SC1 and SC2, which hold before the plan, because the family has no `delivered` requirement. 09 holds all twelve deferred requirements in one draft story, because each phase's spec will restate and split them.
+- Build 12, 02, 05 and 10 first. 12 repairs a fault: today's release executable does not start on a Windows without the Visual C++ runtime. 11 adds the report's first warning after 02. 05 builds `/changelog`, the name of 2.1.358 for `/release-notes`.
+- 06 runs on a GitHub Windows runner, which costs Windows minutes of the private repository. A person starts it. The runner has the Visual C++ runtime, so 06 cannot see that it is missing. 12 does.
+- The Windows Terminal certification is 10, then 13 and 14, then 08, and 15 beside them (product-parity/D51). 10 gives the capture tool the console host of Windows Terminal. 13 and 14 record the reference on both hosts, and 08 runs Ryuzi's whole terminal lane there. 08 can find faults in every family. 15 needs the owner for a quarter of an hour. 07, a program that drives the window, is cancelled.
+- 04 stays a draft: it waits for f09-settings-and-policy/26. 09 stays a draft for the deferred rows.
+- Agent's calls: 01 also covers SC1 and SC2, which hold before the plan, because the family had no `delivered` requirement. 09 holds all twelve deferred requirements in one draft story, because each phase's spec will restate and split them.
 
 ## Out of scope
 

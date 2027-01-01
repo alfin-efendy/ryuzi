@@ -3,7 +3,7 @@ id: f10-extensions-and-hooks/48
 type: story
 title: "code-review eval tests the code review on a repository"
 status: ready-for-agent
-blocked_by: []
+blocked_by: [75]
 covers: [R76]
 areas: [skills/code-review-eval]
 size: M
@@ -25,15 +25,18 @@ The hidden `code-review eval` subcommands set up, run, show, label, export and f
 
 Nothing records these forms, and Ryuzi answers them as unsupported. They were a part of ticket 39 and are larger than the rest of it together. Spec: f10-extensions-and-hooks R76.
 
+For each case `run` starts a run of its own with the prompt `/code-review <level> --max-findings <n>` and reads the findings that the review returns. It stops when a custom `/code-review` has taken the bundled one's place, because its findings cannot be read (chunk-6rxf49x5.js). So this ticket waits for 75.
+
 ## Interfaces
 
 Consumes (exists at this ticket's base):
 - The word `code-review` is listed among the command words of the root parser, and no form of it is built (existing).
 - The mock Provider in `tools/mock-provider` (existing).
 - The price check before dispatch that `--max-budget-usd` uses (existing, f05/R39).
+- `the findings of a review` (from 75)
 
-Produces (exact):
-- Nothing that another ticket builds on.
+Produces (exact, because 85 builds on it):
+- `the eval commands`: `code-review eval` with `init`, `run`, `show`, `label`, `export` and `find`, their options, their files under `.ryuzi/code-review/eval` and their output.
 
 ## Acceptance criteria
 
@@ -49,14 +52,14 @@ AS1 of the root spec: print runs with pipes, a fresh profile and a repository on
 
 ## Edge cases to pin
 
-- The texts of 2.1.358 point at `/eval-builder`, for example `/eval-builder builds the set with you`. While Ryuzi does not ship that skill (25), such a sentence is left out.
+- The texts of 2.1.358 point at `/eval-builder`, for example `/eval-builder builds the set with you`. While Ryuzi does not ship that skill (85), such a sentence is left out.
 - The forms of 2.1.358 that take a classifier of the vendor's hosted approvals, such as `init <classifier>`, answer that they are not available in Ryuzi (ADR 0022, ADR 0038).
 
 ## Scope
 
 Owns: skills/code-review-eval.
 Touches shared: none.
-Out of scope: The `/code-review` skill itself, and `plugin eval` (39).
+Out of scope: The `/code-review` skill itself (75, 76), and `plugin eval` (39).
 
 ## Hints (may be stale)
 

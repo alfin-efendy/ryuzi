@@ -50,7 +50,7 @@ AS2 on conhost, as the root spec defines it, and AS1 for the requests.
 
 Owns: skills/panel-and-reload.
 Touches shared: none.
-Out of scope: The hidden `edit-skill-overrides` subcommand (44), and skills of added folders (59).
+Out of scope: The hidden `edit-skill-overrides` subcommand (44), skills of added folders (59), and the bundled skills (25). `skillOverrides` counts for a bundled skill too: whichever of 23 and 25 lands second holds the test.
 
 ## Open questions
 

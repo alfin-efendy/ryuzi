@@ -31,7 +31,7 @@ What later versions changed:
 
 - 2.1.349: `git status`, `git diff` and `git log` ask first where only a folder inside the repository is trusted. Trusting the repository's top folder, or naming it with `--add-dir`, ends the questions. Auto mode does not ask. Since 2.1.352 the prompt below a home folder that is a repository names a command that lets the user trust it.
 - 2.1.352: a command that sets a variable, such as `X=1; ls`, is no longer asked about, or refused with `-p`, early in a Session.
-- 2.1.354: no needless question for a `cd` and then only allowed reads when a `Read` deny rule is set, nor for `$$(` that is only text. The entry names Bedrock, Vertex, Foundry and gateways; Ryuzi does it for every Provider.
+- 2.1.354: no needless question for a `cd` and then only allowed reads when a `Read` deny rule is set, nor for `$$(` that is only text. The entry names Bedrock, Vertex, Foundry and gateways; Ryuzi does it for every Provider (ADR 0106).
 - 2.1.347: in an app of the Agent SDK, a read-only command with shell syntax, such as `$` or brackets, needs the app's permission or a `Bash` allow rule. The recording shows whether a plain `-p` run counts as such an app.
 
 Names, by [ADR 0004](../../../adr/0004-own-profile-and-environment-namespace.md): `CLAUDE_CODE_DISABLE_EXPORTED_VARIABLE_PROMPT` becomes `RYUZI_DISABLE_EXPORTED_VARIABLE_PROMPT` and `CLAUDE_CODE_DISABLE_REDIRECT_DENY_RECHECK` becomes `RYUZI_DISABLE_REDIRECT_DENY_RECHECK`. Ryuzi reads neither today.

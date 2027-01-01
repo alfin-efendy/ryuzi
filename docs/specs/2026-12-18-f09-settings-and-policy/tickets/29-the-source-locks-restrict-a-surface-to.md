@@ -53,7 +53,7 @@ The executable at AS1 of the root spec, run inside the container image: print ru
 
 Owns: managed/source-locks.
 Touches shared: none.
-Out of scope: The files themselves (26). The allowlist and denylist keys of one feature, such as `allowedMcpServers` and `allowedHttpHookUrls` (F11 and F10, spec D3). The parts of the reference's text about plugins and their marketplaces, and about the Claude desktop app (F10 and product-parity/D17).
+Out of scope: The files themselves (26). The locks inside `sandbox`, such as `sandbox.network.allowManagedDomainsOnly`, which act on a real sandbox alone (f08-actions-and-tools/25). The allowlist and denylist keys of one feature, such as `allowedMcpServers` and `allowedHttpHookUrls` (F11 and F10, spec D3). The parts of the reference's text about plugins and their marketplaces, and about the Claude desktop app (F10 and product-parity/D17).
 
 ## Open questions
 

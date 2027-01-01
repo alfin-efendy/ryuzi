@@ -50,7 +50,7 @@ AS1 and AS2 of the root spec, with a temporary profile and workspace for the fil
 
 Owns: hooks/environment-events, and the detection of a change to a settings file in a running shell.
 Touches shared: none.
-Out of scope: CwdChanged, FileChanged and `watchPaths` (55). The loading of those files (F09, F07). The `register_repo_root` source of DirectoryAdded, which needs the control request of `f11-peer-and-control-protocols/40`, and the control request that changes the working folder, which that ticket also builds.
+Out of scope: CwdChanged, FileChanged and `watchPaths` (55). The loading of those files (F09, F07). The `register_repo_root` source of DirectoryAdded, which needs the control request of f11-peer-and-control-protocols/64, and the control request that changes the working folder (f11-peer-and-control-protocols/40).
 
 ## Hints (may be stale)
 

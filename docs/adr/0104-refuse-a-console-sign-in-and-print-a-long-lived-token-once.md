@@ -28,11 +28,11 @@ ADR 0014 gives the Anthropic Provider an API key and the sign-in of a Claude sub
 | `forceLoginMethod: "console"` | A subscription sign-in is refused with the line, in the panel and in `auth login`. An API key is accepted, because it is what the setting asks for. |
 | `claude_authenticate` with `loginWithClaudeAi: false` or `consoleProfile: true` | The reply is `error` with the line |
 
-`--claudeai` is the sign-in that `auth login` starts for Anthropic without an option. `--email` and `--sso` go with it to the sign-in page as the reference sends them (`login_hint` and `login_method`).
+`--claudeai` is the sign-in that `auth login` starts when it names neither a Provider nor an option. `auth login anthropic` keeps its question for an API key, because scripts pipe a key to it. `--email` and `--sso` go with it to the sign-in page as the reference sends them (`login_hint` and `login_method`).
 
 **`setup-token` prints the token once.** It is the one exception to the rule that a credential never appears on a screen, because handing over the token is all that the command is for. The token goes to stdout and everything else to stderr. Ryuzi does not save it, does not write it to a log or a Session record, and cannot show it again. The warning of ADR 0014 stands before the sign-in starts.
 
-**`allowedProviders` holds for every Provider.** A Provider that the list does not name is refused at start, at sign-in and before the next request, as the reference refuses one. Besides the reference's values the list takes the IDs of Ryuzi's own Providers: `openai`, `antigravity`, `opencode` and `opencode-go`. A Provider that Ryuzi gets later brings its ID as a value. A list that was written for the reference therefore leaves Ryuzi's own Providers out until an administrator adds them.
+**`allowedProviders` holds for every Provider.** A Provider that the list does not name is refused at start, at sign-in and before the next request, as the reference refuses one. Besides the reference's values the list takes the IDs of Ryuzi's own Providers: `openai`, `antigravity`, `opencode-free` and `opencode-go`. A Provider that Ryuzi gets later brings its ID as a value. A list that was written for the reference therefore leaves Ryuzi's own Providers out until an administrator adds them.
 
 **The warning on a client's path.** When a client signs a run in with `claude_authenticate`, the warning of ADR 0014 is one line on stderr. The reply keeps the reference's keys (ADR 0037).
 

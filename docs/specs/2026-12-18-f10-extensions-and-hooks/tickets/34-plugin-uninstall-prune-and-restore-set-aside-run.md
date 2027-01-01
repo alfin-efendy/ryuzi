@@ -48,7 +48,7 @@ AS1 of the root spec: print runs with pipes and a fresh profile, observed throug
 
 Owns: plugins/remove.
 Touches shared: none.
-Out of scope: The panel's remove flow (40). Removing the plugins of a removed marketplace (32 calls this ticket's uninstall). Reading `userConfig` (29), whose secrets of sensitive options wait for the owner's decision on where Ryuzi keeps them. `--cowork` (R71, deferred).
+Out of scope: The panel's remove flow (40). Removing the plugins of a removed marketplace (32 calls this ticket's uninstall). Reading `userConfig`, and the secrets of sensitive options, which 29 keeps in the protected credential store. `--cowork` (R71, deferred).
 
 ## Hints (may be stale)
 

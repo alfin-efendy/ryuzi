@@ -53,6 +53,7 @@ The terminal at AS2 of the root spec: keys and paste into a pseudo console on co
 
 ## Edge cases to pin
 
+- The bullet of each Model in the legend has the colour of its line in the chart. The reference mixed them up until 2.1.353 (its changelog), and Ryuzi does not copy that.
 - Days and the peak hour follow the local time zone, as the recording's own zone shows.
 - A Session of another Provider counts as any other. The map and the totals do not part the Providers.
 

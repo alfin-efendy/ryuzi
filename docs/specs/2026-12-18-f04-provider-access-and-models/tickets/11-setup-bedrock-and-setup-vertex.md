@@ -2,9 +2,9 @@
 id: f04-provider-access-and-models/11
 type: story
 title: "/setup-bedrock and /setup-vertex change the platform's settings"
-status: ready-for-agent
+status: cancelled
 blocked_by: [10]
-covers: [R18]
+covers: []
 areas: [access/platform-setup]
 size: M
 risk: low
@@ -18,6 +18,8 @@ pr: ""
 # 11: /setup-bedrock and /setup-vertex change the platform's settings
 
 ## Outcome
+
+Cancelled on 2027-01-01: the owner moved the cloud platforms to the time after the first release (product-parity/D52, spec D29), and these two commands show themselves only while a platform is selected. R18 is `deferred: after the first release`, and 31 holds the row. The number 11 stays with this file. The rest of this file is the text before the cancellation.
 
 `/setup-bedrock` and `/setup-vertex` change the platform's authentication, region and pinned Models, and are listed only when that platform is selected. Demo path: select a platform by its variable and open its setup command.
 

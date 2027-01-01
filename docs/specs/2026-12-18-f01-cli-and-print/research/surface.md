@@ -129,8 +129,11 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `system/vcs_state_changed` | message-subtype | chunk-19h2agpx.js: "type:"system",subtype:"vcs_state_changed"" | R37 |
 | `system/voice_call_talk` | message-subtype | chunk-37jzrm2a.js: "type:"system",subtype:"voice_call_talk"" | R39 |
 | `system/worker_shutting_down` | message-subtype | chunk-zkbxjb42.js: "type:"system",subtype:"worker_shutting_down"" | R39 |
+| `[prompt]` | other | chunk-ht86dyvc.js: ".argument("[prompt]","Your prompt",String)" | R53 |
 | `argument missing` | other | chunk-ht86dyvc.js: "option '${E.flags}' argument missing" | R7 |
 | `auth_status` | other | chunk-jweyq8hm.js: "{type:"auth_status",isAuthenticating:ne.isAuthenticating" | R44 |
+| `can't read the keyboard here` | other | strings 2.1.358: "can't read the keyboard here: stdin is not a terminal" | R54 |
+| `deferred_tool_use` | other | chunk-hmb9b88s.js: "deferred_tool_use:{id:Ie.toolUseID,name:Ie.toolName,input:Ie.toolInput}" | R21 |
 | `earlier_results` | other | changelog 2.1.353: "Added `earlier_results` to `claude -p --output-format json`" | R19 |
 | `Error: Input must be provided either through stdin or as a prompt argument when using --print` | other | chunk-jweyq8hm.js: "Input must be provided either through stdin or as a prompt" | R13 |
 | `error: unknown option` | other | chunk-ht86dyvc.js: "unknown option '${e}'${s}" | R6 |
@@ -145,6 +148,8 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `prompt_suggestion` | other | chunk-jweyq8hm.js: "{type:"prompt_suggestion",suggestion:_.suggestion" | R43 |
 | `rate_limit_event` | other | chunk-zm3v3y1y.js: "return{type:"rate_limit_event",rate_limit_info:r" | R41 |
 | `stream_event` | other | chunk-apeq4vjx.js: "type:"stream_event",event:{type:"ping"}" | R24 |
+| `tool_deferred_unavailable` | other | chunk-hmb9b88s.js: "terminal_reason:"tool_deferred_unavailable"" | R21 |
+| `tool_deferred` | other | chunk-nnhbb6n2.js: "stop_reason:"tool_deferred"" | R21 |
 | `tool_progress` | other | chunk-8r26603b.js: "yield{type:"tool_progress",tool_use_id:e.toolUseID" | R40 |
 | `tool_use_summary` | other | chunk-apeq4vjx.js: "return{type:"tool_use_summary",summary:e,precedingToolUseIds:o" | R43 |
 | `transcript_mirror` | other | chunk-jweyq8hm.js: "o.write({type:"transcript_mirror",filePath:Q,entries:ne})" | R44 |
@@ -165,7 +170,7 @@ Searched, on 2026-12-18 in the `modules/` folder of the reference build 2.1.337,
 - `tool`: 52 files and 93 definitions. None is F01's. `tool-input-key` was not read for F01, because F01 owns no tool.
 - `message-subtype`: 83 type and subtype pairs and 5 result variants, 87 items. All 87 are F01's (spec D1).
 - `control-subtype`: 111 and 177. None is F01's; they belong to F11.
-- `other`: the parser and print error strings, the stdin warning, the exit codes 0 and 1, the top-level record types other than the control protocol, and the file-watch probe directory, read in the chunks named in their rows.
+- `other`: the prompt argument, the parser and print error strings, the lines about an unreadable keyboard, the stdin warning, the result members of a deferred call, the exit codes 0 and 1, the top-level record types other than the control protocol, and the file-watch probe directory, read in the chunks named in their rows.
 
 Read for 2.1.358 (product-parity/D50): the changelog entries after 2.1.337 that the ownership rules give to F01, and the names they hold, searched in the strings of its executable. They add `earlier_results`. No item of this list is missing from those strings.
 

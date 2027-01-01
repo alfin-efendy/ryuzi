@@ -1,13 +1,13 @@
 ---
 id: f10-extensions-and-hooks/73
 type: story
-title: "Plugins run mods"
-status: draft
+title: "A plugin with a hooks module loads without it and says so"
+status: ready-for-agent
 blocked_by: []
 covers: [R80]
 areas: [plugins/mods]
-size: M
-risk: high
+size: S
+risk: low
 human_gate: review
 runs: isolated
 tracker_key: ""
@@ -15,44 +15,48 @@ tracker_url: ""
 pr: ""
 ---
 
-# 73: Plugins run mods
+# 73: A plugin with a hooks module loads without it and says so
 
 ## Outcome
 
-A plugin whose `hooks/hooks.json` names a hooks module changes Ryuzi from inside: it draws panes, rows and a status entry, sets a theme, answers commands and acts on tool calls. Demo path: none until the question below is answered.
+A plugin that brings a hooks module, called a mod, loads with its other parts, and Ryuzi says that the module does not run. Demo path: start `ryuzi --plugin-dir <folder> -p "hello" --output-format stream-json --verbose` with such a plugin and read `plugin_errors` in `system/init`.
 
 ## Why
 
-The reference calls such a plugin a mod, and offers it to everybody: the switch `tengu_plugin_hooks_modules` is on by default (chunk-55dajbje.js). The file `hooks/hooks.json` "must have `hooks` (the hook matchers) or `modules` (hooks modules), or both" (chunk-w5hzhzjk.js). The module is a TypeScript or JavaScript file that runs in the program, registers hooks such as `tool.call`, `prompt.submit`, `ui.render` and `command.run`, and calls an interface whose type file has 26,000 lines in 2.1.358. Ryuzi reads `hooks` of that file and nothing of `modules`. Spec: f10-extensions-and-hooks R80.
-
-The changelog of 2.1.339 to 2.1.358 goes on with it: `$.model.complete` with messages, tools and `from` (2.1.339), floating boxes and clicks (2.1.346), messages that a compaction hook removed stay removed on a resume, and routine lines stay out of the transcript (2.1.347), `ui.offer` before a prompt suggestion (2.1.348), a `plugin test` that keeps the end of a long report (2.1.349), and `asApp` of `$.mcp.call`, its whole result and a theme that applies at once (2.1.353).
+The owner decided on 2027-01-01 that Ryuzi runs mods, in a spec of its own that follows. This ticket holds what is true until then. The reference offers mods to everybody: the switch `tengu_plugin_hooks_modules` is on by default (chunk-55dajbje.js), and `hooks/hooks.json` "must have `hooks` (the hook matchers) or `modules` (hooks modules), or both" (chunk-w5hzhzjk.js). Ryuzi reads `hooks` of that file (`hook_files` in `crates/ryuzi-engine/src/adapters/output/plugins.rs`) and ignores `modules` without a word. So a user who installs a plugin that draws a pane sees nothing and learns nothing. Spec: f10-extensions-and-hooks R80.
 
 ## Interfaces
 
 Consumes (exists at this ticket's base):
-- The plugin reader, which reads `hooks/hooks.json` (existing).
+- The plugin reader with its `hooks/hooks.json`, and the list of plugin errors in `system/init`, with the rules for a plugin that did not load (existing, `crates/ryuzi-engine/src/domain/plugin.rs`).
+- The Errors tab of `/plugin` (existing).
 Produces:
 - Nothing that another ticket builds on.
 
 ## Acceptance criteria
 
-- [ ] AC1 Given a plugin whose `hooks/hooks.json` names `modules`, when Ryuzi loads it before mods exist, then the plugin's other parts load, its module does not run, and one plugin error says that Ryuzi does not run hooks modules. Verify: a test at AS5 with such a plugin, whatever the answer below is.
-- [ ] AC2 Given the answer that Ryuzi runs mods, then this ticket is replaced by a spec and tickets of its own, and R80 names them. Verify: read the spec row.
+- [ ] AC1 Given a plugin whose `hooks/hooks.json` has `modules` with one path and no `hooks`, when Ryuzi starts, then the plugin is in `plugins` of `system/init`, its commands, skills, agents and tool servers are there, and `plugin_errors` has one entry with the plugin's name, the type `generic-error`, the path of the module and a message in Ryuzi's own words: Ryuzi does not run hooks modules, and the rest of the plugin is loaded. Verify: a test at AS5 with a `--plugin-dir` folder and one with an installed plugin.
+- [ ] AC2 Given `hooks` and `modules` in one file, then the hooks run as before and the same entry is there. Verify: a test at AS5 with a PreToolUse hook that leaves a mark.
+- [ ] AC3 Given the module's file, then Ryuzi neither opens nor starts it. Verify: a test at AS5 with a module that would write a file when it ran, and with a path that leads to no file, which changes nothing.
+- [ ] AC4 Given the shell, then the Errors tab of `/plugin` shows the entry, and no notice interrupts the start. Verify: a test at AS2.
+- [ ] AC5 Given a plugin that is switched off, or a workspace that is not trusted and enables the plugin itself, then there is no entry. Verify: a test at AS5 for both.
+- [ ] AC6 The ledger row of R80 names the new tests as proof, has the state `partial`, and its gap says that the modules and `plugin test` wait for the spec of mods. `index.md` is regenerated with `make docs-index`. Verify: read the row, and `make docs-check` prints no failure for the family folder.
 
 ## Test seam
 
-AS5 of the root spec for AC1: a versioned plugin folder in a temporary profile.
+AS5 of the root spec: versioned plugin folders in a temporary profile, observed through `system/init`. AS2 on conhost for the panel.
+
+## Edge cases to pin
+
+- `/reload-plugins` (40) reports the same entry once and not again at each reload.
+- `plugin validate` (38) reads `modules` as the reference does and finds no fault in it.
 
 ## Scope
 
 Owns: plugins/mods.
-Touches shared: none.
-Out of scope: the hook types of a settings file (02 to 16, 49 to 57).
+Touches shared: the list of plugin errors (an entry for a plugin that did load).
+Out of scope: running a module, its interface and `plugin test`, which the spec of mods holds (owner, 2027-01-01), and the hook types of a settings file (02 to 16, 49 to 57).
 
 ## Open questions
 
-- Does Ryuzi run mods? No decision names them: f02/D17 says only that Ryuzi has no replacement for one of them. The choices:
-  - a) Yes, by a spec of its own once the command hooks are done. Plugins with a module work as in the reference. It is the largest single piece of this family: a JavaScript engine inside the program, the interface of the type file, drawing by components, and `plugin test`.
-  - b) Not before the first release: R80 becomes `deferred: after the first release`. Such a plugin loads without its module and says so (AC1).
-  - c) Never: R80 is withdrawn with a reason of Ryuzi's own. A plugin that draws or rewrites from inside never works.
-  - Recommendation: b) now, with AC1 built at once, and a) after the release.
+None.

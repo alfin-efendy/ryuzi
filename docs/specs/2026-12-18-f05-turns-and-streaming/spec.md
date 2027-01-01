@@ -105,6 +105,7 @@ Notes on the rows:
 - The session records a follow-up or an interrupt leaves, and the session title request, belong to F06; the task-list and to-do-list tools of the register part belong to F08 and F12.
 - Ryuzi writes its own name where the reference's interruption row names Claude (`What should Ryuzi do instead?`); that is the identity substitution of product-parity D1 and D2, not a deviation.
 - R10's reference behaviour, one automatic re-send after content has streamed, is the deliberate difference of ADR 0009. So are the retries with waits that the reference makes since 2.1.339 after a server error cut off a reply on two cloud platforms.
+- R29 is about members of the Anthropic Messages form. Each resend drops what Ryuzi's own request holds of what the reference drops, in the reference's order, and a step that would drop nothing is not sent (D17). The requests of OpenAI and Antigravity hold none of these members, so they are sent once.
 - The recordings of 2.1.337 were made with telemetry off. Where the changelog names a fault that shows only then (R17, R25), the behaviour is measured again on 2.1.358 (product-parity D50).
 
 ## Current state
@@ -189,6 +190,7 @@ The spec is approved through `spec.mjs approve` after the second agent's check a
 | D14 | R8, R21 and R36 name behaviour of 2.1.337 that the rows left out: the continuation of a long answer, the keys of the side question's panel, and the list of fallback Models with its further reasons | change the rows; new rows | change the rows | agent's call |
 | D15 | The resends after a 403 that names a beta header and after a 422, which a recording holds and no row named, belong to R29 with those after a 400 | R29; a row of their own | R29 | agent's call |
 | D16 | `--task-budget` is refused for a Provider whose API has no such member, and a prompt suggestion without a configured helper Model is asked of the Turn's own Model (R40, R42) | refuse and ask the Turn's Model; ignore the option and send nothing | refuse and ask the Turn's Model | agent's call |
+| D17 | The resends of R29 follow the reference's order, measured on 2.1.358, and drop only what Ryuzi's own request holds. That holds for every Provider whose request has the Anthropic Messages form, and for no other (product-parity/D3, ADR 0106) | drop what the request holds; copy the reference's requests one by one; send nothing again | drop what the request holds | agent's call, 2027-01-01 |
 
 ## Left to the builder
 
@@ -212,4 +214,4 @@ None.
 - Root spec: [product-parity](../2026-12-17-product-parity/spec.md)
 - Ledger: [ledger.md](ledger.md); surface list: [research/surface.md](research/surface.md)
 - Register part: [research/register.md](research/register.md); interaction contract part: [research/interaction-contract.md](research/interaction-contract.md)
-- ADRs: [0001](../../adr/0001-parity-contract.md), [0009](../../adr/0009-retry-only-before-response-content.md), [0034](../../adr/0034-apply-fallback-model-and-effort-cap-without-a-notice.md), [0039](../../adr/0039-follow-up-a-reply-with-no-content-block.md), [0040](../../adr/0040-build-the-retry-engine-in-p10.md)
+- ADRs: [0001](../../adr/0001-parity-contract.md), [0009](../../adr/0009-retry-only-before-response-content.md), [0034](../../adr/0034-apply-fallback-model-and-effort-cap-without-a-notice.md), [0039](../../adr/0039-follow-up-a-reply-with-no-content-block.md), [0040](../../adr/0040-build-the-retry-engine-in-p10.md), [0106](../../adr/0106-offer-a-feature-for-every-provider-where-the-reference-leaves-some-out.md)

@@ -2,7 +2,7 @@
 id: f11-peer-and-control-protocols/43
 type: story
 title: "claude_authenticate signs the run in to a Claude account"
-status: draft
+status: ready-for-agent
 blocked_by: [02]
 covers: [R52]
 areas: [control/authenticate]
@@ -19,11 +19,13 @@ pr: ""
 
 ## Outcome
 
-The client signs the run in to a Claude account through `claude_authenticate` and its callback and completion requests, with Ryuzi's own sign-in (ADR 0014). Demo path: write `claude_authenticate`, open the `manualUrl` of the reply with a test double for the sign-in service, write `claude_oauth_callback` with the code and state, and read the account in the reply.
+The client signs the run in to a Claude account through `claude_authenticate` and its callback and completion requests, with Ryuzi's own sign-in (ADR 0014). A sign-in to the vendor's Console is refused with a line that names the API key. Demo path: write `claude_authenticate`, open the `manualUrl` of the reply with a test double for the sign-in service, write `claude_oauth_callback` with the code and state, and read the account in the reply.
 
 ## Why
 
 Nothing records `claude_authenticate` and its callback; Ryuzi's Claude sign-in is its own. Spec: f11-peer-and-control-protocols R52, with ADR 0014.
+
+ADR 0104 answers what ADR 0014 left open. `loginWithClaudeAi: false` and `consoleProfile: true` ask for a sign-in to the vendor's Console, which Ryuzi does not have: the reply is an error with one line. And the warning of ADR 0014 is one line on stderr, because the reply keeps the reference's keys (ADR 0037).
 
 What the reference does, by static reading (`chunk-jweyq8hm.js`, the `claude_authenticate` branch; `chunk-9p64a4yc.js` for the request keys):
 - `claude_authenticate` takes `loginWithClaudeAi` (default `true`) and `consoleProfile`. It starts the vendor's sign-in flow and answers at once with `manualUrl` and `automaticUrl`, and with `consoleProfile` when that is `true`.
@@ -37,6 +39,7 @@ The probe harness cannot record the end of a flow. The reference's token exchang
 Consumes (exists at this ticket's base):
 - The reader of `control_request` lines and the single writer of `control_response` that carries the request's `request_id`; a handler is registered there for a subtype and never writes a reply itself (from 02).
 - For each request a handler has in flight, a cancel signal that a `control_cancel_request` with the same `request_id` sets (from 02).
+- The line that refuses a Console sign-in, which f04-provider-access-and-models/04 uses for `auth login --console` too: Ryuzi has no such sign-in, and an account there is used through an API key, which `ryuzi auth login anthropic --method api_key` saves and `ANTHROPIC_API_KEY` gives for one run. It is one constant: the ticket that lands first adds it.
 - Ryuzi's own Claude subscription sign-in with its authorization-code and PKCE grant, its manual and loopback callbacks, its protected credential store and its warning text (existing: `crates/ryuzi-engine/src/adapters/output/enrollment.rs`, `login`, `interactive_login`, `WARNING`; ADR 0014).
 Produces:
 - Nothing that another ticket builds on.
@@ -48,7 +51,9 @@ Produces:
 - [ ] AC3 Given no flow, when the client writes `claude_oauth_callback` or `claude_oauth_wait_for_completion`, then the reply is `error` with the text `No active claude_authenticate flow` and the recorded `error_code`. Given a `claude_oauth_callback` whose `state` no flow issued, then the reply equals the recording. Verify: a test at AS1 compares the fixture.
 - [ ] AC4 Given a flow and a test double of the sign-in service on loopback, when the client writes `claude_oauth_callback` with the code and the `state` of the flow, or the double calls the loopback callback and the client writes `claude_oauth_wait_for_completion`, then the reply is `success` and its `response.account` holds `email`, `organization`, `subscriptionType`, `tokenSource`, `apiKeySource` and `apiProvider`, with values that describe Ryuzi's sign-in (ADR 0037). The harness cannot record this case, so the source of the reference decides the keys. Verify: a test at AS1.
 - [ ] AC5 Given a flow whose exchange the double refuses, or a `control_cancel_request` for the waiting request, then the reply is `error` and the protected credential store holds nothing new. Verify: a test at AS1 that lists the store before and after.
-- [ ] AC6 The ledger row of R52 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [ ] AC6 Given `claude_authenticate` with `loginWithClaudeAi` `false`, with `consoleProfile` `true` or with both, then the reply is `error` with the line that refuses a Console sign-in, and with the `error_code` that AC1 shows for an error of this request, or none when it shows none. No sign-in address is made, no request goes to a sign-in service, nothing is saved, and a `claude_oauth_callback` that follows gets `No active claude_authenticate flow`. Verify: a test at AS1 for each of the three requests reads the reply, the store and the log of the test double.
+- [ ] AC7 Given a flow that starts, then stderr holds the warning of ADR 0014 once, as one line, before the reply is on stdout. The reply has no member for it, and a refused request prints no warning. Verify: a test at AS1 reads both streams.
+- [ ] AC8 The ledger row of R52 in `ledger.md` names the new tests as proof, and its gap says only what a live sign-in cannot prove (ADR 0014). Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 
@@ -60,7 +65,7 @@ Owns: control/authenticate.
 Touches shared: none.
 Out of scope:
 - The sign-in command and the Provider's credentials (F04).
-- The login limits `forceLoginMethod`, `forceLoginOrgUUID` and `allowedProviders` on this request (f04-provider-access-and-models/09).
+- The login limits on this request: `forceLoginMethod` (f04-provider-access-and-models/09), and `forceLoginOrgUUID` and `allowedProviders` (f04-provider-access-and-models/54). Whichever ticket lands second holds the test.
 - A sign-in that the host owns (`oauth_token_refresh`, `host_auth_token_refresh`: R53, ADR 0076).
 
 ## Hints (may be stale)
@@ -69,7 +74,4 @@ Out of scope:
 
 ## Open questions
 
-This ticket waits for these answers, which change what it builds.
-
-1. What does Ryuzi answer to `loginWithClaudeAi: false` and to `consoleProfile: true`? In the reference they start a Console sign-in that creates a Console profile, and Ryuzi has no such sign-in. ADR 0014 does not say.
-2. Where does the warning of ADR 0014 appear on this path? The warning is due "at login". The reply has no member for it, and ADR 0037 keeps the reply's keys.
+None.

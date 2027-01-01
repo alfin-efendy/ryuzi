@@ -61,6 +61,7 @@ AS2 of the root spec: the shell at 120x40 on conhost, keys in, the cell grid and
 - A command that starts with `sleep` still never moves.
 - A sub-agent that names itself in TaskStop: refused.
 - A permission rule for TaskStop holds for a sub-agent too.
+- What the Model is told of a foreground sub-agent that was stopped while it worked follows the rule of f05-turns-and-streaming/13: the call had started, so it may have run in part, and it is not told as a call that never ran.
 
 ## Scope
 

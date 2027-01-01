@@ -23,7 +23,7 @@ A notification says which Session is done and how its reply begins. Demo path: s
 
 ## Why
 
-The changelog of 2.1.353 says "Changed desktop notifications on most claude.ai accounts to show the session's name and the start of Claude's reply; to hide them, turn off \"Show previews in local notifications\" in `/config`". The strings of 2.1.358 hold that label and the key `showNotificationPreviews`. The reference limits it to most accounts of its vendor. The effect itself is local, so Ryuzi has it for every Provider (product-parity/D1). Spec: f02-terminal-interaction R35.
+The changelog of 2.1.353 says "Changed desktop notifications on most claude.ai accounts to show the session's name and the start of Claude's reply; to hide them, turn off \"Show previews in local notifications\" in `/config`". The strings of 2.1.358 hold that label and the key `showNotificationPreviews`. The reference limits it to most accounts of its vendor. The effect itself is local, so Ryuzi has it for every Provider (ADR 0106, D34). Spec: f02-terminal-interaction R35.
 
 ## Interfaces
 

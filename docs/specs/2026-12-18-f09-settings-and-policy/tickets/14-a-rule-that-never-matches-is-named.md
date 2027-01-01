@@ -63,6 +63,7 @@ AS2 of the root spec: the shell in a pseudo-console at 120x40 on conhost, with k
 
 ## Edge cases to pin
 
+- A rule `Cd(<path>)` is a rule form of the reference, which f07-context-and-memory/43 builds. It gets no row as a tool that does not exist.
 - A `Write(src/**)` rule as an allow rule shows no row (the source's `never matches` text is built for deny and ask rules only).
 - The three-row banner differs from the reference's (it names the product, its version and the Model), so the test compares the warning row and its place under the banner, not rows 1 to 3.
 

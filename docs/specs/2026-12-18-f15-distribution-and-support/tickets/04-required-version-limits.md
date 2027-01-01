@@ -67,4 +67,4 @@ The reference evidence is `chunk-0ky9nj1r.js` (function `l`: the minimum is chec
 
 ## Open questions
 
-- Waits for f09-settings-and-policy/26, which builds the container image and Ryuzi's reader of managed settings. The ticket set cannot hold an edge to another spec. This ticket becomes `ready-for-agent` once 26 is done. What the ledger says until Windows and macOS have a managed file is settled in AC6.
+- Waits for f09-settings-and-policy/26, a ticket of another spec, which builds the container image and Ryuzi's reader of managed settings.

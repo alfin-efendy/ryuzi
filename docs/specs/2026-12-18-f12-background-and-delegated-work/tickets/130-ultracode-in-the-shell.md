@@ -59,7 +59,7 @@ AS2 of the root spec: the shell at 120x40 on conhost, keys in, the cell grid and
 
 Owns: workflow/ultracode.
 Touches shared: the effort panel and `/effort` (f04-provider-access-and-models/20) and the keybinding action `chat:workflowKeywordToggle`.
-Out of scope: `workflow-authoring`, the skill that the reference attaches (f10-extensions-and-hooks/25); managed settings for the two keys (f09-settings-and-policy/26); the agent view's `/effort` (112).
+Out of scope: `workflow-authoring`, the skill that the reference attaches (f10-extensions-and-hooks/82); managed settings for the two keys (f09-settings-and-policy/26); the agent view's `/effort` (112).
 
 ## Open questions
 

@@ -59,7 +59,7 @@ AS1 of the root spec: print runs with a loopback server, observed through its lo
 
 - A header value with a line break is refused and never sent.
 - A redirect is followed or refused as recorded, and it never leads from an allowed address to one that the list does not hold.
-- With a proxy and the sandbox of Bash commands on, the reference sends the hook under the sandbox's rules (2.1.339: "list each hook's host in `sandbox.network.allowedDomains`"). Ryuzi has no sandbox before `f08-actions-and-tools/19`, and that ticket's network rules take this case.
+- With a proxy and the sandbox of Bash commands on, the reference sends the hook under the sandbox's rules (2.1.339: "list each hook's host in `sandbox.network.allowedDomains`"). Ryuzi has no sandbox before the first release (product-parity/D52), so this case comes with the sandbox, whose rows f08-actions-and-tools/25 holds.
 
 ## Scope
 

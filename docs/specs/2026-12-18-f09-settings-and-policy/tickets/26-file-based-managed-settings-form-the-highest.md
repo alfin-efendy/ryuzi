@@ -59,7 +59,7 @@ The executable at AS1 of the root spec, run inside the container image: print ru
 
 Owns: managed/files.
 Touches shared: `tools/` (one new folder).
-Out of scope: Remote managed settings (R31 is withdrawn, ADR 0016). The Windows folder path and the HKLM and HKCU policy keys, which stay on static reading until a disposable Windows machine exists (product-parity/D35). Ryuzi's own Windows system folder and policy keys, which an ADR decides with that measurement. A Linux parity result: Ryuzi's Linux build is only the harness of these comparisons (product-parity/D16).
+Out of scope: What a managed `sandbox` object does, valid or not (f08-actions-and-tools/42, which waits for this ticket). Here its keys load and merge as any other. Remote managed settings (R31 is withdrawn, ADR 0016). The Windows folder path and the HKLM and HKCU policy keys, which stay on static reading until a disposable Windows machine exists (product-parity/D35). Ryuzi's own Windows system folder and policy keys, which an ADR decides with that measurement. A Linux parity result: Ryuzi's Linux build is only the harness of these comparisons (product-parity/D16).
 
 ## Open questions
 

@@ -83,6 +83,15 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | 1 | 132 A warning names the files that ask for sub-agents | story | none | S | low | review |
 | 1 | 133 A held message can always be delivered, and a sender learns to slow down | story | none | M | medium | review |
 | 1 | 134 Small recorded differences of delegated work are closed | story | none | M | low | review |
+| 1 | 135 The main conversation runs in full as the agent it names | story | none | M | high | review |
+| 1 | 136 A Monitor's ends, stops and rows in the shell are the recorded ones | story | none | M | medium | review |
+| 1 | 137 Coordinator mode works with an agent, a workflow and tool servers | story | none | S | low | review |
+| 1 | 138 A changed workflow setting acts in the open Session, and a rule stops at xargs | story | none | M | medium | review |
+| 1 | 139 A resumed Session keeps what it was told of its proactivity | story | none | M | medium | review |
+| 1 | 140 An attached Session draws straight rows, and a killed attach leaves a usable terminal | story | none | S | medium | review |
+| 1 | 141 A background Session asks for the trust of its folder | story | none | S | medium | review |
+| 1 | 142 Deep research handles overlapping searches and mixed claims as recorded | story | none | S | low | review |
+| 1 | 143 A sub-agent's Model family follows the default-Model variables and tells where it stepped down | story | none | S | low | review |
 | 2 | 03 The built-in agent types and the fork type are offered | story | 01 | M | low | review |
 | 2 | 15 Move a long MCP call into the background in print mode | story | 13 | M | high | review |
 | 2 | 24 --tmux and the tmux hints | story | 22 | S | low | review |
@@ -175,7 +184,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | 8 | 97 Interrupt a teammate's Turn and compact its history | story | 96 | M | medium | review |
 | 9 | 89 View, restart and filter a run's agents in the workflow panel | story | 88 | M | medium | review |
 
-9 waves; at most 43 tickets to build at the same time.
+9 waves; at most 52 tickets to build at the same time.
 
 ## Coverage
 
@@ -192,10 +201,10 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | R9 | 08 |
 | R10 | 03, 134 |
 | R11 | 03, 78, 102, 109 |
-| R12 | 04, 78 |
+| R12 | 04, 78, 143 |
 | R13 | 36 |
 | R14 | 05, 76, 77, 106 |
-| R15 | 05, 93 |
+| R15 | 05, 93, 135 |
 | R16 | 08 |
 | R17 | 37 |
 | R18 | 09, 93, 134 |
@@ -210,20 +219,20 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | R27 | 36, 110 |
 | R28 | 13 |
 | R29 | 36, 104 |
-| R30 | 12, 93 |
+| R30 | 12, 93, 136 |
 | R31 | 36, 103 |
 | R32 | 11 |
 | R33 | 13, 107 |
 | R34 | 13, 79, 108, 109, 110 |
-| R35 | 14 |
+| R35 | 14, 37 |
 | R36 | 15, 60, 61, 62, 82, 86, 103, 108, 134 |
 | R37 | 36, 105 |
-| R39 | 16, 63, 92, 120 |
+| R39 | 16, 63, 92, 120, 141 |
 | R40 | 16, 17, 63, 64, 75, 121 |
 | R41 | 17, 115 |
 | R42 | 67, 68, 75, 90, 91, 111, 112, 115, 116 |
 | R43 | 65, 92, 111, 116 |
-| R44 | 18, 75, 91, 111, 116 |
+| R44 | 18, 75, 91, 111, 116, 140 |
 | R45 | 17, 111 |
 | R46 | 23, 91, 123 |
 | R47 | 66, 120 |
@@ -242,21 +251,21 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | R60 | 37 |
 | R61 | 26, 78, 100, 122, 123, 124 |
 | R62 | 27, 69, 70, 96, 97, 105 |
-| R63 | 70 |
+| R63 | 70, 135 |
 | R64 | 28, 98, 106 |
-| R65 | 29 |
-| R66 | 30, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 59, 73, 99, 100, 101, 108, 128, 129 |
-| R67 | 31 |
-| R68 | 31 |
+| R65 | 29, 137 |
+| R66 | 30, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 59, 73, 99, 100, 101, 108, 128, 129, 138 |
+| R67 | 31, 138 |
+| R68 | 31, 138 |
 | R69 | 37 |
 | R70 | 31, 130 |
 | R71 | 32, 88, 89, 128, 134 |
 | R72 | 37 |
 | R73 | 33, 84, 86, 117, 118, 131 |
 | R74 | 34, 85, 103, 131 |
-| R75 | 35 |
+| R75 | 35, 139 |
 | R78 | 26, 83, 134 |
-| R79 | 55 |
+| R79 | 55, 142 |
 | R80 | 55, 58, 134 |
 | R81 | 122 |
 | R82 | 127 |
@@ -264,6 +273,7 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 | R84 | 114 |
 | R85 | 103 |
 | R86 | 37 |
+| R88 | 37 |
 | SC1 | 36 |
 | SC2 | 36 |
 
@@ -274,9 +284,10 @@ The family's open work, cut from its approved spec. Spec: f12-background-and-del
 - Ticket 39 supersedes ADR 0072 on landing and amends 0066. Ticket 12 amends 0070. Ticket 30 records the bounded script runtime. Ticket 16 records service discovery, ownership and lifetime. Ticket 22 records worktree placement. Ticket 27 records the teammate lifecycle on 38’s launcher.
 - Land 02, 03, 05 and 26 one at a time against the shared Agent launch code. Do the same for 47 through 51 against 44’s callback. Rebase after each landing. Ticket 41 amends 30’s ADR. Ticket 26 amends 22’s ADR.
 - Ticket 36 records earlier delivery and covers SC1 and SC2. Completed tickets retain their historical dependencies. Build against the current ledger, including partial gaps.
-- Ticket 71 registers the local inbox after 17. Ticket 10 uses that inbox and 09’s recipient lookup. Ticket 37 waits for host planning. R17 and R69 follow auto permission mode (product-parity/D21).
-- Tickets 101 to 134 bring the family to 2.1.358 and close what no open ticket held. Start with the faults that a person meets: 104, 107, 123, 124, 126 and 131, and with the small 101 and 111. Each records 2.1.358 first, and the recordings of one harness run one after another.
+- Ticket 71 registers the local inbox after 17. Ticket 10 uses that inbox and 09’s recipient lookup. Ticket 37 waits for host planning. R17 and R69 follow auto permission mode (product-parity/D21). R86 and R88 wait for further platforms.
+- Tickets 101 to 143 bring the family to 2.1.358 and close what no open ticket held. Start with the faults that a person meets: 104, 107, 123, 124, 126 and 131, and with the small 101 and 111. Each records 2.1.358 first, and the recordings of one harness run one after another.
 - 117 writes the ADR on the owner of a command that outlives its shell and comes before 118 and 119. 118 also needs 102. 112 to 116 change the agent view: land them one at a time. So do 122 to 127 with the worktree code, and 128 and 129 with the journal of a workflow. 112 and 120 both start a Session that runs a shell command: the first of them builds it, and 111 tests its restart.
+- 135 to 139 and 142 mostly measure what was read from the source, and are good to run beside others. 135 is risk high, because a definition can name a permission mode. 140 changes the Client that 111, 115 and 116 also change, and 141 the launch that 120 changes. 143 is a draft until f04-provider-access-and-models/15 and 19 are done.
 - 104 amends ADR 0058, 117 and 121 amend ADR 0089, and 128 amends ADR 0088 when the chain of replay keys changes.
 - Merge changes to the same tool table or ledger row one at a time. Keep R33’s delivered proof. For Sessions start with 16, then 63 and 17. Ticket 18 adds attachment. Replay the imported concurrent captures locally. End every recording with its Sessions stopped.
 

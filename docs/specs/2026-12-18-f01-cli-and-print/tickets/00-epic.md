@@ -71,14 +71,18 @@ The open work of the family, cut from its approved spec. Spec: f01-cli-and-print
 | 1 | 35 Denials by rule, hook and mode and a hook's progress are compared in stream-json | story | none | M | low | review |
 | 1 | 36 Changed commands, sub-agents' commands and held peer messages write their records | story | none | M | low | review |
 | 1 | 37 Recalled memories write memory_recall in stream-json | story | none | S | low | review |
+| 1 | 38 A prompt argument starts the shell with that prompt | story | none | M | medium | review |
+| 1 | 40 The records that tickets of other families cause are compared in stream-json | task | none | S | low | review |
 | 2 | 06 Print reads odd and held stdin as recorded | story | 05 | M | low | review |
 | 2 | 15 Print writes the status and notification records | story | 10 | S | low | review |
 | 2 | 25 The debug command turns on debug logging for the Session | story | 24 | S | low | review |
 | 2 | 27 Print writes ui_invalidate first in simple mode | story | 22 | S | medium | review |
-| 2 | 29 Print mode runs the built-in commands that need no Model | story | 28 | M | medium | review |
+| 2 | 29 Print mode runs the built-in commands that only tell something | story | 28 | S | low | review |
 | 2 | 30 Print mode runs /compact on a Session | story | 28 | M | medium | review |
+| 2 | 39 Without a terminal for its output a run is print mode, also without -p | story | 38 | S | low | review |
+| 2 | 41 Print mode runs the built-in commands that change the Session | story | 28 | M | medium | review |
 
-2 waves; at most 30 tickets to build at the same time.
+2 waves; at most 32 tickets to build at the same time.
 
 ## Coverage
 
@@ -104,7 +108,7 @@ The open work of the family, cut from its approved spec. Spec: f01-cli-and-print
 | R18 | 01 |
 | R19 | 01, 31 |
 | R20 | 01 |
-| R21 | 08 |
+| R21 | 08, 40 |
 | R22 | 09, 32 |
 | R23 | 08, 33 |
 | R24 | 10 |
@@ -117,22 +121,24 @@ The open work of the family, cut from its approved spec. Spec: f01-cli-and-print
 | R31 | 15, 30 |
 | R32 | 17, 36 |
 | R33 | 18, 35 |
-| R34 | 16 |
+| R34 | 16, 40 |
 | R35 | 19, 30, 37 |
 | R36 | 01 |
-| R37 | 21, 28, 29, 36 |
+| R37 | 21, 28, 29, 36, 41 |
 | R38 | 22, 27, 36 |
 | R39 | 26 |
 | R40 | 13 |
 | R41 | 14, 34 |
 | R42 | 26 |
-| R43 | 23 |
-| R44 | 23 |
+| R43 | 23, 40 |
+| R44 | 23, 40 |
 | R45 | 24, 33 |
 | R46 | 24 |
 | R47 | 25 |
 | R48 | 01 |
-| R52 | 28, 29, 30 |
+| R52 | 28, 29, 30, 41 |
+| R53 | 38 |
+| R54 | 39 |
 | SC1 | 01 |
 | SC2 | 01 |
 
@@ -142,7 +148,8 @@ The open work of the family, cut from its approved spec. Spec: f01-cli-and-print
 - The tickets whose first criterion records the reference (03, 09, 11 to 23, 24, 25) need the pinned reference build and the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
 - 09, 10, 17, 21 and 22 are risk medium: each changes a record or result that other tickets of the family also write.
 - The owner caps how many tickets run at once by how many changes they can review.
-- Tickets 28 to 37 build the gaps that 01 to 27 left and the changes of the reference up to 2.1.358. 28 comes first of them: 29 and 30 need its command table. 31 and 32 change the result object, and 35 and 36 only add records. All but 34 start with a recording of 2.1.358. 37 is a draft until f07-context-and-memory/30 and f07-context-and-memory/41 are done.
+- Tickets 28 to 37 build the gaps that 01 to 27 left and the changes of the reference up to 2.1.358. 28 comes first of them: 29, 30 and 41 need its command table. 31 and 32 change the result object, and 35 and 36 only add records. All but 34 start with a recording of 2.1.358. 37 is a draft until f07-context-and-memory/30 and f07-context-and-memory/41 are done.
+- 38 and 39 take a launch without `-p`: a prompt argument in the shell, and print mode when the output is no terminal. Agent's call: build 38 first of all open tickets, because `ryuzi "<prompt>"` is the first form that the help names and it ends in an error today. 39 needs its parse. 40 is a draft that compares the records which tickets of F04, F05, F06, F10 and F11 cause, once those are done.
 - 25 waits for 24, because `/debug` turns on the debug log writer that 24 builds.
 - 26 stays draft: R39 and R42 are deferred to the server and web-app phase, and the hosts spec does not exist yet.
 - Agent's calls: 01 also covers SC1 and SC2, which hold before the plan. 02 groups R4, R8 and R9, because all three compare recorded parser shapes. 05 and 06 stay apart, because 05 checks input before it is sent and 06 reads odd bytes.

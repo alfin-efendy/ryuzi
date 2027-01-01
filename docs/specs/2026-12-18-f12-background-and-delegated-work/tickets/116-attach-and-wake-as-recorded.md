@@ -63,7 +63,7 @@ AS4 and AS5 of the root spec: background Sessions in a temporary profile and rep
 
 Owns: sessions/attach.
 Touches shared: the job record and the Session journal (F06), which gains the Session kind.
-Out of scope: the key Ctrl+B d, a binding of F02; the idle end of a background Session (121).
+Out of scope: the keys Ctrl+C and Ctrl+B d while `attach` waits (f02-terminal-interaction/184); the idle end of a background Session (121).
 
 ## Open questions
 

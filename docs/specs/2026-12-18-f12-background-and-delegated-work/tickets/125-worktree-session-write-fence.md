@@ -60,7 +60,7 @@ AS4 of the root spec: the executable in a temporary git repository, seen through
 
 Owns: worktree/fence.
 Touches shared: `crates/ryuzi-engine/src/domain/isolation.rs` and the permission check of the file tools.
-Out of scope: a repository without commits (126); the sandbox (f08-actions-and-tools/19); a sub-agent with a worktree of its own, which is fenced already.
+Out of scope: a repository without commits (126); the sandbox, which is deferred (product-parity/D52); a sub-agent with a worktree of its own, which is fenced already.
 
 ## Open questions
 

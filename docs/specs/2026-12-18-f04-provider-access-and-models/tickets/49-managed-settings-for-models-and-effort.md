@@ -61,4 +61,4 @@ Out of scope: how the managed file is found and read (F09), and an organization'
 
 ## Open questions
 
-- The managed settings file is built by f09-settings-and-policy/26, a ticket of another spec that is ready and not done. Nothing else is open. Recommendation: start this ticket when 26 is done.
+- The ticket waits for f09-settings-and-policy/26, a ticket of another spec, which builds the managed source and its container.

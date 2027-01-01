@@ -59,7 +59,7 @@ The recording Provider endpoints at AS3 of the root spec: the destination, the h
 
 Owns: access/token-and-helper.
 Touches shared: the Anthropic Provider's credential lane (one new source), the settings reader (one key read), the print-mode notice for withheld settings.
-Out of scope: the OAuth token variables and federation (05), the key from a file descriptor (05), the cloud platforms (10), the text form of `auth status` and the case of a key with a helper (03), and the start-up warning that the shell shows when a token and a key are both set (03).
+Out of scope: the OAuth token variables and federation (05), the key from a file descriptor (05), the cloud platforms (deferred, R17), the text form of `auth status` and the case of a key with a helper (03), and the start-up warning that the shell shows when a token and a key are both set (03).
 
 ## Hints (may be stale)
 

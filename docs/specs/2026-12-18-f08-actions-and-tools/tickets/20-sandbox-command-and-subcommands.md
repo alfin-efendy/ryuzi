@@ -2,9 +2,9 @@
 id: f08-actions-and-tools/20
 type: story
 title: "/sandbox and the sandbox subcommands act as recorded"
-status: draft
+status: cancelled
 blocked_by: [19]
-covers: [R47, R48]
+covers: []
 areas: [sandbox/commands]
 size: M
 risk: medium
@@ -18,6 +18,8 @@ pr: ""
 # 20: /sandbox and the sandbox subcommands act as recorded
 
 ## Outcome
+
+Cancelled on 2027-01-01: the real sandbox waits until after the first release (product-parity/D52, D20 of `../spec.md`). Ticket 25 holds R47 and R48. What the commands answer while there is no sandbox is ticket 41. The number 20 stays with this file. The rest of this file is the text before the cancellation, for the spec that takes the sandbox up again, except for the open questions.
 
 `/sandbox` shows the sandbox posture and changes it, and the `sandbox` subcommands (`install`, `status`, `uninstall`) install, report and remove the Windows sandbox user and network filters. Demo path: run `/sandbox` in the shell and each subcommand in a terminal, and compare the output with the recordings.
 
@@ -67,5 +69,4 @@ The reference's `sandbox` subcommands are in `chunk-sk23fbq3.js` (`s.command("sa
 
 ## Open questions
 
-- Who proves AC4, the effects of `install` and of an `uninstall` that removes something? The harness cannot record them: they raise a Windows administrator prompt and change accounts and filters on the whole PC (`TASK-HEADER.md` rules 2, 4 and 6), and they touch the owner's accounts. This waits for the owner's answer.
-- What is the name of the Windows account that Ryuzi creates? The not-installed text of `uninstall` quotes it (the reference's is `ClaudeCodeSandbox`), so AC3 needs it. ADR 0003 substitutes product identity, but no record gives the new name.
+None. The owner decided on 2027-01-01 that real confinement waits until after the first release. What was asked here (the computer of the recording and the name of the Windows account) is in the list of ticket 25 for the spec that takes it up.

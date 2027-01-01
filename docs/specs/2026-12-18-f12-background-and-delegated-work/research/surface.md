@@ -12,7 +12,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `--agents` | option | chunk-ht86dyvc.js: ".option("--agents <json-or-file>"" | R14 |
 | `--agents-view-if-allowed` | option | chunk-ht86dyvc.js: "new wi("--agents-view-if-allowed")" | R42 |
 | `--bg / --background` | option | chunk-ht86dyvc.js: "new wi("--bg, --background","Start the session in the background" | R39 |
-| `--lead-verify-key` | option | chunk-ht86dyvc.js: "new wi("--lead-verify-key <time.key>"" | R63 |
+| `--lead-verify-key` | option | chunk-ht86dyvc.js: "new wi("--lead-verify-key <time.key>"" | R88 |
 | `--messaging-socket-path` | option | chunk-ht86dyvc.js: "new wi("--messaging-socket-path <path>","Cross-session messaging server path: a Unix domain socket on Mac/Linu" | R20 |
 | `--parent-session-id` | option | chunk-ht86dyvc.js: "new wi("--parent-session-id <id>","Parent session ID for analytics correlation")" | R76 |
 | `--proactivity` | option | chunk-ht86dyvc.js: "new wi("--proactivity <level>",void 0)" | R75 |
@@ -210,7 +210,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `ENABLE_SESSION_BACKGROUNDING` | env-var | chunk-gw03y702.js: "ENABLE_SESSION_BACKGROUNDING:()=>TA" | R76 |
 | `PREFIX` | env-var | chunk-nve6b5rm.js: "let n=r.TERMUX_VERSION?r.PREFIX:void 0,s=n?H(n,"tmp"):"/tmp";return H(s,`cc-socks-${e}`" | R40 |
 | `TERMUX_VERSION` | env-var | chunk-he6aan4z.js: "e=r.TERMUX_VERSION&&r.PREFIX?o(r.PREFIX,"tmp"):"/tmp";return o(e,`cc-daemon-${t}`,ot())" | R40 |
-| `TMUX_PANE` | env-var | chunk-gw03y702.js: "TMUX_PANE:()=>bT" | R62 |
+| `TMUX_PANE` | env-var | chunk-gw03y702.js: "TMUX_PANE:()=>bT" | R88 |
 | `Agent` | tool | chunk-g998fret.js: "name:yt,searchHint:"delegate work to a subagent"" | R1 |
 | `CronCreate` | tool | chunk-rz4hgjf2.js: "searchHint:"schedule a recurring or one-shot prompt"" | R73 |
 | `CronDelete` | tool | chunk-5pzn55q5.js: "name:SC,searchHint:"cancel a scheduled cron job"" | R73 |
@@ -235,7 +235,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `TaskStop` | tool | chunk-706v46py.js: "name:pa,searchHint:"kill a running background task"" | R29 |
 | `TaskUpdate` | tool | chunk-706v46py.js: "searchHint:"update a task"" | R37 |
 | `Workflow` | tool | chunk-8d7sd4x9.js: "searchHint:"orchestrate subagents with deterministic JavaScript workflow" | R66 |
-| `Yield` | tool | chunk-4qvr4kvv.js: "name:Ux,registryToolId:"74224a41-954c-5992-a3f0-23e56c1ea4ce",searchHint:"wait for your background work"" | R35 |
+| `Yield` | tool | chunk-4qvr4kvv.js: "name:Ux,registryToolId:"74224a41-954c-5992-a3f0-23e56c1ea4ce",searchHint:"wait for your background work"" | R87 |
 | `Agent.cwd` | tool-input-key | chunk-g998fret.js: "cwd:n().optional().describe('Absolute path to run the agent in." | R1 |
 | `Agent.description` | tool-input-key | chunk-g998fret.js: "u({description:n().describe(V6d),prompt:n().describe(K6d)" | R1 |
 | `Agent.effort` | tool-input-key | chunk-g998fret.js: "effort:B(tl).optional().describe("Reasoning effort for this agent." | R12 |

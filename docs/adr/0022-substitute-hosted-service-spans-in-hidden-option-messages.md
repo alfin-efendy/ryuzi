@@ -5,7 +5,7 @@
 - Decided by: under owner delegation
 - Kind: parity with identity substitution for the check messages; deliberate difference for using a vendor-hosted service.
 - Deviates from reference: yes: a hosted-service use is reported unavailable
-- Spec: f01/R9
+- Spec: f01/R9; f08/R46
 - Amends: 0003
 - Amended by: none
 - Superseded by: none

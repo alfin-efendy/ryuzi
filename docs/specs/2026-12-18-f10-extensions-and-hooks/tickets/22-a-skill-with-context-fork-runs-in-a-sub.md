@@ -35,8 +35,8 @@ Consumes (exists at this ticket's base):
 - The sub-agent runner, the agent types and the launcher of background sub-agents in print mode and in the shell (existing).
 - The Skill tool, and the shell's `/<name>` (existing).
 - `-p "/<name> <arguments>"` runs a skill or a custom command (from 20)
-Produces:
-- Nothing that another ticket builds on.
+Produces (exact, because 75 builds on it):
+- `a forked skill that returns its last text`: in print mode and in the shell, for a skill that waits for its sub-agent.
 
 ## Acceptance criteria
 

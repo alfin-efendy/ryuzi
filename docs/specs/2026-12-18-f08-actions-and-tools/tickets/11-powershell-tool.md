@@ -52,9 +52,8 @@ Consumes (exists at this ticket's base):
 - Bash's inputs, result texts and prompt, which the PowerShell tool shares (`apps/cli/tests/tool_loop.rs`, `apps/cli/tests/terminal_shell.rs`, existing).
 - The tool registry and the permission prompt (existing).
 
-Produces (exact, because 19 builds on it):
-- `the PowerShell tool, offered under CLAUDE_CODE_USE_POWERSHELL_TOOL`
-- The same gate in Ryuzi is `RYUZI_USE_POWERSHELL_TOOL`. Ticket 19 reads the line above as the comparator's name for it.
+Produces:
+- Nothing that another ticket builds on.
 
 ## Acceptance criteria
 
@@ -74,7 +73,7 @@ AS1 and AS2 of the root spec: print runs against the mock Provider, observed thr
 
 Owns: tools/powershell.
 Touches shared: the tool registry (one entry).
-Out of scope: sandboxing of the tool (19), the warning that denying Bash turns off the PowerShell tool (F09), and the spinner tip for the variable (F02).
+Out of scope: sandboxing of the tool (25; its input `dangerouslyDisableSandbox` is offered and has no effect, as 41 has it for Bash), the warning that denying Bash turns off the PowerShell tool (F09), and the spinner tip for the variable (F02).
 
 ## Open questions
 

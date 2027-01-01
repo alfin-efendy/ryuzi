@@ -6,7 +6,7 @@ status: ready-for-agent
 blocked_by: []
 covers: [R47]
 areas: [subscriptions/renewal-at-exit]
-size: S
+size: M
 risk: high
 human_gate: review
 runs: isolated

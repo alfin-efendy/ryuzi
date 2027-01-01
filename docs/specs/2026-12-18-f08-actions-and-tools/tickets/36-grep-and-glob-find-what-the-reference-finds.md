@@ -30,7 +30,7 @@ Two faults of 2.1.337 are in Ryuzi's code, and two variables are not read. Spec:
 - A missing folder. A given `path` that does not exist is named already. Without one, a Session folder that was removed gives "No files found". 2.1.353 mended both, and names a network or WSL folder too.
 - `USE_BUILTIN_RIPGREP` set to false runs the `rg` that is on `PATH` (`chunk-t5nda36a.js`, and 2.1.352 names `USE_BUILTIN_RIPGREP=0`). `EMBEDDED_SEARCH_TOOLS` takes Glob and Grep out of the offer (`chunk-19h2agpx.js`).
 
-- The number of files. Glob lists at most 100 files. 2.1.347 "finds up to 500 files at once" on Bedrock, Vertex and Foundry and with telemetry off. Ryuzi takes the higher number for every Provider.
+- The number of files. Glob lists at most 100 files. 2.1.347 "finds up to 500 files at once" on Bedrock, Vertex and Foundry and with telemetry off. Ryuzi takes the higher number for every Provider (ADR 0106).
 
 The two variables carry no `CLAUDE_` prefix and keep their names ([ADR 0004](../../../adr/0004-own-profile-and-environment-namespace.md)).
 

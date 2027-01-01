@@ -25,7 +25,7 @@ On macOS and Linux a sent picture shows as a thumbnail where the terminal draws 
 
 These changes concern terminals and systems that the first release does not serve (product-parity/D7, product-parity/D16). They are held here so that the phase finds them. Spec: f02-terminal-interaction R92, R93, R94.
 
-- 2.1.353 and 2.1.354: thumbnails in the fullscreen transcript in Ghostty, kitty and iTerm2 3.7.9 and later, not in tmux; a click enlarges; `CLAUDE_CODE_IMAGE_THUMBNAILS=0` turns them off.
+- 2.1.353 and 2.1.354: thumbnails in the fullscreen transcript in Ghostty, kitty and iTerm2 3.7.9 and later, not in tmux and not on third-party Providers, which Ryuzi does not copy (ADR 0106); a click enlarges; `CLAUDE_CODE_IMAGE_THUMBNAILS=0` turns them off.
 - 2.1.353: a hand pointer over buttons and links in Ghostty, kitty and foot.
 - 2.1.353 and 2.1.354: most animations rest when the Mac's Reduce Motion or GNOME's reduce motion is on; the setting of `/config` brings them back.
 - 2.1.352: the wheel's acceleration is off by default in Terminal.app, Ghostty and Rex (R21).

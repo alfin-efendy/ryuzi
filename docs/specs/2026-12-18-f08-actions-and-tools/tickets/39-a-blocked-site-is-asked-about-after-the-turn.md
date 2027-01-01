@@ -2,9 +2,9 @@
 id: f08-actions-and-tools/39
 type: story
 title: "A site that the sandbox blocked is asked about after the Turn"
-status: draft
+status: cancelled
 blocked_by: [19]
-covers: [R57]
+covers: []
 areas: [sandbox/network-card]
 size: M
 risk: medium
@@ -18,6 +18,8 @@ pr: ""
 # 39: A site that the sandbox blocked is asked about after the Turn
 
 ## Outcome
+
+Cancelled on 2027-01-01: the real sandbox waits until after the first release (product-parity/D52, D20 of `../spec.md`), and without one no site is blocked. Ticket 25 holds R57. The number 39 stays with this file. The rest of this file is the text before the cancellation, for the spec that takes the sandbox up again, except for the open questions.
 
 A sandboxed command that reaches for a site nobody allowed fails at once, the blocked site stands under the command, and a card asks after the Turn. Ctrl+X O allows the site for the Session, Ctrl+X Y always, and Ctrl+X D denies it and goes on. Demo path: with the sandbox on, let the Model fetch a page with `curl`, and answer the card.
 
@@ -60,4 +62,4 @@ Out of scope: confining a command (19), `/sandbox` (20), and the keybinding acti
 
 ## Open questions
 
-- Is there a sandbox to ask about? This ticket waits for the owner's answer to question 1 of ticket 19, which names the mechanism. It holds no question of its own. Recommendation: cancel it together with 19 if the first release shows the sandbox as unavailable only.
+None. The owner decided on 2027-01-01 that real confinement waits until after the first release, so no site is blocked before then.

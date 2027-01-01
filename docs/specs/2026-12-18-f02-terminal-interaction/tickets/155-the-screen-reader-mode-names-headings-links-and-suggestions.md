@@ -23,7 +23,7 @@ With a screen reader a reply's headings and quotes say what they are, a link rea
 
 ## Why
 
-Four entries of the changelog change what the mode reads. 2.1.347: "headings and quotes say what they are, `/` and `@` say how many suggestions there are". 2.1.348: "Fixed links in Claude's replies not showing their address in screen reader mode" and "Fixed the timers on shell and agent pages in `/tasks` redrawing every second in screen reader mode". 2.1.345: "Up and Down move through the `/` and `@` suggestions, and Enter runs a command only if you arrow to it or type its full name". Ryuzi reads a reply as its Markdown rows, without an address, and takes the first suggestion on Enter as the decorated menu does. Spec: f02-terminal-interaction R40.
+Four entries of the changelog change what the mode reads. 2.1.347: "headings and quotes say what they are, `/` and `@` say how many suggestions there are". 2.1.348: "Fixed links in Claude's replies not showing their address in screen reader mode" and "Fixed the timers on shell and agent pages in `/tasks` redrawing every second in screen reader mode". 2.1.345: "Up and Down move through the `/` and `@` suggestions, and Enter runs a command only if you arrow to it or type its full name". Ryuzi reads a reply as its Markdown rows, without an address, and takes the first suggestion on Enter as the decorated menu does. `INK_SCREEN_READER` turns the mode of the drawing library on by itself (chunk-jejvrp4j.js). It stands in the surface list under R40, its name is settled by ADR 0004, and Ryuzi does not read it. Spec: f02-terminal-interaction R40.
 
 ## Interfaces
 
@@ -40,7 +40,8 @@ Produces:
 - [ ] AC3 Given `/` and `@`, then the count and the selected suggestion are read as recorded, and Enter on a part of a name runs nothing unless an arrow chose a command. Verify: the same test.
 - [ ] AC4 Given the pages of `/tasks`, then no line is written because only a time changed. Verify: a test with a controlled clock counts the writes over 5 seconds.
 - [ ] AC5 The decorated renderers stay the same. Verify: their existing tests pass.
-- [ ] AC6 The ledger row of R40 cites the fixture and tests. Verify: `make docs-index` and `make docs-check` pass, and the row is read.
+- [ ] AC6 Given the reference build run under the measuring rules of `D:/ryuzi-probes/orchestrator/stock/TASK-HEADER.md` with `INK_SCREEN_READER` set to `1`, to `0` and to nothing, without the option and without another variable of the mode, when a reply, `/theme` and a Bash prompt are shown, then the lines and bytes are recorded, and Ryuzi writes the same with the variable under its own name, which it keeps (ADR 0004). Verify: the new fixture tests/fixtures/terminal/screen-reader-by-ink-variable-120x40.json exists, names the reference build, and `make docs-check` accepts it, and a test at the terminal seam compares it.
+- [ ] AC7 The ledger row of R40 cites the fixture and tests. Verify: `make docs-index` and `make docs-check` pass, and the row is read.
 
 ## Test seam
 

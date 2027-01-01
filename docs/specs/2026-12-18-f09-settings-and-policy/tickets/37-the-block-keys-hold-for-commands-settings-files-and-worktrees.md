@@ -58,7 +58,7 @@ AS1 and AS2 of the root spec: print runs with pipes and a fresh profile, and the
 
 Owns: directories/block-commands.
 Touches shared: the Bash decision (F08), the tool offer (F08, F12).
-Out of scope: the file tools' refusals outside the working directories (23), the launcher-only keys (30), and the sandbox, which denies such reads where it is on (f08-actions-and-tools/19).
+Out of scope: the file tools' refusals outside the working directories (23), the launcher-only keys (30), and the sandbox, which would deny such reads and waits until after the first release (f08-actions-and-tools/25).
 
 ## Open questions
 

@@ -47,7 +47,7 @@ Produces:
 - [ ] AC4 Given a call that failed, then PostToolUseFailure runs with the recorded `error` and `is_interrupt`, for each tool of the fixture and for the case of `tests/fixtures/extensions/posttooluse-and-posttoolusefailure-read-print.json`. Verify: a test at AS1 names both fixtures.
 - [ ] AC5 Given a hook of either event that exits with 2 with a stderr text, or answers with `decision` `block`, then the next request carries the recorded text after the round's results, for every tool, and the result of the call stays as it is. Verify: a test at AS1 for each case compares the fixture.
 - [ ] AC6 Given a command that moved to the background, then `tool_response` is the recorded one, with empty output where the fixture has it empty. Verify: a test at AS1 compares the two commands of the print run and one at AS2 the command of the sub-agent. Where the new fixture differs from `tests/fixtures/background/background-task-read-print.json`, the new one counts.
-- [ ] AC7 ADR 0046 has an amendment that takes back the three limits. Verify: read the ADR, and `make docs-check` passes.
+- [ ] AC7 ADR 0046 has an amendment that takes back the three limits. Of a moved command it says: a command that its `sleep` or a message to its sub-agent moved to the background gives PostToolUse little or no output, as version 2.1.358 does. Verify: read the ADR, and `make docs-check` passes.
 - [ ] AC8 The ledger row of R6 cites the new fixture and tests and loses the three limits and the moved command from its gap. `index.md` is regenerated with `make docs-index`. Verify: read the row, and `make docs-check` prints no failure for the family folder.
 
 ## Test seam

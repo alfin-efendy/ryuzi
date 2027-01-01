@@ -5,7 +5,7 @@
 - Decided by: under owner delegation, as an owner ruling
 - Kind: parity with identity substitution for the menu and the `/color` list. Running a command that serves the comparator's vendor-hosted service is a deliberate difference, as in [ADR 0022](0022-substitute-hosted-service-spans-in-hidden-option-messages.md).
 - Deviates from reference: yes: a command that serves the vendor-hosted service reports itself unavailable
-- Spec: f03/R9; f04/R43; f04/R44; f10/R41; f11/R59; f14/R33; f14/R34; f14/R35; f14/R36; f14/R37; f14/R39
+- Spec: f03/R9; f08/R46; f04/R43; f04/R44; f10/R41; f11/R59; f14/R33; f14/R34; f14/R35; f14/R36; f14/R37; f14/R39
 - Amends: none
 - Amended by: none
 - Superseded by: none
@@ -44,6 +44,7 @@ None recorded.
   - Such a name is never listed. Typed in full, it shows `/<name> is not available in Ryuzi.` in place of the comparator's reason. When arguments were typed, the comparator's own `Args from /<typed>: <args>` row follows, with secret-like text masked. No request is sent.
   - A name leaves this list only when a Ryuzi ticket delivers a working local counterpart, under that ticket's own ruling.
   - Amended 2027-01-01: `/skill-doctor` leaves this list when f10-extensions-and-hooks/24 delivers it. The command reads only the Sessions on this machine and serves no hosted service.
+  - Amended 2027-01-01: `/sandbox` keeps its hidden row and is answered like these names. Ryuzi has no sandbox for commands before the first release (product-parity/D52). When `/sandbox` is run, with or without arguments, it shows `/sandbox is not available in Ryuzi.` in place of the comparator's sentence about macOS, Linux and WSL2, because Ryuzi has no sandbox there either. Kind: deliberate difference, until the sandbox is built.
   - Rationale: the comparator's three reasons name a subscription, a traffic switch and a base URL of the vendor's service, none of which Ryuzi has. `main` already behaves this way (the command-and-mention discovery ticket's parity check `b4a2c6f9-dcff-4851-9170-1804830eb01b`). This confirms the 26 names besides `/upgrade` that the command-and-mention discovery ticket lists as unverified in the args row under refusals clearance of the command-and-mention discovery ticket.
 
 ## Evidence

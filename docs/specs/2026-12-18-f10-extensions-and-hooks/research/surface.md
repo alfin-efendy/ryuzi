@@ -141,13 +141,13 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `plugin uninstall` | subcommand | chunk-vvyf5z0n.js: "command("uninstall <plugin>").aliases(UH.uninstall.aliases).description(UH.uninstall.description).option("-s," | R59 |
 | `plugin update` | subcommand | chunk-vvyf5z0n.js: "command("update <plugin>").description(UH.update.description).option("-s, --scope <scope>"," | R61 |
 | `plugin validate` | subcommand | chunk-vvyf5z0n.js: "command("validate <path>").description(UH.validate.description).option("--strict","Treat warnings as errors (e" | R63 |
-| `/claude-api` | slash-command | chunk-6wcy7qje.js: "name:"claude-api",menuDescription:"Build and debug apps that use the Claude API"" | R42 |
-| `/claude-code-docs` | slash-command | chunk-2zmtbxr0.js: ""claude-code-docs","code-review","commit","dataviz","debug","explain-usage","f" | R42 |
+| `/claude-api` | slash-command | chunk-6wcy7qje.js: "name:"claude-api",menuDescription:"Build and debug apps that use the Claude API"" | R81 |
+| `/claude-code-docs` | slash-command | chunk-2zmtbxr0.js: ""claude-code-docs","code-review","commit","dataviz","debug","explain-usage","f" | R81 |
 | `/code-review` | slash-command | chunk-6rxf49x5.js: "name:"code-review",async review(e,o){let{level:s,max_findings:a}=e.config.review,l=await o({cwd:e.checkout.d" | R42 |
 | `/commit` | slash-command | chunk-19h2agpx.js: ""commit");function XEd(e){return Vi.test(e)}function Sy(e){return e." | R42 |
 | `/dataviz` | slash-command | chunk-2zmtbxr0.js: ""dataviz","debug","explain-usage","fewer-permission-prompts","keybind" | R42 |
 | `/eval-builder` | slash-command | changelog 2.1.347: "Added `/eval-builder` (beta on paid Claude plans) to test `/code-review` on your past pull requests" | R42 |
-| `/explain-usage` | slash-command | chunk-2zmtbxr0.js: ""explain-usage","fewer-permission-prompts","keybindings-help","loop","memor" | R42 |
+| `/explain-usage` | slash-command | chunk-2zmtbxr0.js: ""explain-usage","fewer-permission-prompts","keybindings-help","loop","memor" | R81 |
 | `/fewer-permission-prompts` | slash-command | chunk-q28p4etq.js: "name:"fewer-permission-prompts",readsOtherSessions:!0,requires:{workspace:!0},menuDescription:"Pre-approve saf" | R42 |
 | `/hooks` | slash-command | chunk-apeq4vjx.js: "type:"local-jsx",name:"hooks",description:"View hook configurations for tool events",immediate:!0,requires:{wo" | R28 |
 | `/keybindings-help` | slash-command | chunk-q28p4etq.js: "name:"keybindings-help",description:'Use when the user wants to customize keyboard shortcuts, rebind keys, add" | R42 |
@@ -223,8 +223,8 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `workflows` | setting-key | chunk-w5hzhzjk.js: ",workflows:()=>Mr().shape.workflows,channels:()=>jr().partial().shape.channels,mcpServers:()=>Nr().partia" | R49 |
 | `CLAUDE_CODE_COWORK_PLUGIN_SKILL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_COWORK_PLUGIN_SKILL:()=>hC,CLAUDE_CODE_COWORK_SA" | R71 |
 | `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS:()=>se,CLAUDE_CODE_DISABL" | R42 |
-| `CLAUDE_CODE_DISABLE_CLAUDE_API_SKILL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_CLAUDE_API_SKILL:()=>De,CLAUDE_CODE_DISA" | R42 |
-| `CLAUDE_CODE_DISABLE_CLAUDE_CODE_SKILL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_CLAUDE_CODE_SKILL:()=>Oe,CLAUDE_CODE_DIS" | R42 |
+| `CLAUDE_CODE_DISABLE_CLAUDE_API_SKILL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_CLAUDE_API_SKILL:()=>De,CLAUDE_CODE_DISA" | R81 |
+| `CLAUDE_CODE_DISABLE_CLAUDE_CODE_SKILL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_CLAUDE_CODE_SKILL:()=>Oe,CLAUDE_CODE_DIS" | R81 |
 | `CLAUDE_CODE_DISABLE_HOOK_FORWARDING` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_HOOK_FORWARDING:()=>jR,CLAUDE_CODE_DISAB" | R70 |
 | `CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL:()=>he," | R69 |
 | `CLAUDE_CODE_DISABLE_PERMISSION_PROMPT_NOTIFY_HOOKS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_PERMISSION_PROMPT_NOTIFY_HOOKS:()=>de,CL" | R14 |
@@ -327,8 +327,8 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `${CLAUDE_EFFORT}` | other | chunk-apeq4vjx.js: "g.replaceAll("${CLAUDE_EFFORT}",()=>_)" | R34 |
 | `${CLAUDE_SESSION_ID}` | other | chunk-apeq4vjx.js: "g=g.replace(/\$\{CLAUDE_SESSION_ID\}/g,()=>h)" | R34 |
 | `${CLAUDE_SKILL_DIR}` | other | chunk-apeq4vjx.js: "g=g.replace(/\$\{CLAUDE_SKILL_DIR\}/g,()=>v)" | R34 |
-| `/ship` | other | chunk-0g8ftcwj.js: "$r(){return!pe()_A()}var Cto=new Set(["ship",y3,Xb,"ship:steward"]);function Z6l(e){if(!Cto.h" | R42 |
-| `/ship:steward` | other | chunk-0g8ftcwj.js: "e()_A()}var Cto=new Set(["ship",y3,Xb,"ship:steward"]);function Z6l(e){if(!Cto.has(e)r.CLAUDE_CODE_" | R42 |
+| `/ship` | other | chunk-0g8ftcwj.js: "$r(){return!pe()_A()}var Cto=new Set(["ship",y3,Xb,"ship:steward"]);function Z6l(e){if(!Cto.h" | R82 |
+| `/ship:steward` | other | chunk-0g8ftcwj.js: "e()_A()}var Cto=new Set(["ship",y3,Xb,"ship:steward"]);function Z6l(e){if(!Cto.has(e)r.CLAUDE_CODE_" | R82 |
 | `allowCrossMarketplaceDependenciesOn` | other | chunk-w5hzhzjk.js: "Marketplace names whose plugins may be auto-installed as dependencies." | R78 |
 | `Base directory for this skill:` | other | chunk-apeq4vjx.js: "Base directory for this skill: ${Je}" | R33 |
 | `force-for-plugin` | other | chunk-apeq4vjx.js: "if(_["force-for-plugin"]!==void 0)t(" | R72 |
@@ -362,6 +362,8 @@ Searched, on 2026-12-18 in the `modules/` folder of the reference build 2.1.337,
 - `other`: the plugin, marketplace and install record file names, `hooks.json`, `SKILL.md`, the skill load header and the output style keys, read in the chunks named in their rows.
 
 Read for 2.1.358, on 2027-01-01 (product-parity/D50): the 107 changelog entries after 2.1.337 that concern F10, and the strings of the two executables for the names of this list. Every name of this list is still there. New are `plugin migrate`, which no changelog entry names, `pluginRedirects` and `/eval-builder`. The other rows added on that day stand in the modules of 2.1.337 and had no row: four bundled commands of the recorded menu, the variables of a skill's body, the members of a marketplace's own file and the `modules` of a hooks file.
+
+Checked on 2027-01-01 for ADR 0109: the bundled skills are registered by one function (`Xu` in chunk-aqaj5vq8.js), and every call of it in the modules of 2.1.337 was read for its name, its starters and its switch. `/commit` and `/pr` stand behind a flag of the vendor that is off, and so does `/ship` (R82). `memory-types` is registered by no module: it stands only in the list of skills that an organization can keep (chunk-2zmtbxr0.js). Ticket 81 records whether 2.1.358 offers it.
 
 Not reached:
 

@@ -23,7 +23,7 @@ In a repository whose branch has an open pull request, the first badge of the fo
 
 ## Why
 
-The ledger of R30 held this back for the owner. The rule is settled by product-parity/D3: Ryuzi does what the reference does. The reference asks the user's own `gh` in the background and shows the badge by default: `prStatusFooterEnabled??!0` in chunk-7efwbsvy.js, `gh pr view --json number,title,state,isDraft,statusCheckRollup,reviewDecision,...` in chunk-19h2agpx.js. `prUrlTemplate` rewrites the address. `/config` turns it off. The risk is medium, because Ryuzi starts a program by itself that uses the user's GitHub sign-in. Spec: f02-terminal-interaction R30.
+The owner ruled on 2027-01-01 that Ryuzi shows the badge as the reference does, on by default (D34). The reference asks the user's own `gh` in the background and shows the badge by default: `prStatusFooterEnabled??!0` in chunk-7efwbsvy.js, `gh pr view --json number,title,state,isDraft,statusCheckRollup,reviewDecision,...` in chunk-19h2agpx.js. `prUrlTemplate` rewrites the address. `/config` turns it off. The risk is medium, because Ryuzi starts a program by itself that uses the user's GitHub sign-in. Spec: f02-terminal-interaction R30.
 
 ## Interfaces
 
@@ -41,7 +41,7 @@ Produces:
 - [ ] AC4 Given no `gh`, no repository, an untrusted folder or `prStatusFooterEnabled: false`, then `gh` is not started as recorded and no badge shows. Verify: the same test.
 - [ ] AC5 Given `prUrlTemplate`, then the badge links to the filled template, each value encoded, and a template of another scheme than `https` is ignored. Verify: a unit test with the placeholders `{host}`, `{owner}`, `{repo}`, `{number}` and `{url}`.
 - [ ] AC6 A title or a name that `gh` returns cannot bring a control character to the terminal. Verify: a test with such an answer.
-- [ ] AC7 The ledger rows of R30 and R27 cite the fixture and tests, and the gap of R30 no longer names the owner's decision. Verify: `make docs-index` and `make docs-check` pass, and the row is read.
+- [ ] AC7 The ledger rows of R30 and R27 cite the fixture and tests, and the gap of R30 loses the badge, `prStatusFooterEnabled` and `prUrlTemplate`. Verify: `make docs-index` and `make docs-check` pass, and the row is read.
 
 ## Test seam
 

@@ -59,4 +59,4 @@ Out of scope: the host's precompute start (the deferred row of 32), and the idle
 
 ## Open questions
 
-- Does Ryuzi behave as the reference does with `tengu_sepia_moth` on, as spec D15 does for auto-dream, or is R40 withdrawn as the flag-gated item f06 D13 withdrew? The reference's flag defaults off and Ryuzi has no flag service, so a user of the reference without the flag sees no precompute either. The AC1 recording above assumes the first answer. This story waits for the answer, which is the spec's to give.
+None. The question whether the flag counts as on was answered by D16 of `../spec.md`: R40 is withdrawn.

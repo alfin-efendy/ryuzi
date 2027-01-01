@@ -2,9 +2,9 @@
 id: f08-actions-and-tools/19
 type: story
 title: "Bash and PowerShell commands run sandboxed"
-status: draft
+status: cancelled
 blocked_by: [11]
-covers: [R46]
+covers: []
 areas: [sandbox/run]
 size: M
 risk: medium
@@ -18,6 +18,8 @@ pr: ""
 # 19: Bash and PowerShell commands run sandboxed
 
 ## Outcome
+
+Cancelled on 2027-01-01: the real sandbox waits until after the first release (product-parity/D52, D20 of `../spec.md`). Ticket 25 holds its requirement, which is R61 now, and tickets 38, 41, 42 and 43 build what Ryuzi says and does without one. The number 19 stays with this file. The rest of this file is the text before the cancellation, for the spec that takes the sandbox up again, except for the open questions.
 
 With the `sandbox` settings, Bash and PowerShell commands run sandboxed, `dangerouslyDisableSandbox` asks to run one outside, and the sandbox variables apply. Demo path: run a command that writes outside the allowed paths with the sandbox on and compare the result and the prompt with the recordings.
 
@@ -65,6 +67,4 @@ Out of scope: the start that refuses without a sandbox (38), the prompt about a 
 
 ## Open questions
 
-1. Which mechanism enforces the sandbox on Windows? The reference delegates to its vendor runtime (a sandbox user plus an egress filter), which Ryuzi cannot ship as is. An own mechanism is a deliberate difference and needs an ADR before this ticket is built.
-2. What turns the sandbox on? The reference gates the Windows sandbox with a vendor flag or `CLAUDE_CODE_NANKEEN_KESTREL`. Whether Ryuzi turns it on by the `sandbox` settings alone, or by a `RYUZI_` variable (ADR 0004), is a spec decision.
-3. How is the reference's sandbox recorded? Its Windows install self-elevates, creates a local user and network filters, and the harness may change nothing outside the probe folder. The owner decides whether the install is made on a machine he accepts changing, or whether AC2 to AC4 are cut down to what the harness can record.
+None. The owner decided on 2027-01-01 that real confinement waits until after the first release. What was asked here (the mechanism on Windows, what turns it on, and the computer of the recording) is in the list of ticket 25 for the spec that takes it up.

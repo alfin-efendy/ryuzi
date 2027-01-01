@@ -34,7 +34,7 @@ Consumes (exists at this ticket's base):
 - The Skill tool's load of a skill body in print mode, and the shell's `/<name>` for a skill or a custom command (existing).
 - `-p "/<name> <arguments>"` runs a skill or a custom command (from 20)
 
-Produces (exact, because 18 builds on it):
+Produces (exact, because 18, 77 and 78 build on it):
 - `the inline shell step of a skill or command`: the one place in the code through which every inline command of a skill or custom command passes before it runs. It is given the command text, the name and the source of the skill or command, and whether the user or the Model invoked it. It returns the text that replaces the command, either the command's output or a refusal text, so that a hook can run before the command and stop it.
 
 ## Acceptance criteria
@@ -56,7 +56,7 @@ AS5 of the root spec: versioned skill and command folders in a temporary profile
 
 Owns: skills/inline-shell.
 Touches shared: none.
-Out of scope: The PreSkillShellCommand hook (18) and the permission rules of the commands (F08). The `shell` front matter key (21), and which settings file's `disableSkillShellExecution` wins: the user's over the project's since 2.1.353, which is F09's.
+Out of scope: The PreSkillShellCommand hook (18) and the permission rules of the commands (F08). The `shell` front matter key (21), and which settings file's `disableSkillShellExecution` wins: the user's over the project's since 2.1.353, which f09-settings-and-policy/35 builds. Whichever lands second reads the key through that ticket's reader.
 
 ## Hints (may be stale)
 

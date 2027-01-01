@@ -81,11 +81,11 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `CLAUDE_CODE_DISABLE_MCP_INDEX_ROOM_COUNT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_DISABLE_MCP_INDEX_ROOM_COUNT:()=>qr" | R39 |
 | `CLAUDE_CODE_EAGER_FLUSH` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_EAGER_FLUSH:()=>na" | R39 |
 | `CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS:()=>vi" | R54 |
-| `CLAUDE_CODE_EMIT_STARTUP_TIMING` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_EMIT_STARTUP_TIMING:()=>hi" | R54 |
+| `CLAUDE_CODE_EMIT_STARTUP_TIMING` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_EMIT_STARTUP_TIMING:()=>hi" | R39 |
 | `CLAUDE_CODE_EMIT_TOOL_USE_SUMMARIES` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_EMIT_TOOL_USE_SUMMARIES:()=>Xi" | R39 |
 | `CLAUDE_CODE_ENABLE_REFRESH_MCP_TOOLS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENABLE_REFRESH_MCP_TOOLS:()=>Qs" | R20 |
 | `CLAUDE_CODE_ENABLE_XAA` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENABLE_XAA:()=>rn" | R24 |
-| `CLAUDE_CODE_ENTRYPOINT_ON_REQUESTS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENTRYPOINT_ON_REQUESTS:()=>sp" | R54 |
+| `CLAUDE_CODE_ENTRYPOINT_ON_REQUESTS` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENTRYPOINT_ON_REQUESTS:()=>sp" | R55 |
 | `CLAUDE_CODE_ENTRYPOINT` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_ENTRYPOINT:()=>ep" | R54 |
 | `CLAUDE_CODE_EXIT_AFTER_STOP_DELAY` | env-var | chunk-gw03y702.js: "CLAUDE_CODE_EXIT_AFTER_STOP_DELAY:()=>HN" | R39 |
 | `CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS` | env-var | strings 2.1.358: "CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS" | R62 |
@@ -145,6 +145,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `ReadMcpResourceDirTool` | tool | chunk-rk6sjbvx.js: "aliases:["ReadMcpResourceDir"],searchHint:"list the children of an MCP directory resource" | R19 |
 | `ReadMcpResourceTool` | tool | chunk-rk6sjbvx.js: "aliases:["ReadMcpResource"],searchHint:"read a specific MCP resource by URI" | R19 |
 | `ReadWidgetContext` | tool | chunk-706v46py.js: "name:iIn,searchHint:"read the state an MCP App view shared" | R35 |
+| `read_app_message` | tool | sdk-tools.d.ts 2.1.358: "read_app_message: {" | R35 |
 | `RefreshMcpTools` | tool | chunk-706v46py.js: "name:XL,searchHint:"refresh or re-sync tool lists from connected MCP servers" | R20 |
 | `ListMcpResourcesTool.server` | tool-input-key | chunk-rk6sjbvx.js: "server:n().optional().describe("Optional server name to filter resources by")" | R19 |
 | `McpEvents.arguments` | tool-input-key | sdk-tools.d.ts 2.1.358: "arguments?: {}" | R62 |
@@ -158,6 +159,7 @@ Every item that the extraction method of the root spec ([product-parity](../../2
 | `ReadMcpResourceTool.server` | tool-input-key | chunk-rk6sjbvx.js: "server:n().describe("The MCP server name"),uri:n().describe("The resource URI to read")" | R19 |
 | `ReadMcpResourceTool.uri` | tool-input-key | chunk-rk6sjbvx.js: "uri:n().describe("The resource URI to read")" | R19 |
 | `ReadWidgetContext.widget_id` | tool-input-key | chunk-706v46py.js: "widget_id:n().optional().describe("A widget_id as a reminder or an earlier answer named it" | R35 |
+| `read_app_message.widget_id` | tool-input-key | sdk-tools.d.ts 2.1.358: "widget_id?: string" | R35 |
 | `RefreshMcpTools.server` | tool-input-key | chunk-706v46py.js: "server:n().optional().describe("Optional server name: refresh only this server." | R20 |
 | `apply_flag_settings` | control-subtype | chunk-9p64a4yc.js: "subtype:x("apply_flag_settings"),settings:Te(n(),ce())}).describe(" | R48 |
 | `background_tasks` | control-subtype | chunk-9p64a4yc.js: "subtype:x("background_tasks"),tool_use_id:n().optional().describe(" | R51 |
@@ -319,7 +321,7 @@ Searched on 2026-12-18 in the `modules/` folder of the reference build 2.1.337, 
 
 Added on 2027-01-01 for 2.1.358 (product-parity/D50), from the changelog entries after 2.1.337, the strings of the executable and the tool types:
 
-- New items: `McpEvents` with its six input keys, `disableMcpEvents`, `CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS`, `CLAUDE_CODE_MCP_START_AFTER_RESUME_LOAD`, `CLAUDE_CODE_SDK_HAS_QUIET_SESSIONS_ASK` and an option of `mcp list` whose flag the strings do not show. Ticket 59 records the flag and writes it here.
+- New items: `McpEvents` with its six input keys, `disableMcpEvents`, `CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS`, `CLAUDE_CODE_MCP_START_AFTER_RESUME_LOAD`, `CLAUDE_CODE_SDK_HAS_QUIET_SESSIONS_ASK` and an option of `mcp list` whose flag the strings do not show. Ticket 59 records the flag and writes it here. The tool `read_app_message` with its one key reads what an MCP App sent, as its `widget_id` and its answer say, so it stands beside ReadWidgetContext under R35.
 - Gone with XAA in 2.1.352 (R24, withdrawn): `mcp xaa` with its commands and options, `mcp add --xaa`, `xaaIdp`, `CLAUDE_CODE_ENABLE_XAA` and `MCP_XAA_IDP_CLIENT_SECRET`. Their rows stay.
 - Five names of 2.1.337 that no row had: the four `_meta` members of a tool and the skills extension.
 - `CLAUDE_CODE_MCP_TASK_ROUND_BACKGROUND_MS`, new in 2.1.358, belongs to the background tasks of F12. The names `CLAUDE_CODE_MCP_SERVE_*` (ten in 2.1.337 and `CLAUDE_CODE_MCP_SERVE_START_REPOS`, new) are no members of the variable registry and were not read one by one. `CLAUDE_CODE_MCP_SKIP_UNCHANGED_RELIST` stands in two lists of names of 2.1.337 and has no reader there.

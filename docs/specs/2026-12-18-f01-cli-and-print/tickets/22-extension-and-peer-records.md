@@ -47,7 +47,7 @@ Use the fixture fields of `tests/fixtures/extensions/stop-hook-print.json`. Keep
 Owns the local startup records and the task list comparison.
 Out of scope: installation (F10). R38 keeps these comparisons open until the named tickets land.
 
-- `elicitation_complete` needs f11-peer-and-control-protocols/13 (D30).
+- `elicitation_complete` needs f11-peer-and-control-protocols/60 (D30).
 - `control_request_progress` needs f11-peer-and-control-protocols/02 and f11-peer-and-control-protocols/41 (D31).
 - Compare the absence of `scheduled_task_fire` after f12-background-and-delegated-work/33 and f12-background-and-delegated-work/34 (D33).
 - `peer_message_hold` needs f12-background-and-delegated-work/10 for local Sessions (D34).

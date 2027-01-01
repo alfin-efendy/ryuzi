@@ -65,14 +65,14 @@ The open work of the family, cut from its approved spec. Spec: f07-context-and-m
 | 1 | 39 Automatic compaction starts where the reference starts it | story | none | M | medium | review |
 | 1 | 40 The rules of the profile folder load, and an import before a comma loads | story | none | S | low | review |
 | 1 | 44 The classic renderer keeps the compacted messages in its scrollback | story | none | M | medium | review |
-| 1 | 45 After a compaction the Model waits for the person and knows which skills were cut | story | none | S | low | review |
+| 1 | 45 After a compaction the Model waits for the person and knows which skills were cut | story | none | M | low | review |
 | 2 | 09 --exclude-dynamic-system-prompt-sections moves the per-machine sections | story | 08 | S | low | review |
 | 2 | 14 A folder granted at a permission prompt reaches the next request | story | 13 | S | low | review |
 | 2 | 19 The prompt caching switches remove every cache marker | story | 18 | S | low | review |
 | 2 | 25 /autocompact and --autocompact set how full the context gets | story | 24 | M | low | review |
 | 2 | 29 Enter on a Memory panel row opens the file in the editor | story | 22 | M | low | review |
 | 2 | 33 A Turn recovers when the Provider refuses an oversized prompt | story | 24 | M | medium | review |
-| 2 | 34 The shell shows how much context remains before automatic compaction | story | 24, 39 | S | low | review |
+| 2 | 34 The shell shows how much context remains, and holds a prompt that cannot fit | story | 24, 39 | M | low | review |
 | 2 | 36 An automatic compaction leaves the recorded screen | story | 35 | S | low | review |
 | 2 | 37 A reopened Session starts at its last compaction as recorded | story | 35 | M | medium | review |
 | 2 | 38 The detailed transcript shows a compacted conversation as recorded | story | 35 | S | low | review |
@@ -161,9 +161,10 @@ The open work of the family, cut from its approved spec. Spec: f07-context-and-m
 - 40 to 48 follow the move to 2.1.358 (ADR 0103) and what a second reading of 2.1.337 found. Each records on 2.1.358, and so do 07, 08, 30, 39 and the new cases of 02 and 15.
 - 43 is risk high: it decides which permission rules hold after `/cd`. 13 lets a Session move before those rules follow, so 13 and 43 go into one release. 48 follows 43, which builds the reload that 48 uses.
 - 44 changes screens that 35, 36 and 37 delivered, and 45 the text after a summary. Until they land, both behave as 2.1.337 does. 46 follows 33, because it goes on where one recovery is not enough.
+- 34 also holds a prompt at the blocking limit, and 45 carries the plan over a compaction. Both grew to size M on 2027-01-01.
 - 41 and 42 follow 30, and 42 also 07, whose warning it repeats for the memory index. 47 follows 28, because both are `/init`.
 - 32 stays draft: R41 and R45 are deferred to the server and web-app phase, and the hosts spec does not exist yet.
-- 06 needs the place where managed settings are read, which F09 owns; its hint says to use F09's loader, and the implementer reports how the file was found.
+- 06 stays draft until f09-settings-and-policy/26 is done, which builds the reader of managed settings.
 - Agent's calls: 01 also covers SC1 and SC2, which hold before the plan. 04 to 07 are four tickets, because each key or option has its own recording. 02 leaves the row of the security link blank (f07 D19, ADR 0023). 30 waits for 29 although they share no area, because both change the panel's Enter handling. 30 also covers R32, because it adds the two rows that R32's gap names.
 
 ## Out of scope

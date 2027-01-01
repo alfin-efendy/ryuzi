@@ -59,7 +59,7 @@ The terminal at AS2 of the root spec: keys and paste into a pseudo console on co
 
 Owns: thinking/fast-mode.
 Touches shared: the option parser (one option), and the beta selection in the Anthropic module that holds wire identity (ADR 0071).
-Out of scope: the keybinding `chat:fastMode` (F02), and fast mode on the cloud platforms (10). ADR 0020 fixes the two values of the JSON result at `off` and `sdk_opt_in_required` while Ryuzi cannot turn fast mode on. Its amendment of 2027-01-01 ends that with this ticket.
+Out of scope: the keybinding `chat:fastMode` (F02), and fast mode on the cloud platforms (deferred, R17). ADR 0020 fixes the two values of the JSON result at `off` and `sdk_opt_in_required` while Ryuzi cannot turn fast mode on. Its amendment of 2027-01-01 ends that with this ticket.
 
 ## Hints (may be stale)
 

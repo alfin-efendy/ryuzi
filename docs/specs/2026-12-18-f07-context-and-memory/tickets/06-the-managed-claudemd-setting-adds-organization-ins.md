@@ -56,4 +56,4 @@ Read the one key through the loader that `f09-settings-and-policy/26` gives, and
 
 ## Open questions
 
-- This ticket needs the container image and the managed settings source of `f09-settings-and-policy/26`, a ticket of another spec, at its base. The ticket set cannot hold an edge to another spec, so the order is the orchestrator's: the ticket starts after `f09-settings-and-policy/26` is done. The ticket stays `draft` until the orchestrator confirms the order.
+- Waits for f09-settings-and-policy/26, a ticket of another spec, which builds the container image and Ryuzi's reader of managed settings.

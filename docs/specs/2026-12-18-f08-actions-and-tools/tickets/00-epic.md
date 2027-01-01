@@ -59,7 +59,7 @@ The open work of the family, cut from its approved spec. Spec: f08-actions-and-t
 | 1 | 18 File checkpoints follow their settings and variables | story | none | S | low | review |
 | 1 | 21 The ReportFindings tool is offered and answers as recorded | story | none | S | low | review |
 | 1 | 22 SendUserMessage and SendUserFile deliver in brief mode | story | none | M | medium | review |
-| 1 | 23 The REPL tool runs JavaScript in REPL mode | story | none | M | medium | review |
+| 1 | 23 A print run in REPL mode runs a script that calls the tools | story | none | M | high | review |
 | 1 | 24 The Monitor command prompt matches its recording | story | none | S | low | review |
 | 1 | 25 Hold the deferred rows of actions and tools | story | none | M | low | review |
 | 1 | 26 Read-only Bash commands run without a question | story | none | M | high | review |
@@ -74,14 +74,16 @@ The open work of the family, cut from its approved spec. Spec: f08-actions-and-t
 | 1 | 35 The /diff panel has a tab for each repository of the Session | story | none | M | medium | review |
 | 1 | 36 Grep and Glob find what the reference finds | story | none | M | medium | review |
 | 1 | 37 A file change keeps what it should not touch | story | none | M | medium | review |
-| 1 | 38 A run that requires a sandbox does not start without one | story | none | S | medium | review |
+| 1 | 38 A run that requires a sandbox does not start without one | story | none | M | medium | review |
 | 1 | 40 Bash starts with the user's aliases, functions and PATH | story | none | M | medium | review |
+| 1 | 43 A run inside another sandbox trusts its folder and goes on through overloads | story | none | S | medium | review |
 | 2 | 08 AskUserQuestion matches its recordings and its timeout | story | 32 | M | low | review |
-| 2 | 19 Bash and PowerShell commands run sandboxed | story | 11 | M | medium | review |
-| 3 | 20 /sandbox and the sandbox subcommands act as recorded | story | 19 | M | medium | review |
-| 3 | 39 A site that the sandbox blocked is asked about after the Turn | story | 19 | M | medium | review |
+| 2 | 41 The sandbox commands, tool input and settings answer that there is no sandbox | story | 38 | M | medium | review |
+| 2 | 42 Managed settings can require a sandbox or leave a platform out | story | 38 | S | medium | review |
+| 2 | 44 A REPL script has the helpers of the reference and can go on in the background | story | 23 | M | medium | review |
+| 2 | 45 The shell asks once before REPL mode comes on, and shows what a script does | story | 23 | M | medium | review |
 
-3 waves; at most 36 tickets to build at the same time.
+2 waves; at most 37 tickets to build at the same time.
 
 ## Coverage
 
@@ -132,32 +134,35 @@ The open work of the family, cut from its approved spec. Spec: f08-actions-and-t
 | R43 | 25 |
 | R44 | 04, 35 |
 | R45 | 18 |
-| R46 | 19, 38 |
-| R47 | 20 |
-| R48 | 20 |
+| R46 | 38, 41, 42 |
+| R47 | 25 |
+| R48 | 25 |
 | R49 | 25 |
 | R50 | 21 |
 | R51 | 21 |
 | R52 | 22 |
-| R53 | 23 |
+| R53 | 23, 44, 45 |
 | R54 | 24 |
-| R57 | 39 |
+| R57 | 25 |
 | R58 | 29 |
 | R59 | 28 |
 | R60 | 40 |
+| R61 | 25 |
+| R62 | 43 |
 | SC1 | 01 |
 | SC2 | 01 |
 
 ## Risks and gates
 
 - The tickets share the tool registry, the permission layer and the launch parser, so most have no edges: each changes its own rows and a merge conflict is a few lines. Agent's call: the owner may chain them in number order instead.
-- 19 waits for 11, because the sandbox applies to PowerShell commands as well as Bash commands. 20 waits for 19, because `/sandbox` shows the posture that 19 builds.
+- The real sandbox waits until after the first release (product-parity/D52), so 19, 20 and 39 are cancelled and 25 holds their rows. 38, 41, 42 and 43 build what Ryuzi says and does without one, and 38 goes first, because today a setting that requires a sandbox passes in silence. 41 and 42 wait for 38, whose reason they print. 42 stays draft until f09-settings-and-policy/26 reads managed settings.
 - The tickets whose first criterion records the reference need the pinned reference build and the measuring rules of `stock/TASK-HEADER.md` in the owner's probe folder. They run in a worktree, because the reference lies outside the repository. A live run that uses a sign-in needs the owner's go-ahead.
 - 26, 27 and 28 are risk high: 26 lets commands run that ask today, and 27 and 28 close removals and edits that run today without a question. 27 and 28 are worth building first. 26, 27, 28 and 29 change the same decision of a Bash command, so each keeps the recordings of the others green.
-- 02, 03, 04, 10, 11, 12, 13, 14, 15, 17, 19, 20, 22, 23, 29 to 33, 35 to 40 are risk medium: each changes a decision, a launch path or a request that other tickets also touch.
-- 08 waits for 32, because its countdown is drawn in the dialog that 32 brings. 39 waits for 19 and stays draft with it. 38 does not wait: it refuses a start that requires a sandbox, which Ryuzi has not.
+- 02, 03, 04, 10, 11, 12, 13, 14, 15, 17, 22, 29 to 33, 35 to 38, 40 to 45 are risk medium: each changes a decision, a launch path or a request that other tickets also touch.
+- 08 waits for 32, because its countdown is drawn in the dialog that 32 brings.
+- 23 begins with a probe of 2.1.358 (ADR 0107). When the reference does not turn REPL mode on, 23 ends there and cancels 44 and 45. When it does, the rest of 23 needs the `--settings` source of f09-settings-and-policy/03, so that ticket goes first. 23 is risk high: its scripts make calls that nobody typed, and each must be decided on its own.
 - 01 recorded R1, R8, R12, R13, R16, R29 and R40 as delivered before the plan. 2.1.358 or the source opened them again, and the ledger names the ticket of each.
-- 25 stays draft: R9 is deferred to the further platforms phase, R32 to the server and web-app phase, whose first item is auto mode (product-parity/D21), and R43 and R49 to the server and web-app phase.
+- 25 stays draft: R9 is deferred to the further platforms phase, R32 to the server and web-app phase, whose first item is auto mode (product-parity/D21), R43 and R49 to the server and web-app phase, and R47, R48, R57 and R61 to after the first release.
 - 21 builds ReportFindings only. It still covers R50, because f01-cli-and-print/09, a ticket of another spec, delivered the StructuredOutput tool.
 - Agent's calls: 01 also covers SC1 and SC2, which hold before the plan. R55 and R56 are withdrawn and covered by no ticket.
 

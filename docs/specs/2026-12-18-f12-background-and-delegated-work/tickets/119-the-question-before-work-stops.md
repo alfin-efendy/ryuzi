@@ -26,7 +26,7 @@ pr: ""
 Ryuzi moves without a question where the reference asks `Background this session?` with `1. Background anyway` and `2. Stay` (`tests/fixtures/background/slash-background-state-120x40.json`, work-stops and work-stay). Spec: f12-background-and-delegated-work R49.
 
 - 2.1.352: "Fixed moving a session to the background, with `←`, `/background` or the exit dialog, losing a conversation that was never saved to disk; the session now stays open and says why". In Ryuzi the background Session's process reads the conversation from the journal that it is given, so a journal that could not be written would lose it.
-- 2.1.353: "Changed `/background` to ask first when a running sandboxed command would lose its network access". That part waits for the sandbox (f08-actions-and-tools/19).
+- 2.1.353: "Changed `/background` to ask first when a running sandboxed command would lose its network access". That part waits for a real sandbox, which is deferred until after the first release (product-parity/D52).
 - After Left in a `-w` worktree the reference gives the worktree's lock to the background Session and names the worktree in its job (`tests/fixtures/background/agent-view-leaving-120x40.json`, worktree). Ryuzi's job names it as its folder alone, so its removal leaves the worktree and the lock of an ended process.
 - A handed-over Turn whose process crashes is asked again in the reference (`--reply-on-resume` stays in the job), and waits idle in Ryuzi.
 
@@ -53,7 +53,7 @@ AS4 and AS5 of the root spec: background Sessions in a temporary profile and rep
 
 ## Edge cases to pin
 
-- Once the sandbox exists, a sandboxed command that would lose its network is named in the question as well (f08-actions-and-tools/19 builds the sandbox).
+- Once a real sandbox exists (after the first release, product-parity/D52), a sandboxed command that would lose its network is named in the question as well.
 - A second `/background` while the question stands.
 - A name that the Session has goes into its job.
 

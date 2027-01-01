@@ -49,7 +49,7 @@ The executable at AS1 of the root spec: print runs with pipes and a fresh profil
 
 Owns: settings/errors.
 Touches shared: none.
-Out of scope: The interactive dialog (08). The line and column of a syntax error, which only the dialog shows (`Invalid or malformed JSON (line L, column C)`, 08).
+Out of scope: The interactive dialog (08). The schema of a key that another family owns, whose ticket adds its checks to the problem list, such as `sandbox` (f08-actions-and-tools/41). The line and column of a syntax error, which only the dialog shows (`Invalid or malformed JSON (line L, column C)`, 08).
 
 ## Open questions
 

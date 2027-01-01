@@ -50,7 +50,8 @@ AS1 and AS2 of the root spec: print runs with pipes and a fresh profile, and the
 ## Edge cases to pin
 
 - A key that the user's managed settings own: the reference answers that a trusted policy owns it (chunk-agpb377x.js and chunk-ysk8xgv5.js: "Couldn't save this setting: a trusted policy owns it"). Ryuzi has no managed source until 26 lands, so the case is recorded here and compared only when managed settings exist.
-
+- The reference has no `sandbox` key in the list or in the key form (`chunk-agpb377x.js` names none), so nothing here turns a sandbox on or off.
+- The row `Dynamic workflow size` of the recording sets `workflowSizeGuideline`, which Ryuzi has (f12-background-and-delegated-work R68 waits for the row). What an open Session does with the new value is f12-background-and-delegated-work/138's.
 - The rows of 2.1.358 that other tickets build are listed once their key exists, among them `Show previews in local notifications` (`showNotificationPreviews`, f02-terminal-interaction/160), `Show PR status footer` (`prStatusFooterEnabled`, f02-terminal-interaction/171), and `Open agents view by default` and `← opens agents` (`defaultToAgentsView` and `leftArrowOpensAgents`, f12-background-and-delegated-work/113).
 
 ## Scope

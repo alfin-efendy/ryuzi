@@ -23,7 +23,7 @@ Shift+Up raises the effort of the Session by one level and Shift+Down lowers it,
 
 ## Why
 
-The changelog of 2.1.354 says "Added Shift+Up/Down (Apple Terminal: Ctrl+X then = or -) to set effort". Ryuzi has the keys of 2.1.337 in its table (`chat:increaseEffort`, `chat:decreaseEffort`) without an effect. The reference offers them on clouds for the newest Models only, and neither behind its vendor's gateway nor on its vendor's API with telemetry off. Ryuzi offers them for every Provider whose Model has effort levels (product-parity/D1). Spec: f02-terminal-interaction R57.
+The changelog of 2.1.354 says "Added Shift+Up/Down (Apple Terminal: Ctrl+X then = or -) to set effort". Ryuzi has the keys of 2.1.337 in its table (`chat:increaseEffort`, `chat:decreaseEffort`) without an effect. The reference offers them on clouds for the newest Models only, and neither behind its vendor's gateway nor on its vendor's API with telemetry off. Ryuzi offers them for every Provider whose Model has effort levels (ADR 0106, D34). Spec: f02-terminal-interaction R57.
 
 Static reading, which the recording confirms or corrects (chunk-7efwbsvy.js): a step beyond the top of the keys' range shows `shift+↑ stops below max · /effort max to set it`, and a change that would lose a warm prompt cache asks first, over the draft.
 

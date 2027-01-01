@@ -53,7 +53,7 @@ The shell at AS2 of the root spec on conhost at 120x40 (ADR 0001), observed thro
 ## Scope
 
 Owns: compaction/automatic.
-Touches shared: none.
+Touches shared: the entry of `/autocompact` in the table of f01-cli-and-print/28 that says how print mode answers a built-in command. Whichever of the two tickets lands second changes the entry.
 Out of scope: automatic compaction itself (24), and the compaction settings that a desktop host sends (`autoCompactOfferAnswer`, `autoCompactRaisedForLoad`, deferred as R41).
 
 ## Edge cases to pin

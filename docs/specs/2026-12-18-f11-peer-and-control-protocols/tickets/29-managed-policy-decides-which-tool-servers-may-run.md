@@ -2,7 +2,7 @@
 id: f11-peer-and-control-protocols/29
 type: story
 title: "Managed policy decides which tool servers may run"
-status: draft              # waits for the order against f09-settings-and-policy/26, see Open questions
+status: draft
 blocked_by: [26, 61]
 covers: [R31]
 areas: [mcp/managed-policy]
@@ -30,7 +30,7 @@ Nothing records the managed server lists or `managed-mcp.json`; Ryuzi accepts th
 Consumes (exists at this ticket's base):
 - `mcp list` and `mcp get` (from 26): their status lines, to which this ticket adds the refusal text of a server that policy withholds.
 - `the skills of the connected tool servers, each with its server, name, description and address` (from 61)
-- The container image and Ryuzi's managed settings source of `f09-settings-and-policy/26`: `managed-settings.json` and `managed-settings.d` in `/etc/ryuzi`, as the highest-priority source, and the reference's Linux build 2.1.358 in the image. It is a ticket of another spec, so no edge of this set holds it (see Open questions).
+- The container image and Ryuzi's managed settings source of `f09-settings-and-policy/26`: `managed-settings.json` and `managed-settings.d` in `/etc/ryuzi`, as the highest-priority source, and the reference's Linux build 2.1.358 in the image. It is a ticket of another spec, so no edge of this set holds it.
 - The settings reader's `allowedMcpServers` and `deniedMcpServers`, which `f09-settings-and-policy/29` narrows to the managed source when `allowManagedMcpServersOnly` is set. It is a ticket of another spec too (see Open questions).
 - The code and tests of the executable as they stand, with the settings keys accepted as known (existing).
 Produces:
@@ -60,4 +60,4 @@ Out of scope: `allowManagedMcpServersOnly` (f09/R30), permission rules (F09), th
 
 ## Open questions
 
-- This ticket needs the container image and the managed settings source of `f09-settings-and-policy/26`, and the narrowing of `allowedMcpServers` by `f09-settings-and-policy/29`, which are tickets of another spec. The ticket set cannot hold an edge to another spec, so the order is the orchestrator's: the managed cases start after `f09-settings-and-policy/26` is done, and AC2 for `allowManagedMcpServersOnly` after `f09-settings-and-policy/29`. The ticket stays `draft` until the orchestrator confirms the order.
+- This ticket waits for f09-settings-and-policy/26, which builds the container image and the managed settings source, and for f09-settings-and-policy/29, which narrows `allowedMcpServers` to the managed source.

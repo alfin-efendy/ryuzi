@@ -50,7 +50,7 @@ The recording Provider endpoints at AS3 of the root spec: the destination, the h
 
 Owns: access/endpoint.
 Touches shared: the HTTP client's proxy lookup, the text form of `auth status` (two lines).
-Out of scope: the cloud platforms' endpoints (10).
+Out of scope: the cloud platforms' endpoints (deferred, R17).
 
 ## Hints (may be stale)
 

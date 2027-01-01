@@ -62,7 +62,7 @@ AS2 on conhost, as the root spec defines it, and AS1 for the print run of `/relo
 ## Scope
 
 Owns: plugins/reload.
-Touches shared: the hooks, skills, agents and tool servers that a Session holds.
+Touches shared: the hooks, skills, agents and tool servers that a Session holds, and the entry of `/reload-plugins` in the table of f01-cli-and-print/28 that says how print mode answers a built-in command.
 Out of scope: The screens of `/plugin` (70 to 72), the command-line `plugin` forms, and the remote form of `/reload-plugins`, which serves the vendor's hosted sessions (deferred, R70).
 
 ## Hints (may be stale)

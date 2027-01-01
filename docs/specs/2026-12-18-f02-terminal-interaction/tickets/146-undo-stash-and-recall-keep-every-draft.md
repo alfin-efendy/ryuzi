@@ -46,7 +46,7 @@ Produces:
 - [ ] AC4 Given Up over a half-written draft and then a dialog or the detailed transcript, then Down brings the draft back. Verify: the same test.
 - [ ] AC5 Given the queue, then Up takes back the entries that the recording shows, a command and a prompt never become one line, and each queued entry is sent or run once. Verify: the same test reads the mock's log.
 - [ ] AC6 The recordings `tests/fixtures/terminal/composer-undo-steps-120x40.json` and `tests/fixtures/terminal/composer-stash-replacement-120x40.json` still hold where the new fixture does not differ. Verify: their tests pass, and the pull request lists each step that changed.
-- [ ] AC7 The ledger rows of R44, R46, R47 and R55 have the state `delivered` again with the fixture and tests. Verify: `make docs-index` and `make docs-check` pass, and the row is read.
+- [ ] AC7 The ledger rows of R44, R46, R47 and R55 have the state `delivered` again with the fixture and tests. R55 stays `partial` as long as 186 is open, and its gap then names 186 alone. Verify: `make docs-index` and `make docs-check` pass, and the row is read.
 
 ## Test seam
 

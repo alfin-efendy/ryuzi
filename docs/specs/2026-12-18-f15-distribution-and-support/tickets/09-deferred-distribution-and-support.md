@@ -50,7 +50,7 @@ What the changelog up to 2.1.358 says of these rows, for the stories that are cu
 - R14: `install` that Ctrl+C interrupts exits with 130 and reports no success (2.1.353).
 - R16: an installed version stays when its release channel moves back to an older release, and `install <version>` still installs that one (2.1.353). The line `Auto-update failed` goes once a later check succeeds (2.1.347).
 - R21: `purge` leaves and lists memory and files that another project shares, and takes the Sessions of subfolders along (2.1.353). It leaves the Sessions of a project with a similar path, as `my_app` beside `my-app` (2.1.352). It warns of transcripts of worktrees outside the folder (2.1.348) and of memory that it keeps (2.1.347). It lists what it cannot read or delete and exits with 1: a folder that cannot be read (2.1.346), a data folder that is a link (2.1.345), and on Windows one on a network share (2.1.345).
-- R28: the warnings for macOS and Linux alone: the memory of the file-watching service (2.1.352), sandbox paths in the Windows form, and a managed `sandbox.enabled: false` (2.1.353). The sandbox itself is f08-actions-and-tools/19 and 20.
+- R28: the warnings for macOS and Linux alone: the memory of the file-watching service (2.1.352), sandbox paths in the Windows form, and a managed `sandbox.enabled: false` (2.1.353). The sandbox itself is F08's, and real confinement on Windows waits as well (product-parity/D52).
 
 ## Scope
 
