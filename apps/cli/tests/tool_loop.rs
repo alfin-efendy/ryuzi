@@ -10566,7 +10566,7 @@ fn print_webfetch_applies_the_domain_rule_fixtures_before_transport() {
 
 #[test]
 fn print_webfetch_ignores_an_unavailable_extra_ca_file() {
-    let (port, _client, _server) = common::held_refused_port();
+    let (port, _client, _server) = common::refused_port::held();
     let address = format!("127.0.0.1:{port}");
     let setup = Setup {
         env: vec![

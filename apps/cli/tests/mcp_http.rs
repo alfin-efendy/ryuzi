@@ -1108,8 +1108,7 @@ fn mcp_http_refused_retries_print() {
     ))
     .unwrap();
     let replay = |case: &Value| {
-        let (port, _client, _server) = common::held_refused_port();
-        assert!(common::refused(port), "port {port} before the run");
+        let (port, _client, _server) = common::refused_port::held();
         let config = f["cases"][0]["config"]
             .to_string()
             .replace("{refusedPort}", &port.to_string());
@@ -1135,7 +1134,10 @@ fn mcp_http_refused_retries_print() {
             r#"peer (ECONNREFUSED): "ECONNREFUSED: Unable to connect. Is the computer able to access the url?""#,
             None,
         );
-        assert!(common::refused(port), "port {port} after the run");
+        assert!(
+            common::refused_port::refused(port),
+            "port {port} after the run"
+        );
         for body in &run.bodies {
             assert!(body["messages"][0].to_string().contains("MCP_RETRY_PROMPT"));
         }
