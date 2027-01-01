@@ -61,7 +61,7 @@ ryuzi --model anthropic::claude-sonnet-5-6 -p "Explain what this project does"
 | OpenCode Free | No account |
 | OpenCode Go | OpenCode account or API key |
 
-Ryuzi sends your prompts, and the files and command output that the Model asks for, to the Provider you choose.
+Ryuzi sends your prompts and project instructions, and the files and command output that the Model asks for, to the Provider you choose. A web search asks you first, and sends its query to [Exa](https://exa.ai).
 
 It saves a sign-in encrypted for your user, with DPAPI on Windows and the Keychain on macOS. On Linux it cannot save one yet. What works there is an Anthropic or OpenAI key from the environment, and OpenCode Free.
 
