@@ -807,12 +807,12 @@ fn a_second_escape_interrupts_the_turn_of_a_refused_sub_agent() {
         let screen = shell.screen();
         assert_eq!(screen.last().unwrap(), " Esc to cancel · Tab to amend");
         refuse(&mut shell, &[Key::Esc]);
-        shell.wait(|_| record.provider.requests().len() == 3);
+        // The next request is out before the shell has taken what the sub-agent did before it.
+        shell.wait(|shell| record.provider.requests().len() == 3 && shows(shell, "one.txt)"));
         assert_refused(&record, "one", "Escape");
         assert!(shell.conversation.busy());
         let screen = shell.screen().join("\n");
         assert!(!screen.contains("Interrupted"), "{screen}");
-        assert!(screen.contains("one.txt)"), "{screen}");
         shell.key(Key::Esc);
         shell.wait(|shell| !shell.conversation.busy());
         let screen = shell.screen().join("\n");

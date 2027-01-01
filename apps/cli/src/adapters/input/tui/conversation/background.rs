@@ -46,6 +46,12 @@ impl Conversation {
             .unwrap_or_else(|| (self.commands(), self.footer_mcp.clone()))
     }
 
+    /// When the command at `row` of the list started, for a test that says how long it has run.
+    #[cfg(test)]
+    pub(in super::super) fn command_started(&self, row: usize) -> Instant {
+        self.commands()[row].started
+    }
+
     pub(super) fn snapshot_shells(&mut self) {
         if let Some((shells, calls)) = self.work() {
             self.footer_shells = shells;

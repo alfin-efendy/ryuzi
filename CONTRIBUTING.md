@@ -16,6 +16,122 @@ Run `./tools/test/test.ps1` on Windows or `./tools/test/test.sh` on Linux (extra
 
 The suite refuses a test root inside the home directory, at a drive root, or below a folder holding a workspace marker; the scripts default `RYUZI_TEST_ROOT`, `TEMP` and `TMP` outside the home directory. Set `RYUZI_TEST_ROOT` to override. The unit tests get a scratch home folder of the test process, so no unit test reads or writes the home or the profile of the person who runs them; a test that needs something there puts it there (`crates/ryuzi-engine/src/adapters/output/profile.rs`, `test_home`).
 
+## Checks on a pull request
+
+A pull request into `main` starts the workflow `.github/workflows/ci.yml`. Its result is one check, "CI Gate", which is green only when every job that had to run passed. A new push cancels the older run. Nothing repeats a failed test: a test that fails now and then is a defect to fix.
+
+A pull request whose changed paths all lie under `docs/specs/` runs only the job Checks. The old path of a moved file counts too. A push to `main` runs every job but the Windows and macOS suites below, and it only compiles the tests of the Linux suite. It also saves the build caches of Lint, Windows code and each job of the Linux suite, which pull requests restore and never write.
+
+rustup installs the Rust version that `rust-toolchain.toml` names when you first run `cargo` in the repository. Run the same checks from the root of the repository, in a POSIX shell:
+
+| Job | What it checks | Command |
+|---|---|---|
+| Checks | Formatting of the root | `cargo fmt --all --check` |
+| Checks | Formatting of each package in `tools/` | `(for m in tools/*/Cargo.toml; do cargo fmt --check --manifest-path "$m" \|\| exit; done)` |
+| Checks | Specs, ledgers and decisions | `make docs-check` |
+| Lint | Clippy without warnings for the root | `cargo clippy --all-targets --locked -- -D warnings` |
+| Lint | Clippy without warnings for each package in `tools/` | `(for m in tools/*/Cargo.toml; do cargo clippy --all-targets --locked --manifest-path "$m" -- -D warnings \|\| exit; done)` |
+| Lint | The same for the root as it ships, without the engine's feature `testing`, with the limit on cognitive complexity | `cargo clippy --locked -- -D warnings -D clippy::cognitive_complexity` |
+| Lint | The same for each package in `tools/` | `(for m in tools/*/Cargo.toml; do cargo clippy --locked --manifest-path "$m" -- -D warnings -D clippy::cognitive_complexity \|\| exit; done)` |
+| Lint | Duplicated code | `jscpd` |
+| Lint | Unused dependencies | `cargo-machete --with-metadata` |
+| Lint | The tests of the scripts in `tools/ci/` | `node --test tools/ci/test/*.test.mjs` |
+| Windows code | The same for the Windows code of the root | `cargo clippy --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings` |
+| Windows code | The same for the Windows code of each package in `tools/` | `(for m in tools/*/Cargo.toml; do cargo clippy --all-targets --locked --target x86_64-pc-windows-gnu --manifest-path "$m" -- -D warnings \|\| exit; done)` |
+| Windows code | The same for the Windows code of the root as it ships, with the limit on cognitive complexity | `cargo clippy --locked --target x86_64-pc-windows-gnu -- -D warnings -D clippy::cognitive_complexity` |
+| Windows code | The same for the Windows code of each package in `tools/` | `(for m in tools/*/Cargo.toml; do cargo clippy --locked --target x86_64-pc-windows-gnu --manifest-path "$m" -- -D warnings -D clippy::cognitive_complexity \|\| exit; done)` |
+| Linux suite | Every test of the root that is not ignored by default | `./tools/test/test.sh --no-fail-fast` |
+| Linux suite | The tests of `clipboard-stand-in`, `docs-check`, `mcp-peer`, `mock-provider` and `spell-peer` | `cargo test --locked --no-fail-fast --manifest-path tools/<name>/Cargo.toml` for each |
+
+The Linux suite runs as four jobs side by side, `cli-units`, `print`, `cli-root` and `rest`, so that "CI Gate" answers sooner. Each runs its part of the first command of the Linux suite above, with 16 test threads, and `rest` also runs the tests of the tools. To run what one job runs from that command (needs Node.js):
+
+```bash
+RUST_TEST_THREADS=16 node tools/ci/linux-suite.mjs <part>   # arguments after the part go to cargo test
+```
+
+`tools/ci/linux-suite.mjs` says which programs each part runs. A new test program needs no entry there: `rest` runs what no other part names. A test must pass with other tests running beside it.
+
+Clippy checks the code of the system that it builds for. The commands for the Windows code need `rustup target add x86_64-pc-windows-gnu` and a MinGW-w64 compiler with nasm; on Ubuntu these are the packages `gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix nasm`. `--all-targets` turns the engine's feature `testing` on, so only the command without it compiles what the shipped build alone has. CI adds `--keep-going`, so that one run names more faults, and checks the cli alone (`-p ryuzi --no-deps`) when a command for the root fails.
+
+The tests of `mcp-peer` need `RYUZI_TEST_ROOT` to name an existing folder. `tools/conpty-capture` links on Windows only, so its tests run on neither Linux nor macOS.
+
+The scripts in `tools/ci/` decide which jobs run and whether the gate is green. The comment at the top of `ci.yml` says what a new job needs.
+
+### Copies, unused dependencies and complex functions
+
+CI runs jscpd 5.4.4 and cargo-machete 0.10.1, which their releases on GitHub offer for each system. Run `jscpd` and `cargo-machete --with-metadata` from the root. A run of CI goes on after a finding of one of these checks or of Clippy, so that it names the faults of all three.
+
+**Copies.** At most 1% of the lines of the Rust code under `apps/`, `crates/` and `tools/` may be copies of one another. `.jscpd.json` says what counts: a copy has at least 5 lines and 70 tokens, comments do not count, and `tests/` folders, `tests.rs` and `*_tests.rs` are left out. A test module inside a product file counts. Above 1% jscpd names both places of every copy, the older ones too, so look for those that your branch brought and move what they share into one place. A copy that is right as it is, for example two Providers' requests that only look alike today, is left out with `// jscpd:ignore-start` and `// jscpd:ignore-end` around each of its places, with the reason in a comment beside the first line.
+
+**Unused dependencies.** `cargo-machete --with-metadata` reads each `Cargo.toml` below the root, those in `tools/` too, and checks what each package names under `[dependencies]`, `[dev-dependencies]`, `[build-dependencies]` and their `[target.….]` forms. It takes the name that the code uses from `cargo metadata`, so a renamed dependency (`package = …`) and a library named differently from its crate are found. It looks for that name, as a path (`name::`) or in `use` or `extern crate`, in the Rust files of the package's targets (`src/`, `tests/`, `benches/` and `examples/`), all of them together: a normal dependency that only a test uses is not reported. It does not read `build.rs`, nor a file that `#[path]` takes in from outside those folders. It runs `cargo metadata` without `--locked`, which writes a `Cargo.lock` that is behind its `Cargo.toml` again, so CI first runs `cargo metadata --locked` for the root and each package under `tools/` and fails if one of them cannot. A name under `[workspace.dependencies]` that no member takes over, written `name.workspace = true` or `name = { workspace = true, … }`, fails the tests of the CI scripts, because cargo-machete does not see it.
+
+Remove a dependency that it names. One that is used all the same, such as one that only `build.rs`, a macro's output or a file from outside the package names, is listed in its package's `Cargo.toml` with the reason beside it:
+
+```toml
+[package.metadata.cargo-machete]
+# Only the code that the macro of `other-crate` writes names it.
+ignored = ["name"]
+```
+
+The check also fails when cargo-machete logs `error when handling` for a manifest, or the metadata of a package, that it could not read.
+
+**Cognitive complexity.** Clippy's `cognitive_complexity` may be at most 25 (`clippy.toml`) for a function of the product code, as counted for Linux and for the Windows target. Only the commands without `--all-targets` switch it on, so tests are not held to it. Split a function that is above it. A new mark is acceptable only when splitting would harm, for example one `match` with a short arm for each kind of thing, or steps in a fixed order that share much state, and the reviewer decides whether the reason is good enough:
+
+```rust
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "why this function is as long as it is"
+)]
+```
+
+Use `expect`, never `allow`: once the function is at 25 or less, Clippy says that the expectation is unfulfilled, and the mark goes. When code for one system makes the number differ, mark it with `cfg_attr` for the systems where the function is above 25. CI compiles code for macOS alone without the limit.
+
+### The Windows and macOS suites
+
+A pull request does not run these two suites by itself: while the repository is private, its minutes do not cover them. Start them for a branch on the Actions page (workflow CI, "Run workflow", then choose the branch and `systems`) or with the GitHub CLI:
+
+```bash
+gh workflow run ci.yml --ref <branch> -f systems=windows   # or macos, or both
+```
+
+GitHub offers this once the workflow with this input is on `main`, and the branch has to hold that workflow too. The run has only the chosen suites and "CI Gate". Windows suite runs `./tools/test/test.ps1 --no-fail-fast` and the tests of `tools/conpty-capture`. macOS suite runs `./tools/test/test.sh --no-fail-fast` and `cargo clippy --all-targets --locked -- -D warnings`.
+
+Code for macOS alone (`cfg(target_os = "macos")`) is compiled by no job of a pull request, so while the repository is private a branch that changes it needs a run with `systems=macos`. With the repository variable `CI_ALL_SYSTEMS` set to `true`, each pull request that runs the Linux suite runs both suites too, and "CI Gate" needs both. A fork's pull request into the public repository always does.
+
+### The security checks
+
+[The Security workflow](.github/workflows/security.yml) ends in the check "Security Gate".
+
+The job Dependencies runs cargo-deny 0.22.3 with `deny.toml` over the root and each package under `tools/`. If the job could not download cargo-deny, the advisory database or the crate index, start it again. To run the same on your computer:
+
+```bash
+for m in Cargo.toml tools/*/Cargo.toml; do cargo deny --manifest-path "$m" --locked --config deny.toml check -W unmaintained -W unsound -D index-failure; done
+```
+
+The job Workflows runs actionlint 1.7.12 and zizmor 1.34.0 over every workflow file, and zizmor also over every `action.yml`. To run the same, with shellcheck installed (without it actionlint skips the shell of each `run:` without a word):
+
+```bash
+actionlint -pyflakes=
+zizmor --no-config --strict-collection --persona=auditor $(git ls-files '.github/workflows/*.yml' '.github/workflows/*.yaml' ':(glob)**/action.yml' ':(glob)**/action.yaml')
+```
+
+A `WARN` or `ERROR` line of zizmor counts as a failure. zizmor asks GitHub only with a token of yours in `GH_TOKEN`; without one it leaves out impostor-commit, known-vulnerable-actions, ref-confusion, ref-version-mismatch and stale-action-refs, and says so in a `WARN` line. If the job says that a call to GitHub failed, start it again.
+
+Repair a finding. One that cannot be repaired is accepted at its line with the reason: for zizmor with `# zizmor: ignore[<rule>]`, for shellcheck with `# shellcheck disable=SC<number> # <reason>` in the `run:` above the line. Any other finding of actionlint cannot be accepted, because `.github/actionlint.yaml` may hold only the runner labels, so write the line in another way.
+
+The job CodeQL analyses the Rust code and the workflows on each pull request, every Saturday and in a run by hand. GitHub offers CodeQL to a public repository only, so the job is skipped while the repository is private. A finding does not turn the job red, and "Security Gate" stays green too: look for it on the pull request and on the Security page.
+
+The job Secrets runs Gitleaks 8.30.1 over the tree and over the commits that a pull request adds. The log names the file, the line and the rule of a finding, never the value. It does not read commit messages, and it skips archives, some other binary files and the paths that the default rules of Gitleaks leave out, such as `node_modules/` and `.gitleaks.toml` itself. To see the same on your computer (it reads ignored folders such as `target/` too, so use a fresh clone if they are full):
+
+```bash
+gitleaks dir --config .gitleaks.toml --ignore-gitleaks-allow --redact \
+  --report-format template --report-template tools/ci/gitleaks.tmpl --report-path - .
+```
+
+- A real secret: revoke it, then rewrite the branch. Removing it in a later commit is not enough.
+- A made-up value: add it to `.gitleaks.toml` under its rule, with the reason. A `gitleaks:allow` comment has no effect, and a `.gitleaksignore` file turns the check red.
+- A test that needs a value of a forbidden form builds it from two parts.
+
 ## Where things live
 
 The module comments under `apps/cli/src/` and `crates/ryuzi-engine/src/` give the boundaries. [ADR 0057](docs/adr/0057-send-web-search-to-a-named-search-service-for-every-model.md) shows how they work for web search.

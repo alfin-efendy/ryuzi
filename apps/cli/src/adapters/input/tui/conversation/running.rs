@@ -855,6 +855,10 @@ impl Calls {
     }
 
     /// What [`answered`](Self::answered) adds for the call itself.
+    #[expect(
+        clippy::cognitive_complexity,
+        reason = "What a finished call leaves on the screen differs for nearly each tool and report, and each special case returns before the general rows."
+    )]
     fn leave_rows(
         &mut self,
         id: &str,

@@ -3086,6 +3086,7 @@ fn print_stdin_text_against_opencode_free() {
 }
 
 /// The workspace's settings in `print-trust-home-and-repo-subfolder.json`: one project allow rule.
+#[cfg(windows)]
 const ALLOW_RULE: &str = "{\"permissions\": {\"allow\": [\"Bash(mkdir c09-marker)\"]}}\n";
 
 /// Print mode decides trust by one `projects` entry: the home directory's own entry when the
@@ -3485,6 +3486,7 @@ const ARGV: [&str; 4] = [
 ];
 
 /// The stderr of the case before `case`, for a case that says it is the same.
+#[cfg(windows)]
 fn previous_stderr(fixture: &Json, case: &Json) -> String {
     let cases = fixture["cases"].array();
     let index = cases

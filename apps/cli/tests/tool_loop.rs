@@ -1076,6 +1076,7 @@ fn bash_input(command: &str, description: &str) -> String {
 }
 
 /// A Write call's input object as JSON text.
+#[cfg(windows)]
 fn write_input(path: &Path, content: &str) -> String {
     format!(
         "{{\"file_path\": {}, \"content\": {}}}",
@@ -1450,6 +1451,7 @@ fn names(object: &Json) -> Vec<&str> {
 
 /// The comparator defers three tools in bash-default-deny-print.json and
 /// disallowed-tools-and-plan-print.json. Keep the supported definitions in fixture order.
+#[cfg(windows)]
 fn offered_of(names: &Json) -> Vec<String> {
     names
         .strings()
@@ -2519,6 +2521,7 @@ fn print_dont_ask_denies_and_bypass_runs_both_calls() {
 
 /// A file-command case: the arguments added, the command, the denial text if it is denied, and
 /// the workspace's entries after the run.
+#[cfg(windows)]
 type FileCase<'a> = (&'a [&'a str], &'a str, Option<String>, &'a [&'a str]);
 
 /// The file commands as the comparator was observed deciding them in print mode (probe
@@ -3453,6 +3456,7 @@ fn print_disable_bypass_permissions_mode_drops_bypass_as_measured() {
 
 /// A text-output case: stdout is the final reply, stderr as measured with Ryuzi's names, and the
 /// call ran or not as the case says.
+#[cfg(windows)]
 fn assert_text_rule_case(case: &RuleCase, argv: &[&str], fixture_case: &Json) {
     let input = bash_input("mkdir c09-marker", "Run the check");
     let setup = Setup {
@@ -4575,6 +4579,7 @@ fn hex(text: &str) -> Vec<u8> {
 }
 
 /// `bytes` in base64, the standard alphabet with padding.
+#[cfg(windows)]
 fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut text = String::new();
@@ -4617,6 +4622,7 @@ fn rooted_text(text: &str, run: &ToolRun) -> String {
 
 /// The fixture's tool_result as request 2 sends it: the fixture's members in wire order, the last one
 /// cache_control ephemeral (the request's last block), and the content.
+#[cfg(windows)]
 fn assert_c07_result(result: &Json, members: &[&str], content: &Json, name: &str) {
     assert_eq!(names(result), members, "{name}");
     assert_eq!(
@@ -4629,6 +4635,7 @@ fn assert_c07_result(result: &Json, members: &[&str], content: &Json, name: &str
 
 /// The members the grep and glob fixtures list in their requestLayout text: those of
 /// read-tool-results-print.json.
+#[cfg(windows)]
 fn c07_members(failed: bool) -> Vec<String> {
     let layout = &common::fixture("context/read-tool-results-print.json")["requestLayout"];
     let list = match failed {
@@ -4639,6 +4646,7 @@ fn c07_members(failed: bool) -> Vec<String> {
 }
 
 /// The entries `contents` puts in the workspace: each file under `ws/` and the folders above it.
+#[cfg(windows)]
 fn workspace_entries(contents: &[(String, Vec<u8>)]) -> Vec<String> {
     let mut entries = Vec::new();
     for (relative, _) in contents {
@@ -4891,6 +4899,7 @@ fn print_read_outside_binary() {
 
 /// The modification times of grep-tool-results-print.json's files: in the order the layout writes
 /// them, a second apart, or, where a case sets them, as its conditions do.
+#[cfg(windows)]
 fn grep_times(measured: bool) -> Vec<(String, u64)> {
     let times = match measured {
         true => [300, 100, 200, 50],
@@ -4909,6 +4918,7 @@ fn grep_times(measured: bool) -> Vec<(String, u64)> {
 }
 
 /// A fixture layout's files, `{ws}\…` and `{home}\…` keys as probe files.
+#[cfg(windows)]
 fn layout_contents(layout: &Json) -> Vec<(String, Vec<u8>)> {
     let Json::Object(files) = layout else {
         panic!("a layout object")
@@ -4971,6 +4981,7 @@ fn print_grep_returns_the_measured_results() {
 }
 
 /// A message's content blocks: its array, or one text block for string content.
+#[cfg(windows)]
 fn blocks(message: &Json) -> Vec<Json> {
     match &message["content"] {
         Json::String(text) => vec![Json::Object(vec![
@@ -5314,6 +5325,7 @@ fn print_grep_context_and_aliases_follow_the_recording() {
 }
 
 /// The modification times of glob-tool-results-print.json's layout and of its cap case's files.
+#[cfg(windows)]
 fn glob_times() -> Vec<(String, u64)> {
     let mut times: Vec<(String, u64)> = [
         ("ws/g/two.txt", 100),
@@ -6090,6 +6102,7 @@ fn print_additional_directories_add_up_as_measured() {
 
 /// `path` in Git Bash's form, as the fixtures' `{homePosix}` writes the probe root: `/d/…` for
 /// `D:\…`.
+#[cfg(windows)]
 fn git_bash_path(path: &Path) -> String {
     let text = path.to_string_lossy().replace('\\', "/");
     format!("/{}{}", text[..1].to_lowercase(), &text[2..])
@@ -6324,11 +6337,13 @@ fn print_read_rule_forms_decide_as_measured() {
 }
 
 /// A file placed before a run: its probe path and its bytes.
+#[cfg(windows)]
 type ProbeFile = (String, Vec<u8>);
 
 /// The extra files of a rider case: each `{ws}\…` or `{home}\…` key as a probe file with the
 /// content and modification time the case's text gives (`'text' (N = n)`, `text (+n s)` and
 /// the like), as `content` builds it from the key and the case's text.
+#[cfg(windows)]
 fn rider_files(
     files: &Json,
     content: impl Fn(&str, &str) -> (Vec<u8>, u64),
@@ -6351,6 +6366,7 @@ fn rider_files(
 }
 
 /// The number after `marker` in a rider case's file text, up to the next non-digit.
+#[cfg(windows)]
 fn number_after(text: &str, marker: &str) -> u64 {
     let at = text.rfind(marker).expect("a time") + marker.len();
     text[at..]
@@ -6362,6 +6378,7 @@ fn number_after(text: &str, marker: &str) -> u64 {
 }
 
 /// The content a rider case's file text gives: the text before its time, unquoted.
+#[cfg(windows)]
 fn plain_content(text: &str) -> String {
     let text = text.rsplit_once(" (").map_or(text, |(text, _)| text);
     text.trim_matches('\'').replace("\\n", "\n")
@@ -6369,6 +6386,7 @@ fn plain_content(text: &str) -> String {
 
 /// The stdout json of a rider run: 'Mock reply.' after `turns` turns, with the case's
 /// permission denials or none.
+#[cfg(windows)]
 fn assert_rider_result(run: &ToolRun, case: &Json, turns: i64, name: &str) {
     let result = run.result();
     assert_eq!(result["is_error"], Json::Bool(false), "{name}");
@@ -6479,6 +6497,7 @@ fn print_grep_returns_the_more_measured_results() {
 }
 
 /// A Glob input with the fixture's workspace folder name, 'ws' in a pattern, as the run's.
+#[cfg(windows)]
 fn named_ws(input: &str, ws: &Path) -> String {
     let name = ws.file_name().unwrap().to_string_lossy();
     input.replace("\"ws/g/", &format!("\"{name}/g/"))
@@ -6681,6 +6700,7 @@ fn rooted_result(result: &Json, run: &ToolRun) -> Json {
 }
 
 /// A fixture's permission denials with the run's paths.
+#[cfg(windows)]
 fn rooted_denials(denials: &Json, run: &ToolRun) -> Json {
     let ws = &run.dirs.workspace;
     let paths = [("{ws}", ws.as_path()), ("{root}", run.dirs.harness())];
@@ -6704,6 +6724,7 @@ fn rooted_denials(denials: &Json, run: &ToolRun) -> Json {
 /// requests offering Ryuzi's tools, the tool_result each of requests 2 on carries last, members in
 /// order (`results` of the fixture's, from `from`), the result object and its denials, and the
 /// workspace files the fixture names.
+#[cfg(windows)]
 fn assert_p22_case(run: &ToolRun, expect: &Json, from: usize, requests: usize, name: &str) {
     assert_eq!(run.stderr(), expect["stderrUtf8"].str(), "{name}");
     assert_eq!(run.code(), Some(0), "{name}");
@@ -7235,6 +7256,7 @@ fn print_notebook_edit_modes() {
 }
 
 /// The queued calls of authorization/edit-write-remaining-print.json.
+#[cfg(windows)]
 const REMAINING_CALLS: [(&str, &str, &str); 5] = [
     (
         "toolu_c08_090301",
@@ -7264,6 +7286,7 @@ const REMAINING_CALLS: [(&str, &str, &str); 5] = [
 ];
 
 /// The setup of authorization/edit-write-remaining-print.json.
+#[cfg(windows)]
 fn remaining_setup() -> Setup {
     Setup {
         trusted: true,
@@ -7277,6 +7300,7 @@ fn remaining_setup() -> Setup {
 }
 
 /// The queued calls of authorization/write-over-and-edit-failures-print.json.
+#[cfg(windows)]
 const FAILURE_CALLS: [(&str, &str, &str); 7] = [
     (
         "toolu_c08_080601",
@@ -7316,6 +7340,7 @@ const FAILURE_CALLS: [(&str, &str, &str); 7] = [
 ];
 
 /// The setup of authorization/write-over-and-edit-failures-print.json.
+#[cfg(windows)]
 fn failures_setup() -> Setup {
     Setup {
         trusted: true,
@@ -7605,6 +7630,7 @@ fn failed_result(id: &str, text: &str) -> Json {
 }
 
 /// A tool_result of a call that ran, its members in the comparator's order.
+#[cfg(windows)]
 fn ran_result(id: &str, text: &str) -> Json {
     Json::Object(vec![
         ("tool_use_id".into(), Json::String(id.into())),
@@ -7918,6 +7944,7 @@ fn print_edit_of_a_missing_file_fails_unless_old_string_is_empty() {
 /// profile override, `{projectKey}` the one project folder the run's journal made in it,
 /// `{sessionId}` the run's Session, `{temp}` the run's temporary directory, under which Ryuzi's
 /// folder is `ryuzi\` where the comparator's is `claude\` (ADR 0019), and `{x*n}` n characters 'x'.
+#[cfg(windows)]
 fn shell_text(text: &str, run: &ToolRun, session: &str) -> String {
     let projects = run.dirs.dir("config").join("projects");
     let key = fs::read_dir(&projects)
@@ -7952,6 +7979,7 @@ fn shell_text(text: &str, run: &ToolRun, session: &str) -> String {
 /// where they stand: `{id9}` and `{taskId}`, 9 lowercase letters and digits, and `{hex16}`, 16
 /// lowercase hex digits; an identifier named twice must be the same both times. Returns the
 /// identifiers taken, by name.
+#[cfg(windows)]
 fn matched(template: &str, actual: &str, context: &str) -> Vec<(String, String)> {
     type Shape = (&'static str, usize, fn(char) -> bool);
     let id = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
@@ -7991,6 +8019,7 @@ fn matched(template: &str, actual: &str, context: &str) -> Vec<(String, String)>
 
 /// Fails unless `actual` is `expected`, naming where they first differ, with the text around it:
 /// the outputs compared here are tens of thousands of characters long.
+#[cfg(windows)]
 fn assert_text(actual: &str, expected: &str, context: &str) {
     if actual == expected {
         return;
@@ -8046,6 +8075,7 @@ fn last_prompt(run: &ToolRun, index: usize) -> String {
 
 /// A background command's result checked against the fixture's `template`, and the notification
 /// request `index` sends when it ends, for the call `id` with `input`.
+#[cfg(windows)]
 fn assert_background(
     run: &ToolRun,
     result: &Json,
@@ -8075,6 +8105,7 @@ fn assert_background(
 /// The print result of a run that ended with a notification turn: the turn's own count of
 /// requests, the results before it, and the origin member after fast_mode_disabled_reason, among
 /// the 26 keys of print/json-result.json.
+#[cfg(windows)]
 fn assert_notification_result(result: &Json, context: &str) {
     assert_eq!(result["subtype"].str(), "success", "{context}");
     assert!(!result["is_error"].bool(), "{context}");
@@ -8102,6 +8133,7 @@ fn assert_notification_result(result: &Json, context: &str) {
 }
 
 /// The output of `seq 1 n`: each number on a line of its own.
+#[cfg(windows)]
 fn seq(n: u32) -> String {
     (1..=n).map(|number| format!("{number}\n")).collect()
 }

@@ -480,7 +480,16 @@ fn a_launch_runs_the_script_its_check_allowed() {
     )
     .unwrap();
     assert_eq!(asked, 1);
-    let end = end_of(&mut actions.workflows);
+    // The script can end before the Turn does, which then takes its end up: the Actions hold it
+    // either way.
+    let deadline = Instant::now() + WATCHDOG;
+    let end = loop {
+        if let Some(end) = actions.notification() {
+            break end;
+        }
+        assert!(Instant::now() < deadline, "the run did not end");
+        std::thread::yield_now();
+    };
     let value: Value = serde_json::from_str(told(&end.notice)).unwrap();
     assert_eq!(value, json!(["allowed", "allowed-child"]));
 }

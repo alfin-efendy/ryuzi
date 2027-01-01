@@ -1670,6 +1670,10 @@ fn interactive_with_web_grants(args: &[&str]) -> Option<Result<Invocation, Usage
 /// The mode takes precedence over settings (fixtures/settings/permission-default-mode-and-bypass-120x40.json,
 /// flag-over-user). Refusals stand once every word is recognized, so an invocation with `-p`
 /// reaches the print parser.
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "One pass over the launch's words, with an arm for each option of the shell and the refusals that wait for the last word."
+)]
 fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
     let has_mcp = args.iter().any(|arg| {
         matches!(*arg, "--mcp-config" | "--strict-mcp-config") || arg.starts_with("--mcp-config=")

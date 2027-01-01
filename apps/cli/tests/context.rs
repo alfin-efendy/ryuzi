@@ -15,7 +15,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use common::json::{quote, Json};
-use common::mock::{tool_use_script, MockProvider};
+#[cfg(windows)]
+use common::mock::tool_use_script;
+use common::mock::MockProvider;
 use common::FreshDirs;
 
 /// The dummy key the adapter is given.
@@ -34,6 +36,7 @@ const GIT_CONTEXT: &str = "<system-reminder>\nThe repository as it was when this
                            started";
 /// How a mention's Read result starts, and its Read call, in Ryuzi's own wording (ADR 0025).
 const READ_RESULT: &str = "<system-reminder>\nThe Read tool returned:\n";
+#[cfg(windows)]
 const READ_CALL: &str = "<system-reminder>\nThe Read tool was called with this input: ";
 /// Ryuzi's labels for the source kinds (ADR 0025), as the reminder writes them.
 const LABELS: [(&str, &str); 3] = [
@@ -46,6 +49,7 @@ const LABELS: [(&str, &str); 3] = [
 type Wanted = Vec<(&'static str, &'static str, String)>;
 /// A mention case: its name, the prompt, the files placed and the file it attaches with its
 /// numbered text, if any.
+#[cfg(windows)]
 type MentionCase = (
     &'static str,
     &'static str,
@@ -243,6 +247,7 @@ fn system_path_with_git() -> String {
 }
 
 /// Runs git in `dir` with no system or global configuration and fixed dates.
+#[cfg(windows)]
 fn git(dir: &Path, home: &Path, args: &[&str]) {
     let status = Command::new(git_folder().join("git.exe"))
         .args(args)
@@ -272,6 +277,7 @@ fn blocks(message: &Json) -> Vec<Json> {
 
 /// The blocks of an array `content`, each without its `cache_control` member: the recording lists
 /// a message's blocks and its cache markers separately.
+#[cfg(windows)]
 fn blocks_without_markers(content: &Json) -> Json {
     let blocks = content
         .array()
@@ -581,6 +587,7 @@ fn ancestor_local_and_user_sources_load_in_the_comparators_order() {
 }
 
 /// A queued turn that reads `path` with the Read tool under `id`.
+#[cfg(windows)]
 fn read_script(id: &str, path: &str) -> String {
     tool_use_script(
         "msg_p16read",
@@ -591,6 +598,7 @@ fn read_script(id: &str, path: &str) -> String {
 }
 
 /// The members of `block` in their wire order.
+#[cfg(windows)]
 fn members(block: &Json) -> Vec<String> {
     match block {
         Json::Object(members) => members.iter().map(|(name, _)| name.clone()).collect(),
@@ -1653,6 +1661,7 @@ fn cache_markers_and_fork_history_survive_resume_fork_and_continue() {
 }
 
 /// The git context reminder's recorded fields: each label of Ryuzi's own wording and its value.
+#[cfg(windows)]
 fn git_fields(body: &Json) -> Vec<(String, String)> {
     let block = opening(body, GIT_CONTEXT).expect("a git context reminder");
     let text = block["text"].str().to_owned();
@@ -2196,6 +2205,7 @@ fn a_mention_comes_before_the_instruction_and_git_reminders() {
 
 /// What a mention case attaches: the tool, the file or folder in the probe folder, what follows
 /// the path in a Read's input, and the result under the reminder's heading.
+#[cfg(windows)]
 type Attached = (&'static str, &'static str, &'static str, &'static str);
 
 /// Print mode's mentions as measured on the comparator on 2026-12-14 (the comment of that date
@@ -2377,6 +2387,7 @@ fn print_mode_mentions_attach_what_the_comparator_attaches() {
 
 /// A case of two user records: its name, the records' mentions, whether their content is text
 /// blocks and not a string, what the first attaches and what the second does.
+#[cfg(windows)]
 type RecordCase = (
     &'static str,
     [&'static str; 2],

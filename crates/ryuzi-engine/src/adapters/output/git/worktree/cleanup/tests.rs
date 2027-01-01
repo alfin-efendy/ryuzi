@@ -74,6 +74,9 @@ impl Bench {
         for args in [
             &["init", "-q", "-b", "main"][..],
             &["config", "core.autocrlf", "false"],
+            // `named` sets the files' times after git last looked at them, which changes their
+            // change times. In another second than before, git would take the files for changed.
+            &["config", "core.trustctime", "false"],
             &["config", "user.name", "Probe"],
             &["config", "user.email", "probe@example.invalid"],
             &["add", "-A"],

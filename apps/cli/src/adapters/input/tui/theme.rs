@@ -1639,6 +1639,10 @@ fn paint_hidden(buf: &mut Buffer, area: Rect, roles: &[Role], marks: &[Vec<Marke
     }
 }
 
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "Colours the frame row by row, with an arm for each role a row can have."
+)]
 fn paint_roles(
     buf: &mut Buffer,
     area: Rect,

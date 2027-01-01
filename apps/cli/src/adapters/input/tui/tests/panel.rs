@@ -5,7 +5,9 @@
 
 use super::*;
 use crate::application::policy::{Files, NotSaved};
-use crate::domain::context::{environment_text, Context, Environment};
+use crate::domain::context::Context;
+#[cfg(windows)]
+use crate::domain::context::{environment_text, Environment};
 use crate::domain::permission::{Kind, Launch, Source, SourceSettings};
 
 const TABS: &str = "  Permissions  Recently blocked   Allow   Ask   Deny   Workspace";
@@ -2605,6 +2607,7 @@ fn rewind_conversation_by_digit_does_not_write() {
 /// Ends the test process unless what it returns is dropped within `limit`, so that a test whose
 /// regression would block on a lock forever, where no wait can time out, fails instead of hanging
 /// the run.
+#[cfg(windows)]
 fn watchdog(name: &'static str, limit: Duration) -> std::sync::mpsc::Sender<()> {
     let (finished, watched) = std::sync::mpsc::channel::<()>();
     thread::spawn(move || {
@@ -4029,6 +4032,7 @@ fn the_workspace_tab_adds_and_removes_a_folder_for_the_session() {
 }
 
 /// The add-directory trust question in the panel's layout, `focus` 0 on 'No, leave it out'.
+#[cfg(windows)]
 fn trust_question(folder: &str, focus: usize) -> Vec<String> {
     let marker = |index| if index == focus { '❯' } else { ' ' };
     let mut rows = vec![
@@ -4064,6 +4068,7 @@ fn trust_question(folder: &str, focus: usize) -> Vec<String> {
 }
 
 /// The /add-dir dialog after the trust question, `focus` on a choice from 0.
+#[cfg(windows)]
 fn add_dir_dialog(folder: &str, focus: usize) -> Vec<String> {
     let marker = |index| if index == focus { '❯' } else { ' ' };
     let mut rows = vec![

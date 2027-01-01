@@ -1,7 +1,9 @@
 //! Messages of the machine's other Sessions on the shell's own screen, read from the reference's
 //! source and not measured (chunk-507xrg0c.js `RVe` and `dMe`, chunk-9z2md7fs.js `Vl`).
 use super::*;
+#[cfg(windows)]
 use crate::adapters::output::daemon::{self, Inbox, InboxHandle, LocalPeers};
+#[cfg(windows)]
 use crate::adapters::output::profile::tests::Scratch;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;

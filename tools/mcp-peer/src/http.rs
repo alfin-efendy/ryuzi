@@ -746,12 +746,12 @@ impl Server {
         w: &mut TcpStream,
         first: Option<(&str, String)>,
     ) -> io::Result<Flow> {
-        self.start_stream(seq, w, &[])?;
         let ended = Arc::new(AtomicBool::new(false));
         {
-            // Registered before the first event goes out, so a client that
-            // answers the endpoint event at once finds its session.
+            // Held from before the headers go out: a client that answers them,
+            // or the endpoint event, at once finds the stream registered.
             let mut streams = lock(&self.streams);
+            self.start_stream(seq, w, &[])?;
             streams.push(Stream {
                 seq,
                 kind,

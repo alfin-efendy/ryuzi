@@ -270,6 +270,10 @@ impl Policy {
 
     /// Resolve each Bash path through the application's filesystem adapter.
     /// Working directories must exist. An operand may have a missing suffix.
+    #[expect(
+        clippy::cognitive_complexity,
+        reason = "One arm for each kind of call with the rules that answer it, Bash's path checks among them."
+    )]
     pub fn decide_with_paths(
         &self,
         call: Call<'_>,

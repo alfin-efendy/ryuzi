@@ -3561,6 +3561,7 @@ fn interrupted(line: String, transcript: &mut Entries) {
 mod tests {
     use super::permission_rows::{command_rows, permission_rows};
     use super::*;
+    use crate::adapters::input::tui::highlight::runtime::tests::processor_time;
 
     /// The order terminal_spinner.rs cannot see whole on a machine that draws frames late.
     #[test]
@@ -4747,7 +4748,8 @@ mod tests {
             description: "d".repeat(description_size),
             workspace: "workspace".into(),
         }));
-        let start = Instant::now();
+        // Processor time: the tests that run beside this one lengthen the time on the clock.
+        let start = processor_time();
         let rows = permission_rows(&prompt, 56, 16);
         assert!(rows.len() <= 16, "{} rows", rows.len());
         let text = rows.join("\n");
@@ -4762,8 +4764,9 @@ mod tests {
         }
         // A guard against work that grows faster than the input, not a speed test: a quadratic pass
         // over a 1 MiB description or value takes minutes. One second failed a debug build under the
-        // parallel suite's load (1.09 s on 2026-12-20), so the bound leaves room for a busy machine.
-        assert!(start.elapsed() < Duration::from_secs(10));
+        // parallel suite's load (1.09 s on 2026-12-20), so the bound leaves room for a slow machine.
+        let took = processor_time() - start;
+        assert!(took < Duration::from_secs(10), "{took:?}");
     }
 
     #[test]

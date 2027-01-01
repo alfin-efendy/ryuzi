@@ -39,6 +39,10 @@ pub(super) fn recorded_mode(record: &Map<String, Value>) -> Option<Mode> {
     Mode::parse(name).filter(|mode| mode.name() == name)
 }
 
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "One arm for each record type and subtype a journal can hold, where an unknown or incomplete record gives none."
+)]
 pub(super) fn record_from(record: &Map<String, Value>) -> Option<Record> {
     let message = record.get("message");
     let content = || message?.get("content");

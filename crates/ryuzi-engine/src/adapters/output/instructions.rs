@@ -418,7 +418,9 @@ fn key(path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(windows)]
     use super::super::profile::tests::Scratch;
+    #[cfg(windows)]
     use super::*;
 
     #[test]

@@ -1421,6 +1421,10 @@ impl Conversation {
         self.chat.history()
     }
 
+    pub(in super::super) fn turn_started(&self) -> Instant {
+        self.running.as_ref().unwrap().started
+    }
+
     pub(in super::super) fn freeze_turn_clock(&mut self) {
         let running = self.running.as_mut().unwrap();
         running.fixed_now = Some(running.started);

@@ -928,6 +928,10 @@ impl Launch {
 /// journal records the prompt before the request and the Turn as it runs. A
 /// reopened Session first writes what it owes, and its history comes before the prompt (ADR 0010,
 /// part 4).
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "Print mode from prompt to exit code in the order that fixes its refusals and records: input, Model, Session, Turn, background commands."
+)]
 pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
     launch: Launch,
     notices: &[String],

@@ -260,7 +260,7 @@ impl Running {
             .expect("launch the packaged binary");
         if let Some(mut pipe) = child.stdin.take() {
             pipe.write_all(stdin.as_bytes()).unwrap();
-            child.stdin = Some(pipe).filter(|_| !close);
+            child.stdin = (!close).then_some(pipe);
         }
         let read = |mut stream: Box<dyn Read + Send>| {
             thread::spawn(move || {

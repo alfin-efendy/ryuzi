@@ -1,0 +1,3 @@
+# The limit of ci-security-pipeline R28. Clippy reads this file for the root and for each package
+# under tools/. The lint itself is switched on by the commands in .github/workflows/ci.yml.
+cognitive-complexity-threshold = 25

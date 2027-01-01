@@ -3,12 +3,19 @@
 //! vendor flag that defaults off, so its shell refuses a call of it and shows the refusal under no
 //! tool row.
 
+#[cfg(windows)]
 use super::*;
+#[cfg(windows)]
 use crate::domain::action::Outcome;
+#[cfg(windows)]
 use ratatui::buffer::Buffer;
+#[cfg(windows)]
 use ratatui::layout::Rect;
+#[cfg(windows)]
 use ratatui::style::Color;
+#[cfg(windows)]
 use ratatui::widgets::Widget;
+#[cfg(windows)]
 use serde_json::Value;
 
 #[test]

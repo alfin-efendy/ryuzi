@@ -481,6 +481,10 @@ pub(super) fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> V
 
 /// [`permission_rows`], under the name of the agent the question is `from`, and the cells of each
 /// choice in `options`.
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "One permission question for every tool that asks: title, body, question and choices differ from tool to tool."
+)]
 pub(super) fn permission_rows_from(
     prompt: &Prompt,
     width: usize,

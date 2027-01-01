@@ -89,6 +89,10 @@ pub(in crate::adapters::output::openai) fn codex_effort<'a>(
     }
 }
 
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "One body for both the public API and Codex, which differ in roles, kept items, reasoning, tools and identity."
+)]
 fn payload(
     request: &Request,
     follow_up: Option<&str>,

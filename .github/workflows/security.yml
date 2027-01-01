@@ -1,0 +1,277 @@
+# Looks for faulty dependencies, secrets, faulty or unsafe workflow files, and, once the repository
+# is public, faults in the code. It ends in one check, "Security Gate".
+#
+# It follows the rules of ci.yml, whose comment at the top says what a new job needs.
+name: Security
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    # Every Saturday at 01:30 UTC.
+    - cron: '30 1 * * 6'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  classify:
+    name: Classify
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    outputs:
+      dependencies: ${{ steps.classify.outputs.dependencies }}
+      secrets: ${{ steps.classify.outputs.secrets }}
+      workflows: ${{ steps.classify.outputs.workflows }}
+      codeql: ${{ steps.classify.outputs.codeql }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The commit to compare with.
+          fetch-depth: 0
+      - name: Say which jobs have to run
+        id: classify
+        env:
+          BASE_COMMIT: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+          EVENT_NAME: ${{ github.event_name }}
+          # A Saturday run is told about the repository too.
+          REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+        # Without the file the changed paths are unknown, and every job runs.
+        run: |
+          if node tools/ci/changed-paths.mjs > "$RUNNER_TEMP/changed-paths"; then
+            export CHANGED_PATHS_FILE="$RUNNER_TEMP/changed-paths"
+          fi
+          node tools/ci/classify.mjs security | tee -a "$GITHUB_OUTPUT"
+
+  dependencies:
+    name: Dependencies
+    needs: classify
+    if: needs.classify.outputs.dependencies == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install cargo-deny 0.22.3
+        env:
+          URL: https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz
+          SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+        run: |
+          release="$RUNNER_TEMP/${URL##*/}"
+          curl --fail --silent --show-error --location --output "$release" "$URL"
+          echo "$SHA256  $release" | sha256sum -c -
+          folder=${release##*/}
+          tar -xzf "$release" -C "$RUNNER_TEMP" --strip-components=1 "${folder%.tar.gz}/cargo-deny"
+      - name: Install the Rust of rust-toolchain.toml
+        run: rustup toolchain install
+      # Each manifest also after a failure, so that one run names every fault. cargo-deny can go on
+      # after an error that it only logs, and exit 0, so the step reads its log. For the same reason
+      # it denies index-failure: a crate that could not be asked for whether it is yanked.
+      - name: The seven manifests
+        run: |
+          if [ -n "$(git ls-files '*deny.exceptions.toml')" ]; then
+            echo "Accept a licence in deny.toml, not in a deny.exceptions.toml."
+            exit 1
+          fi
+          failed=0
+          log="$RUNNER_TEMP/deny.log"
+          for manifest in Cargo.toml tools/*/Cargo.toml; do
+            echo "=== $manifest"
+            "$RUNNER_TEMP/cargo-deny" --color never --manifest-path "$manifest" --locked --config deny.toml check \
+              -W unmaintained -W unsound -D index-failure 2>&1 | tee "$log" || failed=1
+            if grep -qE ' \[ERROR\] |falling back to default config' "$log"; then
+              echo "cargo-deny did not check all of $manifest."
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+  secrets:
+    name: Secrets
+    needs: classify
+    if: needs.classify.outputs.secrets == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The commits of the pull request, not only its last state.
+          fetch-depth: 0
+      - name: Install Gitleaks 8.30.1
+        env:
+          URL: https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          release="$RUNNER_TEMP/${URL##*/}"
+          curl --fail --silent --show-error --location --output "$release" "$URL"
+          echo "$SHA256  $release" | sha256sum -c -
+          tar -xzf "$release" -C "$RUNNER_TEMP" gitleaks
+      # Both scans print each finding with tools/ci/gitleaks.tmpl, which has no field for the value.
+      # The verbose output of Gitleaks hides only the value it found, not the text around it.
+      # Gitleaks can exit 0 after an error, or after it skipped a file, and only log it. So both read its log.
+      - name: The tree
+        run: |
+          if [ -e .gitleaksignore ]; then
+            echo "Accept a finding in .gitleaks.toml, not in .gitleaksignore."
+            exit 1
+          fi
+          log="$RUNNER_TEMP/tree.log"
+          "$RUNNER_TEMP/gitleaks" dir --config .gitleaks.toml --ignore-gitleaks-allow --redact --no-banner --no-color \
+            --report-format template --report-template tools/ci/gitleaks.tmpl --report-path - . 2>&1 | tee "$log"
+          if grep -qE ' ERR | WRN skipping ' "$log"; then
+            echo "Gitleaks did not read everything."
+            exit 1
+          fi
+      # HEAD is GitHub's merge of the pull request (second parent) into main (first parent).
+      # --text shows files that git takes for binary, and --remerge-diff what a merge commit adds of
+      # its own. git log leaves out both. Gitleaks drops what it cannot parse without a word, so git
+      # counts the commits too: those with a changed line in a file that they do not delete.
+      # Gitleaks reads a merge without counting it when git's text about a conflict ("remerge ...")
+      # holds the word commit, in a file name for example. So git does not count such a merge either.
+      - name: The commits of the pull request
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: |
+          log="$RUNNER_TEMP/commits.log"
+          expected=$(git log -p -U0 --text --remerge-diff --format=tformat:commit HEAD^1..HEAD^2 |
+            LC_ALL=C awk '
+              /^commit$/ { open = 1 }
+              /^remerge .*commit/ { open = 0 }
+              /^diff --git / { deleted = 0 }
+              /^deleted file mode / { deleted = 1 }
+              /^@@ -/ && open && !deleted { n++; open = 0 }
+              END { print n + 0 }')
+          "$RUNNER_TEMP/gitleaks" git --config .gitleaks.toml --ignore-gitleaks-allow --redact --no-banner --no-color \
+            --log-opts '--text --remerge-diff HEAD^1..HEAD^2' \
+            --report-format template --report-template tools/ci/gitleaks.tmpl --report-path - . 2>&1 | tee "$log"
+          if grep -qE ' ERR | WRN skipping ' "$log" || ! grep -q " $expected commits scanned" "$log"; then
+            echo "Gitleaks did not read everything. Commits to read: $expected."
+            echo "If no error stands above, look for a file name that ends in a backslash, or for a line over 64 KB in a commit message."
+            echo "Gitleaks cannot read those. Change them and rewrite the branch."
+            exit 1
+          fi
+
+  workflows:
+    name: Workflows
+    needs: classify
+    if: needs.classify.outputs.workflows == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # actionlint gives the shell of each `run:` to shellcheck. Its version follows the image.
+      - name: Install shellcheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends shellcheck
+      - name: Install actionlint 1.7.12
+        env:
+          URL: https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          release="$RUNNER_TEMP/${URL##*/}"
+          curl --fail --silent --show-error --location --output "$release" "$URL"
+          echo "$SHA256  $release" | sha256sum -c -
+          tar -xzf "$release" -C "$RUNNER_TEMP" actionlint
+      # Without shellcheck actionlint leaves out the shell of `run:` without a word. pyflakes is off,
+      # so that the result does not change with what the image holds.
+      - name: actionlint
+        run: |
+          if ! command -v shellcheck >/dev/null; then
+            echo "shellcheck is missing, so actionlint would not check the shell of each run."
+            exit 1
+          fi
+          "$RUNNER_TEMP/actionlint" -pyflakes=
+      # Each program also after a failure of the other, so that one run names every fault.
+      - name: Install zizmor 1.34.0
+        if: ${{ !cancelled() }}
+        env:
+          URL: https://github.com/zizmorcore/zizmor/releases/download/v1.34.0/zizmor-x86_64-unknown-linux-gnu.tar.gz
+          SHA256: 00033f081cb32597a3b65c1eb127d463fa2ea3a568ff3f0c0a0b7eeb4c0fed50
+        run: |
+          release="$RUNNER_TEMP/${URL##*/}"
+          curl --fail --silent --show-error --location --output "$release" "$URL"
+          echo "$SHA256  $release" | sha256sum -c -
+          tar -xzf "$release" -C "$RUNNER_TEMP" zizmor
+      # Every workflow file and composite action. The persona "auditor" hides no finding. Accept one
+      # that cannot be repaired at its line, with `# zizmor: ignore[<rule>]` and the reason. A
+      # zizmor.yml is not read. Some audits ask GitHub, for example whether a SHA belongs to the
+      # version in its comment. They need a token: the run's own, which can only read (no secret).
+      # zizmor ends with 1 when it could not finish, and can exit 0 after it left out audits and
+      # only logged it.
+      - name: zizmor
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files=()
+          while IFS= read -r -d '' file; do
+            files+=("$file")
+          done < <(git ls-files -z ':(glob).github/workflows/*.yml' ':(glob).github/workflows/*.yaml' \
+            ':(glob)**/action.yml' ':(glob)**/action.yaml')
+          log="$RUNNER_TEMP/zizmor.log"
+          status=0
+          "$RUNNER_TEMP/zizmor" --no-config --strict-collection --persona=auditor --no-progress --color=never \
+            "${files[@]}" 2>&1 | tee "$log" || status=$?
+          if [ "$status" = 1 ] || grep -qE '^ *(WARN|ERROR) ' "$log"; then
+            echo "zizmor did not check everything. If a call to GitHub failed above, start the job again."
+            exit 1
+          fi
+          exit "$status"
+
+  # Skipped while the repository is private: GitHub offers CodeQL to a public one only. The job is
+  # green also when the analysis finds something; the findings show on the pull request and on the
+  # Security page.
+  codeql:
+    name: CodeQL
+    needs: classify
+    if: needs.classify.outputs.codeql == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write # to upload the results; a fork's pull request is accepted without it
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # CodeQL reads Rust with the cargo of this toolchain.
+      - name: Install the Rust of rust-toolchain.toml
+        run: rustup toolchain install
+      # Neither language can be built by CodeQL: it reads the sources.
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: rust, actions
+          build-mode: none
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+
+  security-gate:
+    name: Security Gate
+    needs: [classify, dependencies, secrets, workflows, codeql]
+    # Without this a failed job would skip the gate, and GitHub takes a skipped check for a passed one.
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Decide from the results of the jobs
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: node tools/ci/gate.mjs

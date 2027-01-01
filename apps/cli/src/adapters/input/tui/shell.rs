@@ -460,6 +460,10 @@ impl Shell<'_> {
         self.conversation.refresh_agent_view()
     }
 
+    #[expect(
+        clippy::cognitive_complexity,
+        reason = "Offers one input to all that may take it, in order of priority, from Vim and the bindings down to the composer."
+    )]
     fn dispatch(
         &mut self,
         before_prompt: Option<u64>,
@@ -3147,6 +3151,10 @@ impl Shell<'_> {
     }
 
     /// Runs the composer until it exits.
+    #[expect(
+        clippy::cognitive_complexity,
+        reason = "Prepares the whole shell once, from its screen, status line and watched files to its settings, spelling, wheel and history, then runs its loop, which draws, waits and carries out each effect until an exit or a hand-off."
+    )]
     pub(super) fn run(
         &mut self,
         console: &mut Console,
@@ -3634,6 +3642,10 @@ impl Shell<'_> {
     }
 
     /// [`Self::frame`] as it is drawn at `now`.
+    #[expect(
+        clippy::cognitive_complexity,
+        reason = "Gathers all that one frame shows, where a panel, a search, a list or a sub-agent's view each decides what else has room."
+    )]
     pub(super) fn frame_at(
         &self,
         message: Option<&'static str>,
@@ -4200,6 +4212,10 @@ impl Shell<'_> {
         self.draw_with(drawing, size, rewrite_inline)
     }
 
+    #[expect(
+        clippy::cognitive_complexity,
+        reason = "One redraw for the fullscreen, classic and screen reader renderers, each with its own work before and after writing."
+    )]
     pub(super) fn draw_with(
         &mut self,
         drawing: &mut Drawing<impl Backend>,

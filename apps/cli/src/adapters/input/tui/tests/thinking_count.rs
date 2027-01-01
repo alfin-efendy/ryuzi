@@ -22,8 +22,9 @@ impl<'a> Paced<'a> {
         let mut shell = shell(boot, talk(chat(&[anthropic().shared()])).0);
         shell.login_recording("anthropic");
         shell.transcript.clear();
-        let start = Instant::now();
         shell.enter("Look at the note.");
+        // The times a test gives count from the Turn's own start.
+        let start = shell.conversation.turn_started();
         let (events, ended) = shell.conversation.feed_to_end();
         events.send(driver::Event::Requesting).unwrap();
         Self {

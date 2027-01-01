@@ -1,0 +1,12 @@
+{
+  "path": ["apps", "crates", "tools"],
+  "format": ["rust"],
+  "minLines": 5,
+  "minTokens": 70,
+  "mode": "weak",
+  "ignore": ["**/tests/**", "**/tests.rs", "**/*_tests.rs", "**/target/**"],
+  "threshold": 1,
+  "reporters": ["console"],
+  "maxSize": "10mb",
+  "failOnEmpty": true
+}

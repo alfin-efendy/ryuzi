@@ -564,9 +564,10 @@ impl Provider for Loopback {
         };
         let replies = conversations[&prompt].clone();
         drop(conversations);
-        self.requests.lock().unwrap().push(prompt.clone());
         let messages = request.messages.clone();
         (self.last.lock().unwrap()).insert(prompt.clone(), messages);
+        // Counted last: a test waits for the count and then reads the messages.
+        self.requests.lock().unwrap().push(prompt.clone());
         let replies = replies.lock().unwrap();
         let (content, usage) = loop {
             if interrupt.is_set() {
@@ -1024,8 +1025,6 @@ fn a_run_that_a_message_started_outlives_its_sender() {
         .unwrap();
         main.send((launches, Usage::default())).unwrap();
         main.send((vec![text("Done.")], Usage::default())).unwrap();
-        beta.send((vec![text("B done.")], Usage::default()))
-            .unwrap();
         let mut chat = signed_in_to(provider.clone());
         let mut handle = Handle::new(environment());
         let ran = Ran::default();
@@ -1040,6 +1039,10 @@ fn a_run_that_a_message_started_outlives_its_sender() {
             Options::default(),
         );
         result.unwrap();
+        // Only now: an end that comes while the Turn runs goes with the Turn's next request, and
+        // is not told again after it.
+        beta.send((vec![text("B done.")], Usage::default()))
+            .unwrap();
         let mut told = Vec::new();
         let mut ends = |count: usize| {
             until(|| {

@@ -49,6 +49,10 @@ fn main() -> ExitCode {
     status
 }
 
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "The program's start: the worktree, identity and hosted Session steps in the order they need, then one match over the invocation."
+)]
 fn launch() -> ExitCode {
     process::enter_cli();
     profile::keep_config_dir();

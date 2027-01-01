@@ -577,6 +577,7 @@ mod tests {
     use super::*;
     use std::time::Duration;
 
+    #[cfg(windows)]
     fn hits(path: &str, seconds: u64, lines: Vec<Line>) -> FileHits {
         let count = lines
             .iter()
@@ -594,6 +595,7 @@ mod tests {
         PathBuf::from(r"D:\p\ws")
     }
 
+    #[cfg(windows)]
     fn printing(cwd: &Path) -> Printing<'_> {
         Printing {
             numbers: true,

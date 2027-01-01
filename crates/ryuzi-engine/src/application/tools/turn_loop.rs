@@ -259,6 +259,10 @@ pub(super) type BeforeTool<'a> = dyn FnMut(&ToolUse, Mode, bool) -> Option<hooks
 /// result as soon as it has one. A message that cannot be recorded ends the Turn there, before
 /// any further call or request.
 #[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "The tool loop itself: each round's request, decisions, runs and stops share the history, totals and denials."
+)]
 pub fn run_with_hooks<E: Effects>(
     actions: &mut Actions<E>,
     messages: &[Message],
@@ -1612,6 +1616,7 @@ mod tests {
 
     /// Runs a Turn whose one reply holds `command` as a Bash call answered with choice 2, and
     /// returns the request after the call's result.
+    #[cfg(windows)]
     fn granted(actions: &mut Actions<&mut Memory>, command: &str) -> Vec<Message> {
         let shared = actions.judgement();
         let bash = call(

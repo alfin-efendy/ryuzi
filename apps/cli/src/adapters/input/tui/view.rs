@@ -1022,6 +1022,10 @@ impl Entry {
 
     /// [`Entry::laid`] of the text the entry holds, which has passed [`printable`] already, its
     /// calls drawn as `alone` says.
+    #[expect(
+        clippy::cognitive_complexity,
+        reason = "One arm for each kind of transcript entry, many with a layout of their own for the detailed transcript."
+    )]
     pub(super) fn laid_held(
         &self,
         width: usize,
@@ -2611,6 +2615,10 @@ impl Frame<'_> {
 
     /// Draws the frame's text and inverse cells, and the panel's styled cells, and returns what
     /// each of its rows shows, for the theme's colours.
+    #[expect(
+        clippy::cognitive_complexity,
+        reason = "Places the parts of the screen one against another: the rows left for each depend on those already placed."
+    )]
     fn draw(&self, area: Rect, buf: &mut Buffer, layout: &Above) -> Vec<Role> {
         let width = usize::from(area.width);
         let column = self.column(width);
@@ -3206,6 +3214,10 @@ impl Frame<'_> {
     }
 
     /// [`Frame::above`], with a reply's hidden characters shown as markers when `reveal`.
+    #[expect(
+        clippy::cognitive_complexity,
+        reason = "Builds all rows above the composer in one pass, which keeps the rows, their roles, marks and copied cells in step."
+    )]
     fn above_with(&self, width: usize, reveal: bool, classic: bool) -> Above {
         #[cfg(test)]
         LAYOUTS.set(LAYOUTS.get() + 1);

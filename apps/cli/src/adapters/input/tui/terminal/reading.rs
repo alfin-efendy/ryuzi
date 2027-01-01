@@ -100,7 +100,7 @@ pub(super) struct Arrival {
 
 impl Arrival {
     /// Input that woke the reader at `woke`.
-    #[cfg(test)]
+    #[cfg(all(test, windows))]
     pub(super) fn at(woke: Instant) -> Self {
         Self {
             from: woke,
@@ -341,6 +341,10 @@ impl Console {
 
     /// Waits for the next key, paste or resize. `None` once `deadline` has passed. A lone ESC is
     /// held for [`ESCAPE_HOLD`] in case it starts a sequence.
+    #[expect(
+        clippy::cognitive_complexity,
+        reason = "The one wait for input, where deadlines, a held ESC and each kind of message from the reader meet."
+    )]
     pub fn next(&mut self, deadline: Option<Instant>) -> io::Result<Option<Event>> {
         loop {
             if let Some(input) = self.inputs.pop_front() {
@@ -781,7 +785,7 @@ impl Console {
     }
 
     /// Draws the first frame of a prompt.
-    #[cfg(test)]
+    #[cfg(all(test, windows))]
     pub fn draw_prompt(&mut self, draw: impl FnOnce() -> io::Result<()>) -> io::Result<bool> {
         self.redraw_prompt(true, draw)
     }

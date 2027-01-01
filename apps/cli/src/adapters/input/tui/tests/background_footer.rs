@@ -303,6 +303,8 @@ fn one_enter() {
     put_file(&record.files, Path::new(TASK_FILE), b"c08-start\n");
     shell.key(Key::Down);
     shell.key(Key::Enter);
+    // The runtime on the screen is that of the time given here, not of the computer's clock.
+    shell.tick(shell.conversation.command_started(0));
     check(&shell.screen(), rows);
     for _ in 0..2 {
         shell.key(Key::Esc);
@@ -395,7 +397,8 @@ fn down_second() {
 fn open_second() {
     let mut boot = Boot::default();
     let (mut shell, _, steps) = two_at(&mut boot, 4);
-    shell.tick(Instant::now() + Duration::from_secs(10));
+    let started = shell.conversation.command_started(1);
+    shell.tick(started + Duration::from_secs(10));
     let screen = shell.screen();
     check(&screen, &steps[4]["rows"]);
     let control: Value = serde_json::from_str(CONTROL).unwrap();
@@ -436,13 +439,13 @@ fn ticker(step: usize, seconds: u64) {
     let (mut shell, record, steps) = replay(&mut boot, OUTPUT);
     shell.key(Key::Down);
     shell.key(Key::Enter);
-    let now = Instant::now();
+    let started = shell.conversation.command_started(0);
     for elapsed in [10, seconds] {
         let output: String = (1..=elapsed + 1)
             .map(|i| format!("BG_LINE_{i:02}\r\n"))
             .collect();
         put_file(&record.files, Path::new(TASK_FILE), output.as_bytes());
-        shell.tick(now + Duration::from_secs(elapsed));
+        shell.tick(started + Duration::from_secs(elapsed));
     }
     let screen = shell.screen();
     check(&screen, &steps[step]["rows"]);
@@ -468,7 +471,8 @@ fn open_entry() {
     let (mut shell, _, steps) = replay(&mut boot, EMPTY);
     shell.key(Key::Down);
     shell.key(Key::Enter);
-    shell.tick(Instant::now() + Duration::from_secs(7));
+    let started = shell.conversation.command_started(0);
+    shell.tick(started + Duration::from_secs(7));
     check(&shell.screen(), &steps[2]["rows"]);
     assert_eq!(shell.screen()[39], footer(CONTROL, 3));
 }

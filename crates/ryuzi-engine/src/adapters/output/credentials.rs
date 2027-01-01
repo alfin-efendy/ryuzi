@@ -334,7 +334,7 @@ impl Protected<UserProtection> {
     pub fn open() -> Self {
         Protected::at(
             profile::data_dir().map(|dir| dir.join(FILE)),
-            UserProtection::default(),
+            Default::default(),
         )
     }
 }
@@ -1703,7 +1703,10 @@ pub mod tests {
     #[test]
     fn a_sign_in_that_lacks_what_it_needs_is_refused() {
         let scratch = Scratch::new("lacking-plan");
-        let store = Protected::at(Some(scratch.0.join(FILE)), UserProtection::default());
+        let store = Protected::at(
+            Some(scratch.0.join(FILE)),
+            <UserProtection as Default>::default(),
+        );
         for provider in ["anthropic", "openai"] {
             let mut grant = authorization(KEY, OTHER, u64::MAX);
             grant["plan_provider"] = json!(provider);

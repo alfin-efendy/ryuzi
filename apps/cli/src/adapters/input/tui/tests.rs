@@ -13,8 +13,10 @@ use ratatui::backend::TestBackend;
 use ratatui::Terminal;
 
 use self::session_setup::{shell_actions, shell_permissions, shell_policy};
+#[cfg(windows)]
+use super::building::unsaved;
 use super::building::{
-    confirm_bypass, launched, requested_folders, save_rule, unsaved, SettingsFiles, WorkspaceFiles,
+    confirm_bypass, launched, requested_folders, save_rule, SettingsFiles, WorkspaceFiles,
 };
 use super::composer::{Paths, Resume};
 use super::conversation::{Conversation, Pin, Save, SaveRule};
@@ -3364,6 +3366,7 @@ fn a_reply_streams_at_80x24() {
     shell.login_recording("anthropic");
     shell.transcript.clear();
     shell.enter("Say hello.");
+    shell.conversation.freeze_turn_clock();
     let screen = shell.screen_at(width, height);
     assert_eq!(screen[6], "❯ Say hello.");
     assert!(screen[18].ends_with(" Working…"), "{:?}", screen[18]);
@@ -3398,16 +3401,8 @@ fn scripted(
     (shell, release)
 }
 
-/// As [`scripted`], a reply that thinks and greets, its thinking delta reported in two parts: to
-/// the Client and as the stream's event, which counts it.
-fn greeting(boot: &mut Boot) -> (Shell<'_>, Sender<()>) {
-    let (anthropic, release) = anthropic().streaming(greeting_script(), None);
-    let mut shell = shell(boot, talk(chat(&[anthropic.shared()])).0);
-    shell.login_recording("anthropic");
-    shell.transcript.clear();
-    (shell, release)
-}
-
+/// A reply that thinks and greets, its thinking delta reported in two parts: to the Client and
+/// as the stream's event, which counts it.
 fn greeting_script() -> Vec<Piece> {
     let thought = "The user wants a short greeting.";
     vec![
@@ -3432,46 +3427,71 @@ fn greeting_script() -> Vec<Piece> {
 #[test]
 fn a_thinking_block_shows_in_the_spinner_and_as_a_group_that_collapses() {
     let mut boot = Boot::default();
-    let (mut shell, release) = greeting(&mut boot);
-    shell.enter("Think, then say hello.");
-    let spinner = |shell: &Shell, after: Duration| {
-        shell.conversation.spinner(Instant::now() + after).unwrap()
+    // Each part is taken at the time given here, so that no time depends on the computer's speed.
+    let mut turn = thinking_count::Paced::new(&mut boot, greeting_script());
+    let spinner =
+        |turn: &thinking_count::Paced, ms| turn.shell.conversation.spinner(turn.at(ms)).unwrap();
+    let ends = |turn: &thinking_count::Paced, ms, text: &str| {
+        let row = spinner(turn, ms);
+        assert!(row.ends_with(text), "{row:?}");
     };
-    let step = |shell: &mut Shell, text: &str| {
-        release.send(()).unwrap();
-        shell.wait(|shell| spinner(shell, Duration::ZERO).ends_with(text));
-    };
-    step(&mut shell, "Working… (0s · thinking)");
-    release.send(()).unwrap();
-    step(&mut shell, "Working… (0s · ↓ 8 tokens · thinking)");
-    assert!(!shell.screen().iter().any(|row| row.contains("greeting")));
+    turn.take(50, 1);
+    ends(&turn, 50, "Working… (0s · thinking)");
+    turn.take(100, 2);
+    // The token count runs up to its number in less than a second.
+    ends(&turn, 900, "Working… (0s · ↓ 8 tokens · thinking)");
+    assert!(!turn
+        .shell
+        .screen()
+        .iter()
+        .any(|row| row.contains("greeting")));
 
-    release.send(()).unwrap();
-    shell.wait(|shell| shell.screen()[9] == "  ⎿  The user wants a short greeting.");
-    let row = &shell.screen()[8];
+    turn.take(450, 1);
+    let group = turn.group(450);
     assert!(
-        row == "● Thinking for 1s…" || row == "  Thinking for 1s…",
-        "{row:?}"
+        group[0] == "● Thinking for 1s…" || group[0] == "  Thinking for 1s…",
+        "{group:?}"
     );
-    assert!(spinner(&shell, Duration::ZERO).ends_with("(0s · ↓ 8 tokens · thinking)"));
+    assert_eq!(group[1], "  ⎿  The user wants a short greeting.");
+    assert_eq!(turn.shell.screen()[9], group[1]);
+    ends(&turn, 900, "(0s · ↓ 8 tokens · thinking)");
 
     // A thinking shorter than two seconds shows for two, and then how long it took for two.
-    let after = |shell: &Shell, ms| spinner(shell, Duration::from_millis(ms));
-    release.send(()).unwrap();
-    shell.wait(|shell| after(shell, 2_500).ends_with(" · ↓ 8 tokens · thought for 1s)"));
-    assert!(after(&shell, 0).ends_with("Working… (0s · ↓ 8 tokens · thinking)"));
-    assert!(after(&shell, 5_000).ends_with("(5s · ↓ 8 tokens)"));
-    step(&mut shell, " · ↓ 11 tokens · thinking)");
+    turn.take(500, 1);
+    ends(&turn, 900, "Working… (0s · ↓ 8 tokens · thinking)");
+    ends(&turn, 3_000, " · ↓ 8 tokens · thought for 1s)");
+    ends(&turn, 5_500, "(5s · ↓ 8 tokens)");
+    turn.take(550, 1);
+    ends(&turn, 900, " · ↓ 11 tokens · thinking)");
 
-    release.send(()).unwrap();
-    shell.wait(|shell| shell.screen()[10] == "● Hello world.");
-    assert_eq!(shell.screen()[8..=9], ["  Thought for 1s", ""]);
-    release.send(()).unwrap();
-    shell.wait(|shell| !shell.conversation.busy());
+    turn.take(900, 1);
+    assert_eq!(turn.shell.screen()[10], "● Hello world.");
+    assert_eq!(turn.shell.screen()[8..=9], ["  Thought for 1s", ""]);
+    let shell = turn.end(950);
     let screen = shell.screen();
-    assert_eq!(screen[6], "❯ Think, then say hello.");
+    assert_eq!(screen[6], "❯ Look at the note.");
     assert_eq!(screen[8..=10], ["  Thought for 1s", "", "● Hello world."]);
     assert!(screen[12].starts_with("✻ Worked for "), "{:?}", screen[12]);
+}
+
+/// The tokens the Provider counts for its thinking come through the engine to the spinner.
+#[test]
+fn the_counted_thinking_tokens_reach_the_spinner() {
+    let (anthropic, release) = anthropic().streaming(greeting_script(), None);
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[anthropic.shared()])).0);
+    shell.login_recording("anthropic");
+    shell.enter("Think, then say hello.");
+    // The words on the thinking and the count do not then depend on the computer's speed.
+    shell.conversation.freeze_turn_clock();
+    // The block's start, its text and the count the Provider reports for it.
+    for _ in 0..3 {
+        release.send(()).unwrap();
+    }
+    shell.wait(|shell| {
+        let row = shell.conversation.spinner(Instant::now());
+        row.is_some_and(|row| row.ends_with("↓ 8 tokens · thinking)"))
+    });
 }
 
 /// The thinking display's times, as the interactive differential measured them with events
@@ -8937,6 +8957,7 @@ pub(super) fn recorded_permission(boot: &mut Boot) -> (Shell<'_>, ToolRecord) {
 }
 
 /// The review of a Workflow call, whose choices are Yes, View raw script and No.
+#[cfg(windows)]
 pub(super) fn workflow_review(boot: &mut Boot) -> (Shell<'_>, ToolRecord) {
     let script = "export const meta = {\n  name: 'one',\n  description: 'Ask one agent',\n  \
                   phases: [{ title: 'Ask' }],\n}\nphase('Ask')\nreturn await agent('Hi')\n";
@@ -8960,6 +8981,7 @@ pub(super) fn agent_permission(boot: &mut Boot) -> (Shell<'_>, ToolRecord) {
 }
 
 /// The question of a sub-agent that is to go to another Provider, which is returned too.
+#[cfg(windows)]
 pub(super) fn agent_elsewhere(boot: &mut Boot) -> (Shell<'_>, Arc<Recording>) {
     subagent_recordings::elsewhere::undrawn(boot)
 }
@@ -9128,11 +9150,13 @@ fn planning_with<'a>(boot: &'a mut Boot, plan: &str, policy: Policy) -> Shell<'a
 }
 
 /// The question whether to switch the Model of a conversation that the Provider has cached.
+#[cfg(windows)]
 pub(super) fn model_switch(boot: &mut Boot) -> Shell<'_> {
     dialog_clicks::switching(boot).0
 }
 
 /// The choices of /rewind for the last of two prompts, before a frame showed them.
+#[cfg(windows)]
 pub(super) fn rewind_choices<'a>(boot: &'a mut Boot, scratch: &Scratch) -> Shell<'a> {
     dialog_clicks::rewinding(boot, scratch, 1)
 }
@@ -10617,6 +10641,7 @@ fn continue_shows_a_killed_call_and_sends_its_unknown_outcome_once() {
     assert_eq!(screen[12], "❯ Next prompt.");
     assert_eq!(screen[14], "● Next reply.");
     assert!(screen[16].starts_with("✻ Worked for "), "{:?}", screen[16]);
+    let completed = screen[16].clone();
     let unknown = Message::UserBlocks(vec![Content::ToolResult(ToolResult::unknown(
         "toolu_c06w8_000001",
     ))]);
@@ -10661,11 +10686,7 @@ fn continue_shows_a_killed_call_and_sends_its_unknown_outcome_once() {
     assert_eq!(screen[8..=10], no_result_rows(command));
     assert_eq!(screen[12], "❯ Next prompt.");
     assert_eq!(screen[14], "● Next reply.");
-    assert!(
-        screen[16].starts_with("✻ Worked for 0s · done "),
-        "{:?}",
-        screen[16]
-    );
+    assert_eq!(screen[16], completed, "the row as it was drawn live");
     shell.prompt("Third prompt.");
     let requests = record.provider.requests();
     assert_eq!(
@@ -10796,6 +10817,7 @@ fn a_reopened_esc_interrupted_call_is_shown_as_live_and_closed_once() {
     assert_eq!(screen[12], "❯ After continue.");
     assert_eq!(screen[14], "● Later reply.");
     assert!(screen[16].starts_with("✻ Worked for "), "{:?}", screen[16]);
+    let completed = screen[16].clone();
     let history = record.provider.requests()[0].messages.clone();
     check_reopened_interruption(
         records,
@@ -10818,11 +10840,7 @@ fn a_reopened_esc_interrupted_call_is_shown_as_live_and_closed_once() {
     assert_eq!(screen[8..=10], no_result_rows(command));
     assert_eq!(screen[12], "❯ After continue.");
     assert_eq!(screen[14], "● Later reply.");
-    assert!(
-        screen[16].starts_with("✻ Worked for 0s · done "),
-        "{:?}",
-        screen[16]
-    );
+    assert_eq!(screen[16], completed, "the row as it was drawn live");
     shell.prompt("After resume.");
     let screen = shell.screen();
     assert_eq!(screen[18], "❯ After resume.");
@@ -11732,6 +11750,7 @@ fn read_places() -> Places {
 /// The outside notes of fixtures/authorization/read-outside-prompt-120x40.json.
 const OUTSIDE: &str = fixture_path!("outside", "notes.txt");
 
+#[cfg(windows)]
 fn outside_files() -> Vec<(PathBuf, Vec<u8>)> {
     vec![(
         PathBuf::from(OUTSIDE),
@@ -11744,6 +11763,7 @@ fn outside_files() -> Vec<(PathBuf, Vec<u8>)> {
 /// settings/webfetch-read-ask-prompt-120x40.json): no description row and no row between the
 /// question and the choices. The hint leaves out ' · Tab to amend', which waits for the amend
 /// input.
+#[cfg(windows)]
 fn read_prompt(path: &str, choices: &[&str], focus: usize) -> Vec<String> {
     let marker = |index| if index == focus { '❯' } else { ' ' };
     let choices: Vec<String> = choices
@@ -11755,6 +11775,7 @@ fn read_prompt(path: &str, choices: &[&str], focus: usize) -> Vec<String> {
 }
 
 /// The outside Read's three choices: choice 2 names the file's folder in POSIX form.
+#[cfg(windows)]
 const OUTSIDE_CHOICES: [&str; 3] = [
     "Yes",
     "Yes, allow reading from /d/p/outside during this session",
@@ -12085,6 +12106,7 @@ fn a_choice_wider_than_the_row_wraps_its_words_six_cells_in() {
 /// The Read prompt's rows from its rule to its hint for `path`, its choices drawn as `choices`,
 /// with the blank rows around the dashed rules when `margins`
 /// (settings/webfetch-read-ask-prompt-120x40.json, readOutsidePrompt.rootLength).
+#[cfg(windows)]
 fn read_prompt_rows(path: &str, choices: &[String], margins: bool) -> Vec<String> {
     let mut rows = vec!["─".repeat(WIDTH), " Read file".to_owned()];
     rows.extend(margins.then(String::new));
@@ -12106,6 +12128,7 @@ fn read_prompt_rows(path: &str, choices: &[String], margins: bool) -> Vec<String
 }
 
 /// A probe root of `length` characters, as the fixtures' {home}, and its POSIX form.
+#[cfg(windows)]
 fn root_of(length: usize) -> (String, String) {
     let name = "p".repeat(length - 3);
     (format!(r"D:\{name}"), format!("/d/{name}"))
@@ -12243,6 +12266,7 @@ fn the_ask_rule_read_prompt_leaves_out_its_blank_rows_for_a_long_path() {
 }
 
 /// A Read call with `input`: its file_path and any of offset, limit and pages.
+#[cfg(windows)]
 fn read_call_with(id: &str, input: serde_json::Value) -> Content {
     let serde_json::Value::Object(input) = input else {
         unreachable!()
@@ -12269,6 +12293,7 @@ fn tool_call(id: &str, name: &str, input: serde_json::Value) -> Content {
 /// The Read prompt's rows from its rule to its hint on a screen `width` columns wide: the call's
 /// rows `call` between the dashed rules, the choices as drawn, and the blank rows around the call
 /// when `margins`. Yes has focus, so the hint offers ' · Tab to amend' (amend.json).
+#[cfg(windows)]
 fn read_prompt_layout(
     width: usize,
     call: &[String],
@@ -12326,6 +12351,7 @@ fn edit_files() -> Vec<(PathBuf, Vec<u8>)> {
 
 /// A shell with the files of [`edit_files`], in the default mode, in the workspace D:\p\ws in
 /// the home directory D:\p, as the fixtures' run directory holds their workspace.
+#[cfg(windows)]
 fn edit_shell(boot: &mut Boot, turns: Vec<Vec<Content>>) -> (Shell<'_>, ToolRecord) {
     tool_shell_in(
         boot,
@@ -12339,6 +12365,7 @@ fn edit_shell(boot: &mut Boot, turns: Vec<Vec<Content>>) -> (Shell<'_>, ToolReco
 
 /// Choice 2 of a file prompt (fixtures/authorization/write-over-and-edit-failures-120x40.json
 /// and edit-write-remaining-120x40.json).
+#[cfg(windows)]
 const ACCEPT_EDITS: &str = "Yes, and switch to accept edits (auto-approve file edits and common \
                             file commands) for this session";
 
@@ -12348,6 +12375,7 @@ const ACCEPT_EDITS: &str = "Yes, and switch to accept edits (auto-approve file e
 /// a blank row, the question and the choices, each further row of a choice six cells in, with
 /// `focus` on a choice from 0. Choice 2 shows its Shift+Tab shortcut. The
 /// hint offers ' · Tab to amend' while Yes or No has focus (amend.json).
+#[cfg(windows)]
 fn file_prompt(
     title: &str,
     file: &str,
@@ -14269,6 +14297,7 @@ fn a_prompt_the_journal_cannot_record_is_not_sent() {
 }
 
 /// The Overwrite prompt of existing.txt: its preview a line diff against the file on disk.
+#[cfg(windows)]
 fn overwrite_prompt() -> Vec<String> {
     file_prompt(
         "Overwrite file",
@@ -14282,6 +14311,7 @@ fn overwrite_prompt() -> Vec<String> {
 
 /// The rows a rejected Write of existing.txt leaves: its call, the rejection and the content it
 /// would have written, numbered.
+#[cfg(windows)]
 const REJECTED_WRITE: [&str; 3] = [
     "● Write(existing.txt)",
     "  ⎿ \u{a0}Rejected write to existing.txt",
@@ -14821,12 +14851,14 @@ fn yes_on_an_overwrite_of_an_unread_file_writes_it() {
 }
 
 /// Lines `first` to `last` of a long file, '{prefix} {n}' each, LF line ends.
+#[cfg(windows)]
 fn numbered_lines(prefix: &str, first: usize, last: usize) -> String {
     (first..=last).map(|n| format!("{prefix} {n}\n")).collect()
 }
 
 /// The long files of evidence a703ae8a-1015-41a4-8a0f-2d7f964fc76e, beside [`edit_files`]:
 /// edit.txt and over.txt of 60 lines each.
+#[cfg(windows)]
 fn long_shell(boot: &mut Boot, turns: Vec<Vec<Content>>) -> (Shell<'_>, ToolRecord) {
     let mut files = edit_files();
     for (name, prefix) in [("edit.txt", "edit line"), ("over.txt", "old line")] {
@@ -14837,6 +14869,7 @@ fn long_shell(boot: &mut Boot, turns: Vec<Vec<Content>>) -> (Shell<'_>, ToolReco
 }
 
 /// The Edit of edit.txt that replaces its lines 5 to 44 'edit line {n}' with 'edited line {n}'.
+#[cfg(windows)]
 fn long_edit(id: &str) -> Content {
     let block = |prefix: &str| {
         (5..=44)
@@ -14859,6 +14892,7 @@ fn long_edit(id: &str) -> Content {
 /// a703ae8a-1015-41a4-8a0f-2d7f964fc76e, cases long-yes and long-no). The new Write's
 /// choice 2 includes '(shift+tab)' (fixtures/authorization/turn-keys-120x40.json,
 /// s-bash-during). Yes has focus, so the hint offers ' · Tab to amend' (amend.json).
+#[cfg(windows)]
 fn long_prompt(preview: Vec<String>, question: &str, more: usize) -> Vec<String> {
     let mut rows = preview;
     rows.extend([
@@ -14875,6 +14909,7 @@ fn long_prompt(preview: Vec<String>, question: &str, more: usize) -> Vec<String>
 }
 
 /// The rows of the transcript entry that starts with `row`.
+#[cfg(windows)]
 fn entry_rows(shell: &Shell, row: &str) -> Vec<String> {
     shell
         .transcript
@@ -14892,6 +14927,7 @@ fn entry_rows(shell: &Shell, row: &str) -> Vec<String> {
 
 /// The rows of the Edit of [`long_edit`] under its row: three lines of context, the 40 removed
 /// lines, the 40 added ones and three more lines of context, five cells in.
+#[cfg(windows)]
 fn long_edit_rows() -> Vec<String> {
     let mut rows: Vec<String> = (2..=4)
         .map(|n| format!("     {n:>3}  edit line {n}"))
@@ -14903,6 +14939,7 @@ fn long_edit_rows() -> Vec<String> {
 }
 
 /// The rows of a 60-line Write under its row: the first ten lines and '… +50 lines'.
+#[cfg(windows)]
 fn long_write_rows() -> Vec<String> {
     let mut rows: Vec<String> = (1..=10)
         .map(|n| format!("     {n:>3} create line {n}"))
@@ -15050,6 +15087,7 @@ fn a_rejected_long_write_draws_its_first_ten_lines_and_an_edit_every_row() {
 
 /// The Edit prompt of the replace_all call of multi.txt: every replaced line in the preview, the
 /// removed ones first.
+#[cfg(windows)]
 fn multi_prompt() -> Vec<String> {
     file_prompt(
         "Edit file",
@@ -15611,6 +15649,8 @@ fn the_webfetch_prompt_offers_no_amend() {
             .clone(),
     });
     let (mut shell, _) = tool_shell(&mut boot, vec![vec![fetch]], Policy::default(), None);
+    // The mark of the asking call would blink by the computer's clock between two screens.
+    shell.conversation = shell.conversation.with_reduced_motion(true);
     shell.enter("Fetch the page.");
     shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
     let before = shell.screen();
@@ -16067,11 +16107,13 @@ const CONTROLS: &str =
 
 /// Whether a row of the recording's lines is one of `ctl.txt`'s, or one a permission prompt
 /// breaks off.
+#[cfg(windows)]
 fn control_row(row: &str) -> bool {
     row.contains(" k0") || row.contains(" k1") || row.contains("[line break]")
 }
 
 /// The recording's rows of `ctl.txt`'s lines in `case` at `step`.
+#[cfg(windows)]
 fn recorded_controls(case: &str, step: &str) -> Vec<String> {
     let fixture: serde_json::Value = serde_json::from_str(CONTROLS).unwrap();
     let steps = fixture["cases"][case]["steps"].as_array().unwrap();
@@ -16091,6 +16133,7 @@ fn recorded_controls(case: &str, step: &str) -> Vec<String> {
 
 /// Asserts that `drawn` holds the recording's rows of `case` at `step` one after the other, and
 /// no control character or direction mark in any row, past the styles the shell adds itself.
+#[cfg(windows)]
 fn assert_controls_drawn(drawn: &[String], case: &str, step: &str) {
     let style = regex::Regex::new(r"\x1b\[[0-9;]*m").unwrap();
     let drawn: Vec<String> = (drawn.iter())

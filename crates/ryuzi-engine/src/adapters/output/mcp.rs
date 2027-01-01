@@ -2926,7 +2926,11 @@ impl<W: Write> Pipes<W> {
     /// Ends the pipe for every hold on it: each request that waits fails with `error`.
     fn close(&mut self, error: io::Error) -> Error {
         self.shared.waiting.end(PipeEnd {
-            eof: error.kind() == io::ErrorKind::UnexpectedEof,
+            // A write to a server that ended can fail before the end of its output is read.
+            eof: matches!(
+                error.kind(),
+                io::ErrorKind::UnexpectedEof | io::ErrorKind::BrokenPipe
+            ),
             why: error.to_string(),
         });
         self.shared.release();

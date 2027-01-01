@@ -128,6 +128,20 @@ pub fn rich_usage() -> Value {
     })
 }
 
+/// A process that another thread starts shares the open file of the lock, as a duplicate of its
+/// handle does, until it runs its program.
+#[cfg(unix)]
+#[test]
+fn a_finished_subscription_operation_leaves_no_lock_to_a_started_process() {
+    let root = Scratch::new("plan-lock");
+    let client = Client::new("openai", &key(), root.0.clone()).unwrap();
+    let pending = client.lock().unwrap();
+    let _inherited = pending.0.try_clone().unwrap();
+    assert!(client.lock().is_err());
+    drop(pending);
+    assert_eq!(client.lock().err(), None);
+}
+
 #[test]
 fn codex_usage_keeps_window_lengths_models_and_ordinary_credits() {
     let (client, server) = fake("openai", vec![rich_usage(), json!({"available_count": 0})]);

@@ -1253,7 +1253,10 @@ impl Cancel {
         if let Some(steps) = &self.steps {
             let (resume, held) = std::sync::mpsc::channel();
             if steps.send((step, resume)).is_ok() {
-                held.recv_timeout(Duration::from_secs(10)).unwrap();
+                // A test that dropped its end holds no step any more, this one included.
+                let released = held.recv_timeout(Duration::from_secs(10));
+                let timed_out = Err(std::sync::mpsc::RecvTimeoutError::Timeout);
+                assert_ne!(released, timed_out, "a step was held for too long");
             }
         }
     }

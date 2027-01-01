@@ -1249,6 +1249,10 @@ impl Crew {
     /// without an accepted call. A stopped run answers nothing. The worktree of an isolated call
     /// is made once, into `worktree`, when the call starts, and every attempt works in it. Every
     /// attempt's tokens and tool uses count, however it ended (chunk-j66yfj5v.js `R6l`).
+    #[expect(
+        clippy::cognitive_complexity,
+        reason = "The retry loop of one workflow call, where a stall, restart, stop, budget or output check ends or repeats an attempt."
+    )]
     fn attempts(
         self: &Arc<Self>,
         index: usize,

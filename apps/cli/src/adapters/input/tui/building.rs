@@ -209,6 +209,10 @@ fn housekeeping(workspace: &Path) -> Housekeeping {
     })
 }
 
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "The shell's launch in the order a person meets it, from the first-run screens to the running shell: the dialogs that can end it, the picker and the assembly of the Session, its conversation, composer and shell."
+)]
 pub(super) fn session<P: Profile>(
     console: &mut Console,
     mut opening: Opening<P>,
