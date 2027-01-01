@@ -2944,8 +2944,10 @@ mod tests {
         drop(peer);
         let elapsed = start.elapsed();
         assert!(scratch.0.join("eof").exists());
-        // The descendant is not Ryuzi's child, so its end is not waited for and can take a moment.
-        wait_for_peer(|| process::gone(parent) && process::gone(descendant));
+        assert!(process::gone(parent));
+        // Ryuzi waits for its own child only, so the ended descendant can take a moment to go.
+        // The limit is below the five seconds after which it ends by itself.
+        wait_for_peer_within(Duration::from_secs(2), || process::gone(descendant));
         // They were ended after the grace period, not waited for: the descendant lives five seconds.
         assert!(
             (Duration::from_millis(300)..Duration::from_secs(4)).contains(&elapsed),
