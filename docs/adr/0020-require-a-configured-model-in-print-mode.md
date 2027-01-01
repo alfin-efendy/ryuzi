@@ -5,9 +5,9 @@
 - Decided by: under owner delegation
 - Kind: deliberate difference.
 - Deviates from reference: yes: Ryuzi has no built-in default Model, and print mode requires a configured one
-- Spec: f04/R32
+- Spec: f04/R32; f04/R26; f04/R39
 - Amends: none
-- Amended by: 0037; 0045
+- Amended by: 0037; 0045; 0108
 - Superseded by: none
 
 ## Context
@@ -29,6 +29,10 @@ Several JSON result values come from the comparator's built-in catalog and price
   - `fast_mode_state` and `fast_mode_disabled_reason` keep the comparator's values with fast mode off, `"off"` and `"sdk_opt_in_required"`. Fast mode is a feature hosted by the comparator's vendor, so this is a deliberate difference.
 
 Rationale: a default model would be a built-in list of one, and would send the prompt to a destination the user did not choose. A clear line costs a scripted caller nothing more than the generic refusal, and it says how to fix the call. Keeping every key and type keeps parsers of the comparator's result working. A zero, `"unknown"` or the comparator's fast-mode-off values say "not known" or "not in use" in the comparator's own terms, without a made-up price or limit.
+
+**Amended 2027-01-01 (`ANTHROPIC_DEFAULT_MODEL`).** The variable sets what `default` means. Where neither `--model`, a `model` setting nor `ANTHROPIC_MODEL` names a Model, print mode takes the one it names, last in the order. It is the user's own configuration and no built-in default. Without it the line above stays.
+
+**Amended 2027-01-01 (fast mode in the result).** From f04-provider-access-and-models/23 on Ryuzi can turn fast mode on for an Anthropic Model. `fast_mode_state` and `fast_mode_disabled_reason` then say what the request carried, in the comparator's values. They stay `"off"` and `"sdk_opt_in_required"` where fast mode is not on.
 
 ## Options not chosen
 

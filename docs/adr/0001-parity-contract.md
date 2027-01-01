@@ -7,7 +7,7 @@
 - Deviates from reference: yes: multi-provider authentication and Model selection are the functional exception
 - Spec: f15/R13; product-parity/D1; product-parity/D33
 - Amends: none
-- Amended by: 0026; 0036; 0099
+- Amended by: 0026; 0036; 0099; 0105; 0106
 - Superseded by: none
 
 ## Context

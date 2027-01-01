@@ -47,6 +47,8 @@ Source: D24 in the wave 5 report. It extends [ADR 0004](0004-own-profile-and-env
 
 Rationale: users moving from the comparator keep their instruction layout under Ryuzi's own file name, and the walk and import rules decide which text reaches the Provider. Those rules are therefore part of the contract. `/compact` and `/context` exist to make a request, so only the user's explicit command may start one, and only to the Provider the user selected. A Provider without a count endpoint can still show a useful view if the figures say they are estimates. The command records describe the user's interaction with Ryuzi, not the conversation ([glossary](../../GLOSSARY.md)), as ADR 0013 already holds for `/login` and `/model`.
 
+**Amended 2027-01-01 (the profile's folder).** The comparator reads rules from the `rules` folder of its profile as user sources. Ryuzi reads `rules/` in its own profile folder in the same way: `~/.ryuzi/rules/`, or that folder under `RYUZI_CONFIG_DIR`. Since the comparator's 2.1.347 a profile that is set to another folder replaces the one in the home folder. So with `RYUZI_CONFIG_DIR` set Ryuzi reads nothing of `~/.ryuzi`, also when the walk of a Workspace below the home folder passes it. `CLAUDE_CODE_NEW_INIT` is `RYUZI_NEW_INIT` (ADR 0004).
+
 ## Options not chosen
 
 None recorded.

@@ -5,7 +5,7 @@
 - Decided by: not recorded
 - Kind: deliberate difference (agent's call)
 - Deviates from reference: yes: an allow rule is granted by the server the tool belongs to
-- Spec: none
+- Spec: f09/R49
 - Amends: none
 - Amended by: none
 - Superseded by: none
@@ -23,6 +23,8 @@ An allow rule is granted by the server the tool belongs to, not by the text of i
 **Amended 2026-12-17 — a star in a rule's tool name.** A star may stand anywhere in a rule's tool name; the forms already accepted keep their meaning. In a deny or ask rule the star makes a pattern over the tool's full name: the pieces between stars occur in order, the first starts the name and the last ends it, no other character is special, the comparison keeps case and `?` is no wildcard (Ryuzi does not parse a rule whose tool name holds `?`, so it removes nothing, as case `p-deny-question`). A rule without content applies to built-in tools too: `Ba*` removes the shell tool and with it Monitor (case `p-deny-builtin`), and a lone `*` removes every tool (case `p-deny-anything`). In an allow rule a star is accepted only in the tool part after a literal server name; every other allow rule with a star is refused by the `/permissions` Allow tab with its existing malformed-rule text, and one read from settings or the command line allows nothing. An allow rule in that star form is also a pattern over the tools of the server its text starts with, while the tool's owner must be known and unique and the rule's text must start with `mcp__<owner>__`; so `mcp__ts__x__*` names the whole server `ts__x` and also allows `x__echo` of `ts` (cases `p-allow-nested`, `p-allow-nested-two`; the deny form removes it, `p-deny-nested`). This corrects the sentence above that an allow is granted by the server the tool belongs to and by nothing else: the owner must still be known and unique and the text must still start with the owner's prefix. What stays stricter is that two configured servers whose names coincide after `:` becomes `_` get no server-wide allow, and a bare allow rule whose name holds `__` is one tool's exact name; what stays wider is that a deny or ask rule covers every name continuing `mcp__<server>__`.
 
 **Amended 2026-12-28 — a server in a definition's `disallowedTools` (the orchestrator's ruling under the owner's delegation).** An entry of an agent type's `disallowedTools` that starts with `mcp__` is read as a deny rule of this record: `mcp__<server>` or `mcp__<server>__*` takes every tool of that server from the sub-agent, which is neither offered them nor finds them with ToolSearch, and whose call of one is refused as a call of a tool there is not (`tests/fixtures/background/agent-mcp-servers-print.json`, `session-disallowed` and `session-disallowed-star`). It holds for the sub-agents of the type and not for those they start (ADR 0066, the note of this date).
+
+**Amended 2027-01-01 (one parameter of a tool).** A deny or ask rule in a settings file may hold one parameter of a tool server's tool after the tool's name, in the form `mcp__<server>__<tool>(<parameter>:<pattern>)`, as the reference has it since 2.1.352. The parameter narrows the rule to the calls whose value matches. It changes nothing in how the tool and its server are named. An allow rule of this form is accepted only where the recording of 2.1.358 accepts it.
 
 ## Options not chosen
 

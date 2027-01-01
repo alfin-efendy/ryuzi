@@ -4,8 +4,8 @@
 - Date: 2026-12-07
 - Decided by: under owner delegation
 - Kind: deliberate difference.
-- Deviates from reference: yes: the trust dialog's Security guide row has no link
-- Spec: none
+- Deviates from reference: yes: the trust dialog's Security guide row has no link, and the external-imports dialog leaves the link's row blank
+- Spec: f07/R4; f09/R33
 - Amends: none
 - Amended by: none
 - Superseded by: none
@@ -21,6 +21,10 @@ The comparator's trust dialog has a ` Security guide` row ([first run, 120x40](.
 - The [compatibility register](../specs/2026-12-18-f02-terminal-interaction/research/register.md) tracks the difference under F02.
 
 Rationale: linking to the comparator's documentation would send Ryuzi's users to another product's guidance, and a made-up address would be a broken link. Keeping the words keeps the dialog's layout and rows at parity.
+
+**Amended 2027-01-01 (the external-imports dialog).** The same rule holds for the row in which the external-imports dialog links the comparator's security documentation. That row is the address itself, with no words of its own, so Ryuzi leaves it blank and keeps the rows below it in place. This holds until Ryuzi has a published documentation URL. [ADR 0043](0043-approve-external-imports-as-the-comparator-does.md) covers the rest of that dialog.
+
+**Amended 2027-01-01 (the dialog of 2.1.358).** Since 2.1.353 the reference's trust dialog shows only the folder or repository that is being trusted, one warning and a documentation link. Ryuzi draws that dialog. The rule of this record holds for its documentation row: Ryuzi draws the row's words, whatever they are in the recording, in the same cells and without a hyperlink, and it leaves the row blank where the row is an address and has no words of its own.
 
 ## Options not chosen
 
