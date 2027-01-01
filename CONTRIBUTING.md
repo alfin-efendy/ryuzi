@@ -88,15 +88,15 @@ Use `expect`, never `allow`: once the function is at 25 or less, Clippy says tha
 
 ### The Windows and macOS suites
 
-A pull request does not run these two suites by itself: while the repository is private, its minutes do not cover them. Start them for a branch on the Actions page (workflow CI, "Run workflow", then choose the branch and `systems`) or with the GitHub CLI:
+The repository variable `CI_ALL_SYSTEMS` says which of these two suites a pull request runs beside the Linux suite: `true` for both, `windows` or `macos` for that one, and neither with any other value. "CI Gate" needs each suite that runs. A fork's pull request always runs both. To start them for a branch, use the Actions page (workflow CI, "Run workflow", then choose the branch and `systems`) or the GitHub CLI:
 
 ```bash
 gh workflow run ci.yml --ref <branch> -f systems=windows   # or macos, or both
 ```
 
-GitHub offers this once the workflow with this input is on `main`, and the branch has to hold that workflow too. The run has only the chosen suites and "CI Gate". Windows suite runs `./tools/test/test.ps1 --no-fail-fast` and the tests of `tools/conpty-capture`. macOS suite runs `./tools/test/test.sh --no-fail-fast` and `cargo clippy --all-targets --locked -- -D warnings`.
+The run has only the chosen suites and "CI Gate". A macOS job that GitHub cancels after about 15 minutes, with "The job was not acquired by Runner", got no runner: start it again. Windows suite runs `./tools/test/test.ps1 --no-fail-fast` and the tests of `tools/conpty-capture`. macOS suite runs `./tools/test/test.sh --no-fail-fast` and `cargo clippy --all-targets --locked -- -D warnings`.
 
-Code for macOS alone (`cfg(target_os = "macos")`) is compiled by no job of a pull request, so while the repository is private a branch that changes it needs a run with `systems=macos`. With the repository variable `CI_ALL_SYSTEMS` set to `true`, each pull request that runs the Linux suite runs both suites too, and "CI Gate" needs both. A fork's pull request into the public repository always does.
+Only the macOS suite compiles code for macOS alone (`cfg(target_os = "macos")`). A branch that changes such code needs a run with `systems=macos` when its pull request does not run that suite.
 
 ### The security checks
 

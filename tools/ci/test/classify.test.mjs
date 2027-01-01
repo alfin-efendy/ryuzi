@@ -106,7 +106,7 @@ for (const [systems, started] of Object.entries({
 })) {
   test(`ci: a run started by hand with ${systems} runs ${started.join(' and ')} and no other job`, () => {
     // Neither the variable nor a public repository adds a job to such a run.
-    for (const CI_ALL_SYSTEMS of ['', 'true']) {
+    for (const CI_ALL_SYSTEMS of ['', 'true', 'windows', 'macos']) {
       const { status, lines } = classify(['ci'], { ...pullRequest, EVENT_NAME: 'workflow_dispatch', SYSTEMS: systems, CI_ALL_SYSTEMS })
       assert.equal(status, 0)
       for (const id of started) assert.ok(lines.includes(`${id}=true`), lines.join('\n'))
@@ -126,8 +126,21 @@ test('ci: with CI_ALL_SYSTEMS true a pull request that changes only docs/specs/ 
   assert.deepEqual(saidForSuites(facts), said(false, false))
 })
 
+for (const [system, started] of Object.entries({ windows: said(true, false), macos: said(false, true) })) {
+  test(`ci: with CI_ALL_SYSTEMS ${system} only that suite runs beside the Linux suite, in a pull request and on a push`, t => {
+    for (const EVENT_NAME of ['pull_request', 'push']) {
+      assert.deepEqual(saidForSuites({ ...pullRequest, EVENT_NAME, CI_ALL_SYSTEMS: system }), started)
+    }
+    assert.deepEqual(saidForSuites({ ...pullRequest, CI_ALL_SYSTEMS: system, ...changed(t, 'docs/specs/a.md') }), said(false, false))
+    // A fork's pull request into the public repository is not told the variable.
+    const fork = { ...pullRequest, REPOSITORY_PRIVATE: 'false', FROM_FORK: 'true' }
+    assert.deepEqual(saidForSuites({ ...fork, CI_ALL_SYSTEMS: system }), said(true, true))
+  })
+}
+
 for (const [value, variable] of Object.entries({
   unset: {}, empty: { CI_ALL_SYSTEMS: '' }, false: { CI_ALL_SYSTEMS: 'false' }, TRUE: { CI_ALL_SYSTEMS: 'TRUE' }, 1: { CI_ALL_SYSTEMS: '1' },
+  Windows: { CI_ALL_SYSTEMS: 'Windows' },
 })) {
   test(`ci: with CI_ALL_SYSTEMS ${value} a pull request runs neither suite`, () => {
     const { CI_ALL_SYSTEMS, ...facts } = pullRequest

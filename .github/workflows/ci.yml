@@ -3,7 +3,8 @@
 #
 # windows-suite and macos-suite run the default lane on those systems. A run started by hand names
 # one of them or both, and runs no other job. They run beside linux-suite when the repository
-# variable CI_ALL_SYSTEMS is `true`, and for a pull request from a fork of the public repository.
+# variable CI_ALL_SYSTEMS is `true`, or only the one that it names with `windows` or `macos`. For a
+# pull request from a fork of the public repository both always run.
 #
 # `classify` says for each other job whether it has to run. A new job needs an entry in the list
 # of tools/ci/classify.mjs, an output of `classify` and a place in the `needs` of `ci-gate`;
